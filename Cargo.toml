@@ -1,0 +1,11 @@
+[package]
+name = "hello-rust"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+ferris-says = "0.2"
+nalgebra = "*"
+num-traits = "*"
+const_soft_float = "0.1.4"
+
