@@ -1,7 +1,7 @@
 
-extern crate nalgebra;
+//extern crate nalgebra;
 extern crate num_traits;
-use nalgebra as na;
+//use nalgebra as na;
 
 // The first trait would be just to define a setter and getter
 // for the data of a struct. Ideally it remains "unimplemented"
@@ -23,18 +23,14 @@ trait SecondO : FirstO{
 }
 
 impl<T : FirstO> SecondO for T{
-    fn apply(&mut self,  in_: Self::Ptype) -> Self::Xtype{
+    fn apply(&mut self,  _in: Self::Ptype) -> Self::Xtype{
         return self.get();
 
     }
-
 }
 
 trait ThirdO : SecondO{
     //fn apply(&mut self,  in_: Self::Ptype) -> Self::Ptype;
 }
-
-
-
 
 
