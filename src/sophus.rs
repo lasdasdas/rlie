@@ -3,7 +3,9 @@ extern crate num_traits;
 use nalgebra as na;
 use std::ops::Mul;
 
-trait LieNaGeneric<T, const n: usize, const m: usize, const i: usize > {}
+trait LieNaGeneric<T, const n: usize, const m: usize, const i: usize > {
+    //const MY_CONST: u8;
+}
 
 
 trait IsNaNumeric: na::Scalar +
@@ -18,16 +20,16 @@ trait LieTypes{
     type Thattype;
     type Ttype;
     type Pttype;
+    //fn mul(&self, other: &Self::Xtype) -> Self::Pttype;
 }
 
-trait LieTypesRelation : LieTypes 
-
+//trait LieTypesRelation : LieTypes 
 //where
 //Self::Xtype : Mul<Self::Xtype, Output=Self::Xtype>,
-//Self::Pttype : Mul<Self::Xtype, Output=Self::Pttype>,
-//Self::Pttype : Mul<Self::Xtype, Output=Self::Pttype>
+////Self::Pttype : Mul<Self::Xtype, Output=Self::Pttype>,
+////Self::Pttype : Mul<Self::Xtype, Output=Self::Pttype>
 
-{}
+//{}
 
 //impl<T> Mul for dyn LieTypesRelation
 //{
@@ -61,78 +63,72 @@ trait LieTypesRelation : LieTypes
 //}
 
 
-impl<T , const n: usize, const m: usize, const i: usize >
-     LieTypes for dyn LieNaGeneric<T,n,m,i>
-    where T :  IsNaNumeric
-{
-
-    type Xtype    = na::SMatrix<T ,m,m>;
-    type Thattype = na::SMatrix<T ,n,1>;
-    type Ttype    = na::SMatrix<T ,i,1>;
-    type Pttype   = na::SMatrix<T ,i,1>;
-
- }
-
-//impl<T , const n: usize, const m: usize, const i: usize >
+//impl< T , const n: usize, const m: usize, const i: usize >
      //LieTypes for dyn LieNaGeneric<T,n,m,i>
-    //where T :  IsNaNumeric
+    //where T :  IsNaNumeric,
 //{
 
-
-trait LieInterfaces : LieTypes{
-    fn get(&mut self) -> Self::Xtype;
-}
-
-
-
-
-
-
-trait LieInterfaces2 : LieInterfaces{
-    fn apply(&mut self,  in_: Self::Pttype) -> Self::Pttype;
-}
-
-//impl <T> LieInterfaces2 for T where 
-    //T: LieInterfaces + LieTypesRelation
-    //{
-    //fn apply(&mut self,  in_: Self::Pttype) -> Self::Pttype{
-        //return in_;
-    //}
-
+    //type Xtype    = na::SMatrix<T ,m,m>;
+    //type Thattype = na::SMatrix<T ,n,1>;
+    //type Ttype    = na::SMatrix<T ,i,1>;
+    //type Pttype   = na::SMatrix<T ,i,1>;
 //}
 
 
 
 
+//trait LieInterfacesBase : LieTypes{
+    //fn get(&mut self) -> Self::Xtype;
+    //fn set(&mut self, a: Self::Xtype) -> ();
+//}
+
+//impl< T , const n: usize, const m: usize, const i: usize >
+     //Mul<LieNaGeneric<T,n,m,i>::Xtype> for dyn LieNaGeneric<T,n,m,i>
+//{
+    //type Output = Self::Xtype;
+
+    //fn mul(self, f:Self::Xtype) -> Self::Xtype {
+        //return f;
+
+    //}
+//}
+
+
+//trait LieInterfaces : LieInterfacesBase 
+//{
+    //fn mul1(a: Self::Xtype, b: Self::Xtype) -> Self::Xtype;
+    //fn mul2(a: Self::Xtype, b: Self::Pttype) -> Self::Pttype;
+
+    //fn apply(&mut self, inpt: Self::Pttype) ->Self::Pttype {
+        //return Self::mul2(self.get(), inpt);
+    //}
+//}
 
 
 
 
-struct SE3  {
- data: na::SMatrix<f32 ,2,2>, 
-}
+//impl< T , const n: usize, const m: usize, const i: usize >
+     //LieInterfaces  for dyn LieNaGeneric<T,n,m,i>
+    //where T :  IsNaNumeric,
+          //dyn LieNaGeneric<T,n,m,i>: LieInterfacesBase,
+//{
+    //fn mul1(a: Self::Xtype, b: Self::Xtype) -> Self::Xtype{
+        //return a*b;
+    //}
+    //fn mul2(a: Self::Xtype, b: Self::Pttype) -> Self::Pttype{
+        //return b;
+    //}
 
 
-impl LieNaGeneric<f32,2,2,2> for SE3{}
+//}
+
+
+//impl LieInterfaces for SE3{}
+
+
+//impl LieNaGeneric<f32,2,2,2> for SE3{}
 
 
 
 
 
-pub fn fizzbuzz(n: u32) -> () {
-    for i in 1..n {
-        if i % 15 == 0{
-            println!("{} {}", i, "FizzBuzz");
-            continue;
-        }
-        if i % 3 == 0{
-            println!("{} {}", i,"Fizz");
-            continue;
-        }
-        if i % 5 == 0{
-            println!("{} {}", i,"Buzz");
-            continue;
-        }
-        println!("{}", i);
-    }
-}

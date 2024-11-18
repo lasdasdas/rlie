@@ -15,7 +15,7 @@ fn main() {
 
     let mut writer = BufWriter::new(stdout());
     say(out, width, &mut writer).unwrap();
-    sophus::fizzbuzz(50);
+    //sophus::fizzbuzz(50);
     //let sph : sophus::LieStruct::<f32, 2,2,2> ;
 
 }
