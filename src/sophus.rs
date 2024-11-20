@@ -2,6 +2,24 @@ extern crate nalgebra;
 extern crate num_traits;
 use nalgebra as na;
 use std::ops::Mul;
+use std::ops::Add;
+
+pub fn mat_from_indices<const n: usize, const m: usize>
+(_vargs: &[(usize, usize, f32)]) -> na::SMatrix::<f32, n,m>{
+    let mut T = na::SMatrix::<f32, n,m>::zeros();
+
+    for e in _vargs {
+        T[(e.0 ,e.1)] = e.2;
+    }
+
+
+    return T;
+}
+
+fn main() {
+    //let T = variable_func::<2,2>(&[(1, 2)]);
+    //println!("{}", T)
+}
 
 trait LieNaGeneric<T, const n: usize, const m: usize, const i: usize > {
     //const MY_CONST: u8;
@@ -23,112 +41,131 @@ trait LieTypes{
     //fn mul(&self, other: &Self::Xtype) -> Self::Pttype;
 }
 
-//trait LieTypesRelation : LieTypes 
-//where
-//Self::Xtype : Mul<Self::Xtype, Output=Self::Xtype>,
-////Self::Pttype : Mul<Self::Xtype, Output=Self::Pttype>,
-////Self::Pttype : Mul<Self::Xtype, Output=Self::Pttype>
+trait LieSG : LieTypes{
+    fn get(&mut self) -> Self::Ttype;
+}
 
-//{}
+pub trait SBase : LieTypes + LieSG
+where  
+      Self::Xtype : Mul<Self::Xtype, Output=Self::Xtype>,
+      Self::Xtype : Add<Self::Xtype, Output=Self::Xtype>,
 
-//impl<T> Mul for dyn LieTypesRelation
-//{
+      Self::Thattype : Mul<Self::Thattype, Output=Self::Thattype>,
+      Self::Thattype : Add<Self::Thattype, Output=Self::Thattype>,
 
-//}
+      Self::Xtype : Mul<Self::Pttype, Output=Self::Pttype>,
+{
+    // X belongs in the manifold space SE(3) 4x4
+    //type Xtype;
 
-//impl<T> Mul for dyn LieTypesRelation where
-//T: LieTypesRelation
-//{
+    //// X belongs in the tangent space space SE(3) 4x4
+    //type Thattype;
 
-    //type Output = LieTypesRelation::Xtype;
-
-    //fn mul(self, rhs: LieTypesRelation::Xtype) -> LieTypesRelation::Xtype {
-    //}
-
-//}
-
-
+    //// X belongs in the tangent space SE(3) R6
+    //type Ttype;
+    //type Pttype;
 
 
-//impl <T: LieTypes> Mul for T{
-        //// The multiplication of rational numbers is a closed operation.
-    //type Output = Self;
+    //fn identityX() -> Self::Xtype;
+    //fn identityT() -> Self::Thattype;
 
-    //fn mul(self, rhs: Self) -> Self {
-        //let numerator = self.numerator * rhs.numerator;
-        //let denominator = self.denominator * rhs.denominator;
-        //Self::ne{w(numerator, denominator)
-    //}
+    fn apply(&mut self, a: Self::Pttype) -> Self::Pttype{
+        let b = self.get();
+        return  a;
+    }
 
-//}
-
-
-//impl< T , const n: usize, const m: usize, const i: usize >
-     //LieTypes for dyn LieNaGeneric<T,n,m,i>
-    //where T :  IsNaNumeric,
-//{
-
-    //type Xtype    = na::SMatrix<T ,m,m>;
-    //type Thattype = na::SMatrix<T ,n,1>;
-    //type Ttype    = na::SMatrix<T ,i,1>;
-    //type Pttype   = na::SMatrix<T ,i,1>;
-//}
-
-
-
-
-//trait LieInterfacesBase : LieTypes{
-    //fn get(&mut self) -> Self::Xtype;
-    //fn set(&mut self, a: Self::Xtype) -> ();
-//}
-
-//impl< T , const n: usize, const m: usize, const i: usize >
-     //Mul<LieNaGeneric<T,n,m,i>::Xtype> for dyn LieNaGeneric<T,n,m,i>
-//{
-    //type Output = Self::Xtype;
-
-    //fn mul(self, f:Self::Xtype) -> Self::Xtype {
-        //return f;
-
-    //}
-//}
-
-
-//trait LieInterfaces : LieInterfacesBase 
-//{
-    //fn mul1(a: Self::Xtype, b: Self::Xtype) -> Self::Xtype;
-    //fn mul2(a: Self::Xtype, b: Self::Pttype) -> Self::Pttype;
-
-    //fn apply(&mut self, inpt: Self::Pttype) ->Self::Pttype {
-        //return Self::mul2(self.get(), inpt);
-    //}
-//}
-
-
-
-
-//impl< T , const n: usize, const m: usize, const i: usize >
-     //LieInterfaces  for dyn LieNaGeneric<T,n,m,i>
-    //where T :  IsNaNumeric,
-          //dyn LieNaGeneric<T,n,m,i>: LieInterfacesBase,
-//{
-    //fn mul1(a: Self::Xtype, b: Self::Xtype) -> Self::Xtype{
-        //return a*b;
-    //}
-    //fn mul2(a: Self::Xtype, b: Self::Pttype) -> Self::Pttype{
-        //return b;
+    //fn exp(&mut self) -> Self::Xtype{
+        //return self.get() * a;
     //}
 
 
+    //fn composition(&mut self, a: Self::Xtype) -> Self::Xtype{
+        //return self.get() * a;
+    //}
+
+    fn custom_transform(&mut self, a: Self::Xtype) -> Self::Xtype;
+
+    //fn hat(a: Self::Ttype) -> Self::Thattype;
+    fn hat(&mut self, a: Self::Ttype) -> Self::Thattype;
+    fn vee(&mut self, a: Self::Thattype) -> Self::Ttype;
+
+    fn exp(&mut self, a: Self::Thattype) -> Self::Thattype{
+        return a;
+        //let mut t =  Self::identityX();
+
+        //for n in 1..11 {
+            //sum += n;
+        //}
+    }
+}
+
+
+//trait PP{}
+
+//impl SBase for dyn PP{
+    //type Xtype    = na::SMatrix<f32,4,4>; 
+    //type Thattype = na::SMatrix<f32,4,4>;
+    //type Ttype    = na::SMatrix<f32,6,1>;
+    //type Pttype   = na::SMatrix<f32,4,1>;
+
+    ////fn get(&mut self) -> Self::Ttype{
+        ////return self.data;
+    ////}
+
+    //fn custom_transform(&mut self, a: Self::Xtype) -> Self::Xtype{
+        //return a;
+    //}
+
+    //fn hat(&mut self, a: Self::Ttype) -> Self::Thattype{
+        //return Self::Thattype::new(  0.0, -a[2],  a[1],  a[3],
+                                    //a[2],   0.0, -a[0],  a[4],
+                                   //-a[1],  a[0],   0.0,  a[5],
+                                     //0.0,   0.0,   0.0,   1.0); // Maybe 0
+    //}
+
+    //fn vee(&mut self, a: Self::Thattype) -> Self::Ttype{
+        //return Self::Ttype::new( a[(1,2)], a[(2,0)], a[(1,0)],  
+                                 //a[(3,0)], a[(3,1)], a[(3,2)],);
+    //}
 //}
 
 
-//impl LieInterfaces for SE3{}
+
+//#[derive(Default)]
+//pub struct SE3 {
+    //pub data: na::SMatrix<f32,6,1>,
+//}
 
 
-//impl LieNaGeneric<f32,2,2,2> for SE3{}
+
+//impl SBase for SE3 {
+    //type Xtype    = na::SMatrix<f32,4,4>; 
+    //type Thattype = na::SMatrix<f32,4,4>;
+    //type Ttype    = na::SMatrix<f32,6,1>;
+    //type Pttype   = na::SMatrix<f32,4,1>;
+
+    //fn get(&mut self) -> Self::Ttype{
+        //return self.data;
+    //}
+
+    //fn custom_transform(&mut self, a: Self::Xtype) -> Self::Xtype{
+        //return a;
+    //}
+
+    //fn hat(&mut self, a: Self::Ttype) -> Self::Thattype{
+        //return Self::Thattype::new(  0.0, -a[2],  a[1],  a[3],
+                                    //a[2],   0.0, -a[0],  a[4],
+                                   //-a[1],  a[0],   0.0,  a[5],
+                                     //0.0,   0.0,   0.0,   1.0); // Maybe 0
+    //}
+
+    //fn vee(&mut self, a: Self::Thattype) -> Self::Ttype{
+        //return Self::Ttype::new( a[(1,2)], a[(2,0)], a[(1,0)],  
+                                 //a[(3,0)], a[(3,1)], a[(3,2)],);
+    //}
 
 
+//}
 
 
 
