@@ -24,10 +24,16 @@ pub trait MatrixTraits<T> {
 pub trait SqMatrixTraits<T> {
     fn exp( _in : T)-> T; 
     fn inv( _in : T)-> T; 
+    fn log( _in : T)-> T; 
 }
 
 
-pub type SOMatrix<T,  D > = na::Matrix<T, D, D, na::Owned<T, D, D>>;
+//pub type SOMatrix<T,  D > = na::Matrix<T, D, D, na::Owned<T, D, D>>;
+//pub type SOCMatrix<T,  D > = na::Matrix<na::Complex<T>, D, D, na::Owned<na::Complex<T>, D, D>>;
+
+pub type SOMatrix<T, const D: usize> = na::Matrix<T, D, D, na::Owned<T, na::Const<D>, na::Const<D>>>;
+pub type SOCMatrix<T, const D: usize> = na::Matrix<na::Complex<T>, D, D, na::Owned<na::Complex<T>, D, D>>;
+
 
 
 impl <M> SqMatrixTraits<SOMatrix::<f64,M>> for SOMatrix::<f64,M>
@@ -46,7 +52,13 @@ where
     fn inv(in_ : SOMatrix<f64,M>)-> SOMatrix<f64,M>{
         return in_.try_inverse().unwrap();
     }
+
+    fn log(in_ : SOMatrix<f64,M>)-> SOMatrix<f64,M>{
+        return inverseScalingSquaring(in_);
+    }
 }
+
+
 
 impl <const M: usize, const N: usize> MatrixTraits<na::OMatrix::<f64,na::Const<M>,na::Const<N>>> for na::OMatrix::<f64,na::Const<M>,na::Const<N>>
     {
@@ -252,66 +264,56 @@ impl LieCommonS for SE3 {
 }
 impl LieCommon for SE3{}
 
-pub type SOMatrix4x4 = SOMatrix::<f64, na::Const<4>>;
-pub type SOCMatrix4x4 = SOMatrix::<na::Complex<f64>, na::Const<4>>;
-
-fn eq9dot5(T: SOMatrix4x4 ,U: SOMatrix4x4 , Ustar: SOMatrix4x4){
-    let n = 4;
 
 
-    let q: Vec<i32> = Vec::new();
-    let mut sq = HashSet::<u32>::new();
-
-    let eig = T.complex_eigenvalues();
-
-    for _i in 1..n  {
-    }
-
-
-
-}
-
-fn eq9dot3(T: SOMatrix4x4 ,U: SOMatrix4x4 , Ustar: SOMatrix4x4){
-    let n = 4;
-
-
-    let q: Vec<i32> = Vec::new();
-    let mut sq = HashSet::<u32>::new();
-
-    let eig = T.complex_eigenvalues();
-
-    for _i in 1..n  {
-    }
-
-
-
-}
-fn norm1(A: SOCMatrix4x4 ) -> f64{
+fn norm1<const N: usize>(A: SOCMatrix<f64, na::Const<N>> ) -> f64{
     let mut max = 0.0_f64;
     //TODO review cols vs rows
     for i in 0..A.ncols() {
         let val = A.column(i).map(|x| x.norm()).sum();
         max =  max.max(val)
-        
     }
     return max;
 }
 
-pub fn matrixsqroot(Ac: SOCMatrix4x4)->SOCMatrix4x4{
 
-    let (Q, T) = Ac.schur().unpack();
 
-    let n = 4;
-    let mut U = SOCMatrix4x4::identity();
 
-    for i in 0..n  {
+pub fn generic_schur<T: na::ComplexField + Copy, const D: usize> (A: na::SMatrix<T,D,D> )
+-> (na::SMatrix<T,D,D> , na::SMatrix<T,D,D>)
+{
+    let Ac = na::DMatrix::<T>::from_iterator(D, D, 
+        A.iter().map(|&x| x)
+    );
+    
+    //TODO: do check
+    let (q1,t1) = Ac.schur().unpack();
+
+    let T = na::SMatrix::<T,D,D>::from_iterator_generic(na::Const::<D>, na::Const::<D>, 
+        t1.iter().map(|&x| x)
+    );
+
+    let Q = na::SMatrix::<T,D,D>::from_iterator_generic(na::Const::<D>, na::Const::<D>, 
+        q1.iter().map(|&x| x)
+    );
+    return (Q,T)
+}
+
+pub fn matrixsqroot<const D: usize, T: na::ComplexField + Copy >(Ac: na::SMatrix<T,D,D> ) -> na::SMatrix<T,D,D>{
+
+    let (Q, T) = generic_schur(Ac);
+
+    // TODO, use map diagonal?
+    //let mut U =  na::SMatrix::<T,D,D>::from_diagonal(T.diagonal().map(|x| x.sqrt()));
+    let mut U = na::SMatrix::<T,D,D>::identity();
+    for i in 0..D  {
         U[(i,i)] = T[(i,i)].sqrt();
     }
 
-    for j in 1..n  {
+    for j in 1..D  {
         for i in 0..j  {
-            let mut acc = na::Complex::new(0.0, 0.0);
-                for k in (i+1..j-1) {
+            let mut acc = T::zero();
+                for k in i+1..j-1 {
                     acc += U[(i,k)]*U[(k,j)];
                 }
             U[(i,j)] =  (T[(i,j)] - acc) / (U[(i,i)] + U[(j,j)]);
@@ -320,7 +322,8 @@ pub fn matrixsqroot(Ac: SOCMatrix4x4)->SOCMatrix4x4{
     return Q * U * Q.adjoint();
 }
 
-pub fn rmfun(A: SOCMatrix4x4 ,m: usize )->SOCMatrix4x4{
+pub fn rmfun<const D: usize> (A: na::SMatrix<na::Complex<f64>,D,D>, m: usize )
+-> na::SMatrix<na::Complex<f64>,D,D> {
 
     // https://pomax.github.io/bezierinfo/legendre-gauss.html
     // or
@@ -359,23 +362,25 @@ pub fn rmfun(A: SOCMatrix4x4 ,m: usize )->SOCMatrix4x4{
              -0.7966664774136267, 0.7966664774136267, -0.9602898564975363, 0.9602898564975363],
     ];
 
+
+
     // Lut starts at m = 2
     let alpha = &alpha_lut[m-2];
     let beta = &beta_lut[m-2];
 
-	
+  
     //https://math.stackexchange.com/questions/1544918/gaussian-quadrature-with-a-to-0-1-reference-domain-instead-of-a-1-1-ref
     // from domain [-1, 1] -> +1 [0, 2] - > *0.5 [0,1]
-    let mut acc = SOCMatrix4x4::zeros();
+    let mut acc = na::SMatrix::<na::Complex<f64>,D,D>::zeros();
     for i in 0..m {
-        acc = acc +   A.scale(0.5* alpha[i])  
-             * ( SOCMatrix4x4::identity() + A.scale(0.5*beta[i] + 0.5)).try_inverse().unwrap();
+        acc = acc + A.scale( 0.5 * alpha[i])  
+             * ( na::SMatrix::<na::Complex<f64>,D,D>::identity() + A.scale(0.5*beta[i] + 0.5)).try_inverse().unwrap();
     }
 
     return acc;
 
 }
-pub fn inverseScalingSquaring(A: SOMatrix4x4 ) -> SOMatrix4x4{
+pub fn inverseScalingSquaring<const D: usize>(A: na::SMatrix<f64,D,D> ) -> na::SMatrix<f64,D,D>{
     let mut k = 0;
     let mut m = 0;
     let mut p = 0;
@@ -384,16 +389,16 @@ pub fn inverseScalingSquaring(A: SOMatrix4x4 ) -> SOMatrix4x4{
         1.10e-5, 1.82e-3, 1.62e-2, 5.39e-2, 1.14e-1, 1.87e-1, 2.64e-1, 3.40e-1, 4.11e-1, 4.75e-1];
 
 
-    let Ac  = SOCMatrix4x4::from_iterator(
-        A.iter().map(|&x| na::Complex::new(x, 0.0)),
+    let Ac  = na::SMatrix::<na::Complex<f64>,D,D>::from_iterator(
+        A.iter().map(|&x| na::Complex::new(x, 0.0)), 
     );
 
-    let mut T = SOCMatrix4x4::zeros();
-    let mut Q = SOCMatrix4x4::zeros();
-    (Q,T) = Ac.schur().unpack();
+    let mut T = na::SMatrix::<na::Complex<f64>,D,D>::zeros();
+    let mut Q = na::SMatrix::<na::Complex<f64>,D,D>::zeros();
+    (Q,T) = generic_schur(Ac);
 
     loop {
-        let tau = norm1(T - SOCMatrix4x4::identity());
+        let tau = norm1(T - na::SMatrix::<na::Complex<f64>,D,D>::identity());
         let tauH = tau / 2.0;
         if tau < thetas[6]{
             p += 1;
@@ -409,8 +414,8 @@ pub fn inverseScalingSquaring(A: SOMatrix4x4 ) -> SOMatrix4x4{
         k += 1;
     }
 
-    let U = rmfun(T - SOCMatrix4x4::identity(), m);
+    let U = rmfun(T - na::SMatrix::<na::Complex<f64>,D,D>::identity(), m);
     let ret =  Q.scale(f64::from(2_u16.pow(k))) * U * Q.adjoint();
 
-    return SOMatrix4x4::from_iterator(ret.iter().map(|&x| x.re));
+    return na::SMatrix::<f64,D,D>::from_iterator(ret.iter().map(|&x| x.re));
 }
