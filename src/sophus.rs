@@ -1,8 +1,8 @@
+#![allow(dead_code)]
+#![allow(non_snake_case)]
 extern crate nalgebra;
 extern crate num_traits;
 extern crate typenum;
-
-use std::collections::HashSet;
 
 use nalgebra as na;
 use std::ops::Neg;
@@ -11,7 +11,7 @@ use std::ops::MulAssign;
 use std::ops::Add;
 use std::ops::AddAssign;
 use std::ops::Sub;
-use nalgebra::DimMinimum;
+//use nalgebra::DimMinimum;
 
 
 // Minimum matrix requirement trait
@@ -22,31 +22,19 @@ pub trait MatrixTraits<T> {
 
 // Minimum matrix requirement trait - square matrices
 pub trait SqMatrixTraits<T> {
-    fn exp( _in : T)-> T; 
+    fn exp_t( _in : T)-> T; 
     fn inv( _in : T)-> T; 
     fn log( _in : T)-> T; 
 }
 
 
-//pub type SOMatrix<T,  D > = na::Matrix<T, D, D, na::Owned<T, D, D>>;
-//pub type SOCMatrix<T,  D > = na::Matrix<na::Complex<T>, D, D, na::Owned<na::Complex<T>, D, D>>;
+pub type SOMatrix<T, const D: usize> = na::SMatrix<T,D,D>;
+pub type SOCMatrix<T, const D: usize> = na::SMatrix<na::Complex<T>,D,D>;
 
-pub type SOMatrix<T, const D: usize> = na::Matrix<T, D, D, na::Owned<T, na::Const<D>, na::Const<D>>>;
-pub type SOCMatrix<T, const D: usize> = na::Matrix<na::Complex<T>, D, D, na::Owned<na::Complex<T>, D, D>>;
-
-
-
-impl <M> SqMatrixTraits<SOMatrix::<f64,M>> for SOMatrix::<f64,M>
-where
-    M: na::DimMin<M, Output = M>,
-    na::DefaultAllocator: na::allocator::Allocator<M, M>
-        + na::allocator::Allocator<DimMinimum<M, M>>
-        + na::allocator::Allocator<M>
-        + na::allocator::Allocator<M>
-        + na::allocator::Allocator<M, M>,
+impl <const M: usize> SqMatrixTraits<SOMatrix::<f64,M>> for SOMatrix::<f64,M>
     {
-    fn exp(in_ : SOMatrix<f64,M>)-> SOMatrix<f64,M>{
-        return in_.exp();
+    fn exp_t(in_ : SOMatrix<f64,M>)-> SOMatrix<f64,M>{
+        return in_.try_inverse().unwrap();
     }
 
     fn inv(in_ : SOMatrix<f64,M>)-> SOMatrix<f64,M>{
@@ -54,22 +42,22 @@ where
     }
 
     fn log(in_ : SOMatrix<f64,M>)-> SOMatrix<f64,M>{
-        return inverseScalingSquaring(in_);
+        return inverse_scaling_squaring(in_);
     }
 }
 
 
 
-impl <const M: usize, const N: usize> MatrixTraits<na::OMatrix::<f64,na::Const<M>,na::Const<N>>> for na::OMatrix::<f64,na::Const<M>,na::Const<N>>
+impl <const M: usize, const N: usize> MatrixTraits<na::SMatrix::<f64,M,N>> for na::SMatrix::<f64,M,N>
     {
-    fn identity()-> na::OMatrix::<f64, na::Const<M>,na::Const<N>>{
-        return na::OMatrix::<f64, na::Const<M>,na::Const<N>>::identity();
+    fn identity()-> na::SMatrix::<f64,M,N>{
+        return na::SMatrix::<f64, M,N>::identity();
     }
 
-    fn zeros()-> na::OMatrix::<f64, na::Const<M>,na::Const<N>>
+    fn zeros()-> na::SMatrix::<f64, M,N>
 
     {
-        return na::OMatrix::<f64, na::Const<M>,na::Const<N>>::zeros();
+        return na::SMatrix::<f64, M,N>::zeros();
     }
 }
 
@@ -141,11 +129,11 @@ where
       f64: Mul<Self::Xtype, Output=Self::Xtype>,
     {
     fn exp( _in_: Self::Thattype) -> Self::Xtype{
-        return Self::Thattype::exp(_in_).into();
+        return Self::Thattype::exp_t(_in_).into();
     }
 
-    fn Exp( in_ : Self::Ttype) -> Self::Xtype{
-        return Self::Thattype::exp(Self::hat(in_)).into();
+    fn exp_t( in_ : Self::Ttype) -> Self::Xtype{
+        return Self::Thattype::exp_t(Self::hat(in_)).into();
     }
 
     fn log( _in_:  Self::Xtype) -> Self::Thattype{
@@ -182,7 +170,7 @@ where
 
     // Eqn 25
     fn right_plus(x: Self::Xtype, x_tau: Self::Ttype) -> Self::Xtype{
-        return x * Self::Exp(x_tau);
+        return x * Self::exp_t(x_tau);
     }
 
     // Eqn 26
@@ -192,7 +180,7 @@ where
 
     // Eqn 27
     fn left_plus( eps_tau: Self::Ttype, x: Self::Xtype) -> Self::Xtype{
-        return  Self::Exp(eps_tau) * x;
+        return  Self::exp_t(eps_tau) * x;
     }
 
     // Eqn 28
@@ -211,7 +199,7 @@ where
         //return Self::exp(Self::hat(self.get())).into();
     //}
 
-    //fn Exp(&mut self, _in_: Self::Ttype) -> Self::Xtype{
+    //fn exp_t(&mut self, _in_: Self::Ttype) -> Self::Xtype{
         //return Self::Thattype::exp(_in_).into();
     //}
 
@@ -231,10 +219,10 @@ where
 pub struct SE3   { pub data:  na::SMatrix<f64, 6, 1>  }
 
 impl LieTypes for SE3{
-    type Xtype    = SOMatrix<f64, na::Const<4>>;
-    type Thattype = SOMatrix<f64, na::Const<4>>;
-    type Ttype    = na::OMatrix<f64, na::Const<6>,na::Const<1>>;
-    type Pttype   = na::OMatrix<f64, na::Const<4>,na::Const<1>>;
+    type Xtype    = SOMatrix<f64, 4>;
+    type Thattype = SOMatrix<f64, 4>;
+    type Ttype    = na::SMatrix<f64, 6,1>;
+    type Pttype   = na::SMatrix<f64, 4,4>;
 
 }
 
@@ -251,7 +239,7 @@ impl LieCommonS for SE3 {
         return Self::Thattype::new(  0.0, -a[2],  a[1],  a[3],
                                     a[2],   0.0, -a[0],  a[4],
                                    -a[1],  a[0],   0.0,  a[5],
-                                     0.0,   0.0,   0.0,  0.0); // Maybe 0
+                                     0.0,   0.0,   0.0,  0.0); 
     }
 
     fn vee( a: Self::Thattype) -> Self::Ttype{
@@ -266,17 +254,15 @@ impl LieCommon for SE3{}
 
 
 
-fn norm1<const N: usize>(A: SOCMatrix<f64, na::Const<N>> ) -> f64{
+fn norm1<const N: usize>(a: SOCMatrix<f64, N> ) -> f64{
     let mut max = 0.0_f64;
     //TODO review cols vs rows
-    for i in 0..A.ncols() {
-        let val = A.column(i).map(|x| x.norm()).sum();
+    for i in 0..N {
+        let val = a.column(i).map(|x| x.norm()).sum();
         max =  max.max(val)
     }
     return max;
 }
-
-
 
 
 pub fn generic_schur<T: na::ComplexField + Copy, const D: usize> (A: na::SMatrix<T,D,D> )
@@ -380,9 +366,9 @@ pub fn rmfun<const D: usize> (A: na::SMatrix<na::Complex<f64>,D,D>, m: usize )
     return acc;
 
 }
-pub fn inverseScalingSquaring<const D: usize>(A: na::SMatrix<f64,D,D> ) -> na::SMatrix<f64,D,D>{
+pub fn inverse_scaling_squaring<const D: usize>(A: na::SMatrix<f64,D,D> ) -> na::SMatrix<f64,D,D>{
     let mut k = 0;
-    let mut m = 0;
+    let m : usize;
     let mut p = 0;
 
     let thetas: Vec<f64> = vec![
@@ -393,9 +379,7 @@ pub fn inverseScalingSquaring<const D: usize>(A: na::SMatrix<f64,D,D> ) -> na::S
         A.iter().map(|&x| na::Complex::new(x, 0.0)), 
     );
 
-    let mut T = na::SMatrix::<na::Complex<f64>,D,D>::zeros();
-    let mut Q = na::SMatrix::<na::Complex<f64>,D,D>::zeros();
-    (Q,T) = generic_schur(Ac);
+    let (Q,mut T) = generic_schur(Ac);
 
     loop {
         let tau = norm1(T - na::SMatrix::<na::Complex<f64>,D,D>::identity());

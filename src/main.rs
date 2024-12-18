@@ -5,10 +5,8 @@ extern crate ferris_says;
 
 extern crate nalgebra;
 use nalgebra as na;
-use crate::sophus::LieCommonS;
 use crate::sophus::LieCommon;
-use crate::sophus::matrixsqroot;
-use crate::sophus::inverseScalingSquaring;
+use crate::sophus::inverse_scaling_squaring;
 
 mod sophus;
 
@@ -30,12 +28,12 @@ fn main() {
     let mut _prt = sophus::SE3::default();
     _prt.data = [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into();
 
-    let mut mat_that  = _prt.get_that();
-    let mut mat  = _prt.get_x();
+    let mat_that  = _prt.get_that();
+    let mat  = _prt.get_x();
     eprintln!("mat_that{mat_that:.4}");
     eprintln!("mat {mat:.4}");
 
-    let inv = inverseScalingSquaring( na::convert(mat));
+    let inv = inverse_scaling_squaring( na::convert(mat));
     eprintln!("inv {inv:.4}");
 
 }
