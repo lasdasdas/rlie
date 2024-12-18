@@ -287,6 +287,10 @@ pub fn generic_schur<T: na::ComplexField + Copy, const D: usize> (A: na::SMatrix
 
 pub fn matrixsqroot<const D: usize, T: na::ComplexField + Copy >(Ac: na::SMatrix<T,D,D> ) -> na::SMatrix<T,D,D>{
 
+    //
+    // Schur square root 6.3 - Functions of Matrices, Theory and Computation - Higham
+    //
+
     let (Q, T) = generic_schur(Ac);
 
     // TODO, use map diagonal?
@@ -310,6 +314,10 @@ pub fn matrixsqroot<const D: usize, T: na::ComplexField + Copy >(Ac: na::SMatrix
 
 pub fn rmfun<const D: usize> (A: na::SMatrix<na::Complex<f64>,D,D>, m: usize )
 -> na::SMatrix<na::Complex<f64>,D,D> {
+
+    //
+    // Padé Approximation 11.18 - Functions of Matrices, Theory and Computation
+    //
 
     // https://pomax.github.io/bezierinfo/legendre-gauss.html
     // or
@@ -367,8 +375,12 @@ pub fn rmfun<const D: usize> (A: na::SMatrix<na::Complex<f64>,D,D>, m: usize )
 
 }
 pub fn inverse_scaling_squaring<const D: usize>(A: na::SMatrix<f64,D,D> ) -> na::SMatrix<f64,D,D>{
-    let mut k = 0;
+    //
+    // Inverse Scaling and Squaring Method 11.5 on Higham's book
+    //
+
     let m : usize;
+    let mut k = 0;
     let mut p = 0;
 
     let thetas: Vec<f64> = vec![
