@@ -26,13 +26,17 @@ fn main() {
     let mut _prt = sophus_na::SE3::default();
     _prt.data = [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into();
 
-    let mat_that  = _prt.get_that();
+    let mat_adj  = _prt.adjoint_matrix();
     let mat  = _prt.get_x();
-    eprintln!("mat_that{mat_that:.4}");
+    eprintln!("mat_adj{mat_adj:.4}");
     eprintln!("mat {mat:.4}");
 
     let inv = generic_log( na::convert(mat));
     eprintln!("inv {inv:.4}");
+
+    sophus_na::fnas();
+
+    
 
 }
 

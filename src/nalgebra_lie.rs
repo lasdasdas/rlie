@@ -230,6 +230,7 @@ pub fn generic_log<const D: usize>(A: na::SMatrix<f64, D, D>) -> na::SMatrix<f64
             }
         }
         T = matrixsqroot(T);
+
         k += 1;
     }
 
