@@ -161,17 +161,17 @@ mod tests {
     }
 }
 
-pub fn jacobianat<F>(a: na::SMatrix<f64, 6, 1>, f: &mut F)
-where
-    F: FnMut(&na::SMatrix<f64, 6, 1>),
-{
-}
+//pub fn jacobianat<F>(a: na::SMatrix<f64, 6, 1>, f: &mut F)
+//where
+    //F: FnMut(&na::SMatrix<f64, 6, 1>),
+//{
+//}
 
-pub fn autojacobian<F, const N: usize, const M: usize>(a: na::SMatrix<f64, 6, 1>, f: &mut F)
-where
-    F: FnMut(&na::SMatrix<f64, 6, 1>),
-{
-}
+//pub fn autojacobian<F, const N: usize, const M: usize>(a: na::SMatrix<f64, 6, 1>, f: &mut F)
+//where
+    //F: FnMut(&na::SMatrix<f64, 6, 1>),
+//{
+//}
 
 pub fn fnas() -> () {
     let A = 4.0;
@@ -230,8 +230,9 @@ where
     fn compose(self, a: T) -> U;
 }
 
+
 pub struct Functor<const M: usize, const N: usize> {
-    fun: Box<dyn FnMut(na::SVector<f64, M>) -> na::SVector<f64, N>>,
+    fun: Box<dyn Fn(&na::SVector<f64, M>) -> na::SVector<f64, N>>,
 }
 
 //pub struct Functor2<const M: usize, const N: usize> {
@@ -250,29 +251,112 @@ pub struct Functor<const M: usize, const N: usize> {
 //}
 //}
 
-struct AutoJacobian<const M: usize, const N: usize> {
-    Fnctor: Functor<M, N>,
-}
+//struct AutoJacobian<const M: usize, const N: usize> {
+    //Fnctor: Functor<M, N>,
+//}
 
-impl<const M: usize, const N: usize> AutoJacobian<M, N> {
-    fn jacobian_at(mut self, x: na::SVector<f64, M>) -> na::SMatrix<f64, M, N> {
-        let eps = 1e-7;
+impl<const M: usize, const N: usize> Functor<M, N> {
+    fn jacobian_at(self, x: na::SVector<f64, M>) -> na::SMatrix<f64, M, N> {
+        let eps = 1e-8;
+        let eps_inv = 1e8;
 
         let mut jacobian = na::SMatrix::<f64, M, N>::identity() * eps;
 
         for i in 0..M {
-            //let b: na::SVector<f64, M> = a.fixed_slice::<M,1>(i,0).into();
             let mut bplus = x.clone();
             bplus[(i, 0)] += eps;
 
             let mut bminus = x.clone();
             bminus[(i, 0)] -= eps;
 
-            jacobian.set_column(
+            eprint!("bplus{}", bplus);
+            eprint!("bminus{}", bminus);
+            let col : na::SMatrix<f64,1, N>
+                = (((*self.fun)(&bplus) - (*self.fun)(&bminus)) * (0.5 * eps_inv)).transpose();
+
+            let col2 : na::SMatrix<f64,1, N>
+                = (((*self.fun)(&bplus) - (*self.fun)(&bminus))).transpose();
+            eprint!("col2{}", col2);
+
+            jacobian.set_row(
                 i,
-                &((*self.Fnctor.fun)(bplus) - (*self.Fnctor.fun)(bminus) * (1.0 / eps)).transpose(),
+                &col,
             );
         }
         return jacobian;
+    }
+}
+
+pub fn fnas2() -> () {
+
+    let f: Functor<6,1> =  Functor {
+        fun: Box::new(|input: &na::SVector<f64, 6>| {
+            let result = na::SVector::<f64, 1>::new(
+                input[0] * 2.0 +
+                input[1] + 1.0 + 
+                input[2] + input[3] + input[4] + input[5]
+            );
+            result
+        }),
+    };
+
+    let x: na::SVector<f64, 6> = na::SVector::<f64, 6>::new( 0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
+    let y = f.jacobian_at(x);
+    eprint!("{}", y);
+
+
+}
+#[cfg(test)]
+mod testsjacobian {
+    //use crate::sophus_na::SE;3
+    use super::*;
+
+    #[test]
+    fn f1() {
+        let mut f: Functor<6,1> =  Functor {
+            fun: Box::new(|input: &na::SVector<f64, 6>| {
+                let result = na::SVector::<f64, 1>::new(
+                    input[0] * 2.0 +
+                    input[1] + 1.0 + 
+                    input[2] + input[3] + input[4] + input[5]
+                );
+                result
+            }),
+        };
+
+        let mut x: na::SVector<f64, 6> = na::SVector::<f64, 6>::new( 0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
+        let mut y = f.jacobian_at(x);
+        eprint!("{}", y);
+
+        let expected : na::SVector<f64, 6> = na::SVector::<f64, 6>::new( 2.0, 1.0, 1.0, 1.0, 1.0, 1.0);
+
+        assert_eq!(y.relative_eq(&expected, 1e-7, 1e-9), true);
+
+        x = na::SVector::<f64, 6>::new( 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
+        y = f.jacobian_at(x);
+    }
+
+    fn f2() {
+        let mut f: Functor<6,2> =  Functor {
+            fun: Box::new(|input: &na::SVector<f64, 6>| {
+                let result = na::SVector::<f64, 2>::new(
+                    input[0] * 2.0 +
+                    input[1] + 1.0, 
+                    input[2] + input[3] + input[4] + input[5]
+                );
+                result
+            }),
+        };
+
+        let mut x: na::SVector<f64, 6> = na::SVector::<f64, 6>::new( 0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
+        let mut y = f.jacobian_at(x);
+        eprint!("{}", y);
+
+        //let expected : na::SVector<f64, 6> = na::SVector::<f64, 6>::new( 2.0, 1.0);
+
+
+        //x = na::SVector::<f64, 6>::new( 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
+        //y = f.jacobian_at(x);
+        //assert_eq!(y.relative_eq(&expected, 1e-7, 1e-9), true);
     }
 }

@@ -34,7 +34,12 @@ fn main() {
     let inv = generic_log( na::convert(mat));
     eprintln!("inv {inv:.4}");
 
-    sophus_na::fnas();
+    sophus_na::fnas2();
+
+
+
+
+
 
     
 
