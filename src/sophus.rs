@@ -3,7 +3,6 @@
 
 extern crate num_traits;
 extern crate typenum;
-use std::marker::Sized;
 
 use std::ops::Add;
 use std::ops::AddAssign;
