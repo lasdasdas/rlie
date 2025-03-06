@@ -5,6 +5,7 @@ mod sophus;
 mod nalgebra_lie;
 mod testing;
 mod sophus_na;
+mod sophus_functor;
 
 use crate::sophus::LieCommon;
 use crate::nalgebra_lie::generic_log;
@@ -34,7 +35,7 @@ fn main() {
     let inv = generic_log( na::convert(mat));
     eprintln!("inv {inv:.4}");
 
-    sophus_na::fnas2();
+    //sophus_na::fnas2();
 
 
 
