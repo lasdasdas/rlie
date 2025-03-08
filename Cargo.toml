@@ -10,4 +10,5 @@ typenum = "*"
 num-traits = "*"
 const_soft_float = "0.1.4"
 rand = "*"
-
+levenberg-marquardt = "*"
+argmin = "*"

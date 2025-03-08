@@ -43,6 +43,7 @@ where
     Self::Xtype: From<Self::Thattype>,
     Self::Xtype: MatrixTraits<Self::Xtype> + SqMatrixTraits<Self::Xtype>,
     Self::Xtype: Mul<Self::Pttype, Output = Self::Pttype>,
+    //Self::Xtype: Mul<Self::Ptarrtype, Output = Self::Ptarrtype>,
     Self::Xtype: Mul<Self::Thattype, Output = Self::Xtype>,
     Self::Xtype: Mul<Self::Xtype, Output = Self::Xtype>,
     Self::Xtype: Neg<Output = Self::Xtype>,
@@ -55,6 +56,8 @@ where
     Self::Adjtype: MatrixTraits<Self::Adjtype>,
     Self::Adjtype: Index<(usize, usize), Output = f64>,
     Self::Adjtype: IndexMut<(usize, usize), Output = f64>,
+
+    Self::Ptarrtype: Mul<Self::Xtype, Output = Self::Ptarrtype>,
 {
     // X belongs in the manifold space SE(3) 4x4  // cursive M
     type Xtype;
@@ -65,75 +68,82 @@ where
     // X belongs in the tangent space SE(3) R6
     type Ttype;
     type Pttype;
+    type Ptarrtype;
 
     type Adjtype;
 
     fn get(&self) -> Self::Ttype;
-    fn set(&mut self, a: Self::Ttype) -> ();
+    fn set(&mut self, a: Self::Ttype);
     fn hat(a: Self::Ttype) -> Self::Thattype;
     fn vee(a: Self::Thattype) -> Self::Ttype;
 }
 
+pub trait FunctorTrait<const N: usize, const M: usize> {}
 pub trait LieCommon<const N: usize, const M: usize>: LieTypes
 where
     f64: Mul<Self::Xtype, Output = Self::Xtype>,
 {
     fn apply(&mut self, _in_: Self::Pttype) -> Self::Pttype {
-        return Self::Exp(self.get()) * _in_;
+        Self::Exp(self.get()) * _in_
+    }
+
+    fn apply_n(&mut self, _in_: Self::Ptarrtype) -> Self::Ptarrtype {
+        _in_ * Self::Exp(self.get())
     }
 
     fn apply2<T>(&mut self, _in_: T) -> T
-    where Self::Xtype: Mul<T, Output = T>,
+    where
+        Self::Xtype: Mul<T, Output = T>,
     {
-        return Self::Exp(self.get()) * _in_;
+        Self::Exp(self.get()) * _in_
     }
 
     fn exp(_in_: Self::Thattype) -> Self::Xtype {
-        return _in_.exp().into();
+        _in_.exp().into()
     }
 
     fn Exp(in_: Self::Ttype) -> Self::Xtype {
-        return Self::exp(Self::hat(in_)).into();
+        Self::exp(Self::hat(in_))
     }
 
     fn log(_in_: Self::Xtype) -> Self::Thattype {
-        return SqMatrixTraits::<Self::Xtype>::log(_in_).into();
+        SqMatrixTraits::<Self::Xtype>::log(_in_).into()
     }
 
     fn Log(_in_: Self::Xtype) -> Self::Ttype {
-        return Self::vee(SqMatrixTraits::<Self::Xtype>::log(_in_).into());
+        Self::vee(SqMatrixTraits::<Self::Xtype>::log(_in_).into())
     }
 
     fn get_that(&self) -> Self::Thattype {
-        return Self::hat(self.get());
+        Self::hat(self.get())
     }
 
     fn get_x(&self) -> Self::Xtype {
-        return Self::exp(Self::hat(self.get()));
+        Self::exp(Self::hat(self.get()))
     }
 
     fn get_t(&self) -> Self::Ttype {
-        return self.get();
+        self.get()
     }
 
     // Eqn 25
     fn right_plus(x: Self::Xtype, x_tau: Self::Ttype) -> Self::Xtype {
-        return x * Self::Exp(x_tau);
+        x * Self::Exp(x_tau)
     }
 
     // Eqn 26
     fn right_minus(y: Self::Xtype, x: Self::Xtype) -> Self::Ttype {
-        return Self::Log(x.inv() * y);
+        Self::Log(x.inv() * y)
     }
 
     // Eqn 27
     fn left_plus(eps_tau: Self::Ttype, x: Self::Xtype) -> Self::Xtype {
-        return Self::Exp(eps_tau) * x;
+        Self::Exp(eps_tau) * x
     }
 
     // Eqn 28
     fn left_minus(y: Self::Xtype, x: Self::Xtype) -> Self::Ttype {
-        return Self::Log(y * x.inv());
+        Self::Log(y * x.inv())
     }
 
     // Eqn ??
@@ -141,13 +151,13 @@ where
         let tau = Self::hat(a);
         let X = Self::exp(self.get_that());
 
-        return Self::vee((X * tau * X.inv()).into());
+        Self::vee((X * tau * X.inv()).into())
     }
 
     fn adjoint_m_at_x(&self) -> Self::Thattype {
         let tau = self.get_that();
         let X = Self::exp(tau);
-        return (X * tau * X.inv()).into();
+        (X * tau * X.inv()).into()
     }
 
     fn adjoint_matrix(&self) -> Self::Adjtype {
@@ -162,7 +172,6 @@ where
                 adj_ret[(i, j)] = v2[(j, 0)];
             }
         }
-        return adj_ret;
+        adj_ret
     }
 }
-

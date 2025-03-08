@@ -41,7 +41,7 @@ pub fn generic_schur<T: na::ComplexField + Copy, const D: usize>(
         na::Const::<D>,
         q1.iter().map(|&x| x),
     );
-    return (Q, T);
+    (Q, T)
 }
 
 pub fn matrixsqroot<const D: usize, T: na::ComplexField + Copy>(
@@ -69,7 +69,7 @@ pub fn matrixsqroot<const D: usize, T: na::ComplexField + Copy>(
             U[(i, j)] = (T[(i, j)] - acc) / (U[(i, i)] + U[(j, j)]);
         }
     }
-    return Q * U * Q.adjoint();
+    Q * U * Q.adjoint()
 }
 
 pub fn rmfun<const D: usize>(
@@ -108,8 +108,8 @@ pub fn rmfun<const D: usize>(
         vec![
             0.3607615730481386,
             0.3607615730481386,
-            0.4679139345726910,
-            0.4679139345726910,
+            0.467913934572691,
+            0.467913934572691,
             0.1713244923791704,
             0.1713244923791704,
         ],
@@ -123,8 +123,8 @@ pub fn rmfun<const D: usize>(
             0.1294849661688697,
         ],
         vec![
-            0.3626837833783620,
-            0.3626837833783620,
+            0.362683783378362,
+            0.362683783378362,
             0.3137066458778873,
             0.3137066458778873,
             0.2223810344533745,
@@ -147,16 +147,16 @@ pub fn rmfun<const D: usize>(
             0.0000000000000000,
             -0.5384693101056831,
             0.5384693101056831,
-            -0.9061798459386640,
-            0.9061798459386640,
+            -0.906179845938664,
+            0.906179845938664,
         ],
         vec![
             0.6612093864662645,
             -0.6612093864662645,
             -0.2386191860831969,
             0.2386191860831969,
-            -0.9324695142031521,
-            0.9324695142031521,
+            -0.932469514203152,
+            0.932469514203152,
         ],
         vec![
             0.0000000000000000,
@@ -170,8 +170,8 @@ pub fn rmfun<const D: usize>(
         vec![
             -0.1834346424956498,
             0.1834346424956498,
-            -0.5255324099163290,
-            0.5255324099163290,
+            -0.525532409916329,
+            0.525532409916329,
             -0.7966664774136267,
             0.7966664774136267,
             -0.9602898564975363,
@@ -195,7 +195,7 @@ pub fn rmfun<const D: usize>(
                 .unwrap();
     }
 
-    return acc;
+    acc
 }
 pub fn generic_log<const D: usize>(A: na::SMatrix<f64, D, D>) -> na::SMatrix<f64, D, D> {
     //
@@ -247,5 +247,5 @@ fn norm1<const N: usize>(a: SSCMatrix<f64, N>) -> f64 {
         let val = a.column(i).map(|x| x.norm()).sum();
         max = max.max(val)
     }
-    return max;
+    max
 }

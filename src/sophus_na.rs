@@ -13,23 +13,22 @@ use crate::sophus::MatrixTraits;
 use crate::sophus::SqMatrixTraits;
 
 use rand::Rng;
-use std::rc::Rc;
 
 impl<const M: usize> SqMatrixTraits<SSMatrix<f64, M>> for SSMatrix<f64, M> {
     fn exp(self) -> SSMatrix<f64, M> {
-        return generic_exp(self);
+        generic_exp(self)
     }
 
     fn inv(self) -> SSMatrix<f64, M> {
-        return self.try_inverse().unwrap();
+        self.try_inverse().unwrap()
     }
 
     fn log(self) -> SSMatrix<f64, M> {
-        return generic_log(self);
+        generic_log(self)
     }
 
     fn identity() -> SSMatrix<f64, M> {
-        return na::SMatrix::<f64, M, M>::identity();
+        na::SMatrix::<f64, M, M>::identity()
     }
 }
 
@@ -37,7 +36,7 @@ impl<const M: usize, const N: usize> MatrixTraits<na::SMatrix<f64, M, N>>
     for na::SMatrix<f64, M, N>
 {
     fn zeros() -> na::SMatrix<f64, M, N> {
-        return na::SMatrix::<f64, M, N>::zeros();
+        na::SMatrix::<f64, M, N>::zeros()
     }
 }
 
@@ -50,7 +49,11 @@ impl LieTypes for SE3 {
     type Xtype = SSMatrix<f64, 4>;
     type Thattype = SSMatrix<f64, 4>;
     type Ttype = na::SMatrix<f64, 6, 1>;
-    type Pttype = na::SMatrix<f64, 4, 4>;
+
+    type Pttype = na::SMatrix<f64, 4, 1>;
+    type Ptarrtype =
+        na::Matrix<f64, na::Dyn, na::Const<4>, na::VecStorage<f64, na::Dyn, na::Const<4>>>;
+
     type Adjtype = na::SMatrix<f64, 6, 6>;
 
     fn get(&self) -> Self::Ttype {
@@ -58,26 +61,26 @@ impl LieTypes for SE3 {
     }
 
     fn hat(a: Self::Ttype) -> Self::Thattype {
-        return Self::Thattype::new(
+        Self::Thattype::new(
             0.0, -a[2], a[1], a[3], //
             a[2], 0.0, -a[0], a[4], //
             -a[1], a[0], 0.0, a[5], //
             0.0, 0.0, 0.0, 0.0,
-        );
+        )
     }
 
     fn vee(a: Self::Thattype) -> Self::Ttype {
-        return Self::Ttype::new(
+        Self::Ttype::new(
             a[(2, 1)],
             a[(0, 2)],
             a[(1, 0)],
             a[(0, 3)],
             a[(1, 3)],
             a[(2, 3)],
-        );
+        )
     }
 
-    fn set(&mut self, a: Self::Ttype) -> () {
+    fn set(&mut self, a: Self::Ttype) {
         self.data = a;
     }
 }
@@ -94,75 +97,7 @@ pub fn eq<const R: usize, const C: usize>(
     return M1.iter().zip(M2.iter()).all(|(a, b)| (*a - *b).abs() < eps);
 }
 
-#[cfg(test)]
-mod tests {
-    //use crate::sophus_na::SE;3
-    use super::*;
-
-    #[test]
-    fn veehat() {
-        let mut X = SE3::default();
-        X.data = [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into();
-        assert_eq!(X.data, SE3::vee(SE3::hat(X.data)));
-
-        X.data = [1.0, 1.0, 1.0, 0.0, 1.0, 2.0].into();
-        assert_eq!(X.data, SE3::vee(SE3::hat(X.data)));
-
-        X.data = [1.0, 1.0, 0.01, 1.0, 2.1, 2.0].into();
-        assert_eq!(X.data, SE3::vee(SE3::hat(X.data)));
-    }
-    #[test]
-    fn pmlr() {
-        let mut X = SE3::default();
-        X.data = [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into();
-
-        let mut Y = SE3::default();
-        Y.data = [1.0, 1.0, 1.0, 0.0, 0.0, 2.0].into();
-
-        let tau_x = SE3::right_minus(Y.get_x(), X.get_x());
-        let tau_eps = SE3::left_minus(Y.get_x(), X.get_x());
-
-        let Y2 = SE3::right_plus(X.get_x(), tau_x);
-        let Y3 = SE3::left_plus(tau_eps, X.get_x());
-
-        assert!(eq(Y2, Y.get_x(), 1e-6));
-        assert!(eq(Y3, Y.get_x(), 1e-6));
-    }
-
-    #[test]
-    fn logexp_test() {
-        let mut X = SE3::default();
-        X.data = [1.0, 1.0, 0.0, 0.0, 1.0, 2.0].into();
-        assert!(eq(X.get_t(), SE3::Log(SE3::Exp(X.get_t())), 1e-6));
-
-        X.data = [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into();
-        assert!(eq(X.get_t(), SE3::Log(SE3::Exp(X.get_t())), 1e-6));
-
-        // This fails
-        //X.data = [1.0, 3.0, 1.0, 0.0, 0.0, 2.0].into();
-        //assert!(eq(X.get_t(), SE3::Log(SE3::Exp(X.get_t())), 1e-6));
-    }
-
-    #[test]
-    fn adjtest() {
-        let mut X = SE3::default();
-        X.data = [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into();
-
-        let mut Y = SE3::default();
-        Y.data = [1.0, 1.0, 1.0, 0.0, 0.0, 2.0].into();
-
-        let adj = X.adjoint_matrix();
-
-        let tau_eps = SE3::left_minus(Y.get_x(), X.get_x());
-        let tau_x = SE3::right_minus(Y.get_x(), X.get_x());
-
-        let tau_eps2 = adj.transpose() * tau_x;
-
-        assert!(eq(tau_eps2, tau_eps, 1e6));
-    }
-}
-
-pub fn fnas() -> () {
+pub fn fnas() {
     let A = 4.0;
     let B = 4.0;
     let C = 4.0;
@@ -171,8 +106,9 @@ pub fn fnas() -> () {
 
     let mut rng = rand::thread_rng();
 
-    let mut _prt = SE3::default();
-    _prt.data = [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into();
+    let prt = SE3 {
+        data: [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into(),
+    };
 
     let mut pts = na::SMatrix::<f64, 4, { SIZE }>::zeros();
 
@@ -199,9 +135,106 @@ pub fn fnas() -> () {
         }
         println!("{}", acc);
 
-        return acc / (SIZE as f64);
+        acc / (SIZE as f64)
     };
 
-    let d = a(_prt.clone());
+    let d = a(prt.clone());
     println!("{}", d);
+}
+
+pub fn getsamplepointcloud(
+    N: usize,
+    mut prt: SE3,
+) -> (<SE3 as LieTypes>::Ptarrtype, <SE3 as LieTypes>::Ptarrtype) {
+    let mut rng = rand::thread_rng();
+
+    let mut pts = <SE3 as LieTypes>::Ptarrtype::zeros(N);
+
+    for i in 0..N {
+        pts[(i, 0)] = rng.gen_range(0.0..10.0);
+        pts[(i, 1)] = rng.gen_range(0.0..10.0);
+        pts[(i, 2)] = rng.gen_range(0.0..10.0);
+        pts[(i, 3)] = 1.0;
+    }
+
+    println!("{}", pts);
+
+    let pts_clone = prt.apply_n(pts.clone());
+    (pts, pts_clone)
+}
+
+#[cfg(test)]
+mod tests {
+    //use crate::sophus_na::SE;3
+    use super::*;
+
+    #[test]
+    fn veehat() {
+        let mut X = SE3 {
+            data: [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into(),
+        };
+        assert_eq!(X.data, SE3::vee(SE3::hat(X.data)));
+        X.data = [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into();
+        assert_eq!(X.data, SE3::vee(SE3::hat(X.data)));
+
+        X.data = [1.0, 1.0, 1.0, 0.0, 1.0, 2.0].into();
+        assert_eq!(X.data, SE3::vee(SE3::hat(X.data)));
+
+        X.data = [1.0, 1.0, 0.01, 1.0, 2.1, 2.0].into();
+        assert_eq!(X.data, SE3::vee(SE3::hat(X.data)));
+    }
+    #[test]
+    fn pmlr() {
+        let X = SE3 {
+            data: [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into(),
+        };
+
+        let Y = SE3 {
+            data: [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into(),
+        };
+
+        let tau_x = SE3::right_minus(Y.get_x(), X.get_x());
+        let tau_eps = SE3::left_minus(Y.get_x(), X.get_x());
+
+        let Y2 = SE3::right_plus(X.get_x(), tau_x);
+        let Y3 = SE3::left_plus(tau_eps, X.get_x());
+
+        assert!(eq(Y2, Y.get_x(), 1e-6));
+        assert!(eq(Y3, Y.get_x(), 1e-6));
+    }
+
+    #[test]
+    fn logexp_test() {
+        let mut X = SE3 {
+            data: [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into(),
+        };
+        assert!(eq(X.get_t(), SE3::Log(SE3::Exp(X.get_t())), 1e-6));
+
+        X.data = [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into();
+        assert!(eq(X.get_t(), SE3::Log(SE3::Exp(X.get_t())), 1e-6));
+
+        // This fails
+        //X.data = [1.0, 3.0, 1.0, 0.0, 0.0, 2.0].into();
+        //assert!(eq(X.get_t(), SE3::Log(SE3::Exp(X.get_t())), 1e-6));
+    }
+
+    #[test]
+    fn adjtest() {
+        let X = SE3 {
+            data: [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into(),
+        };
+
+        let Y = SE3 {
+            data: [1.0, 1.0, 1.0, 0.0, 0.0, 2.0].into(),
+        };
+
+        let adj = X.adjoint_matrix();
+
+        let tau_eps = SE3::left_minus(Y.get_x(), X.get_x());
+        let tau_x = SE3::right_minus(Y.get_x(), X.get_x());
+
+        let tau_eps2 = adj.transpose() * tau_x;
+
+        assert!(eq(tau_eps2, tau_eps, 1e6));
+    }
 }
