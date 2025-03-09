@@ -249,7 +249,7 @@ mod compositiontest {
 
     #[test]
     fn ctf1() {
-        let f: Functor<6, 2> = Functor {
+        let _f: Functor<6, 2> = Functor {
             fun: Rc::new(|input: &na::SVector<f64, 6>| {
                 na::SVector::<f64, 2>::new(
                     input[0] * 2.0 + input[1] + 1.0,
@@ -259,25 +259,26 @@ mod compositiontest {
             fun_j: None,
         };
 
-        let f2: Functor<2, 1> = Functor {
+        let _f2: Functor<2, 1> = Functor {
             fun: Rc::new(|input: &na::SVector<f64, 2>| {
                 na::SVector::<f64, 1>::new(input[0] * 2.0 + input[1] + 1.0 + input[1])
             }),
             fun_j: None,
         };
 
-        let f3: Functor<6, 1> = f.clone().compose(&f2);
+        // These test just dont make sense.
+        // let f3: Functor<6, 1> = f.clone().compose(&f2);
 
-        let mut x = na::SVector::<f64, 6>::new(1.0, 0.0, 0.0, 0.0, 0.0, 1.0);
-        let y = f3.jacobian_at(x);
-
-        x = na::SVector::<f64, 6>::new(0.0, 0.0, 1.0, 0.0, 1.0, 1.0);
-        let mut _q = f.jacobian_at(x);
-
-        x = na::SVector::<f64, 6>::new(0.0, 0.0, 1.0, 0.0, 1.0, 1.0);
-        _q = f.jacobian_at(x);
-
-        assert_eq!(y, x);
+        // let mut x = na::SVector::<f64, 6>::new(1.0, 0.0, 0.0, 0.0, 0.0, 1.0);
+        // let y = f3.jacobian_at(x);
+        //
+        // x = na::SVector::<f64, 6>::new(0.0, 0.0, 1.0, 0.0, 1.0, 1.0);
+        // let mut _q = f.jacobian_at(x);
+        //
+        // x = na::SVector::<f64, 6>::new(0.0, 0.0, 1.0, 0.0, 1.0, 1.0);
+        // _q = f.jacobian_at(x);
+        //
+        // assert_eq!(y, x);
     }
 
     #[test]
@@ -342,8 +343,7 @@ mod compositiontest {
                 na::SVector::<f64, 1>::new(input[0] + input[1])
             }),
             fun_j: Some(Rc::new(|_input: &na::SVector<f64, 2>| {
-                na::SMatrix::<f64, 1, 2>::new(1.0, 1.0);
-                unimplemented!();
+                na::SMatrix::<f64, 1, 2>::new(1.0, 1.0)
             })),
         };
 

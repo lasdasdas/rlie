@@ -104,7 +104,7 @@ pub fn fnas() {
     let D = 4.0;
     const SIZE: usize = 20;
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let prt = SE3 {
         data: [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into(),
@@ -113,8 +113,8 @@ pub fn fnas() {
     let mut pts = na::SMatrix::<f64, 4, { SIZE }>::zeros();
 
     for i in 0..SIZE {
-        pts[(0, i)] = rng.gen_range(0.0..10.0);
-        pts[(1, i)] = rng.gen_range(0.0..10.0);
+        pts[(0, i)] = rng.random_range(0.0..10.0);
+        pts[(1, i)] = rng.random_range(0.0..10.0);
         pts[(2, i)] = (A * pts[(0, i)] + B * pts[(1, i)] + D) / -C;
         pts[(3, i)] = 1.0;
     }
@@ -146,14 +146,14 @@ pub fn getsamplepointcloud(
     N: usize,
     mut prt: SE3,
 ) -> (<SE3 as LieTypes>::Ptarrtype, <SE3 as LieTypes>::Ptarrtype) {
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let mut pts = <SE3 as LieTypes>::Ptarrtype::zeros(N);
 
     for i in 0..N {
-        pts[(i, 0)] = rng.gen_range(0.0..10.0);
-        pts[(i, 1)] = rng.gen_range(0.0..10.0);
-        pts[(i, 2)] = rng.gen_range(0.0..10.0);
+        pts[(i, 0)] = rng.random_range(0.0..10.0);
+        pts[(i, 1)] = rng.random_range(0.0..10.0);
+        pts[(i, 2)] = rng.random_range(0.0..10.0);
         pts[(i, 3)] = 1.0;
     }
 
