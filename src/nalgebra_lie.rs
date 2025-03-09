@@ -12,20 +12,20 @@ pub type SSCMatrix<T, const D: usize> = na::SMatrix<na::Complex<T>, D, D>;
 pub fn generic_exp<T: na::ComplexField + Copy, const D: usize>(
     A: na::SMatrix<T, D, D>,
 ) -> na::SMatrix<T, D, D> {
-    let Ad = na::DMatrix::<T>::from_iterator(D, D, A.iter().map(|&x| x));
+    let Ad = na::DMatrix::<T>::from_iterator(D, D, A.iter().copied());
 
     let exp = Ad.exp();
 
     return na::SMatrix::<T, D, D>::from_iterator_generic(
         na::Const::<D>,
         na::Const::<D>,
-        exp.iter().map(|&x| x),
+        exp.iter().copied(),
     );
 }
 pub fn generic_schur<T: na::ComplexField + Copy, const D: usize>(
     A: na::SMatrix<T, D, D>,
 ) -> (na::SMatrix<T, D, D>, na::SMatrix<T, D, D>) {
-    let Ac = na::DMatrix::<T>::from_iterator(D, D, A.iter().map(|&x| x));
+    let Ac = na::DMatrix::<T>::from_iterator(D, D, A.iter().copied());
 
     //TODO: do check
     let (q1, t1) = Ac.schur().unpack();
@@ -33,13 +33,13 @@ pub fn generic_schur<T: na::ComplexField + Copy, const D: usize>(
     let T = na::SMatrix::<T, D, D>::from_iterator_generic(
         na::Const::<D>,
         na::Const::<D>,
-        t1.iter().map(|&x| x),
+        t1.iter().copied(),
     );
 
     let Q = na::SMatrix::<T, D, D>::from_iterator_generic(
         na::Const::<D>,
         na::Const::<D>,
-        q1.iter().map(|&x| x),
+        q1.iter().copied(),
     );
     (Q, T)
 }
@@ -179,23 +179,21 @@ pub fn rmfun<const D: usize>(
         ],
     ];
 
-    // Lut starts at m = 2
+    // The table on Higram starts in the index 2
+    // we correct for that here.
     let alpha = &alpha_lut[m - 2];
     let beta = &beta_lut[m - 2];
 
     //https://math.stackexchange.com/questions/1544918/gaussian-quadrature-with-a-to-0-1-reference-domain-instead-of-a-1-1-ref
-    // from domain [-1, 1] -> +1 [0, 2] - > *0.5 [0,1]
-    let mut acc = na::SMatrix::<na::Complex<f64>, D, D>::zeros();
-    for i in 0..m {
-        acc = acc
-            + A.scale(0.5 * alpha[i])
-                * (na::SMatrix::<na::Complex<f64>, D, D>::identity()
-                    + A.scale(0.5 * beta[i] + 0.5))
+    // we shift from domain [-1, 1] -> +1 [0, 2] - > *0.5 [0,1]
+    (0..m).fold(na::SMatrix::<na::Complex<f64>, D, D>::zeros(), |acc, i| {
+        let alpha_shifted = 0.5 * alpha[i];
+        let beta_shifted = 0.5 * beta[i] + 0.5;
+        acc + A.scale(alpha_shifted)
+            * (na::SMatrix::<na::Complex<f64>, D, D>::identity() + A.scale(beta_shifted))
                 .try_inverse()
-                .unwrap();
-    }
-
-    acc
+                .unwrap() // Potentially unsafe, but we should always have an inverse
+    })
 }
 pub fn generic_log<const D: usize>(A: na::SMatrix<f64, D, D>) -> na::SMatrix<f64, D, D> {
     //
