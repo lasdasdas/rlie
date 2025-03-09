@@ -4,27 +4,19 @@ extern crate nalgebra;
 use nalgebra as na;
 use std::rc::Rc;
 
-//pub trait FunctionTrait<const M: usize, const N: usize> {}
-
-//pub trait FunctionTraitComposition<const M: usize, const N: usize, const Q: usize, T, U>
-//where
-//T: FunctionTrait<N, Q>,
-//U: FunctionTrait<M, Q>,
-//{
-//fn compose(self, a: T) -> U;
-//}
-//
-type FunType<const M: usize, const N: usize> =
-    Rc<dyn Fn(&na::SVector<f64, M>) -> na::SVector<f64, N>>;
-
-type FunTypeJ<const M: usize, const N: usize> =
-    Option<Rc<dyn Fn(&na::SVector<f64, M>) -> na::SMatrix<f64, N, M>>>;
-
+// Will replace later the current implementation of
+// the Functor struct
 trait FunctorTrait<const M: usize, const N: usize> {
     fn jacobian_at(&self, x: na::SVector<f64, M>) -> na::SMatrix<f64, N, M>;
     fn jacobian_at_auto(&self, x: na::SVector<f64, M>) -> na::SMatrix<f64, N, M>;
     fn compose<const Q: usize>(self, f: &Self) -> Functor<M, Q>;
 }
+
+type FunType<const M: usize, const N: usize> =
+    Rc<dyn Fn(&na::SVector<f64, M>) -> na::SVector<f64, N>>;
+
+type FunTypeJ<const M: usize, const N: usize> =
+    Option<Rc<dyn Fn(&na::SVector<f64, M>) -> na::SMatrix<f64, N, M>>>;
 
 #[derive(Clone)]
 pub struct Functor<const M: usize, const N: usize> {
