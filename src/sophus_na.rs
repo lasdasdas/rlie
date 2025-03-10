@@ -86,8 +86,35 @@ impl LieTypes for SE3 {
 }
 impl LieCommon<4, 6> for SE3 {}
 
-//impl FunctionTrait<6,6> for SE3{
-//}
+impl SE3 {
+    pub fn pointJacobian(&self, p: <SE3 as LieTypes>::Pttype) -> na::SMatrix<f64, 3, 6> {
+        let X = self.get_x();
+        let mut ret = na::SMatrix::<f64, 3, 6>::zeros();
+
+        let Rd = X.fixed_view::<3, 3>(0, 0);
+
+        {
+            #[rustfmt::skip]
+            ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&na::SMatrix::<f64, 3, 3>::new(
+                Rd[(1,0)]*p[2] - Rd[(2,0)]*p[2], -Rd[(0,0)]*p[2] + Rd[(2,0)]*p[0], Rd[(0,0)]*p[2] - Rd[(1,0)]*p[0],
+                Rd[(1,1)]*p[2] - Rd[(2,1)]*p[2], -Rd[(0,1)]*p[2] + Rd[(2,1)]*p[0], Rd[(0,1)]*p[2] - Rd[(1,1)]*p[0],
+                Rd[(1,2)]*p[2] - Rd[(2,2)]*p[2], -Rd[(0,2)]*p[2] + Rd[(2,2)]*p[0], Rd[(0,2)]*p[2] - Rd[(1,2)]*p[0],
+            ));
+        }
+        ret.fixed_view_mut::<3, 3>(0, 0)
+            .copy_from(&(-Rd.transpose()));
+
+        ret
+    }
+    pub fn apply_n(&mut self, _in_: <SE3 as LieTypes>::Ptarrtype) -> <SE3 as LieTypes>::Ptarrtype {
+        let mut a = _in_.clone();
+        for i in 0.._in_.nrows() {
+            a.row_mut(i)
+                .copy_from(&self.apply(_in_.row(i).transpose()).transpose());
+        }
+        a
+    }
+}
 
 pub fn eq<const R: usize, const C: usize>(
     M1: na::SMatrix<f64, R, C>,
@@ -162,7 +189,6 @@ pub fn getsamplepointcloud(
     let pts_clone = prt.apply_n(pts.clone());
     (pts, pts_clone)
 }
-
 #[cfg(test)]
 mod tests {
     //use crate::sophus_na::SE;3
@@ -236,5 +262,17 @@ mod tests {
         let tau_eps2 = adj.transpose() * tau_x;
 
         assert!(eq(tau_eps2, tau_eps, 1e6));
+    }
+
+    #[test]
+    fn SE3pointJacobian() {
+        let x = SE3 {
+            data: [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into(),
+        };
+        let pt = <SE3 as LieTypes>::Pttype::new(1.0, 1.0, 1.0, 1.0);
+
+        println!("{}", x.pointJacobian(pt));
+
+        // assert!(eq(tau_eps2, tau_eps, 1e6));
     }
 }

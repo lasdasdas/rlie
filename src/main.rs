@@ -24,11 +24,9 @@ fn main() {
     let mut _ppt = na::SMatrix::<f64, 2, 2>::zeros().exp();
     let mut _qq = _ppt * 2.0;
 
-    let mut _prt = sophus_na::SE3::default();
     let mut _prt = sophus_na::SE3 {
         data: [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into(),
     };
-    _prt.data = [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into();
     let _mat = _prt.get_x();
     let mat_adj = _prt.adjoint_matrix();
     let mat = _prt.get_x();

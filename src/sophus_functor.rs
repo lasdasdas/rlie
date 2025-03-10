@@ -32,8 +32,8 @@ impl<const M: usize, const N: usize> Functor<M, N> {
         }
     }
 
-    fn jacobian_at_auto(&self, x: na::SVector<f64, M>) -> na::SMatrix<f64, N, M> {
-        let eps = 1e-6;
+    pub fn jacobian_at_auto(&self, x: na::SVector<f64, M>) -> na::SMatrix<f64, N, M> {
+        let eps = 1e-2;
 
         let mut jacobian = na::SMatrix::<f64, N, M>::zeros();
 
@@ -47,8 +47,13 @@ impl<const M: usize, const N: usize> Functor<M, N> {
             let col: na::SMatrix<f64, N, 1> =
                 ((*self.fun)(&bplus) - (*self.fun)(&bminus)) * (0.5 / eps);
 
+            println!("colval {} {}", i, col);
+            println!("bplus {} {}", i, bplus);
+            println!("bminus {} {}", i, bminus);
             jacobian.set_column(i, &col);
         }
+        println!("autojac{}", jacobian);
+        println!("MSIZE{}", M);
         jacobian
     }
 }

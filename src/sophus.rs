@@ -87,10 +87,6 @@ where
         Self::Exp(self.get()) * _in_
     }
 
-    fn apply_n(&mut self, _in_: Self::Ptarrtype) -> Self::Ptarrtype {
-        _in_ * Self::Exp(self.get())
-    }
-
     fn apply2<T>(&mut self, _in_: T) -> T
     where
         Self::Xtype: Mul<T, Output = T>,
