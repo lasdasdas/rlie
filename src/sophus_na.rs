@@ -45,6 +45,14 @@ pub struct SE3 {
     pub data: na::SMatrix<f64, 6, 1>,
 }
 
+pub fn skew(v: na::SVector<f64, 3>) -> na::SMatrix<f64, 3, 3> {
+    na::SMatrix::<f64, 3, 3>::new(
+        0.0, -v[2], v[1], //
+        v[2], 0.0, -v[0], //
+        -v[1], v[0], 0.0,
+    )
+}
+
 impl LieTypes for SE3 {
     type Xtype = SSMatrix<f64, 4>;
     type Thattype = SSMatrix<f64, 4>;
@@ -95,13 +103,13 @@ impl SE3 {
 
         {
             #[rustfmt::skip]
-            ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&na::SMatrix::<f64, 3, 3>::new(
+            ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&na::SMatrix::<f64, 3, 3>::new(
                 Rd[(1,0)]*p[2] - Rd[(2,0)]*p[2], -Rd[(0,0)]*p[2] + Rd[(2,0)]*p[0], Rd[(0,0)]*p[2] - Rd[(1,0)]*p[0],
                 Rd[(1,1)]*p[2] - Rd[(2,1)]*p[2], -Rd[(0,1)]*p[2] + Rd[(2,1)]*p[0], Rd[(0,1)]*p[2] - Rd[(1,1)]*p[0],
                 Rd[(1,2)]*p[2] - Rd[(2,2)]*p[2], -Rd[(0,2)]*p[2] + Rd[(2,2)]*p[0], Rd[(0,2)]*p[2] - Rd[(1,2)]*p[0],
             ));
         }
-        ret.fixed_view_mut::<3, 3>(0, 0)
+        ret.fixed_view_mut::<3, 3>(0, 3)
             .copy_from(&(-Rd.transpose()));
 
         ret
@@ -113,6 +121,75 @@ impl SE3 {
                 .copy_from(&self.apply(_in_.row(i).transpose()).transpose());
         }
         a
+    }
+    pub fn app_jacobian(&self, p: <SE3 as LieTypes>::Pttype) -> na::SMatrix<f64, 3, 6> {
+        let x =self.get_x();
+        let R = x.fixed_view::<3, 3>(0, 0);
+
+        // let p_skew = skew(p.fixed_view::<1, 3>(0, 0).transpose());
+        let p_skew = skew(na::SVector::<f64,3>::new(p[(0,0)], p[(1,0)], p[(2,0)]));
+
+        println!("pskew{p_skew:.4}");
+        let mut ret = na::SMatrix::<f64, 3, 6>::zeros();
+
+        ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&R);
+        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&(-R*p_skew));
+
+        println!("app jaco{ret:.4}");
+
+        ret
+    }
+
+    pub fn left_jacobian(self) -> na::SMatrix<f64,6,6> {
+        let x = self.get().transpose();
+        println!("{x:.2}");
+
+        let I = na::SMatrix::<f64, 3, 3>::identity();
+
+        let thetas = x.fixed_view::<1, 3>(0, 0);
+        println!("{thetas:.2}");
+        let theta = thetas.norm();
+        let th_skew = skew(thetas.transpose());
+
+        let p = x.fixed_view::<1, 3>(0, 3);
+        let p_skew = skew(p.transpose());
+
+        let _r = I
+            + (f64::sin(theta) / theta) * th_skew
+            + ((1.0 - f64::cos(theta)) / theta.powf(2.0)) * th_skew * th_skew;
+
+        let Jl = I
+            + (1.0 - f64::cos(theta) / theta.powf(2.0)) * th_skew
+            + ((theta - f64::sin(theta)) / theta.powf(3.0)) * th_skew * th_skew;
+
+        let pqtheta =
+
+        // Arg 1
+         0.5 * p_skew +
+
+        //Arg 2: scalar
+        ((theta - f64::sin(theta)) / theta.powf(3.0))
+        //Arg 2: matrices
+        * (th_skew * p_skew + p_skew * th_skew + th_skew * p_skew * th_skew)
+        
+        //Arg 3: scalar
+        + (-(1.0 - theta.powf(2.0) - f64::cos(theta)) / theta.powf(4.0))
+        //Arg 3: matrices
+        * (th_skew * th_skew * p_skew + p_skew * th_skew * th_skew
+            - 3.0 * th_skew * p_skew * th_skew)
+        //Arg 4: scalar
+        + -0.5
+            * ((1.0 - theta.powf(2.0) - f64::cos(theta)) / theta.powf(4.0)
+                - 3.0 * (theta - f64::sin(theta) - theta.powf(3.0) / 6.0) / theta.powf(5.0))
+        //Arg 4: matrices
+                * (th_skew * p_skew * th_skew * th_skew + th_skew * th_skew * p_skew * th_skew);
+        
+        println!("{pqtheta:.2}");
+        let mut ret = nalgebra::SMatrix::<f64, 6,6>::zeros();
+        ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&Jl);
+        ret.fixed_view_mut::<3, 3>(3, 3).copy_from(&Jl);
+        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&pqtheta);
+        ret
     }
 }
 
@@ -160,13 +237,11 @@ pub fn fnas() {
         for i in 0..SIZE {
             acc += params.dot(&pts_app.column(i)).abs() / sqparams;
         }
-        println!("{}", acc);
 
         acc / (SIZE as f64)
     };
 
     let d = a(prt.clone());
-    println!("{}", d);
 }
 
 pub fn getsamplepointcloud(
@@ -183,8 +258,6 @@ pub fn getsamplepointcloud(
         pts[(i, 2)] = rng.random_range(0.0..10.0);
         pts[(i, 3)] = 1.0;
     }
-
-    println!("{}", pts);
 
     let pts_clone = prt.apply_n(pts.clone());
     (pts, pts_clone)
@@ -265,13 +338,14 @@ mod tests {
     }
 
     #[test]
-    fn SE3pointJacobian() {
+    fn leftjacobian_test() {
         let x = SE3 {
             data: [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into(),
         };
-        let pt = <SE3 as LieTypes>::Pttype::new(1.0, 1.0, 1.0, 1.0);
+        let lj = x.left_jacobian();
+        println!("{lj:.2}");
 
-        println!("{}", x.pointJacobian(pt));
+        let pt = <SE3 as LieTypes>::Pttype::new(1.0, 1.0, 1.0, 1.0);
 
         // assert!(eq(tau_eps2, tau_eps, 1e6));
     }
