@@ -83,11 +83,11 @@ pub trait LieCommon<const N: usize, const M: usize>: LieTypes
 where
     f64: Mul<Self::Xtype, Output = Self::Xtype>,
 {
-    fn apply(&mut self, _in_: Self::Pttype) -> Self::Pttype {
+    fn apply(&self, _in_: Self::Pttype) -> Self::Pttype {
         Self::Exp(self.get()) * _in_
     }
 
-    fn apply2<T>(&mut self, _in_: T) -> T
+    fn apply2<T>(&self, _in_: T) -> T
     where
         Self::Xtype: Mul<T, Output = T>,
     {
