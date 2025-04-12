@@ -37,14 +37,14 @@ where
     Self::Thattype: Mul<Self::Thattype, Output = Self::Thattype>,
     Self::Thattype: Mul<Self::Xtype, Output = Self::Xtype>,
 
-    Self::Xtype: Add<Self::Xtype, Output = Self::Xtype>,
-    Self::Xtype: AddAssign<Self::Xtype>,
+    Self::Xtype: Add<Self::Xtype, Output = Self::Xtype>, // a = xtype1 + xtype2
+    Self::Xtype: AddAssign<Self::Xtype>,                 // a =+ xtype2
     Self::Xtype: Copy,
     Self::Xtype: From<Self::Thattype>,
     Self::Xtype: MatrixTraits<Self::Xtype> + SqMatrixTraits<Self::Xtype>,
     Self::Xtype: Mul<Self::Pttype, Output = Self::Pttype>,
     //Self::Xtype: Mul<Self::Ptarrtype, Output = Self::Ptarrtype>,
-    Self::Xtype: Mul<Self::Thattype, Output = Self::Xtype>,
+    Self::Xtype: Mul<Self::Thattype, Output = Self::Xtype>, //TODO review
     Self::Xtype: Mul<Self::Xtype, Output = Self::Xtype>,
     Self::Xtype: Neg<Output = Self::Xtype>,
     Self::Xtype: Sub<Self::Xtype, Output = Self::Xtype>,
@@ -79,18 +79,12 @@ where
 }
 
 pub trait FunctorTrait<const N: usize, const M: usize> {}
+
 pub trait LieCommon<const N: usize, const M: usize>: LieTypes
 where
     f64: Mul<Self::Xtype, Output = Self::Xtype>,
 {
     fn apply(&self, _in_: Self::Pttype) -> Self::Pttype {
-        Self::Exp(self.get()) * _in_
-    }
-
-    fn apply2<T>(&self, _in_: T) -> T
-    where
-        Self::Xtype: Mul<T, Output = T>,
-    {
         Self::Exp(self.get()) * _in_
     }
 

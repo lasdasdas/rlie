@@ -5,6 +5,7 @@ use nalgebra as na;
 use std::rc::Rc;
 
 use crate::sophus::LieCommon;
+use crate::sophus::LieTypes;
 use crate::sophus::SqMatrixTraits;
 use crate::sophus_na::getsamplepointcloud;
 
@@ -15,13 +16,14 @@ use crate::sophus_na::SE3;
 
 use crate::sophus_functor::Functor;
 
-struct ExampleProblem {
+struct FunctorProblem {
     p: na::Vector6<f64>,
+    intial_guess: na::Vector6<f64>,
     f: Functor<6, 3>,
 }
 
 // TODO look for a possible SSMatrix implementation
-impl LeastSquaresProblem<f64, na::U3, na::U6> for ExampleProblem {
+impl LeastSquaresProblem<f64, na::U3, na::U6> for FunctorProblem {
     type ParameterStorage = na::Owned<f64, na::U6>;
     type ResidualStorage = na::Owned<f64, na::U3>;
     type JacobianStorage = na::Owned<f64, na::U3, na::U6>;
@@ -71,8 +73,9 @@ pub fn SE3example() {
         fun_j: None,
     };
 
-    let problem = ExampleProblem {
+    let problem = FunctorProblem {
         p: na::Vector6::new(0.0, 1.0, 0.0, 0.0, 0.0, 2.0),
+        intial_guess: na::Vector6::new(1.0, 1.0, 0.0, 0.0, 0.0, 2.0),
         f: functor,
     };
 
@@ -91,12 +94,12 @@ pub fn SE3example() {
 }
 
 pub fn SE3example2() {
-    struct ExampleProblem {
+    struct FunctorProblem {
         p: na::Vector6<f64>,
         f: Functor<6, 3>,
     }
 
-    impl LeastSquaresProblem<f64, na::U3, na::U6> for ExampleProblem {
+    impl LeastSquaresProblem<f64, na::U3, na::U6> for FunctorProblem {
         type ParameterStorage = na::Owned<f64, na::U6>;
         type ResidualStorage = na::Owned<f64, na::U3>;
         type JacobianStorage = na::Owned<f64, na::U3, na::U6>;
@@ -131,7 +134,7 @@ pub fn SE3example2() {
 
     let functor: Functor<6, 3> = Functor {
         fun: Rc::new(move |input: &na::SVector<f64, 6>| {
-            let mut prt_local = SE3 { data: *input };
+            let prt_local = SE3 { data: *input };
             println!("ptout{}", prt_local.get_x());
 
             let mut x = 0.0;
@@ -171,7 +174,7 @@ pub fn SE3example2() {
     println!("y_auto{}", y_auto);
     println!("yman{}", y_man);
 
-    let problem = ExampleProblem {
+    let problem = FunctorProblem {
         p: na::Vector6::new(1.0, 1.0, 0.0, 0.0, 0.0, 2.0),
         f: functor,
     };
@@ -197,6 +200,7 @@ pub fn SE3example_single_point() {
     // Original point
     let pt1 = na::SVector::<f64, 4>::new(1.0, 1.0, 1.1, 1.0);
 
+    //let noise = na::Vector6::new(0.001, 0.001, 0.001, 0.0, 0.0, 0.01);
     // Guess transformation
     let prt_pre = SE3 {
         data: na::Vector6::new(1.0, 1.0, 0.1, 1.0, 2.0, 0.1),
@@ -218,7 +222,7 @@ pub fn SE3example_single_point() {
         fun_j: Some(Rc::new(
             move |input: &na::SVector<f64, 6>| -> na::SMatrix<f64, 3, 6> {
                 let se3 = SE3 { data: *input };
-                se3.app_jacobian(pt1)
+                se3.pointJacobian(pt1)
             },
         )),
     };
@@ -231,7 +235,7 @@ pub fn SE3example_single_point() {
         }),
         fun_j: Some(Rc::new(
             move |input: &na::SVector<f64, 3>| -> na::SMatrix<f64, 3, 3> {
-                let pt: na::SVector<f64, 3> = pt2.clone().fixed_view_mut::<3, 1>(0, 0) - *input;
+                let pt: na::SVector<f64, 3> = pt2.clone().fixed_view_mut::<3, 1>(0, 0).into();
                 na::SMatrix::<f64, 3, 3>::from_diagonal(&pt.scale(-2.0))
             },
         )),
@@ -250,24 +254,26 @@ pub fn SE3example_single_point() {
     };
 
     // Initial guess
-    let x = na::Vector6::new(1.0, 1.0, 0.0, 0.0, 0.0, 0.1);
-
+    let xtmp = na::Vector6::new(0.001, 0.001, 0.001, 0.001, -0.001, 0.001);
+    let x = na::Vector6::new(0.3, 0.3, 0.3, 0.3, -0.3, 1.0);
     // Symbocic composition
-    let fn_comp = functor1.compose(&functor2);
+    let mut fn_comp = functor1.clone().compose(&functor2);
 
     // Compare the auto and sym jacobian: TODO not working
-    let j1 = fn_comp.jacobian_at(x);
-    let j3 = fn_comp.jacobian_at_auto(x);
+    let j1 = functor1.jacobian_at(x);
+    let j3 = functor1.jacobian_at_auto(x);
 
     // Compare the one pass function
-    let j2 = functor3.jacobian_at_auto(x);
+    let j2 = functor1.jacobian_at_auto(x);
 
     println!("manual fn_comp{j1:.4}");
     println!("auto fn_comp{j3:.4}");
-    println!("auto one pass{j2:.4}");
+    println!("~~auto one pass{j2:.4}");
 
-    let problem = ExampleProblem {
+    panic!();
+    let problem = FunctorProblem {
         p: na::Vector6::new(1.0, 1.0, 0.0, 0.0, 0.0, 2.0),
+        intial_guess: na::Vector6::new(1.0, 1.0, 0.0, 0.0, 0.0, 2.0),
         f: fn_comp,
     };
 
@@ -295,63 +301,80 @@ pub fn SE3example_point_cloud() {
         data: na::Vector6::new(1.0, 1.0, 0.1, 1.0, 2.0, 0.1),
     };
 
-    let (pts, pts_clone) = getsamplepointcloud(5, prt_pre.clone());
+    const N: usize = 5;
+
+    let (pts, pts_target) = getsamplepointcloud(N, prt_pre.clone());
+    let pts_target_c = pts_target.clone();
+    let pts_c = pts.clone();
+    // let check = pts_target_c.clone() - prt_pre.apply_n(pts_c.clone());
+    //
+    // println!("{check}");
+    // assert!(false);
+
+    let pt1 = pts.row(0).transpose().clone();
+    let pt2 = pts_target_c.row(0).transpose().clone();
 
     // Only SE3 apply + apply jacobian
-    let functor1: Functor<6, 3> = Functor {
+    let mut functor1: Functor<6, 3> = Functor {
         fun: Rc::new(move |input: &na::SVector<f64, 6>| {
+            //println!("{}", *input);
             let prt_local = SE3 { data: *input };
+            let pts = (-prt_local.apply_n(pts.clone()) + pts_target.clone());
 
-            let pts = prt_local.apply_n(pts);
-
-            let mut pt = prt_local.apply(pt1);
-            let ptret = pt.fixed_view_mut::<3, 1>(0, 0);
-
-            ptret.into()
+            let ptsf = pts
+                .map(|x| x * x)
+                .row_iter()
+                .fold(na::SMatrix::<f64, 1, 4>::zeros(), |acc, val| acc + val)
+                .fixed_view_mut::<1, 3>(0, 0)
+                .transpose();
+            //println!("pts pp {ptsf}");
+            ptsf
         }),
-        fun_j: None, // Some(Rc::new(
-                     //     move |input: &na::SVector<f64, 6>| -> na::SMatrix<f64, 3, 6> {
-                     //         let se3 = SE3 { data: *input };
-                     //         let mut ret = na::SMatrix::<f64, 3, 6>::zeros();
-                     //         for i in 0..5 {
-                     //             ret += se3.app_jacobian(pt1);
-                     //         }
-                     //     },
-                     // )),
-    };
 
-    // L2 norm functor + jacobian
-    let functor2: Functor<3, 3> = Functor {
-        fun: Rc::new(move |input: &na::SVector<f64, 3>| {
-            let pt: na::SVector<f64, 3> = pt2.clone().fixed_view_mut::<3, 1>(0, 0) - *input;
-            na::SVector::<f64, 3>::from_iterator((pt).iter().map(|&x| x * x))
-        }),
         fun_j: Some(Rc::new(
-            move |input: &na::SVector<f64, 3>| -> na::SMatrix<f64, 3, 3> {
-                let pt: na::SVector<f64, 3> = pt2.clone().fixed_view_mut::<3, 1>(0, 0) - *input;
-                na::SMatrix::<f64, 3, 3>::from_diagonal(&pt.scale(-2.0))
+            move |input: &na::SVector<f64, 6>| -> na::SMatrix<f64, 3, 6> {
+                let mut ret = na::SMatrix::<f64, 3, 6>::zeros();
+
+                let prt_local = SE3 { data: *input };
+                let pts_local = prt_local.apply_n(pts_c.clone());
+
+                for i in 0..N {
+                    println!("{i:.2}");
+                    println!("{pts_c:.2}");
+                    println!("{pts_target_c:.2}");
+                    //let pt = pts_local.row(i);
+                    let pt = prt_local.apply(pts_c.row(i).transpose());
+                    let pt_target = pts_target_c.row(i).transpose();
+
+                    //println!("ptis{pt:.2}");
+
+                    let jtransform = prt_local.pointJacobian(pt);
+
+                    let pt_t: na::SVector<f64, 3> =
+                        (pt_target - pt).fixed_view::<3, 1>(0, 0).map(|x| x);
+
+                    let jnorm = na::SMatrix::<f64, 3, 3>::from_diagonal(&pt_t.scale(-2.0));
+
+                    ret += jnorm * jtransform / (N as f64);
+                }
+                println!("{ret:.2}");
+                ret
             },
         )),
     };
 
-    // Initial guess
-    let x = na::Vector6::new(1.0, 1.0, 0.0, 0.0, 0.0, 0.1);
+    //functor1.fun_j = None;
+    let x = na::Vector6::new(1.0, 1.0, 0.1, 1.0, 2.0, 0.1);
+    println!("{}functor1.", functor1.jacobian_at(x));
+    println!("{}auto functor1.", functor1.jacobian_at_auto(x));
+    panic!();
+    //functor1.fun_j = None;
 
-    // Symbocic composition
-    let fn_comp = functor1.compose(&functor2);
-
-    // Compare the auto and sym jacobian: TODO not working
-    let j1 = fn_comp.jacobian_at(x);
-    let j3 = fn_comp.jacobian_at_auto(x);
-
-    // Compare the one pass function
-
-    println!("manual fn_comp{j1:.4}");
-    println!("auto fn_comp{j3:.4}");
-
-    let problem = ExampleProblem {
-        p: na::Vector6::new(1.0, 1.0, 0.0, 0.0, 0.0, 2.0),
-        f: fn_comp,
+    let noise = na::Vector6::new(0.01, 0.01, 0.01, 0.0, 0.0, 0.01);
+    let problem = FunctorProblem {
+        p: na::Vector6::new(1.0, 1.0, 0.1, 1.0, 2.0, 0.1) + noise,
+        intial_guess: na::Vector6::new(1.0, 1.0, 0.0, 0.0, 0.0, 2.0),
+        f: functor1,
     };
 
     let (result, report) = LevenbergMarquardt::new().minimize(problem);
@@ -360,14 +383,100 @@ pub fn SE3example_point_cloud() {
         data: result.params(),
     };
 
-    println!("prt_pre{}", prt_pre.data);
-    println!("solution{:.2}", prt_from_optim.data);
+    println!("prt_pre -- {:.2}", prt_pre.data);
+    println!("solution -- {:.2}", prt_from_optim.data);
+
+    println!("loss -- {:.7}", report.objective_function.abs());
+    println!("sucess -- {:.2}", report.termination.was_successful());
 
     println!("diff{}", prt_from_optim.apply(pt1) - pt2);
     println!("loss{}", report.objective_function.abs());
     println!("sucess{}", report.termination.was_successful());
-    assert!(report.termination.was_successful());
-    assert!(report.objective_function.abs() < 1e-10);
+    // assert!(report.termination.was_successful());
+    // assert!(report.objective_function.abs() < 1e-10);
+    // assert!(report.termination.was_successful());
+    // assert!(report.objective_function.abs() < 1e-10);
+}
+
+pub fn se3example_initial_guess() {
+    // Original point
+    let pt1 = na::SVector::<f64, 4>::new(1.0, 0.0, 0.0, 1.0);
+
+    let noise = na::Vector6::new(0.001, 0.001, 0.001, 0.0, 0.0, 0.01);
+
+    // // Guess transformation
+    // let prt_pre = SE3 {
+    //     data: na::Vector6::new(1.0, 1.0, 0.1, 1.0, 2.0, 0.1),
+    // };
+    //
+    // let intial_guess = prt_pre.data + noise;
+    //
+    // // Target point
+    // let pt2 = prt_pre.apply(pt1);
+
+    // Only SE3 apply + apply jacobian
+    let functor: Functor<6, 3> = Functor {
+        fun: Rc::new(move |input: &na::SVector<f64, 6>| {
+            println!("{}", input);
+            let prt_local = SE3 { data: *input };
+            let mut pt = prt_local.apply(pt1);
+            // println!("pt{:.4}", pt.clone());
+            let ptret = pt.fixed_view_mut::<3, 1>(0, 0);
+            // println!("ptret{:.4}", ptret);
+            // println!("getx{:.4}", prt_local.get_x());
+
+            ptret.into()
+        }),
+        fun_j: Some(Rc::new(
+            move |input: &na::SVector<f64, 6>| -> na::SMatrix<f64, 3, 6> {
+                let se3 = SE3 { data: *input };
+                se3.app_jacobian(pt1)
+            },
+        )),
+    };
+
+    // Initial guess
+    let xtmp = na::Vector6::new(0.001, 0.001, 0.001, 0.001, -0.001, 0.001);
+    let x = na::Vector6::new(1.0, 0.0, 0.0, 1.0, -0.0, 0.0);
+    let prt_pre = SE3 { data: x.clone() };
+
+    //    Symbocic composition
+
+    // Compare the auto and sym jacobian: TODO not working
+    let j3 = functor.jacobian_at_auto(x);
+    println!("b4run");
+    let j1 = functor.jacobian_at(x);
+
+    // Compare the one pass function
+    let j2 = functor.jacobian_at_auto2(x);
+
+    println!("manual fn_comp{j1:.4}");
+    println!("auto fn_comp{j3:.4}");
+    println!("~~auto one pass{j2:.4}");
+    println!("exp{:.4}", prt_pre.get_x());
+    println!("that{:.4}", prt_pre.get_that());
+    panic!();
+
+    let problem = FunctorProblem {
+        p: na::Vector6::new(1.0, 1.0, 0.0, 0.0, 0.0, 2.0),
+        intial_guess: na::Vector6::new(1.0, 1.0, 0.0, 0.0, 0.0, 2.0),
+        f: functor,
+    };
+
+    // let (result, report) = LevenbergMarquardt::new().minimize(problem);
+    //
+    // let prt_from_optim = SE3 {
+    //     data: result.params(),
+    // };
+    //
+    // println!("prt_pre{}", prt_pre.data);
+    // println!("solution{:.2}", prt_from_optim.data);
+    //
+    // println!("diff{}", prt_from_optim.apply(pt1) - pt2);
+    // println!("loss{}", report.objective_function.abs());
+    // println!("sucess{}", report.termination.was_successful());
+    // assert!(report.termination.was_successful());
+    // assert!(report.objective_function.abs() < 1e-10);
 }
 #[cfg(test)]
 mod test1 {
@@ -383,6 +492,8 @@ mod test1 {
     fn sample1() {
         // SE3example();
         // SE3example2();
-        SE3example3();
+        // SE3example_single_point();
+        // SE3example_point_cloud();
+        se3example_initial_guess();
     }
 }

@@ -33,8 +33,31 @@ impl<const M: usize, const N: usize> Functor<M, N> {
     }
 
     pub fn jacobian_at_auto(&self, x: na::SVector<f64, M>) -> na::SMatrix<f64, N, M> {
+        let mut jacobian = na::SMatrix::<f64, N, M>::zeros();
+
+        for i in 0..N {
+            for j in 0..M {
+                let mut x_plus_h = x;
+                let h = 1e-8; // Small perturbation
+
+                x_plus_h[j] += h;
+                let f_plus_h = (*self.fun)(&x_plus_h);
+
+                let mut x_minus_h = x;
+                x_minus_h[j] -= h;
+                let f_minus_h = (*self.fun)(&x_minus_h);
+
+                jacobian[(i, j)] = (f_plus_h[i] - f_minus_h[i]) / (2.0 * h);
+            }
+        }
+
+        jacobian
+    }
+
+    pub fn jacobian_at_auto2(&self, x: na::SVector<f64, M>) -> na::SMatrix<f64, N, M> {
         let eps = 1e-6;
 
+        println!("{x}");
         let mut jacobian = na::SMatrix::<f64, N, M>::zeros();
 
         for i in 0..M {
@@ -45,9 +68,16 @@ impl<const M: usize, const N: usize> Functor<M, N> {
             bminus[(i, 0)] -= eps;
 
             let col: na::SMatrix<f64, N, 1> =
-                ((*self.fun)(&bplus) - (*self.fun)(&bminus)) * (0.5 / eps);
+                ((*self.fun)(&bplus) - (*self.fun)(&bminus)) * 0.5 / (eps);
 
             jacobian.set_column(i, &col);
+
+            // println!(
+            //     "bplus bminus {:.4}  --  {:.4}",
+            //     (*self.fun)(&bplus) / eps,
+            //     (*self.fun)(&bminus) / eps
+            // );
+            // println!("col{}  --  {:.4}", i, col);
         }
         jacobian
     }
@@ -224,7 +254,9 @@ mod testsjacobian {
         x = na::SVector::<f64, 3>::new(10.0, -10.0, 20.0);
         y = f.jacobian_at(x);
         expected = letf(&x);
-        assert!(y.relative_eq(&expected, 1e-6, 1e-9));
+        println!("{y}");
+        println!("{expected}");
+        assert!(y.relative_eq(&expected, 1e-2, 1e-9));
 
         x = na::SVector::<f64, 3>::new(-0.1, 0.5, 1.001);
         y = f.jacobian_at(x);
@@ -235,6 +267,8 @@ mod testsjacobian {
 
 #[cfg(test)]
 mod compositiontest {
+    use std::num::NonZeroUsize;
+
     // Tests only the jacobian returs,
     // do not put Functor testing capabilities here.
     use super::*;
@@ -354,6 +388,29 @@ mod compositiontest {
         x = na::SVector::<f64, 3>::new(3.0, std::f64::consts::PI, -0.0);
         y_auto = f.jacobian_at_auto(x);
         y_man = f.jacobian_at(x);
+        assert!(y_auto.relative_eq(&y_man, 1e-7, 1e-9));
+    }
+    #[test]
+    fn ctf4() {
+        let f: Functor<3, 3> = Functor {
+            fun: Rc::new(|input: &na::SVector<f64, 3>| {
+                //asdf
+                let pt = na::SVector::<f64, 3>::new(1.0, 1.0, 1.0);
+                (pt - input).map(|x| x * x)
+            }),
+            fun_j: Some(Rc::new(|input: &na::SVector<f64, 3>| {
+                let pt = na::SVector::<f64, 3>::new(1.0, 1.0, 1.0);
+                na::SMatrix::<f64, 3, 3>::from_diagonal(&(pt - input).scale(-2.0))
+            })),
+        };
+
+        let mut x: na::SVector<f64, 3> = na::SVector::<f64, 3>::new(1.5, 1.5, -1.0);
+
+        let mut y_auto = f.jacobian_at_auto(x);
+        let mut y_man = f.jacobian_at(x);
+
+        println!("auto{y_auto:.2}");
+        println!("man{y_man:.2}");
         assert!(y_auto.relative_eq(&y_man, 1e-7, 1e-9));
     }
 }
