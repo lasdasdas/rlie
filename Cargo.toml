@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-ferris-says = "0.2"
 nalgebra = { version = "*", features = ["rand"] }
 typenum = "*"
 num-traits = "*"
@@ -12,3 +11,4 @@ const_soft_float = "0.1.4"
 rand = "*"
 levenberg-marquardt = "*"
 argmin = "*"
+autodiff = "*"
