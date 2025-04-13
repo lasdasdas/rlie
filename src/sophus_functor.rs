@@ -71,13 +71,6 @@ impl<const M: usize, const N: usize> Functor<M, N> {
                 ((*self.fun)(&bplus) - (*self.fun)(&bminus)) * 0.5 / (eps);
 
             jacobian.set_column(i, &col);
-
-            // println!(
-            //     "bplus bminus {:.4}  --  {:.4}",
-            //     (*self.fun)(&bplus) / eps,
-            //     (*self.fun)(&bminus) / eps
-            // );
-            // println!("col{}  --  {:.4}", i, col);
         }
         jacobian
     }
@@ -267,9 +260,8 @@ mod testsjacobian {
 
 #[cfg(test)]
 mod compositiontest {
-    use std::num::NonZeroUsize;
 
-    // Tests only the jacobian returs,
+    // Tests only the jacobian returns,
     // do not put Functor testing capabilities here.
     use super::*;
 
@@ -404,10 +396,10 @@ mod compositiontest {
             })),
         };
 
-        let mut x: na::SVector<f64, 3> = na::SVector::<f64, 3>::new(1.5, 1.5, -1.0);
+        let x: na::SVector<f64, 3> = na::SVector::<f64, 3>::new(1.5, 1.5, -1.0);
 
-        let mut y_auto = f.jacobian_at_auto(x);
-        let mut y_man = f.jacobian_at(x);
+        let y_auto = f.jacobian_at_auto(x);
+        let y_man = f.jacobian_at(x);
 
         println!("auto{y_auto:.2}");
         println!("man{y_man:.2}");
