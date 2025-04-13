@@ -2,6 +2,7 @@
 #![allow(non_snake_case)]
 extern crate nalgebra;
 use nalgebra as na;
+use num_traits::identities;
 
 use crate::nalgebra_lie::generic_exp;
 use crate::nalgebra_lie::generic_log;
@@ -181,44 +182,58 @@ impl SE3 {
         let R = self.get_rotation();
         let ptogtrans = skew( p3.into());
 
+        let v = self.get_translation();
+        let vskew = skew(v);
+
+
+
+        let w : na::SMatrix<f64,3,1> =  self.get().fixed_view::<3,1>(3, 0).into();
+        let wskew = skew(w);
+        let theta = w.norm();
+
+
         let transtrans = skew( self.get_translation());
 
+        
 
+
+
+
+
+
+
+
+
+
+
+
+
+        let m1 = skew(self.fun_r() * p3) * self.get_Jlw(); 
+        let m2 =  (1.0-f64::cos(theta)) / theta.powf(2.0) * vskew ;
+        let m3 = - (theta - f64::sin(theta))/ theta.powf(3.0) *(vskew * wskew - wskew*vskew);
+
+        println!("wskew{wskew:.4}");
+        println!("vskew{vskew:.4}");
+        println!("get_Jlw{:.4}", self.get_Jlw());
+        println!("m1{m1:.4}");
+        println!("m2{m2:.4}");
+        println!("m3{m3:.4}");
+
+        let mut mat1 = -( m1 + m2 + m3);
+
+        
 
         let mut ret = na::SMatrix::<f64, 3, 6>::zeros();
-         
-        let Jl = self.left_jacobian();
-        let Jlw: na::SMatrix::<f64, 3, 3> = Jl.fixed_view::<3, 3>(0, 0).into();
-
-        let mut mat1 = na::SMatrix::<f64, 3, 6>::zeros();
-        mat1.fixed_view_mut::<3, 3>(0, 0).copy_from(&na::SMatrix::<f64,3,3>::identity());
-        mat1.fixed_view_mut::<3, 3>(0, 3).copy_from(&(-ptrans));
-        let mut mat1p = mat1 * Jl;
+        ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&self.fun_v());
+        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&(R * ptrans));
 
 
-        let mut mat2 = na::SMatrix::<f64, 3, 6>::zeros();
-        mat2.fixed_view_mut::<3, 3>(0, 0).copy_from(&na::SMatrix::<f64,3,3>::identity());
-        mat2.fixed_view_mut::<3, 3>(0, 3).copy_from(&(-transtrans));
-        // let mut mat2p = mat2 * Jlw;
-        //
-        
+        ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&na::SMatrix::<f64, 3,3>::identity());
+        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&(-ptrans));
+
 
         
-        println!("V{:.4}", self.fun_v());
-
-
-
-         ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&self.fun_v());
-         ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&(-R* ptogtrans));
-
-        // println!("app jaco{ret:.4}");
-        
-        // let adj = self.adjoint_matrix();
-        println!("ret{ret:.4}");
-        println!("R{:.4}", R);
-        let test =  ret * self.left_jacobian();
-
-        ret
+        ret * self.left_jacobian()
 
 
     }
@@ -279,13 +294,36 @@ impl SE3 {
 
         let theta = w.norm();
 
-        let mut ret = na::SMatrix::<f64, 3, 3>::identity() 
+         na::SMatrix::<f64, 3, 3>::identity() 
             + (1.0-f64::cos(theta)) / theta.powf(2.0) * wskew 
-            + (theta - f64::sin(theta)) / theta.powf(3.0) *wskew*wskew;
-
-        ret
-
+            + (theta - f64::sin(theta)) / theta.powf(3.0) *wskew*wskew
     }
+
+    pub fn get_Jlw(&self) -> na::SMatrix<f64,3,3> {
+        let w : na::SMatrix<f64,3,1> =  self.get().fixed_view::<3,1>(3, 0).into();
+
+        let wskew = skew(w);
+
+        let theta = w.norm();
+
+         na::SMatrix::<f64, 3, 3>::identity() 
+            - (1.0-f64::cos(theta)) / theta.powf(2.0) * wskew 
+            + (theta - f64::sin(theta)) / theta.powf(3.0) *wskew*wskew
+    }
+
+    pub fn fun_r(&self) -> na::SMatrix<f64,3,3> {
+        let w : na::SMatrix<f64,3,1> =  self.get().fixed_view::<3,1>(3, 0).into();
+
+        let wskew = skew(w);
+
+        let theta = w.norm();
+
+         na::SMatrix::<f64, 3, 3>::identity() 
+            + (f64::sin(theta)) / theta * wskew 
+            + (1.0-f64::cos(theta)) / theta.powf(2.0) * wskew *wskew
+    }
+
+
     pub fn composition_jacobian(&self) -> na::SMatrix<f64,6,6> {
         // let adj = self.adjoint_matrix();
         // adj.inv()*self.right_jacobian();
@@ -355,10 +393,10 @@ impl SE3 {
         
         // println!("{pqtheta:.2}");
         let mut ret = nalgebra::SMatrix::<f64, 6,6>::zeros();
-        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&Jl);
-        ret.fixed_view_mut::<3, 3>(3, 0).copy_from(&Jl);
-        ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&pqtheta);
-        // println!("ret{ret:.2}");
+        ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&Jl);
+        ret.fixed_view_mut::<3, 3>(3, 3).copy_from(&Jl);
+        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&pqtheta);
+        println!("JL{ret:.2}");
         ret
     }
 }
