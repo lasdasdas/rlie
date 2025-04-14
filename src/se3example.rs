@@ -150,6 +150,78 @@ pub fn SE3example_point_cloud() {
     println!("sucess -- {:.2}", report.termination.was_successful());
 }
 
+pub fn se3example_initial_guess3() {
+    // Original point
+    let pt1 = na::SVector::<f64, 4>::new(1.0, 1.0, 1.1, 1.0);
+
+    // Guess transformation
+    let prt_pre = SE3 {
+        data: na::Vector6::new(1.0, 1.0, 0.1, 1.0, 2.0, 0.1),
+    };
+
+    // Rotated point
+    let pt2 = prt_pre.apply(pt1);
+
+    // Only SE3 apply + jnorm
+    let functor: Functor<6, 3> = Functor {
+        fun: Rc::new(move |input: &na::SVector<f64, 6>| {
+            let prt_local = SE3 { data: *input };
+            let mut pt = prt_local.apply(pt1) - pt2;
+            let ptret = pt.fixed_view_mut::<3, 1>(0, 0);
+
+            ptret.map(|x| x * x)
+        }),
+        fun_j: Some(Rc::new(
+            move |input: &na::SVector<f64, 6>| -> na::SMatrix<f64, 3, 6> {
+                let prt_local = SE3 { data: *input };
+                let mut pt = prt_local.apply(pt1) - pt2;
+                let ptret = pt.fixed_view_mut::<3, 1>(0, 0);
+
+                let j1 = na::SMatrix::<f64, 3, 3>::from_diagonal(&ptret.scale(2.0));
+
+                j1 * prt_local.app_jacobian(pt1)
+            },
+        )),
+    };
+
+    // Initial guess
+    let x = na::Vector6::new(1.0, 1.0, 0.0, 1.0, -0.0, 0.0);
+
+    let j1 = functor.jacobian_at(x);
+    let j2 = functor.jacobian_at_auto(x);
+
+    println!("manual fn_comp{j1:.4}");
+    println!("auto fn_comp{j2:.4}");
+    println!("diff {:4}", j1 - j2);
+    panic!();
+
+    let problem = FunctorProblem {
+        p: na::Vector6::new(1.0, 1.0, 0.0, 0.0, 0.0, 2.0),
+        intial_guess: na::Vector6::new(1.0, 1.0, 0.0, 0.0, 0.0, 2.0),
+        f: functor,
+    };
+
+    let (result, report) = LevenbergMarquardt::new().minimize(problem);
+
+    let prt_from_optim = SE3 {
+        data: result.params(),
+    };
+
+    let ptcmp_og = prt_pre.apply(pt1);
+    let ptcmp_optim = prt_from_optim.apply(pt1);
+
+    println!("pt og trans{}", ptcmp_og);
+    println!("pt optim {:.2}", ptcmp_optim);
+
+    println!("se3pre{}", prt_pre.data);
+    println!("se3fromo_optim{:.2}", prt_from_optim.data);
+
+    println!("loss{}", report.objective_function.abs());
+    println!("sucess{}", report.termination.was_successful());
+    assert!(report.termination.was_successful());
+    assert!(report.objective_function.abs() < 1e-10);
+}
+
 pub fn se3example_initial_guess2() {
     // Original point
     let pt1 = na::SVector::<f64, 4>::new(1.0, 1.0, 1.1, 1.0);
@@ -310,6 +382,6 @@ mod test1 {
         // SE3example_single_point();
         //SE3example_point_cloud();
         // distance_reduce_test();
-        se3example_initial_guess2();
+        se3example_initial_guess3();
     }
 }
