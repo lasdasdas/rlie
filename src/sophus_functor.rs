@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
+
 extern crate nalgebra;
 use nalgebra as na;
 use std::rc::Rc;
@@ -38,7 +39,7 @@ impl<const M: usize, const N: usize> Functor<M, N> {
         for i in 0..N {
             for j in 0..M {
                 let mut x_plus_h = x;
-                let h = 1e-8; // Small perturbation
+                let h = 1e-7; // Small perturbation
 
                 x_plus_h[j] += h;
                 let f_plus_h = (*self.fun)(&x_plus_h);
@@ -51,27 +52,6 @@ impl<const M: usize, const N: usize> Functor<M, N> {
             }
         }
 
-        jacobian
-    }
-
-    pub fn jacobian_at_auto2(&self, x: na::SVector<f64, M>) -> na::SMatrix<f64, N, M> {
-        let eps = 1e-6;
-
-        println!("{x}");
-        let mut jacobian = na::SMatrix::<f64, N, M>::zeros();
-
-        for i in 0..M {
-            let mut bplus = x;
-            bplus[(i, 0)] += eps;
-
-            let mut bminus = x;
-            bminus[(i, 0)] -= eps;
-
-            let col: na::SMatrix<f64, N, 1> =
-                ((*self.fun)(&bplus) - (*self.fun)(&bminus)) * 0.5 / (eps);
-
-            jacobian.set_column(i, &col);
-        }
         jacobian
     }
 }
@@ -247,8 +227,6 @@ mod testsjacobian {
         x = na::SVector::<f64, 3>::new(10.0, -10.0, 20.0);
         y = f.jacobian_at(x);
         expected = letf(&x);
-        println!("{y}");
-        println!("{expected}");
         assert!(y.relative_eq(&expected, 1e-2, 1e-9));
 
         x = na::SVector::<f64, 3>::new(-0.1, 0.5, 1.001);
@@ -264,40 +242,6 @@ mod compositiontest {
     // Tests only the jacobian returns,
     // do not put Functor testing capabilities here.
     use super::*;
-
-    #[test]
-    fn ctf1() {
-        let _f: Functor<6, 2> = Functor {
-            fun: Rc::new(|input: &na::SVector<f64, 6>| {
-                na::SVector::<f64, 2>::new(
-                    input[0] * 2.0 + input[1] + 1.0,
-                    input[2] + input[3] + input[4] + input[5],
-                )
-            }),
-            fun_j: None,
-        };
-
-        let _f2: Functor<2, 1> = Functor {
-            fun: Rc::new(|input: &na::SVector<f64, 2>| {
-                na::SVector::<f64, 1>::new(input[0] * 2.0 + input[1] + 1.0 + input[1])
-            }),
-            fun_j: None,
-        };
-
-        // These test just dont make sense.
-        // let f3: Functor<6, 1> = f.clone().compose(&f2);
-
-        // let mut x = na::SVector::<f64, 6>::new(1.0, 0.0, 0.0, 0.0, 0.0, 1.0);
-        // let y = f3.jacobian_at(x);
-        //
-        // x = na::SVector::<f64, 6>::new(0.0, 0.0, 1.0, 0.0, 1.0, 1.0);
-        // let mut _q = f.jacobian_at(x);
-        //
-        // x = na::SVector::<f64, 6>::new(0.0, 0.0, 1.0, 0.0, 1.0, 1.0);
-        // _q = f.jacobian_at(x);
-        //
-        // assert_eq!(y, x);
-    }
 
     #[test]
     fn ctf2() {
@@ -382,6 +326,7 @@ mod compositiontest {
         y_man = f.jacobian_at(x);
         assert!(y_auto.relative_eq(&y_man, 1e-7, 1e-9));
     }
+
     #[test]
     fn ctf4() {
         let f: Functor<3, 3> = Functor {

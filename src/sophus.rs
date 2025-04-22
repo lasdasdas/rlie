@@ -1,9 +1,6 @@
 #![allow(non_snake_case)]
 #![allow(dead_code)]
 
-extern crate num_traits;
-extern crate typenum;
-
 use std::ops::Add;
 use std::ops::AddAssign;
 use std::ops::Index;
@@ -36,7 +33,6 @@ where
     Self::Thattype: Mul<Self::Pttype, Output = Self::Pttype>,
     Self::Thattype: Mul<Self::Thattype, Output = Self::Thattype>,
     Self::Thattype: Mul<Self::Xtype, Output = Self::Xtype>,
-
     Self::Xtype: Add<Self::Xtype, Output = Self::Xtype>, // a = xtype1 + xtype2
     Self::Xtype: AddAssign<Self::Xtype>,                 // a =+ xtype2
     Self::Xtype: Copy,
@@ -48,15 +44,12 @@ where
     Self::Xtype: Mul<Self::Xtype, Output = Self::Xtype>,
     Self::Xtype: Neg<Output = Self::Xtype>,
     Self::Xtype: Sub<Self::Xtype, Output = Self::Xtype>,
-
     Self::Ttype: MatrixTraits<Self::Ttype>,
     Self::Ttype: Index<(usize, usize), Output = f64>,
     Self::Ttype: IndexMut<(usize, usize), Output = f64>,
-
     Self::Adjtype: MatrixTraits<Self::Adjtype>,
     Self::Adjtype: Index<(usize, usize), Output = f64>,
     Self::Adjtype: IndexMut<(usize, usize), Output = f64>,
-
     Self::Ptarrtype: Mul<Self::Xtype, Output = Self::Ptarrtype>,
 {
     // X belongs in the manifold space SE(3) 4x4  // cursive M
@@ -109,7 +102,7 @@ where
     }
 
     fn get_x(&self) -> Self::Xtype {
-        Self::exp(Self::hat(self.get()))
+        Self::Exp(self.get())
     }
 
     fn get_t(&self) -> Self::Ttype {

@@ -1,14 +1,9 @@
 [package]
-name = "hello-rust"
+name = "rophus"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 
 [dependencies]
 nalgebra = { version = "*", features = ["rand"] }
-typenum = "*"
-num-traits = "*"
-const_soft_float = "0.1.4"
 rand = "*"
-levenberg-marquardt = "*"
-argmin = "*"
-autodiff = "*"
+faer = "*"

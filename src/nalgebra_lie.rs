@@ -1,8 +1,6 @@
 #![allow(non_snake_case)]
 
 extern crate nalgebra;
-extern crate num_traits;
-extern crate typenum;
 
 use nalgebra as na;
 
@@ -16,12 +14,13 @@ pub fn generic_exp<T: na::ComplexField + Copy, const D: usize>(
 
     let exp = Ad.exp();
 
-    return na::SMatrix::<T, D, D>::from_iterator_generic(
+    na::SMatrix::<T, D, D>::from_iterator_generic(
         na::Const::<D>,
         na::Const::<D>,
         exp.iter().copied(),
-    );
+    )
 }
+
 pub fn generic_schur<T: na::ComplexField + Copy, const D: usize>(
     A: na::SMatrix<T, D, D>,
 ) -> (na::SMatrix<T, D, D>, na::SMatrix<T, D, D>) {
@@ -235,7 +234,7 @@ pub fn generic_log<const D: usize>(A: na::SMatrix<f64, D, D>) -> na::SMatrix<f64
     let U = rmfun(T - na::SMatrix::<na::Complex<f64>, D, D>::identity(), m);
     let ret = Q.scale(f64::from(2_u16.pow(k))) * U * Q.adjoint();
 
-    return na::SMatrix::<f64, D, D>::from_iterator(ret.iter().map(|&x| x.re));
+    na::SMatrix::<f64, D, D>::from_iterator(ret.iter().map(|&x| x.re))
 }
 
 fn norm1<const N: usize>(a: SSCMatrix<f64, N>) -> f64 {
