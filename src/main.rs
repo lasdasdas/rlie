@@ -5,6 +5,7 @@ mod se3example;
 mod sophus;
 mod sophus_functor;
 mod sophus_na;
+mod sophus_solver;
 mod testing;
 
 use crate::nalgebra_lie::generic_log;

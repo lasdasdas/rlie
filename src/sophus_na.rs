@@ -15,6 +15,7 @@ use crate::nalgebra_lie::generic_log;
 use crate::nalgebra_lie::SSMatrix;
 
 use crate::sophus::LieCommon;
+use crate::sophus::LieEdge;
 use crate::sophus::LieTypes;
 use crate::sophus::MatrixTraits;
 use crate::sophus::SqMatrixTraits;
@@ -107,6 +108,8 @@ pub fn eq<const R: usize, const C: usize>(
 pub struct SE3 {
     pub data: na::SMatrix<f64, 6, 1>,
 }
+
+impl LieEdge for SE3{}
 
 impl LieTypes for SE3 {
     type Xtype = SSMatrix<f64, 4>;

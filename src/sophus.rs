@@ -73,6 +73,10 @@ where
 
 pub trait FunctorTrait<const N: usize, const M: usize> {}
 
+// TODO should depend on LieCommon
+pub trait LieEdge {}
+pub trait LieVertex {}
+
 pub trait LieCommon<const N: usize, const M: usize>: LieTypes
 where
     f64: Mul<Self::Xtype, Output = Self::Xtype>,
