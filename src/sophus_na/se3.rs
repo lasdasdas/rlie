@@ -16,14 +16,12 @@ use crate::nalgebra_lie::lie::*;
 use crate::sophus::sophus_base::*;
 use crate::sophus_na::utils::*;
 
-use rand::Rng;
 
 #[derive(Default, PartialEq, Copy, Clone)]
 pub struct SE3 {
     pub data: na::SMatrix<f64, 6, 1>,
 }
 
-impl LieEdge for SE3{}
 
 impl LieTypes for SE3 {
     type Xtype = SSMatrix<f64, 4>;
@@ -113,14 +111,6 @@ impl LieCommon<4, 6> for SE3 {
 // TODO all of this should be moved to shopus trait
 impl SE3 {
 
-    pub fn apply_n(self, in_: &<Self as LieTypes>::Ptarrtype) -> <Self as LieTypes>::Ptarrtype {
-        let mut a = in_.clone();
-        for i in 0..in_.nrows() {
-            a.row_mut(i)
-                .copy_from(&self.apply(in_.row(i).transpose()).transpose());
-        }
-        a
-    }
 
     pub fn inv_jacobian(&self,) -> na::SMatrix<f64, 6, 6> {
         let mut ret = na::SMatrix::<f64, 6, 6>::zeros();
@@ -218,25 +208,6 @@ impl SE3 {
 
 
 
-pub fn getsamplepointcloud(
-    N: usize,
-    prt: SE3,
-) -> (<SE3 as LieTypes>::Ptarrtype, <SE3 as LieTypes>::Ptarrtype) {
-
-    let mut rng = rand::thread_rng();
-
-    let mut pts = <SE3 as LieTypes>::Ptarrtype::zeros(N);
-
-    for i in 0..N {
-        pts[(i, 0)] = rng.gen_range(0.0..10.0);
-        pts[(i, 1)] = rng.gen_range(0.0..10.0);
-        pts[(i, 2)] = rng.gen_range(0.0..10.0);
-        pts[(i, 3)] = 1.0;
-    }
-
-    let pts_transform = prt.apply_n(&pts.clone());
-    (pts, pts_transform)
-}
 
 #[cfg(test)]
 mod tests {
@@ -342,7 +313,5 @@ mod tests {
         dbg!(norm);
 
         assert!(norm == 2.0_f64.powf(0.5));
-
-
     }
 }
