@@ -4,9 +4,9 @@
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::sophus::LieCommon;
-use crate::sophus_na::SE3;
-use crate::sophus_na::skew;
+use crate::sophus::sophus_base::LieCommon;
+use crate::sophus_na::se3::SE3;
+use crate::sophus_na::utils::skew;
 
 pub fn manifold_optim() {
     // Handy shortcuts

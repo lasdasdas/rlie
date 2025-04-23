@@ -1,108 +1,22 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
- // #![warn(
- //     clippy::all,
- //     clippy::pedantic,
- //     clippy::nursery,
- //     clippy::cargo,
- // )]
+// #![warn(
+//     clippy::all,
+//     clippy::pedantic,
+//     clippy::nursery,
+//     clippy::cargo,
+// )]
 
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::nalgebra_lie::generic_exp;
-use crate::nalgebra_lie::generic_log;
-use crate::nalgebra_lie::SSMatrix;
+use crate::nalgebra_lie::lie::*;
 
-use crate::sophus::LieCommon;
-use crate::sophus::LieEdge;
-use crate::sophus::LieTypes;
-use crate::sophus::MatrixTraits;
-use crate::sophus::SqMatrixTraits;
+
+use crate::sophus::sophus_base::*;
+use crate::sophus_na::utils::*;
 
 use rand::Rng;
-
-impl<const M: usize> SqMatrixTraits<SSMatrix<f64, M>> for SSMatrix<f64, M> {
-    fn exp(self) -> SSMatrix<f64, M> {
-        generic_exp(self)
-    }
-
-    fn inv(self) -> SSMatrix<f64, M> {
-        self.try_inverse().unwrap()
-    }
-
-    fn log(self) -> SSMatrix<f64, M> {
-        generic_log(self)
-    }
-
-    fn identity() -> SSMatrix<f64, M> {
-        na::SMatrix::<f64, M, M>::identity()
-    }
-}
-
-impl<const M: usize, const N: usize> MatrixTraits<na::SMatrix<f64, M, N>>
-    for na::SMatrix<f64, M, N>
-{
-    fn zeros() -> na::SMatrix<f64, M, N> {
-        na::SMatrix::<f64, M, N>::zeros()
-    }
-}
-
-
-// Helper functions
-pub fn skew(v: na::SVector<f64, 3>) -> na::SMatrix<f64, 3, 3> {
-    na::SMatrix::<f64, 3, 3>::new(
-        0.0, -v[2], v[1], //
-        v[2], 0.0, -v[0], //
-        -v[1], v[0], 0.0,
-    )
-}
-
-pub fn expR(v: na::SVector<f64, 3>) -> na::SMatrix<f64, 3, 3> {
-    let theta = v.norm();
-    let I = na::SMatrix::<f64, 3,3>::identity();
-    let th_skew = skew(v.normalize());
-
-    I + th_skew * f64::sin(theta) + th_skew*th_skew*(1.0 - f64::cos(theta))
-
-}
-pub fn Vrot(v: na::SVector<f64, 3>) -> na::SMatrix<f64, 3, 3> {
-    let theta = v.norm();
-    let I = na::SMatrix::<f64, 3,3>::identity();
-    let th_skew = skew(v);
-
-    I 
-    + (1.0 - f64::cos(theta)) / theta.powi(2) * th_skew  
-    + (theta - f64::sin(theta)) / theta.powi(3) * th_skew * th_skew
-}
-
-fn mpow<const N :usize>(arg: na::SMatrix::<f64, N,N>  , n: usize ) -> na::SMatrix::<f64, N,N>  
-{
-
-    if n == 0 {
-        return na::SMatrix::<f64, N,N>::identity();
-    }
-    let mut ret = arg;
-    for _i in 1..n {
-        ret *= arg;
-    }
-    ret
-}
-
-fn factorial(n: usize) -> usize {
-    match n {
-        0 => 1,
-        _ => (1..=n).product(),
-    }
-}
-
-pub fn eq<const R: usize, const C: usize>(
-    M1: na::SMatrix<f64, R, C>,
-    M2: na::SMatrix<f64, R, C>,
-    eps: f64,
-) -> bool {
-    M1.iter().zip(M2.iter()).all(|(a, b)| (*a - *b).abs() < eps)
-}
 
 #[derive(Default, PartialEq, Copy, Clone)]
 pub struct SE3 {
