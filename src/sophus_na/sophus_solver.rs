@@ -23,6 +23,7 @@ struct PointSE3Edge {
     from: usize,
     to: usize,
 }
+
 struct Point3dVertex {
     x: na::SMatrix<f64, 3, 1>,
 }
@@ -33,22 +34,43 @@ impl LieVertex for Point3dVertex {
     }
 }
 
-pub trait LieEdge {
-    fn update_residual(&self, in_: &Solver, id: usize);
-    fn update_jacobian(&self, in_: &Solver, id: usize);
+trait Adder {
+    fn as_any(&self) -> &dyn Any;
+}
+impl<T: 'static> Adder for T {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
 }
 
-pub trait LieVertex: Any {
+impl LieVertex for SE3 {
+    fn get_optim_size(&self) -> usize {
+        6
+    }
+}
+
+pub trait LieEdge {
+    fn get_residual(&self, in_: &Solver, id: usize) -> na::DMatrix<f64>;
+    // fn update_jacobian(self: Box<Self>, in_: &mut Solver, id: usize);
+}
+
+pub trait LieVertex: Any + Adder {
     fn get_optim_size(&self) -> usize;
 }
 
 impl LieEdge for PointSE3Edge {
-    fn update_residual(&self, s: &Solver, id: usize) {
-        let v1 = s.vertices.get(&id).unwrap();
+    fn get_residual(&self, s: &Solver, id: usize) -> na::DMatrix<f64> {
+        let v1 = s.vertices.get(&id).expect("SE3 vertex not found");
+
+        let se3_vertex: &SE3 = v1
+            .as_any()
+            .downcast_ref::<SE3>()
+            .expect("Failed to downcast to SE3");
+        unimplemented!();
         //.downcast_ref::<Point3dVertex>();
     }
 
-    fn update_jacobian(&self, s: &Solver, id: usize) {}
+    // fn update_jacobian(self: Box<Self>, s: &mut Solver, id: usize) {}
 }
 
 struct Solver {
@@ -63,20 +85,23 @@ impl Solver {
     pub fn addEdge<T: LieEdge + 'static>(&mut self, in_: T) {
         self.edges.insert(0, Box::new(in_));
     }
-    pub fn solve(&mut self) {
+    pub fn solve(&self) {
         let n = self.compute_size();
-        let jacobian: SparseColMat<usize, f64> = SparseColMat::<usize, f64>::new(n, n);
-        let residual: SparseColMat<usize, f64> = SparseColMat::<usize, f64>::new(n, n);
+        //let jacobian: SparseColMat<usize, f64> = SparseColMat::<usize, f64>::new(n, n);
 
-        for (key, edge) in self.edges.iter_mut() {
-            edge.update_residual(&self, *key);
-            edge.update_jacobian(&self, *key);
-        }
+        //let mat = SparseColMat::try_new_from_triplets(4, 4, Vec::new());
+        //let residual: SparseColMat<usize, f64> = SparseColMat::<usize, f64>::zeros(n, n);
+
+        self.edges.iter().for_each(|(key, edge)| {
+            edge.get_residual(self, *key);
+            //edge.update_jacobian(&self, *key);
+        });
     }
+
     pub fn compute_size(&self) {
         let mut n: usize = 0;
         for (key, edge) in self.vertices.iter() {
-            n += edge.get_optim_size();
+            //n += edge.get_optim_size();
         }
     }
 }
@@ -109,15 +134,15 @@ mod test2 {
         let mut sol = Solver {
             edges: BTreeMap::new(),
             vertices: BTreeMap::new(),
-            data: n,
+            //data: n,
         };
 
         let prt = SE3 {
             data: na::Vector6::new(0.0, 0.0, 0.0, 0.1, 0.1, 0.1),
         };
         //Should not work?
-        sol.addVertex(prt);
-        useSE3(prt);
+        // sol.addVertex(prt);
+        // useSE3(prt);
     }
 
     #[test]
@@ -140,14 +165,14 @@ mod test2 {
         let mut sol = Solver {
             edges: BTreeMap::new(),
             vertices: BTreeMap::new(),
-            data: n,
+            // data: n,
         };
 
         let prt = SE3 {
             data: na::Vector6::new(0.0, 0.0, 0.0, 0.1, 0.1, 0.1),
         };
         //Should not work?
-        sol.addVertex(prt);
-        useSE3(prt);
+        // sol.addVertex(prt);
+        // useSE3(prt);
     }
 }
