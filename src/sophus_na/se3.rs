@@ -69,7 +69,7 @@ impl  SE3 {
         self.get_x().fixed_view::<3, 3>(0, 0).into()
     }
 
-    fn get_translation(&self) -> na::SVector<f64,3> {
+    pub fn get_translation(&self) -> na::SVector<f64,3> {
         self.get_x().fixed_view::<3, 1>(0, 3).into()
     }
 

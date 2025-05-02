@@ -6,6 +6,19 @@ use nalgebra as na;
 use crate::nalgebra_lie::lie::*;
 use crate::sophus::sophus_base::*;
 
+pub fn smatrix_to_dmatrix<T: na::Scalar, const R: usize, const C: usize>(
+    smatrix: &na::SMatrix<T, R, C>,
+) -> na::DMatrix<T> {
+    na::DMatrix::from_row_slice(smatrix.nrows(), smatrix.ncols(), smatrix.as_slice())
+}
+
+pub fn c3to4(v: &na::SMatrix<f64, 3, 1>) -> na::SMatrix<f64, 4, 1> {
+    let mut r = na::SMatrix::<f64, 4, 1>::zeros();
+    r[(3, 0)] = 1.0;
+    r.fixed_view_mut::<3, 1>(0, 0).copy_from(&v);
+    r
+}
+
 impl<const M: usize> SqMatrixTraits<SSMatrix<f64, M>> for SSMatrix<f64, M> {
     fn exp(self) -> SSMatrix<f64, M> {
         generic_exp(self)

@@ -16,12 +16,16 @@ use std::collections::BTreeMap;
 use crate::sophus_na::se3::SE3;
 use std::any::Any;
 
-struct PointSE3Edge {
-    intial_meas: na::SMatrix<f64, 3, 1>,
-    meas: na::SMatrix<f64, 3, 1>,
-    residual: na::SMatrix<f64, 3, 1>,
+use super::utils::{c3to4, smatrix_to_dmatrix};
+
+struct BaseEdge<T> {
+    data: T,
     from: usize,
     to: usize,
+}
+
+struct PointSE3Edge {
+    meas: na::SMatrix<f64, 3, 1>,
 }
 
 struct Point3dVertex {
@@ -50,7 +54,9 @@ impl LieVertex for SE3 {
 }
 
 pub trait LieEdge {
-    fn get_residual(&self, in_: &Solver, id: usize) -> na::DMatrix<f64>;
+    fn get_residual(&self, in_: &Solver) -> na::DMatrix<f64>;
+    fn get_jacobian(&self, s: &Solver) -> na::DMatrix<f64>;
+    //fn get_vertices()-> Vec::<usize>;
     // fn update_jacobian(self: Box<Self>, in_: &mut Solver, id: usize);
 }
 
@@ -58,21 +64,48 @@ pub trait LieVertex: Any + Adder {
     fn get_optim_size(&self) -> usize;
 }
 
-impl LieEdge for PointSE3Edge {
-    fn get_residual(&self, s: &Solver, id: usize) -> na::DMatrix<f64> {
-        let v1 = s.vertices.get(&id).expect("SE3 vertex not found");
+impl LieEdge for BaseEdge<PointSE3Edge> {
+    fn get_residual(&self, s: &Solver) -> na::DMatrix<f64> {
+        let v1 = s.vertices.get(&self.to).expect("SE3 vertex not found");
+        let v2 = s.vertices.get(&self.from).expect("XYZ edge not found");
 
         let se3_vertex: &SE3 = v1
             .as_any()
             .downcast_ref::<SE3>()
             .expect("Failed to downcast to SE3");
-        unimplemented!();
-        //.downcast_ref::<Point3dVertex>();
+
+        let pt_vertex: &Point3dVertex = v2
+            .as_any()
+            .downcast_ref::<Point3dVertex>()
+            .expect("Failed to get XYZ edge");
+
+        //TODO not correct
+        let r =
+            pt_vertex.x - se3_vertex.get_rotation() * self.data.meas + se3_vertex.get_translation();
+        smatrix_to_dmatrix(&r)
     }
 
-    // fn update_jacobian(self: Box<Self>, s: &mut Solver, id: usize) {}
+    fn get_jacobian(&self, s: &Solver) -> na::DMatrix<f64> {
+        let v1 = s.vertices.get(&self.to).expect("SE3 vertex not found");
+        let v2 = s.vertices.get(&self.from).expect("XYZ edge not found");
+
+        let se3_vertex: &SE3 = v1
+            .as_any()
+            .downcast_ref::<SE3>()
+            .expect("Failed to downcast to SE3");
+
+        let pt_vertex: &Point3dVertex = v2
+            .as_any()
+            .downcast_ref::<Point3dVertex>()
+            .expect("Failed to get XYZ edge");
+        let ptv = pt_vertex.x;
+
+        let r = se3_vertex.app_jacobian(c3to4(&ptv));
+        smatrix_to_dmatrix(&r)
+    }
 }
 
+#[derive(Default)]
 struct Solver {
     edges: BTreeMap<usize, Box<dyn LieEdge>>,
     vertices: BTreeMap<usize, Box<dyn LieVertex>>,
@@ -93,8 +126,8 @@ impl Solver {
         //let residual: SparseColMat<usize, f64> = SparseColMat::<usize, f64>::zeros(n, n);
 
         self.edges.iter().for_each(|(key, edge)| {
-            edge.get_residual(self, *key);
-            //edge.update_jacobian(&self, *key);
+            let r = edge.get_residual(self);
+            let j = edge.get_jacobian(self);
         });
     }
 
@@ -106,14 +139,18 @@ impl Solver {
     }
 }
 
-// fn useSE3(a: SE3) {
-//     println!("{:4}", a.get_x());
-// }
-
 #[cfg(test)]
 mod test2 {
     use super::*;
 
+    #[test]
+    fn solversample() {
+        let s = Solver::default();
+
+        let prt_pre = SE3 {
+            data: na::Vector6::new(1.0, 1.0, 0.1, 0.1, 0.1, 0.1),
+        };
+    }
     #[test]
     fn ownershiptest() {
         let n = SparseColMat::<usize, f64>::try_new_from_triplets(
