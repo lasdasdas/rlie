@@ -7,3 +7,4 @@ edition = "2024"
 nalgebra = { version = "*", features = ["rand"] }
 rand = "*"
 faer = "*"
+rand_distr = "0.5.1"

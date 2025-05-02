@@ -10,6 +10,11 @@
 extern crate nalgebra;
 use nalgebra as na;
 
+use rand::Rng;
+//use rand::distributions::{Normal, Distribution};
+use rand::prelude::*;
+use rand_distr::{Distribution, Normal};
+
 use crate::nalgebra_lie::lie::*;
 
 
@@ -17,11 +22,72 @@ use crate::sophus::sophus_base::*;
 use crate::sophus_na::utils::*;
 
 
+pub fn produceNoiseGen<const M: usize, const N:usize>(nt: f64) -> na::SMatrix<f64,M,N> {
+
+    let mut rng = rand::rng();
+    let normal_t = Normal::new(0.0, nt).unwrap();
+    na::SMatrix::<f64,M,N>::from_iterator((0..M*N).map(|_x| normal_t.sample(& mut rng)))
+}
+
+pub fn produceNoise(nt: f64, rn: f64) -> na::SMatrix<f64,1,6> {
+
+    let mut rng = rand::rng();
+    let normal_t = Normal::new(0.0, nt).unwrap();
+    let normal_r = Normal::new(0.0, rn).unwrap();
+
+    na::SMatrix::<f64,1,6>::new(
+        normal_t.sample(& mut rng),
+        normal_t.sample(& mut rng),
+        normal_t.sample(& mut rng),
+        normal_r.sample(& mut rng),
+        normal_r.sample(& mut rng),
+        normal_r.sample(& mut rng),
+    )
+
+}
+
 #[derive(Default, PartialEq, Copy, Clone)]
 pub struct SE3 {
     pub data: na::SMatrix<f64, 6, 1>,
 }
 
+
+pub fn getsamplepointcloud(
+    N: usize,
+    prt: SE3,
+) -> (<SE3 as LieTypes>::Ptarrtype, <SE3 as LieTypes>::Ptarrtype) {
+    let mut rng = rand::rng();
+
+    let mut pts = <SE3 as LieTypes>::Ptarrtype::zeros(N);
+
+    for i in 0..N {
+        pts[(i, 0)] = rng.random_range(0.0..10.0);
+        pts[(i, 1)] = rng.random_range(0.0..10.0);
+        pts[(i, 2)] = rng.random_range(0.0..10.0);
+        pts[(i, 3)] = 1.0;
+    }
+
+    let pts_clone = prt.apply_n(&pts);
+    (pts, pts_clone)
+}
+
+impl  SE3 {
+    pub fn apply_n(&self, pts: &<Self as LieTypes>::Ptarrtype) -> <Self as LieTypes>::Ptarrtype{
+        let mut pts_clone = <SE3 as LieTypes>::Ptarrtype::zeros(pts.nrows());
+
+        for i in 0..pts.nrows(){
+            let ptrot = self.apply(pts.row(i).transpose());
+            pts_clone.fixed_view_mut::<1, 4>(i, 0).copy_from(&ptrot.transpose());
+        }
+        pts_clone
+    }
+
+    pub fn inverse(&self) -> SE3 {
+        SE3{
+            data: SE3::Log(self.get_x().inv())
+        }
+    }
+}
 
 impl LieTypes for SE3 {
     type Xtype = SSMatrix<f64, 4>;
