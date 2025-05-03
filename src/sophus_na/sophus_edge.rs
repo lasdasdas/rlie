@@ -28,12 +28,12 @@ impl<T: 'static, const N: usize, const RSIZE: usize, MarkerT: 'static>
     }
 }
 
-pub trait EdgeTrait: Any + Adder {
+pub trait EdgeTraitBase: Any + Adder {
     fn get_vertices(&self) -> Vec<usize>;
     fn get_residual_size(&self) -> usize;
 }
 
-impl<T: 'static, const N: usize, const RSIZE: usize, MarkerT: 'static> EdgeTrait
+impl<T: 'static, const N: usize, const RSIZE: usize, MarkerT: 'static> EdgeTraitBase
     for BaseEdge<T, N, RSIZE, MarkerT>
 {
     fn get_vertices(&self) -> Vec<usize> {
@@ -44,9 +44,16 @@ impl<T: 'static, const N: usize, const RSIZE: usize, MarkerT: 'static> EdgeTrait
     }
 }
 
-pub trait EdgeTraitFun<T, const N: usize, const RSIZE: usize>: EdgeTrait {
-    fn get_jacobians(&self, v: Vec<Box<dyn VertexTrait>>) -> Vec<na::DMatrix<f64>>;
-    fn get_residuals(&self, v: Vec<Box<dyn VertexTrait>>) -> na::DVector<f64>;
+pub trait EdgeTrait: EdgeTraitBase {
+    fn get_jacobians(&self, v: Vec<&Box<dyn VertexTrait>>) -> Vec<na::DMatrix<f64>>;
+    fn get_residuals(&self, v: Vec<&Box<dyn VertexTrait>>) -> na::DVector<f64>;
+    // fn get_residual_size(&self) -> usize {
+    //     <Self as EdgeTraitBase>::get_residual_size(&self)
+    // }
+
+    fn get_vertices(&self) -> Vec<usize> {
+        <Self as EdgeTraitBase>::get_vertices(&self)
+    }
 }
 
 //
@@ -55,8 +62,8 @@ pub trait EdgeTraitFun<T, const N: usize, const RSIZE: usize>: EdgeTrait {
 
 pub struct EdgeSE3PointMarker;
 pub type EdgeSE3Point = BaseEdge<na::SMatrix<f64, 3, 1>, 2, 3, EdgeSE3PointMarker>;
-impl EdgeTraitFun<na::SMatrix<f64, 3, 1>, 2, 3> for EdgeSE3Point {
-    fn get_jacobians(&self, v: Vec<Box<dyn VertexTrait>>) -> Vec<na::DMatrix<f64>> {
+impl EdgeTrait for EdgeSE3Point {
+    fn get_jacobians(&self, v: Vec<&Box<dyn VertexTrait>>) -> Vec<na::DMatrix<f64>> {
         let se3_vertex = v[0]
             .as_ref()
             .as_any()
@@ -75,7 +82,7 @@ impl EdgeTraitFun<na::SMatrix<f64, 3, 1>, 2, 3> for EdgeSE3Point {
 
         vec![smatrix_to_dmatrix(&r1), smatrix_to_dmatrix(&r2)]
     }
-    fn get_residuals(&self, v: Vec<Box<dyn VertexTrait>>) -> na::DVector<f64> {
+    fn get_residuals(&self, v: Vec<&Box<dyn VertexTrait>>) -> na::DVector<f64> {
         let se3_vertex = v[0]
             .as_ref()
             .as_any()

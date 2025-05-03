@@ -40,6 +40,15 @@ impl Solver {
         newid
     }
 
+    pub fn query_vertices(&self, indices: Vec<usize>) -> Vec<&Box<dyn VertexTrait>> {
+        let q: Vec<&Box<dyn VertexTrait>> = indices
+            .iter()
+            .map(|x| self.vertices.get(x).expect("dsf"))
+            .collect();
+
+        q
+    }
+
     pub fn get_vertex_id(&self) -> usize {
         let findopt = self.vertices.iter().next_back();
 
@@ -90,28 +99,30 @@ impl Solver {
 
         let mut gj = na::DMatrix::<f64>::zeros(edge_acc, vertex_acc);
         let mut gr = na::DMatrix::<f64>::zeros(1, edge_acc);
-        unimplemented!();
 
-        // for (_key, edge) in self.edges.iter() {
-        //     let _r = edge.get_residual(self).transpose();
-        //     let _j = edge.get_jacobian(self);
-        //
-        //     let offset1 = vertex_map.get(&edge.from()).expect("Offset 1 not found");
-        //     let offset2 = edge_map.get(&edge.to()).expect("Offset 2 not found");
-        //
-        //     // gj.view_mut((*offset1, *offset2), _j.shape()).copy_from(&_j);
-        //     println!(
-        //         "s1 (1 , {:.4})  s2 ({:.4}, {:.4}) ",
-        //         *offset2,
-        //         _r.shape().0,
-        //         _r.shape().1
-        //     );
-        //     println!("gr size ({:.4}, {:.4}) ", gr.shape().0, gr.shape().1);
-        //
-        //     gr.view_mut((0, *offset2), _r.shape()).copy_from(&_r);
-        //
-        //     println!("{gr:.1}");
-        // }
+        for (_key, edge) in self.edges.iter() {
+
+            // Deref with Box<T> - The Rust Programming Language Forum
+            // let vvec = self.query_vertices(edge.expect("asdf").get_indices());
+            // let _r = edge.get_residual(self).transpose();
+            // let _j = edge.get_jacobians(self);
+
+            // let offset1 = vertex_map.get(&edge.from()).expect("Offset 1 not found");
+            // let offset2 = edge_map.get(&edge.to()).expect("Offset 2 not found");
+            //
+            // // gj.view_mut((*offset1, *offset2), _j.shape()).copy_from(&_j);
+            // println!(
+            //     "s1 (1 , {:.4})  s2 ({:.4}, {:.4}) ",
+            //     *offset2,
+            //     _r.shape().0,
+            //     _r.shape().1
+            // );
+            // println!("gr size ({:.4}, {:.4}) ", gr.shape().0, gr.shape().1);
+            //
+            // gr.view_mut((0, *offset2), _r.shape()).copy_from(&_r);
+            //
+            // println!("{gr:.1}");
+        }
     }
 
     pub fn compute_size(&self) -> usize {
