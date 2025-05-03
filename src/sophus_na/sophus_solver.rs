@@ -40,7 +40,7 @@ impl Solver {
         newid
     }
 
-    pub fn query_vertices(&self, indices: Vec<usize>) -> Vec<&Box<dyn VertexTrait>> {
+    pub fn query_vertices(&self, indices: &Vec<usize>) -> Vec<&Box<dyn VertexTrait>> {
         let q: Vec<&Box<dyn VertexTrait>> = indices
             .iter()
             .map(|x| self.vertices.get(x).expect("dsf"))
@@ -92,36 +92,37 @@ impl Solver {
 
         let mut edge_acc = 0;
         for (_key, edge) in self.edges.iter() {
-            edge_map.insert(*_key, edge_acc.clone());
+            println!("key {_key} edge offset ... {edge_acc}");
+            edge_map.insert(*_key, edge_acc);
             edge_acc += edge.get_residual_size();
-            println!("edge acc{edge_acc}");
+            // println!("edge acc{edge_acc}");
         }
 
         let mut gj = na::DMatrix::<f64>::zeros(edge_acc, vertex_acc);
         let mut gr = na::DMatrix::<f64>::zeros(1, edge_acc);
 
         for (_key, edge) in self.edges.iter() {
+            let ii = (**edge).get_vertices();
+            let vvec = self.query_vertices(&ii);
+            let _r = edge.get_residual(&vvec).transpose();
+            let _j = edge.get_jacobians(&vvec);
 
-            // Deref with Box<T> - The Rust Programming Language Forum
-            // let vvec = self.query_vertices(edge.expect("asdf").get_indices());
-            // let _r = edge.get_residual(self).transpose();
-            // let _j = edge.get_jacobians(self);
+            //TODO change to extend to other implementations outside of binary edge
+            let offset0 = vertex_map.get(&ii[0]).expect("Offset 1 not found");
+            let offset1 = vertex_map.get(&ii[1]).expect("Offset 1 not found");
 
-            // let offset1 = vertex_map.get(&edge.from()).expect("Offset 1 not found");
-            // let offset2 = edge_map.get(&edge.to()).expect("Offset 2 not found");
-            //
-            // // gj.view_mut((*offset1, *offset2), _j.shape()).copy_from(&_j);
-            // println!(
-            //     "s1 (1 , {:.4})  s2 ({:.4}, {:.4}) ",
-            //     *offset2,
-            //     _r.shape().0,
-            //     _r.shape().1
-            // );
-            // println!("gr size ({:.4}, {:.4}) ", gr.shape().0, gr.shape().1);
-            //
-            // gr.view_mut((0, *offset2), _r.shape()).copy_from(&_r);
-            //
-            // println!("{gr:.1}");
+            let offset2 = edge_map.get(_key).expect("Offset 2 not found");
+
+            gr.view_mut((0, *offset2), _r.shape()).copy_from(&_r);
+
+            //TODO not working
+            let e = _j[0].clone();
+            gj.view_mut((*offset0, *offset2), e.shape()).copy_from(&e);
+
+            let e = _j[1].clone();
+            gj.view_mut((*offset1, *offset2), e.shape()).copy_from(&e);
+
+            println!("{gj:.4}");
         }
     }
 
@@ -163,7 +164,7 @@ mod test2 {
         };
         let prt_pre_v = SE3Vertex::new(prt_pre, true);
 
-        let N = 5;
+        let N = 3;
 
         let (pts, pts_trans) = getsamplepointcloud(N, prt_pre);
         let pts_from_1 = prt_pre0.inverse().apply_n(&pts);
@@ -186,14 +187,14 @@ mod test2 {
                 pts.fixed_view::<1, 3>(i, 0).transpose() + produceNoiseGen::<3, 1>(0.1),
                 vec![0, a1],
             );
-            //s.addEdge(be);
+            s.addEdge(be);
 
             // Point seen from edge1
             let be = EdgeSE3Point::new(
                 pts_from_1.fixed_view::<1, 3>(i, 0).transpose() + produceNoiseGen::<3, 1>(0.1),
                 vec![1, a1],
             );
-            //s.addEdge(be);
+            s.addEdge(be);
         }
 
         s.solve();
