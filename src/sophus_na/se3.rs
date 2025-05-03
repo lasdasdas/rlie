@@ -200,6 +200,10 @@ impl SE3 {
 
         self.get_rotation() * ret
     }
+    pub fn app_jacobian_wrt_p(&self) -> na::SMatrix<f64, 3, 3> {
+        self.get_rotation()
+
+    }
 
 
     pub fn composition_jacobian(&self) -> na::SMatrix<f64,6,6> {

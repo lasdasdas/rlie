@@ -1,67 +1,94 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
-// #![warn(
-//     clippy::all,
-//     clippy::pedantic,
-//     clippy::nursery,
-//     clippy::cargo,
-// )]
+
+use std::any::Any;
+use std::marker::PhantomData;
 
 extern crate nalgebra;
-// use faer::sparse::*;
-// // use faer::{Mat, Scale, mat};
 use nalgebra as na;
-// use std::collections::BTreeMap;
-// use std::ops::Deref;
-//
-// use crate::sophus_na::se3::SE3;
-// use std::any::Any;
-// use std::marker::PhantomData;
 
-// use super::utils::{c3to4, smatrix_to_dmatrix};
+use super::utils::{c3to4, smatrix_to_dmatrix, svec_to_dvec};
+use crate::sophus_na::sophus_vertex::*;
 
-struct BaseEdge2<T, const N: usize, const RSIZE: usize, MarkerT> {
+pub struct BaseEdge<T, const N: usize, const RSIZE: usize, MarkerT> {
     data: T,
-    vertices: [usize; N],
-    _pd: std::marker::PhantomData<MarkerT>,
+    vertices: Vec<usize>,
+    _pd: PhantomData<MarkerT>,
 }
 
-struct BaseVertex2<T, const OSIZE: usize, MarkerT> {
-    data: T,
-    optimizable: bool,
-    _pd: std::marker::PhantomData<MarkerT>,
+impl<T: 'static, const N: usize, const RSIZE: usize, MarkerT: 'static>
+    BaseEdge<T, N, RSIZE, MarkerT>
+{
+    pub fn new(d: T, v: Vec<usize>) -> Self {
+        Self {
+            data: d,
+            vertices: v,
+            _pd: PhantomData,
+        }
+    }
 }
 
-pub trait EdgeTraitAuto<T, const N: usize, const RSIZE: usize> {
-    fn get_vertices(&self) -> [usize; N];
+pub trait EdgeTrait: Any + Adder {
+    fn get_vertices(&self) -> Vec<usize>;
     fn get_residual_size(&self) -> usize;
 }
 
-impl<T, const N: usize, const RSIZE: usize, MarkerT> EdgeTraitAuto<T, N, RSIZE>
-    for BaseEdge2<T, N, RSIZE, MarkerT>
+impl<T: 'static, const N: usize, const RSIZE: usize, MarkerT: 'static> EdgeTrait
+    for BaseEdge<T, N, RSIZE, MarkerT>
 {
-    fn get_vertices(&self) -> [usize; N] {
-        self.vertices
+    fn get_vertices(&self) -> Vec<usize> {
+        self.vertices.to_vec()
     }
     fn get_residual_size(&self) -> usize {
         RSIZE
     }
 }
 
-pub trait EdgeTrait<T, const N: usize, const RSIZE: usize>: EdgeTraitAuto<T, N, RSIZE> {
-    fn get_jacobians(&self) -> [na::DMatrix<f64>; N];
-    fn get_residuals(&self) -> [na::DVector<f64>; N];
+pub trait EdgeTraitFun<T, const N: usize, const RSIZE: usize>: EdgeTrait {
+    fn get_jacobians(&self, v: Vec<Box<dyn VertexTrait>>) -> Vec<na::DMatrix<f64>>;
+    fn get_residuals(&self, v: Vec<Box<dyn VertexTrait>>) -> na::DVector<f64>;
 }
 
-struct EdgeSE3VertexMarker;
+//
+// ------------------ CUSTOM IMPLEMENTATIONS ------------------
+//
 
-type EdgeSE3Vertex = BaseEdge2<na::SMatrix<f64, 3, 1>, 2, 3, EdgeSE3VertexMarker>;
+pub struct EdgeSE3PointMarker;
+pub type EdgeSE3Point = BaseEdge<na::SMatrix<f64, 3, 1>, 2, 3, EdgeSE3PointMarker>;
+impl EdgeTraitFun<na::SMatrix<f64, 3, 1>, 2, 3> for EdgeSE3Point {
+    fn get_jacobians(&self, v: Vec<Box<dyn VertexTrait>>) -> Vec<na::DMatrix<f64>> {
+        let se3_vertex = v[0]
+            .as_ref()
+            .as_any()
+            .downcast_ref::<SE3Vertex>()
+            .expect("SE3 vertex failed to cast");
+        let pt_vertex = v[1]
+            .as_ref()
+            .as_any()
+            .downcast_ref::<Point3dVertex>()
+            .expect("PointVertex failed to cast");
 
-impl EdgeTrait<na::SMatrix<f64, 3, 1>, 2, 3> for EdgeSE3Vertex {
-    fn get_jacobians(&self) -> [na::DMatrix<f64>; 2] {
-        unimplemented!();
+        let r1 = pt_vertex.data - se3_vertex.data.get_rotation() * self.data
+            + se3_vertex.data.get_translation();
+
+        let r2 = se3_vertex.data.get_translation();
+
+        vec![smatrix_to_dmatrix(&r1), smatrix_to_dmatrix(&r2)]
     }
-    fn get_residuals(&self) -> [na::DVector<f64>; 2] {
-        unimplemented!();
+    fn get_residuals(&self, v: Vec<Box<dyn VertexTrait>>) -> na::DVector<f64> {
+        let se3_vertex = v[0]
+            .as_ref()
+            .as_any()
+            .downcast_ref::<SE3Vertex>()
+            .expect("SE3 vertex failed to cast");
+        let pt_vertex = v[1]
+            .as_ref()
+            .as_any()
+            .downcast_ref::<Point3dVertex>()
+            .expect("PointVertex failed to cast");
+
+        let r = pt_vertex.data - se3_vertex.data.get_rotation() * self.data
+            + se3_vertex.data.get_translation();
+        svec_to_dvec(&r)
     }
 }

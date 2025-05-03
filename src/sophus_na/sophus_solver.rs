@@ -12,177 +12,29 @@ use faer::sparse::*;
 // use faer::{Mat, Scale, mat};
 use nalgebra as na;
 use std::collections::BTreeMap;
-use std::ops::Deref;
+
+use crate::sophus_na::sophus_edge::*;
+use crate::sophus_na::sophus_vertex::*;
 
 use crate::sophus_na::se3::SE3;
-use std::any::Any;
-use std::marker::PhantomData;
-
-use super::utils::{c3to4, smatrix_to_dmatrix};
-
-struct BaseEdge<T: Copy, const Rsize: usize> {
-    data: T,
-    from: usize,
-    to: usize,
-}
-
-struct BaseVertex<T, const Rsize: usize, MarkerT> {
-    data: T,
-    optimizable: bool,
-    _pd: std::marker::PhantomData<MarkerT>,
-}
-
-impl<T, const OptSize: usize, MarkerT> BaseVertex<T, OptSize, MarkerT> {
-    fn new(data: T, optimizable: bool) -> Self {
-        BaseVertex {
-            data,
-            optimizable,
-            _pd: PhantomData, // We create PhantomData here directly
-        }
-    }
-}
-
-impl<T: Copy, MarkerT, const Rsize: usize> BaseVertex<T, Rsize, MarkerT> {
-    fn data(&self) -> T {
-        return self.data;
-    }
-}
-
-#[derive(Clone, Copy)]
-struct PointSE3Edge {
-    meas: na::SMatrix<f64, 3, 1>,
-}
-
-struct Point3dVertexMarker;
-
-type Point3dVertex = BaseVertex<na::SMatrix<f64, 3, 1>, 3, Point3dVertexMarker>;
-type SE3Vertex = BaseVertex<SE3, 6, SE3>;
-
-impl<T: Copy + 'static, const OptSize: usize, MarkerT: 'static> LieVertex
-    for BaseVertex<T, OptSize, MarkerT>
-{
-    fn get_optim_size(&self) -> usize {
-        OptSize
-    }
-
-    fn is_optimizable(&self) -> bool {
-        self.optimizable
-    }
-}
-
-pub trait Adder {
-    fn as_any(&self) -> &dyn Any;
-}
-impl<T: 'static> Adder for T {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-}
-
-pub trait LieEdgeBase {
-    fn from(&self) -> usize;
-    fn to(&self) -> usize;
-    fn residual_size(&self) -> usize;
-}
-
-impl<T: Copy, const Rsize: usize> LieEdgeBase for BaseEdge<T, Rsize> {
-    fn from(&self) -> usize {
-        return self.from;
-    }
-    fn to(&self) -> usize {
-        return self.to;
-    }
-    fn residual_size(&self) -> usize {
-        Rsize
-    }
-}
-
-pub trait LieEdge: LieEdgeBase {
-    fn get_residual(&self, in_: &Solver) -> na::DMatrix<f64>;
-    fn get_jacobian(&self, s: &Solver) -> na::DMatrix<f64>;
-}
-
-pub trait LieVertex: Any + Adder {
-    fn get_optim_size(&self) -> usize;
-    fn is_optimizable(&self) -> bool;
-}
-
-impl LieEdge for BaseEdge<PointSE3Edge, 3> {
-    fn get_residual(&self, s: &Solver) -> na::DMatrix<f64> {
-        let v1 = s
-            .vertices
-            .get(&self.from)
-            .expect("SE3 vertex not found")
-            .as_ref();
-
-        let v2 = s
-            .vertices
-            .get(&self.to)
-            .expect("XYZ edge not found")
-            .as_ref();
-
-        println!("FROM:{}", self.from);
-        println!("TO:{}", self.to);
-
-        let se3_vertex: &SE3Vertex = v1
-            .as_any()
-            .downcast_ref::<SE3Vertex>()
-            .expect("Failed to downcast to SE3Vertex");
-
-        let pt_vertex: &Point3dVertex = v2
-            .as_any()
-            .downcast_ref::<Point3dVertex>()
-            .expect("Failed to get XYZ edge");
-
-        //TODO not correct
-        let r = pt_vertex.data - se3_vertex.data.get_rotation() * self.data.meas
-            + se3_vertex.data.get_translation();
-        smatrix_to_dmatrix(&r)
-    }
-
-    fn get_jacobian(&self, s: &Solver) -> na::DMatrix<f64> {
-        let v1 = s
-            .vertices
-            .get(&self.from)
-            .expect("SE3 vertex not found")
-            .as_ref();
-        println!("FROM:{}", self.from);
-        println!("TO:{}", self.to);
-
-        let v2 = s
-            .vertices
-            .get(&self.to)
-            .expect("XYZ edge not found")
-            .as_ref();
-
-        let se3_vertex: &SE3Vertex = v1
-            .as_any()
-            .downcast_ref::<SE3Vertex>()
-            .expect("Failed to downcast to SE3");
-
-        let pt_vertex: &Point3dVertex = v2
-            .as_any()
-            .downcast_ref::<Point3dVertex>()
-            .expect("Failed to get XYZ edge");
-
-        let r = se3_vertex.data.app_jacobian(c3to4(&pt_vertex.data()));
-        smatrix_to_dmatrix(&r)
-    }
-}
+// use std::any::Any;
+// use std::marker::PhantomData;
+//
+// use super::utils::{c3to4, smatrix_to_dmatrix};
 
 #[derive(Default)]
 pub struct Solver {
-    edges: BTreeMap<usize, Box<dyn LieEdge>>,
-    vertices: BTreeMap<usize, Box<dyn LieVertex>>,
+    edges: BTreeMap<usize, Box<dyn EdgeTrait>>,
+    vertices: BTreeMap<usize, Box<dyn VertexTrait>>,
 }
 
 impl Solver {
-    pub fn addVertex<T: LieVertex + 'static>(&mut self, in_: T) -> usize {
+    pub fn addVertex<T: VertexTrait>(&mut self, in_: T) -> usize {
         let newid = self.get_vertex_id();
         self.vertices.insert(newid, Box::new(in_));
         newid
     }
-    pub fn addEdge<T: LieEdge + 'static>(&mut self, in_: T) -> usize {
+    pub fn addEdge<T: EdgeTrait>(&mut self, in_: T) -> usize {
         let newid = self.get_edge_id();
         self.edges.insert(newid, Box::new(in_));
         newid
@@ -232,33 +84,34 @@ impl Solver {
         let mut edge_acc = 0;
         for (_key, edge) in self.edges.iter() {
             edge_map.insert(*_key, edge_acc.clone());
-            edge_acc += edge.residual_size();
+            edge_acc += edge.get_residual_size();
             println!("edge acc{edge_acc}");
         }
 
         let mut gj = na::DMatrix::<f64>::zeros(edge_acc, vertex_acc);
         let mut gr = na::DMatrix::<f64>::zeros(1, edge_acc);
+        unimplemented!();
 
-        for (_key, edge) in self.edges.iter() {
-            let _r = edge.get_residual(self).transpose();
-            let _j = edge.get_jacobian(self);
-
-            let offset1 = vertex_map.get(&edge.from()).expect("Offset 1 not found");
-            let offset2 = edge_map.get(&edge.to()).expect("Offset 2 not found");
-
-            // gj.view_mut((*offset1, *offset2), _j.shape()).copy_from(&_j);
-            println!(
-                "s1 (1 , {:.4})  s2 ({:.4}, {:.4}) ",
-                *offset2,
-                _r.shape().0,
-                _r.shape().1
-            );
-            println!("gr size ({:.4}, {:.4}) ", gr.shape().0, gr.shape().1);
-
-            gr.view_mut((0, *offset2), _r.shape()).copy_from(&_r);
-
-            println!("{gr:.1}");
-        }
+        // for (_key, edge) in self.edges.iter() {
+        //     let _r = edge.get_residual(self).transpose();
+        //     let _j = edge.get_jacobian(self);
+        //
+        //     let offset1 = vertex_map.get(&edge.from()).expect("Offset 1 not found");
+        //     let offset2 = edge_map.get(&edge.to()).expect("Offset 2 not found");
+        //
+        //     // gj.view_mut((*offset1, *offset2), _j.shape()).copy_from(&_j);
+        //     println!(
+        //         "s1 (1 , {:.4})  s2 ({:.4}, {:.4}) ",
+        //         *offset2,
+        //         _r.shape().0,
+        //         _r.shape().1
+        //     );
+        //     println!("gr size ({:.4}, {:.4}) ", gr.shape().0, gr.shape().1);
+        //
+        //     gr.view_mut((0, *offset2), _r.shape()).copy_from(&_r);
+        //
+        //     println!("{gr:.1}");
+        // }
     }
 
     pub fn compute_size(&self) -> usize {
@@ -318,24 +171,18 @@ mod test2 {
             ));
             println!("ai{a1}");
 
-            let be = BaseEdge::<PointSE3Edge, 3> {
-                data: PointSE3Edge {
-                    meas: pts.fixed_view::<1, 3>(i, 0).transpose() + produceNoiseGen::<3, 1>(0.1),
-                },
-                from: 0,
-                to: a1,
-            };
-            s.addEdge(be);
+            let be = EdgeSE3Point::new(
+                pts.fixed_view::<1, 3>(i, 0).transpose() + produceNoiseGen::<3, 1>(0.1),
+                vec![0, a1],
+            );
+            //s.addEdge(be);
 
             // Point seen from edge1
-            let be = BaseEdge::<PointSE3Edge, 3> {
-                data: PointSE3Edge {
-                    meas: pts_from_1.fixed_view::<1, 3>(i, 0).transpose()
-                        + produceNoiseGen::<3, 1>(0.1),
-                },
-                from: 1,
-                to: a1,
-            };
+            let be = EdgeSE3Point::new(
+                pts_from_1.fixed_view::<1, 3>(i, 0).transpose() + produceNoiseGen::<3, 1>(0.1),
+                vec![1, a1],
+            );
+            //s.addEdge(be);
         }
 
         s.solve();
