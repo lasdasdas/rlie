@@ -66,7 +66,7 @@ impl Solver {
             _ => *findopt.unwrap().0 + 1,
         }
     }
-    pub fn solve(&self) {
+    pub fn solve(&mut self) {
         let n = self.compute_size();
         println!("------------");
         println!("Optimizable size is: {}", n);
@@ -108,21 +108,37 @@ impl Solver {
             let _j = edge.get_jacobians(&vvec);
 
             //TODO change to extend to other implementations outside of binary edge
-            let offset0 = vertex_map.get(&ii[0]).expect("Offset 1 not found");
-            let offset1 = vertex_map.get(&ii[1]).expect("Offset 1 not found");
+            let offset0 = vertex_map.get(&ii[0]).unwrap();
+            let offset1 = vertex_map.get(&ii[1]).unwrap();
 
-            let offset2 = edge_map.get(_key).expect("Offset 2 not found");
+            let offset2 = edge_map.get(_key).unwrap();
 
             gr.view_mut((0, *offset2), _r.shape()).copy_from(&_r);
 
             //TODO not working
             let e = _j[0].clone();
-            gj.view_mut((*offset0, *offset2), e.shape()).copy_from(&e);
+            gj.view_mut((*offset2, *offset0), e.shape()).copy_from(&e);
 
             let e = _j[1].clone();
-            gj.view_mut((*offset1, *offset2), e.shape()).copy_from(&e);
+            gj.view_mut((*offset2, *offset1), e.shape()).copy_from(&e);
 
-            println!("{gj:.4}");
+            // println!("{gj:.4}");
+            println!("{:.4}", gj.rank(0.000001));
+
+            //let J = gj.clone();
+        }
+        let svd = na::linalg::SVD::new(gj.transpose() * gj.clone(), true, true);
+        let delta = svd
+            .solve(&(-gj.transpose() * gr.transpose().clone()), 1e-5)
+            .expect("SVD failed to find any valid solution");
+        print!("delta{}", delta);
+
+        println!("GLOBAL RESIDUAL      {gr:.4}");
+        for (_key, vertex) in self.vertices.iter_mut() {
+            let offset = vertex_map.get(_key).unwrap();
+            let vtx_size = vertex.get_optim_size();
+            let curr = vertex.get() + delta.view((*offset, 0), (vtx_size, 1));
+            vertex.set(curr);
         }
     }
 
@@ -145,6 +161,8 @@ impl Solver {
 
 #[cfg(test)]
 mod test2 {
+
+    use faer::linalg::qr::no_pivoting::inverse;
 
     use crate::sophus_na::se3::{getsamplepointcloud, produceNoiseGen};
 
@@ -196,8 +214,10 @@ mod test2 {
             );
             s.addEdge(be);
         }
-
-        s.solve();
+        for i in 0..10 {
+            println!("--------------------------{i}--------------------------");
+            s.solve();
+        }
     }
 
     #[test]
