@@ -36,19 +36,24 @@ impl<const M: usize, const N: usize> Functor<M, N> {
     pub fn jacobian_at_auto(&self, x: na::SVector<f64, M>) -> na::SMatrix<f64, N, M> {
         let mut jacobian = na::SMatrix::<f64, N, M>::zeros();
 
-        for i in 0..N {
-            for j in 0..M {
-                let mut x_plus_h = x;
-                let h = 1e-7; // Small perturbation
+        for j in 0..M {
+            // x = [1.00000001, 1, 1]
+            let mut x_plus_h = x;
+            let h = 1e-7; // Small perturbation
 
-                x_plus_h[j] += h;
-                let f_plus_h = (*self.fun)(&x_plus_h);
+            x_plus_h[j] += h;
+            let f_plus_h = (*self.fun)(&x_plus_h);
+            // f_mins_h  [22 , -3]
 
-                let mut x_minus_h = x;
-                x_minus_h[j] -= h;
-                let f_minus_h = (*self.fun)(&x_minus_h);
+            // x = [0.999999, 1, 1]
+            let mut x_minus_h = x;
+            x_minus_h[j] -= h;
+            let f_minus_h = (*self.fun)(&x_minus_h);
+            // f_mins_h  [20 , -4]
+            let j_column = (f_plus_h - f_minus_h) / (2.0 * h);
 
-                jacobian[(i, j)] = (f_plus_h[i] - f_minus_h[i]) / (2.0 * h);
+            for i in 0..N {
+                jacobian[(i, j)] = j_column[i];
             }
         }
 
