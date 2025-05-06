@@ -13,7 +13,10 @@ use std::marker::PhantomData;
 extern crate nalgebra;
 use nalgebra as na;
 
+use crate::sophus::sophus_base::{LieCommon, LieTypes};
 use crate::sophus_na::se3::SE3;
+
+use super::utils::svec_to_dvec;
 
 pub struct BaseVertex<T, const OSIZE: usize, MarkerT> {
     pub data: T,
@@ -43,16 +46,50 @@ impl<T: 'static> Adder for T {
 pub trait VertexTrait: Any + Adder {
     fn get_optim_size(&self) -> usize;
     fn is_optimizable(&self) -> bool;
+    fn set(&mut self, d: na::DVector<f64>);
+    fn get(&self) -> na::DVector<f64>;
 }
 
-impl<T: 'static, const OSIZE: usize, MarkerT: 'static> VertexTrait
-    for BaseVertex<T, OSIZE, MarkerT>
+impl<const OSIZE: usize, MarkerT: 'static> VertexTrait
+    for BaseVertex<na::SVector<f64, OSIZE>, OSIZE, MarkerT>
 {
     fn get_optim_size(&self) -> usize {
         OSIZE
     }
     fn is_optimizable(&self) -> bool {
         self.optimizable
+    }
+    fn set(&mut self, d: na::DVector<f64>) {
+        self.data.copy_from(&d);
+    }
+    fn get(&self) -> na::DVector<f64> {
+        svec_to_dvec(&self.data)
+    }
+}
+
+// Implemntation where storage type is of LieTypes generic
+// SVector of any size where the vector respresents the DOF
+impl<T: 'static, const OSIZE: usize, MarkerT: 'static> VertexTrait for BaseVertex<T, OSIZE, MarkerT>
+where
+    T: LieTypes<Ttype = na::SMatrix<f64, OSIZE, 1>>,
+{
+    fn get_optim_size(&self) -> usize {
+        OSIZE
+    }
+    fn is_optimizable(&self) -> bool {
+        self.optimizable
+    }
+    fn set(&mut self, d: na::DVector<f64>) {
+        // Copy into a static matrix of know size
+        let a = na::SMatrix::<f64, OSIZE, 1>::from_iterator_generic(
+            na::Const::<OSIZE>,
+            na::Const::<1>,
+            d.iter().copied(),
+        );
+        self.data.set(a);
+    }
+    fn get(&self) -> na::DVector<f64> {
+        svec_to_dvec(&self.data.get())
     }
 }
 
