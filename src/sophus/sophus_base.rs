@@ -58,8 +58,11 @@ where
     // X belongs in the tangent space space SE(3) 4x4 // cursive m
     type Thattype;
 
-    // X belongs in the tangent space SE(3) R6
+    // X belongs in the tangent space vector.
+    // TSIZE must be its size
     type Ttype;
+    const TSIZE: usize;
+
     type Pttype;
     type Ptarrtype;
 
@@ -71,11 +74,18 @@ where
     fn vee(a: Self::Thattype) -> Self::Ttype;
 }
 
-pub trait FunctorTrait<const N: usize, const M: usize> {}
-
-// TODO should depend on LieCommon
-
-pub trait LieCommon<const N: usize, const M: usize>: LieTypes
+/* LieCommon relies on the interface implemented on LieTypes
+// to provide a base implementation for most common Lie group
+// operations.
+//
+// Log, Exp and Adjoint are provided but they are not optimal
+// implementations, that can't be written in a closed-form
+// solution at this point. In particular, Log and Exp are very
+// inefficient The user can overwritte them when
+// implementing LieCommon.
+//
+*/
+pub trait LieCommon: LieTypes
 where
     f64: Mul<Self::Xtype, Output = Self::Xtype>,
 {
@@ -148,12 +158,12 @@ where
     fn adjoint_matrix(&self) -> Self::Adjtype {
         let mut adj_ret: Self::Adjtype = Self::Adjtype::zeros();
 
-        for i in 0..M {
+        for i in 0..Self::TSIZE {
             let mut v = Self::Ttype::zeros();
             v[(i, 0)] = 1.0;
             let v2 = self.adjoint_vee(v);
 
-            for j in 0..M {
+            for j in 0..Self::TSIZE {
                 adj_ret[(i, j)] = v2[(j, 0)];
             }
         }

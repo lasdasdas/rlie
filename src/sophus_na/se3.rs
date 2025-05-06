@@ -99,6 +99,7 @@ impl LieTypes for SE3 {
         na::Matrix<f64, na::Dyn, na::Const<4>, na::VecStorage<f64, na::Dyn, na::Const<4>>>;
 
     type Adjtype = na::SMatrix<f64, 6, 6>;
+    const TSIZE :usize = 6;
 
     fn get(&self) -> Self::Ttype {
         self.data
@@ -142,7 +143,7 @@ impl  SE3 {
 }
 
 
-impl LieCommon<4, 6> for SE3 {
+impl LieCommon for SE3 {
 
     // TODO this should be implemented in fue future
     // fn Exp(in_: Self::Ttype) -> Self::Xtype {
