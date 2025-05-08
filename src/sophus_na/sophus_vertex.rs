@@ -16,7 +16,7 @@ use nalgebra as na;
 use crate::sophus::sophus_base::{LieCommon, LieTypes};
 use crate::sophus_na::se3::SE3;
 
-use super::utils::svec_to_dvec;
+use super::utils::{skew, svec_to_dvec};
 
 pub struct BaseVertex<T, const OSIZE: usize, MarkerT> {
     pub data: T,
@@ -46,7 +46,8 @@ impl<T: 'static> Adder for T {
 pub trait VertexTrait: Any + Adder {
     fn get_optim_size(&self) -> usize;
     fn is_optimizable(&self) -> bool;
-    fn set(&mut self, d: na::DVector<f64>);
+    fn delta_update(&mut self, d: &na::DVector<f64>);
+    fn set(&mut self, d: &na::DVector<f64>);
     fn get(&self) -> na::DVector<f64>;
 }
 
@@ -59,8 +60,12 @@ impl<const OSIZE: usize, MarkerT: 'static> VertexTrait
     fn is_optimizable(&self) -> bool {
         self.optimizable
     }
-    fn set(&mut self, d: na::DVector<f64>) {
-        self.data.copy_from(&d);
+    fn delta_update(&mut self, d: &na::DVector<f64>) {
+        //self.data.copy_from(d);
+        self.data += d;
+    }
+    fn set(&mut self, d: &na::DVector<f64>) {
+        self.data.copy_from(d);
     }
     fn get(&self) -> na::DVector<f64> {
         svec_to_dvec(&self.data)
@@ -69,9 +74,10 @@ impl<const OSIZE: usize, MarkerT: 'static> VertexTrait
 
 // Implemntation where storage type is of LieTypes generic
 // SVector of any size where the vector respresents the DOF
-impl<T: 'static, const OSIZE: usize, MarkerT: 'static> VertexTrait for BaseVertex<T, OSIZE, MarkerT>
+impl<T: 'static, const OSIZE: usize, MarkerT: 'static, const M: usize> VertexTrait
+    for BaseVertex<T, OSIZE, MarkerT>
 where
-    T: LieTypes<Ttype = na::SMatrix<f64, OSIZE, 1>>,
+    T: LieTypes<Ttype = na::SMatrix<f64, OSIZE, 1>, Xtype = na::SMatrix<f64, M, M>> + LieCommon,
 {
     fn get_optim_size(&self) -> usize {
         OSIZE
@@ -79,7 +85,7 @@ where
     fn is_optimizable(&self) -> bool {
         self.optimizable
     }
-    fn set(&mut self, d: na::DVector<f64>) {
+    fn set(&mut self, d: &na::DVector<f64>) {
         // Copy into a static matrix of know size
         let a = na::SMatrix::<f64, OSIZE, 1>::from_iterator_generic(
             na::Const::<OSIZE>,
@@ -87,6 +93,10 @@ where
             d.iter().copied(),
         );
         self.data.set(a);
+    }
+    fn delta_update(&mut self, delta: &na::DVector<f64>) {
+        let deltastatic = delta.fixed_view::<OSIZE, 1>(0, 0);
+        self.data.delta_update(&deltastatic.into());
     }
     fn get(&self) -> na::DVector<f64> {
         svec_to_dvec(&self.data.get())

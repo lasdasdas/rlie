@@ -18,20 +18,23 @@ pub fn svec_to_dvec<T: na::Scalar, const R: usize>(svec: &na::SVector<T, R>) -> 
 pub fn c3to4(v: &na::SMatrix<f64, 3, 1>) -> na::SMatrix<f64, 4, 1> {
     let mut r = na::SMatrix::<f64, 4, 1>::zeros();
     r[(3, 0)] = 1.0;
-    r.fixed_view_mut::<3, 1>(0, 0).copy_from(&v);
+    r.fixed_view_mut::<3, 1>(0, 0).copy_from(v);
     r
+}
+pub fn c4to3(v: &na::SMatrix<f64, 4, 1>) -> na::SMatrix<f64, 3, 1> {
+    v.fixed_view::<3, 1>(0, 0).into()
 }
 
 impl<const M: usize> SqMatrixTraits<SSMatrix<f64, M>> for SSMatrix<f64, M> {
-    fn exp(self) -> SSMatrix<f64, M> {
+    fn exp(&self) -> SSMatrix<f64, M> {
         generic_exp(self)
     }
 
-    fn inv(self) -> SSMatrix<f64, M> {
+    fn inv(&self) -> SSMatrix<f64, M> {
         self.try_inverse().unwrap()
     }
 
-    fn log(self) -> SSMatrix<f64, M> {
+    fn log(&self) -> SSMatrix<f64, M> {
         generic_log(self)
     }
 

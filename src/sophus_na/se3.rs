@@ -84,8 +84,11 @@ impl  SE3 {
 
     pub fn inverse(&self) -> SE3 {
         SE3{
-            data: SE3::Log(self.get_x().inv())
+            data: SE3::Log(&self.get_x().inv())
         }
+    }
+    pub fn apply3(&self, pt: &na::SVector<f64,3>) -> na::SVector<f64,3> {
+        self.get_rotation() * pt + self.get_translation()
     }
 }
 
@@ -105,7 +108,7 @@ impl LieTypes for SE3 {
         self.data
     }
 
-    fn hat(a: Self::Ttype) -> Self::Thattype {
+    fn hat(a: &Self::Ttype) -> Self::Thattype {
         Self::Thattype::new(
             0.0  , -a[5], a[4] , a[0], //
             a[5] , 0.0  , -a[3], a[1], //
@@ -114,7 +117,7 @@ impl LieTypes for SE3 {
         )
     }
 
-    fn vee(a: Self::Thattype) -> Self::Ttype {
+    fn vee(a: &Self::Thattype) -> Self::Ttype {
         Self::Ttype::new(
             a[(0, 3)],
             a[(1, 3)],
@@ -290,15 +293,15 @@ mod tests {
         let mut X = SE3 {
             data: [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into(),
         };
-        assert_eq!(X.data, SE3::vee(SE3::hat(X.data)));
+        assert_eq!(X.data, SE3::vee(&SE3::hat(&X.data)));
         X.data = [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into();
-        assert_eq!(X.data, SE3::vee(SE3::hat(X.data)));
+        assert_eq!(X.data, SE3::vee(&SE3::hat(&X.data)));
 
         X.data = [1.0, 1.0, 1.0, 0.0, 1.0, 2.0].into();
-        assert_eq!(X.data, SE3::vee(SE3::hat(X.data)));
+        assert_eq!(X.data, SE3::vee(&SE3::hat(&X.data)));
 
         X.data = [1.0, 1.0, 0.01, 1.0, 2.1, 2.0].into();
-        assert_eq!(X.data, SE3::vee(SE3::hat(X.data)));
+        assert_eq!(X.data, SE3::vee(&SE3::hat(&X.data)));
     }
     #[test]
     fn pmlr() {
@@ -310,11 +313,11 @@ mod tests {
             data: [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into(),
         };
 
-        let tau_x = SE3::right_minus(Y.get_x(), X.get_x());
-        let tau_eps = SE3::left_minus(Y.get_x(), X.get_x());
+        let tau_x = SE3::right_minus(&Y.get_x(), &X.get_x());
+        let tau_eps = SE3::left_minus(&Y.get_x(), &X.get_x());
 
-        let Y2 = SE3::right_plus(X.get_x(), tau_x);
-        let Y3 = SE3::left_plus(tau_eps, X.get_x());
+        let Y2 = SE3::right_plus(&X.get_x(), &tau_x);
+        let Y3 = SE3::left_plus(&tau_eps, &X.get_x());
 
         assert!(eq(Y2, Y.get_x(), 1e-6));
         assert!(eq(Y3, Y.get_x(), 1e-6));
@@ -325,10 +328,10 @@ mod tests {
         let mut X = SE3 {
             data: [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into(),
         };
-        assert!(eq(X.get_t(), SE3::Log(SE3::Exp(X.get_t())), 1e-6));
+        assert!(eq(X.get_t(), SE3::Log(&SE3::Exp(&X.get_t())), 1e-6));
 
         X.data = [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into();
-        assert!(eq(X.get_t(), SE3::Log(SE3::Exp(X.get_t())), 1e-6));
+        assert!(eq(X.get_t(), SE3::Log(&SE3::Exp(&X.get_t())), 1e-6));
 
         // This fails
         //X.data = [1.0, 3.0, 1.0, 0.0, 0.0, 2.0].into();
@@ -347,8 +350,8 @@ mod tests {
 
         let adj = X.adjoint_matrix();
 
-        let tau_eps = SE3::left_minus(Y.get_x(), X.get_x());
-        let tau_x = SE3::right_minus(Y.get_x(), X.get_x());
+        let tau_eps = SE3::left_minus(&Y.get_x(), &X.get_x());
+        let tau_x = SE3::right_minus(&Y.get_x(), &X.get_x());
 
         let tau_eps2 = adj.transpose() * tau_x;
 
@@ -369,8 +372,8 @@ mod tests {
 
         let adj = X.adjoint_matrix();
 
-        let tau_eps = SE3::left_minus(Y.get_x(), X.get_x());
-        let tau_x = SE3::right_minus(Y.get_x(), X.get_x());
+        let tau_eps = SE3::left_minus(&Y.get_x(), &X.get_x());
+        let tau_x = SE3::right_minus(&Y.get_x(), &X.get_x());
 
         let tau_eps2 = adj.transpose() * tau_x;
 

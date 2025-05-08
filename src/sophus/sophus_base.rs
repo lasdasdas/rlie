@@ -18,15 +18,16 @@ pub trait MatrixTraits<T>: std::fmt::Display {
 // Minimum matrix requirement trait - square matrices
 pub trait SqMatrixTraits<T> {
     fn identity() -> T;
-    fn exp(self) -> T;
-    fn inv(self) -> T;
-    fn log(self) -> T;
+    fn exp(&self) -> T;
+    fn inv(&self) -> T;
+    fn log(&self) -> T;
 }
 
 pub trait LieTypes
 where
     Self::Xtype: MulAssign,
     Self::Thattype: Add<Self::Thattype, Output = Self::Thattype>,
+    Self::Xtype: Add<Self::Thattype, Output = Self::Xtype>,
     Self::Thattype: Copy,
     Self::Thattype: From<Self::Xtype>,
     Self::Thattype: MatrixTraits<Self::Thattype> + SqMatrixTraits<Self::Thattype>,
@@ -70,8 +71,8 @@ where
 
     fn get(&self) -> Self::Ttype;
     fn set(&mut self, a: Self::Ttype);
-    fn hat(a: Self::Ttype) -> Self::Thattype;
-    fn vee(a: Self::Thattype) -> Self::Ttype;
+    fn hat(a: &Self::Ttype) -> Self::Thattype;
+    fn vee(a: &Self::Thattype) -> Self::Ttype;
 }
 
 /* LieCommon relies on the interface implemented on LieTypes
@@ -90,31 +91,31 @@ where
     f64: Mul<Self::Xtype, Output = Self::Xtype>,
 {
     fn apply(&self, _in_: Self::Pttype) -> Self::Pttype {
-        Self::Exp(self.get()) * _in_
+        Self::Exp(&self.get()) * _in_
     }
 
-    fn exp(_in_: Self::Thattype) -> Self::Xtype {
+    fn exp(_in_: &Self::Thattype) -> Self::Xtype {
         _in_.exp().into()
     }
 
-    fn Exp(in_: Self::Ttype) -> Self::Xtype {
-        Self::exp(Self::hat(in_))
+    fn Exp(in_: &Self::Ttype) -> Self::Xtype {
+        Self::exp(&Self::hat(in_))
     }
 
-    fn log(_in_: Self::Xtype) -> Self::Thattype {
+    fn log(_in_: &Self::Xtype) -> Self::Thattype {
         SqMatrixTraits::<Self::Xtype>::log(_in_).into()
     }
 
-    fn Log(_in_: Self::Xtype) -> Self::Ttype {
-        Self::vee(SqMatrixTraits::<Self::Xtype>::log(_in_).into())
+    fn Log(_in_: &Self::Xtype) -> Self::Ttype {
+        Self::vee(&SqMatrixTraits::<Self::Xtype>::log(_in_).into())
     }
 
     fn get_that(&self) -> Self::Thattype {
-        Self::hat(self.get())
+        Self::hat(&self.get())
     }
 
     fn get_x(&self) -> Self::Xtype {
-        Self::Exp(self.get())
+        Self::Exp(&self.get())
     }
 
     fn get_t(&self) -> Self::Ttype {
@@ -122,36 +123,36 @@ where
     }
 
     // Eqn 25
-    fn right_plus(x: Self::Xtype, x_tau: Self::Ttype) -> Self::Xtype {
-        x * Self::Exp(x_tau)
+    fn right_plus(x: &Self::Xtype, x_tau: &Self::Ttype) -> Self::Xtype {
+        *x * Self::Exp(x_tau)
     }
 
     // Eqn 26
-    fn right_minus(y: Self::Xtype, x: Self::Xtype) -> Self::Ttype {
-        Self::Log(x.inv() * y)
+    fn right_minus(y: &Self::Xtype, x: &Self::Xtype) -> Self::Ttype {
+        Self::Log(&(x.inv() * *y))
     }
 
     // Eqn 27
-    fn left_plus(eps_tau: Self::Ttype, x: Self::Xtype) -> Self::Xtype {
-        Self::Exp(eps_tau) * x
+    fn left_plus(eps_tau: &Self::Ttype, x: &Self::Xtype) -> Self::Xtype {
+        Self::Exp(eps_tau) * *x
     }
 
     // Eqn 28
-    fn left_minus(y: Self::Xtype, x: Self::Xtype) -> Self::Ttype {
-        Self::Log(y * x.inv())
+    fn left_minus(y: &Self::Xtype, x: &Self::Xtype) -> Self::Ttype {
+        Self::Log(&(*y * x.inv()))
     }
 
     // Eqn ??
-    fn adjoint_vee(&self, a: Self::Ttype) -> Self::Ttype {
+    fn adjoint_vee(&self, a: &Self::Ttype) -> Self::Ttype {
         let tau = Self::hat(a);
-        let X = Self::exp(self.get_that());
+        let X = Self::exp(&self.get_that());
 
-        Self::vee((X * tau * X.inv()).into())
+        Self::vee(&(X * tau * X.inv()).into())
     }
 
     fn adjoint_m_at_x(&self) -> Self::Thattype {
         let tau = self.get_that();
-        let X = Self::exp(tau);
+        let X = Self::exp(&tau);
         (X * tau * X.inv()).into()
     }
 
@@ -161,12 +162,17 @@ where
         for i in 0..Self::TSIZE {
             let mut v = Self::Ttype::zeros();
             v[(i, 0)] = 1.0;
-            let v2 = self.adjoint_vee(v);
+            let v2 = self.adjoint_vee(&v);
 
             for j in 0..Self::TSIZE {
                 adj_ret[(i, j)] = v2[(j, 0)];
             }
         }
         adj_ret
+    }
+    fn delta_update(&mut self, d: &Self::Ttype) {
+        let approx_delta = Self::Thattype::identity() + Self::hat(d);
+        let a = Self::Log(&(self.get_x() + approx_delta));
+        self.set(a);
     }
 }

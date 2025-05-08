@@ -25,7 +25,7 @@ pub fn manifold_optim() {
     let pt2 = prt_pre.apply(pt1);
 
     // Initial guess
-    let mut optim = SE3::Exp(na::Vector6::new(1.0, 1.1, 0.1, 1.0, 1.0, 0.2));
+    let mut optim = SE3::Exp(&na::Vector6::new(1.0, 1.1, 0.1, 1.0, 1.0, 0.2));
 
     for _i in 0..60 {
         // Result of of the point difference function
@@ -65,6 +65,11 @@ pub fn manifold_optim() {
 
         // rhs update
         optim *= e;
+
+        let Q = SE3 {
+            data: SE3::Log(&optim),
+        };
+        println!("{}", Q.data);
     }
 }
 

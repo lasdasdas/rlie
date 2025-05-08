@@ -7,8 +7,8 @@ use std::marker::PhantomData;
 extern crate nalgebra;
 use nalgebra as na;
 
-use super::utils::{c3to4, smatrix_to_dmatrix, svec_to_dvec};
-use crate::sophus_na::sophus_vertex::*;
+use super::utils::{c3to4, c4to3, smatrix_to_dmatrix, svec_to_dvec};
+use crate::{sophus::sophus_base::LieCommon, sophus_na::sophus_vertex::*};
 
 pub struct BaseEdge<T, const N: usize, const RSIZE: usize, MarkerT> {
     data: T,
@@ -74,13 +74,15 @@ impl EdgeTrait for EdgeSE3Point {
             .as_any()
             .downcast_ref::<Point3dVertex>()
             .expect("PointVertex failed to cast");
+        let seinv = se3_vertex.data.inverse();
+        let pt_local = seinv.apply3(&pt_vertex.data);
+        let pt_local = self.data;
 
-        let r1 = pt_vertex.data - se3_vertex.data.get_rotation() * self.data
-            + se3_vertex.data.get_translation();
+        let j1 = se3_vertex.data.app_jacobian(c3to4(&pt_local));
 
-        let r2 = se3_vertex.data.get_translation();
+        let j2 = se3_vertex.data.get_rotation();
 
-        vec![smatrix_to_dmatrix(&r1), smatrix_to_dmatrix(&r2)]
+        vec![smatrix_to_dmatrix(&j1), smatrix_to_dmatrix(&j2)]
     }
     fn get_residual(&self, v: &Vec<&Box<dyn VertexTrait>>) -> na::DVector<f64> {
         let se3_vertex = v[0]
@@ -94,8 +96,12 @@ impl EdgeTrait for EdgeSE3Point {
             .downcast_ref::<Point3dVertex>()
             .expect("PointVertex failed to cast");
 
-        let r = pt_vertex.data - se3_vertex.data.get_rotation() * self.data
-            + se3_vertex.data.get_translation();
+        let pt_vertex_4 = c3to4(&pt_vertex.data);
+        //let x = se3_vertex.data.inverse().get_x();
+        let x = se3_vertex.data.get_x();
+
+        let r = c4to3(&(x * pt_vertex_4)) - self.data;
+
         svec_to_dvec(&r)
     }
 }
