@@ -14,7 +14,12 @@ pub fn manifold_optim() {
     let I4 = na::SMatrix::<f64, 4, 4>::identity();
 
     // Original point
-    let pt1 = na::SVector::<f64, 4>::new(1.0, 2.0, 3.0, 1.0);
+    let pt1 = na::SVector::<f64, 4>::new(
+        7.311134158637045,
+        7.7346018435323804,
+        0.25844634233354924,
+        1.0,
+    );
     let p1_3: na::SVector<f64, 3> = pt1.fixed_view::<3, 1>(0, 0).into();
     // Guess transformation
     let prt_pre = SE3 {
@@ -25,7 +30,10 @@ pub fn manifold_optim() {
     let pt2 = prt_pre.apply(pt1);
 
     // Initial guess
-    let mut optim = SE3::Exp(&na::Vector6::new(1.0, 1.1, 0.1, 1.0, 1.0, 0.2));
+    let prt_initial_guess = SE3 {
+        data: na::Vector6::new(1.0, 1.1, 0.1, 1.0, 1.0, 0.2),
+    };
+    let mut optim = prt_initial_guess.get_x();
 
     for _i in 0..60 {
         // Result of of the point difference function
@@ -64,12 +72,13 @@ pub fn manifold_optim() {
         e.fixed_view_mut::<3, 1>(0, 3).copy_from(&deltatrans);
 
         // rhs update
-        optim *= e;
+        optim *= SE3::Exp(&SE3::Log(&e));
+        // optim *= e; // Both should be possible
 
         let Q = SE3 {
             data: SE3::Log(&optim),
         };
-        println!("{}", Q.data);
+        println!("X {}", Q.data);
     }
 }
 
