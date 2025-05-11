@@ -9,7 +9,7 @@ use crate::sophus::sophus_base::*;
 pub fn smatrix_to_dmatrix<T: na::Scalar, const R: usize, const C: usize>(
     smatrix: &na::SMatrix<T, R, C>,
 ) -> na::DMatrix<T> {
-    na::DMatrix::<T>::from_row_slice(smatrix.nrows(), smatrix.ncols(), smatrix.as_slice())
+    na::DMatrix::<T>::from_iterator(R, C, smatrix.iter().cloned())
 }
 pub fn svec_to_dvec<T: na::Scalar, const R: usize>(svec: &na::SVector<T, R>) -> na::DVector<T> {
     na::DVector::<T>::from_iterator(R, svec.iter().cloned())
