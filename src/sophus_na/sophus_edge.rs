@@ -74,8 +74,50 @@ impl EdgeTrait for EdgeSE3Point {
             .as_any()
             .downcast_ref::<Point3dVertex>()
             .expect("PointVertex failed to cast");
-        let seinv = se3_vertex.data.inverse();
-        let pt_local = seinv.apply3(&pt_vertex.data);
+
+        let j1 = se3_vertex.data.app_jacobian(c3to4(&self.data));
+        let j2 = se3_vertex.data.get_rotation();
+
+        vec![smatrix_to_dmatrix(&j1), smatrix_to_dmatrix(&j2)]
+    }
+    fn get_residual(&self, v: &Vec<&Box<dyn VertexTrait>>) -> na::DVector<f64> {
+        let se3_vertex = v[0]
+            .as_ref()
+            .as_any()
+            .downcast_ref::<SE3Vertex>()
+            .expect("SE3 vertex failed to cast");
+        let pt_vertex = v[1]
+            .as_ref()
+            .as_any()
+            .downcast_ref::<Point3dVertex>()
+            .expect("PointVertex failed to cast");
+
+        let pt_vertex_4 = c3to4(&pt_vertex.data);
+        //let x = se3_vertex.data.inverse().get_x();
+        let x = se3_vertex.data.get_x();
+
+        let r = c4to3(&(x * pt_vertex_4)) - self.data;
+
+        svec_to_dvec(&r)
+    }
+}
+
+pub struct EdgeSE3PointMarkerUnary;
+pub type EdgeSE3PointUnary = BaseEdge<na::SMatrix<f64, 3, 1>, 2, 3, EdgeSE3PointMarkerUnary>;
+impl EdgeTrait for EdgeSE3PointUnary {
+    fn get_jacobians(&self, v: &Vec<&Box<dyn VertexTrait>>) -> Vec<na::DMatrix<f64>> {
+        let se3_vertex = v[0]
+            .as_ref()
+            .as_any()
+            .downcast_ref::<SE3Vertex>()
+            .expect("SE3 vertex failed to cast");
+        let pt_vertex = v[1]
+            .as_ref()
+            .as_any()
+            .downcast_ref::<Point3dVertex>()
+            .expect("PointVertex failed to cast");
+        ////let seinv = se3_vertex.data.inverse();
+        //let pt_local = seinv.apply3(&pt_vertex.data);
         let pt_local = self.data;
 
         let j1 = se3_vertex.data.app_jacobian(c3to4(&pt_local));

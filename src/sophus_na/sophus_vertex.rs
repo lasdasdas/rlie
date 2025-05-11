@@ -16,7 +16,7 @@ use nalgebra as na;
 use crate::sophus::sophus_base::{LieCommon, LieTypes};
 use crate::sophus_na::se3::SE3;
 
-use super::utils::{skew, svec_to_dvec};
+use super::utils::svec_to_dvec;
 
 pub struct BaseVertex<T, const OSIZE: usize, MarkerT> {
     pub data: T,
@@ -61,7 +61,6 @@ impl<const OSIZE: usize, MarkerT: 'static> VertexTrait
         self.optimizable
     }
     fn delta_update(&mut self, d: &na::DVector<f64>) {
-        //self.data.copy_from(d);
         self.data += d;
     }
     fn set(&mut self, d: &na::DVector<f64>) {
