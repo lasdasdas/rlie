@@ -55,8 +55,9 @@ pub struct SE3 {
 pub fn getsamplepointcloud(
     N: usize,
     prt: SE3,
+    seed: u64,
 ) -> (<SE3 as LieTypes>::Ptarrtype, <SE3 as LieTypes>::Ptarrtype) {
-    let mut rng = rand::rng();
+    let mut rng = StdRng::seed_from_u64(seed);
 
     let mut pts = <SE3 as LieTypes>::Ptarrtype::zeros(N);
 
@@ -199,10 +200,11 @@ impl SE3 {
         let otptrans = skew(p.fixed_view::<3,1>(0,0).into());
 
         let mut ret = na::SMatrix::<f64, 3, 6>::zeros();
-        ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&na::SMatrix::<f64, 3,3>::identity());
-        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&(-otptrans));
+        let R = self.get_rotation();
+        ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&R);
+        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&( R* -otptrans));
 
-        self.get_rotation() * ret
+        ret
     }
     pub fn app_jacobian_wrt_p(&self) -> na::SMatrix<f64, 3, 3> {
         self.get_rotation()
