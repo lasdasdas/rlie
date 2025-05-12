@@ -76,6 +76,12 @@ impl Solver {
         println!("Vertices size is: {}", self.vertices.len());
         println!("------------");
 
+        for (_key, vertex) in self.vertices.iter_mut() {
+            if !vertex.is_optimizable() {
+                continue;
+            }
+            println!("vertex {_key}    -> {:.4}", vertex.get());
+        }
         // Changes for Sparse / faer
         //let jacobian: SparseColMat<usize, f64> = SparseColMat::<usize, f64>::new(n, n);
         //let mat = SparseColMat::try_new_from_triplets(4, 4, Vec::new());
@@ -119,7 +125,7 @@ impl Solver {
             }
 
             //Get jacobian data
-            let residual = edge.get_residual(&vvec);
+            let residual = edge.get_residual_i(&vvec);
             let j_vec = edge.get_jacobians(&vvec);
 
             //Map to global J and R
@@ -198,7 +204,7 @@ mod test2 {
         let prt_pre_noise = SE3 {
             data: na::Vector6::new(1.0, 1.0, 0.1, 0.1, 0.1, 0.1),
         };
-        let N = 3;
+        let N = 12;
 
         let (pts, _pts_trans) = getsamplepointcloud(N, prt_pre_noise, 0);
 
@@ -211,19 +217,30 @@ mod test2 {
 
             let a1 = s.addVertex(Point3dVertex::new(
                 pts.fixed_view::<1, 3>(i, 0).transpose(),
-                false,
+                true,
+            ));
+            s.addEdge(EdgePoint::new(
+                pts.fixed_view::<1, 3>(i, 0).transpose(),
+                vec![a1],
+                1.0 * na::SMatrix::<f64, 3, 3>::from_diagonal(&na::SVector::<f64, 3>::new(
+                    1.0, 1.0, 1.0,
+                )),
             ));
 
-            // let be = EdgeSE3Point::new(
-            //     pts.fixed_view::<1, 3>(i, 0).transpose() + produceNoiseGen::<3, 1>(0.0),
-            //     vec![0, a1],
-            // );
-            //s.addEdge(be);
+            let be = EdgeSE3Point::new(
+                pts.fixed_view::<1, 3>(i, 0).transpose() + produceNoiseGen::<3, 1>(0.02),
+                vec![0, a1],
+                1.0 * na::SMatrix::<f64, 3, 3>::from_diagonal(&na::SVector::<f64, 3>::new(
+                    1.0, 1.0, 1.0,
+                )),
+            );
+            s.addEdge(be);
 
             // Point seen from edge1
             let be2 = EdgeSE3Point::new(
-                pts.fixed_view::<1, 3>(i, 0).transpose() + produceNoiseGen::<3, 1>(0.0),
+                _pts_trans.fixed_view::<1, 3>(i, 0).transpose() + produceNoiseGen::<3, 1>(0.03),
                 vec![1, a1],
+                na::SMatrix::<f64, 3, 3>::from_diagonal(&na::SVector::<f64, 3>::new(1.0, 1.0, 1.0)),
             );
             s.addEdge(be2);
         }
