@@ -10,14 +10,14 @@
 extern crate nalgebra;
 use nalgebra as na;
 
-use rand::Rng;
+//use rand::Rng;
 //use rand::distributions::{Normal, Distribution};
-use rand::prelude::*;
-use rand_distr::{Distribution, Normal};
+// use rand::prelude::*;
+// use rand_distr::{Distribution, Normal};
 
 use crate::nalgebra_lie::lie::*;
 use crate::sophus::sophus_base::*;
-use crate::sophus_na::utils::*;
+use crate::sophus_na::utils::eq;
 
 #[derive(Default, PartialEq, Copy, Clone)]
 pub struct SO3 {
