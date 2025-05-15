@@ -42,9 +42,9 @@ impl LieTypes for SO3 {
 
     fn hat(a: &Self::Ttype) -> Self::Thattype {
         Self::Thattype::new(
-            0.0, -a[5], a[4], //
-            a[5], 0.0, -a[3], //
-            -a[4], a[3], 0.0, //
+            0.0, -a[2], a[1], //
+            a[2], 0.0, -a[0], //
+            -a[1], a[0], 0.0, //
         )
     }
 
@@ -108,11 +108,14 @@ mod tests {
     #[test]
     fn logexp_test() {
         let mut X = SO3 {
-            data: [0.0, 0.0, 2.0].into(),
+            data: [1.0, 1.0, 2.0].into(),
         };
+        println!("{}", X.data);
+        println!("{}", SO3::Log(&SO3::Exp(&X.get_t())));
+
         assert!(eq(X.get_t(), SO3::Log(&SO3::Exp(&X.get_t())), 1e-6));
 
-        X.data = [0.0, 0.0, 2.0].into();
+        X.data = [1.0, 2.0, 2.0].into();
         assert!(eq(X.get_t(), SO3::Log(&SO3::Exp(&X.get_t())), 1e-6));
     }
 
