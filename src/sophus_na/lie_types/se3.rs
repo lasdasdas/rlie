@@ -16,8 +16,6 @@ use rand::prelude::*;
 use rand_distr::{Distribution, Normal};
 
 use crate::nalgebra_lie::lie::*;
-
-
 use crate::sophus::sophus_base::*;
 use crate::sophus_na::utils::*;
 
