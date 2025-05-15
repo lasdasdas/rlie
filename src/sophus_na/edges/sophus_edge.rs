@@ -7,9 +7,10 @@ use std::marker::PhantomData;
 extern crate nalgebra;
 use nalgebra as na;
 
-use super::utils::{c3to4, c4to3, smatrix_to_dmatrix, svec_to_dvec};
+use super::super::utils::{c3to4, c4to3, smatrix_to_dmatrix, svec_to_dvec};
 use crate::nalgebra_lie::lie::*;
-use crate::{sophus::sophus_base::LieCommon, sophus_na::sophus_vertex::*};
+use crate::sophus::sophus_base::LieCommon;
+use crate::sophus_na::vertices::sophus_vertex::*;
 
 pub struct BaseEdge<T, const RSIZE: usize, MarkerT> {
     data: T,

@@ -13,10 +13,10 @@ extern crate nalgebra;
 use nalgebra as na;
 use std::collections::BTreeMap;
 
-use crate::sophus_na::sophus_edge::*;
-use crate::sophus_na::sophus_vertex::*;
+use crate::sophus_na::edges::sophus_edge::*;
+use crate::sophus_na::lie_types::se3::*;
+use crate::sophus_na::vertices::sophus_vertex::*;
 
-use crate::sophus_na::se3::SE3;
 use itertools::izip;
 // use std::any::Any;
 // use std::marker::PhantomData;
@@ -183,7 +183,7 @@ mod test2 {
 
     //use faer::linalg::qr::no_pivoting::inverse;
 
-    use crate::sophus_na::se3::{getsamplepointcloud, produceNoiseGen};
+    use crate::sophus_na::lie_types::se3::{getsamplepointcloud, produceNoiseGen};
 
     use super::*;
 

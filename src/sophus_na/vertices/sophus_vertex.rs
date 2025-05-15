@@ -14,9 +14,9 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use crate::sophus::sophus_base::{LieCommon, LieTypes};
-use crate::sophus_na::se3::SE3;
+use crate::sophus_na::lie_types::se3::SE3;
 
-use super::utils::svec_to_dvec;
+use super::super::utils::svec_to_dvec;
 
 pub struct BaseVertex<T, const OSIZE: usize, MarkerT> {
     pub data: T,
