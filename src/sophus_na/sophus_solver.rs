@@ -42,8 +42,8 @@ impl Solver {
         newid
     }
 
-    pub fn query_vertices(&self, indices: &Vec<usize>) -> Vec<&Box<dyn VertexTrait>> {
-        let q: Vec<&Box<dyn VertexTrait>> = indices
+    pub fn query_vertices(&self, indices: &Vec<usize>) -> &[&dyn VertexTrait] {
+        let q: &[&dyn VertexTrait] = indices
             .iter()
             .map(|x| self.vertices.get(x).expect("dsf"))
             .collect();

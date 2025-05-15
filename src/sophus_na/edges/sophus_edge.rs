@@ -56,9 +56,9 @@ impl<T: 'static, const RSIZE: usize, MarkerT: 'static> EdgeTraitBase
 }
 
 pub trait EdgeTrait: EdgeTraitBase {
-    fn get_jacobians(&self, v: &Vec<&Box<dyn VertexTrait>>) -> Vec<na::DMatrix<f64>>;
-    fn get_residual(&self, v: &Vec<&Box<dyn VertexTrait>>) -> na::DVector<f64>;
-    fn get_residual_i(&self, v: &Vec<&Box<dyn VertexTrait>>) -> na::DVector<f64> {
+    fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>>;
+    fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64>;
+    fn get_residual_i(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         self.get_info_sqrt().transpose() * self.get_residual(v)
     }
 }
@@ -70,14 +70,16 @@ pub trait EdgeTrait: EdgeTraitBase {
 pub struct EdgeSE3PointMarker;
 pub type EdgeSE3Point = BaseEdge<na::SMatrix<f64, 3, 1>, 3, EdgeSE3PointMarker>;
 impl EdgeTrait for EdgeSE3Point {
-    fn get_jacobians(&self, v: &Vec<&Box<dyn VertexTrait>>) -> Vec<na::DMatrix<f64>> {
+    fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
         let se3_vertex = v[0]
-            .as_ref()
             .as_any()
             .downcast_ref::<SE3Vertex>()
             .expect("SE3 vertex failed to cast");
-        let pt_vertex = v[1]
-            .as_ref()
+
+        //TODO, maybe this is wrong because jacobian sould depend
+        //on the PointVertex
+        //
+        let _pt_vertex = v[1]
             .as_any()
             .downcast_ref::<Point3dVertex>()
             .expect("PointVertex failed to cast");
@@ -87,14 +89,12 @@ impl EdgeTrait for EdgeSE3Point {
 
         vec![smatrix_to_dmatrix(&j1), smatrix_to_dmatrix(&j2)]
     }
-    fn get_residual(&self, v: &Vec<&Box<dyn VertexTrait>>) -> na::DVector<f64> {
+    fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         let se3_vertex = v[0]
-            .as_ref()
             .as_any()
             .downcast_ref::<SE3Vertex>()
             .expect("SE3 vertex failed to cast");
         let pt_vertex = v[1]
-            .as_ref()
             .as_any()
             .downcast_ref::<Point3dVertex>()
             .expect("PointVertex failed to cast");
@@ -110,17 +110,11 @@ impl EdgeTrait for EdgeSE3Point {
 pub struct EdgeSE3PointMarkerUnary;
 pub type EdgeSE3PointUnary = BaseEdge<na::SMatrix<f64, 3, 1>, 3, EdgeSE3PointMarkerUnary>;
 impl EdgeTrait for EdgeSE3PointUnary {
-    fn get_jacobians(&self, v: &Vec<&Box<dyn VertexTrait>>) -> Vec<na::DMatrix<f64>> {
+    fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
         let se3_vertex = v[0]
-            .as_ref()
             .as_any()
             .downcast_ref::<SE3Vertex>()
             .expect("SE3 vertex failed to cast");
-        let pt_vertex = v[1]
-            .as_ref()
-            .as_any()
-            .downcast_ref::<Point3dVertex>()
-            .expect("PointVertex failed to cast");
 
         let pt_local = self.data;
 
@@ -128,14 +122,12 @@ impl EdgeTrait for EdgeSE3PointUnary {
         let j2 = se3_vertex.data.get_rotation();
         vec![smatrix_to_dmatrix(&j1), smatrix_to_dmatrix(&j2)]
     }
-    fn get_residual(&self, v: &Vec<&Box<dyn VertexTrait>>) -> na::DVector<f64> {
+    fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         let se3_vertex = v[0]
-            .as_ref()
             .as_any()
             .downcast_ref::<SE3Vertex>()
             .expect("SE3 vertex failed to cast");
         let pt_vertex = v[1]
-            .as_ref()
             .as_any()
             .downcast_ref::<Point3dVertex>()
             .expect("PointVertex failed to cast");
@@ -150,13 +142,12 @@ impl EdgeTrait for EdgeSE3PointUnary {
 pub struct EdgePointMarker;
 pub type EdgePoint = BaseEdge<na::SMatrix<f64, 3, 1>, 3, EdgePointMarker>;
 impl EdgeTrait for EdgePoint {
-    fn get_jacobians(&self, _v: &Vec<&Box<dyn VertexTrait>>) -> Vec<na::DMatrix<f64>> {
+    fn get_jacobians(&self, _v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
         let j1 = na::SMatrix::<f64, 3, 3>::identity();
         vec![smatrix_to_dmatrix(&j1)]
     }
-    fn get_residual(&self, v: &Vec<&Box<dyn VertexTrait>>) -> na::DVector<f64> {
+    fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         let pt_vertex = v[0]
-            .as_ref()
             .as_any()
             .downcast_ref::<Point3dVertex>()
             .expect("PointVertex failed to cast");
