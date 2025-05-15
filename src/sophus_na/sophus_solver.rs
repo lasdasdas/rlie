@@ -14,7 +14,7 @@ use nalgebra as na;
 use std::collections::BTreeMap;
 
 use crate::sophus_na::edges::sophus_edge::*;
-use crate::sophus_na::lie_types::se3::*;
+use crate::sophus_na::lie_types::se3::SE3;
 use crate::sophus_na::vertices::sophus_vertex::*;
 
 use itertools::izip;
@@ -42,10 +42,10 @@ impl Solver {
         newid
     }
 
-    pub fn query_vertices(&self, indices: &Vec<usize>) -> &[&dyn VertexTrait] {
-        let q: &[&dyn VertexTrait] = indices
+    pub fn query_vertices(&self, indices: &Vec<usize>) -> Vec<&dyn VertexTrait> {
+        let q: Vec<&dyn VertexTrait> = indices
             .iter()
-            .map(|x| self.vertices.get(x).expect("dsf"))
+            .map(|x| self.vertices.get(x).expect("dsf").as_ref())
             .collect();
 
         q
@@ -125,7 +125,7 @@ impl Solver {
             }
 
             //Get jacobian data
-            let residual = edge.get_residual_i(&vvec);
+            let residual = edge.get_residual_i(vvec.as_slice());
             let j_vec = edge.get_jacobians(&vvec);
 
             //Map to global J and R
