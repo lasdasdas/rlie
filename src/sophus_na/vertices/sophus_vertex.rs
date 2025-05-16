@@ -7,7 +7,6 @@
 //     clippy::cargo,
 // )]
 
-use std::any::Any;
 use std::marker::PhantomData;
 
 extern crate nalgebra;
@@ -16,7 +15,7 @@ use nalgebra as na;
 use crate::sophus::sophus_base::{LieCommon, LieTypes};
 use crate::sophus_na::lie_types::se3::SE3;
 
-use super::super::utils::svec_to_dvec;
+use super::super::utils::{CastAsAny, svec_to_dvec};
 
 pub struct BaseVertex<T, const OSIZE: usize, MarkerT> {
     pub data: T,
@@ -34,16 +33,7 @@ impl<T: 'static, const OSIZE: usize, MarkerT: 'static> BaseVertex<T, OSIZE, Mark
     }
 }
 
-pub trait Adder {
-    fn as_any(&self) -> &dyn Any;
-}
-impl<T: 'static> Adder for T {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-}
-
-pub trait VertexTrait: Any + Adder {
+pub trait VertexTrait: CastAsAny {
     fn get_optim_size(&self) -> usize;
     fn is_optimizable(&self) -> bool;
     fn delta_update(&mut self, d: &na::DVector<f64>);
@@ -51,6 +41,7 @@ pub trait VertexTrait: Any + Adder {
     fn get(&self) -> na::DVector<f64>;
 }
 
+// Blanket euclidean implementation
 impl<const OSIZE: usize, MarkerT: 'static> VertexTrait
     for BaseVertex<na::SVector<f64, OSIZE>, OSIZE, MarkerT>
 {
@@ -107,6 +98,6 @@ where
 //
 
 pub struct Point3dVertexMarker;
+pub type PointXYZVertex = BaseVertex<na::SMatrix<f64, 3, 1>, 3, Point3dVertexMarker>;
 
-pub type Point3dVertex = BaseVertex<na::SMatrix<f64, 3, 1>, 3, Point3dVertexMarker>;
 pub type SE3Vertex = BaseVertex<SE3, 6, SE3>;

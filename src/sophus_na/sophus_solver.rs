@@ -10,18 +10,12 @@
 extern crate nalgebra;
 //use faer::sparse::*;
 // use faer::{Mat, Scale, mat};
+use itertools::izip;
 use nalgebra as na;
 use std::collections::BTreeMap;
 
-use crate::sophus_na::edges::sophus_edge::*;
-use crate::sophus_na::lie_types::se3::SE3;
-use crate::sophus_na::vertices::sophus_vertex::*;
-
-use itertools::izip;
-// use std::any::Any;
-// use std::marker::PhantomData;
-//
-// use super::utils::{c3to4, smatrix_to_dmatrix};
+use crate::sophus_na::edges::sophus_edge::EdgeTrait;
+use crate::sophus_na::vertices::sophus_vertex::VertexTrait;
 
 #[derive(Default)]
 pub struct Solver {
@@ -29,8 +23,10 @@ pub struct Solver {
     vertices: BTreeMap<usize, Box<dyn VertexTrait>>,
 }
 
+trait SolverTraits {}
+
 impl Solver {
-    pub fn addVertex<T: VertexTrait>(&mut self, in_: T) -> usize {
+    pub fn addVertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize {
         let newid = self.get_vertex_id();
         //print!("I AM INSERTING THIS, {in_}");
         self.vertices.insert(newid, Box::new(in_));
@@ -42,6 +38,8 @@ impl Solver {
         newid
     }
 
+    // TODO listen to clippy if possible on the
+    // return type pts_arg
     pub fn query_vertices(&self, indices: &Vec<usize>) -> Vec<&dyn VertexTrait> {
         let q: Vec<&dyn VertexTrait> = indices
             .iter()
@@ -183,7 +181,13 @@ mod test2 {
 
     //use faer::linalg::qr::no_pivoting::inverse;
 
-    use crate::sophus_na::lie_types::se3::{getsamplepointcloud, produceNoiseGen};
+    use crate::sophus_na::edges::pointxyz::EdgePointXYZ;
+    //use crate::sophus_na::edges::pointxyz_pointxyz::EdgePointXYZPointXYZ;
+    use crate::sophus_na::edges::se3_pointxyz::EdgeSE3Point;
+    use crate::sophus_na::lie_types::se3::SE3;
+    use crate::sophus_na::lie_types::se3::getsamplepointcloud;
+    use crate::sophus_na::utils::produceNoiseGen;
+    use crate::sophus_na::vertices::sophus_vertex::{PointXYZVertex, SE3Vertex};
 
     use super::*;
 
@@ -215,11 +219,11 @@ mod test2 {
         for i in 0..N {
             // An optimizable vertex for each point
 
-            let a1 = s.addVertex(Point3dVertex::new(
+            let a1 = s.addVertex(PointXYZVertex::new(
                 pts.fixed_view::<1, 3>(i, 0).transpose(),
                 true,
             ));
-            s.addEdge(EdgePoint::new(
+            s.addEdge(EdgePointXYZ::new(
                 pts.fixed_view::<1, 3>(i, 0).transpose(),
                 vec![a1],
                 1.0 * na::SMatrix::<f64, 3, 3>::from_diagonal(&na::SVector::<f64, 3>::new(

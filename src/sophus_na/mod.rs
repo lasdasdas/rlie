@@ -1,6 +1,9 @@
 mod sophus_solver;
 mod utils;
 mod edges {
+    pub mod pointxyz;
+    pub mod pointxyz_pointxyz;
+    pub mod se3_pointxyz;
     pub mod sophus_edge;
 }
 mod vertices {

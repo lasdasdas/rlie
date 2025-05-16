@@ -3,8 +3,20 @@
 
 use nalgebra as na;
 
-use crate::nalgebra_lie::lie::*;
-use crate::sophus::sophus_base::*;
+use crate::nalgebra_lie::lie::{SSMatrix, generic_exp, generic_log};
+use crate::sophus::sophus_base::{MatrixTraits, SqMatrixTraits};
+
+use rand_distr::{Distribution, Normal};
+
+use std::any::Any;
+pub trait CastAsAny {
+    fn as_any(&self) -> &dyn Any;
+}
+impl<T: 'static> CastAsAny for T {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
 
 pub fn smatrix_to_dmatrix<T: na::Scalar, const R: usize, const C: usize>(
     smatrix: &na::SMatrix<T, R, C>,
@@ -100,4 +112,25 @@ pub fn eq<const R: usize, const C: usize>(
     eps: f64,
 ) -> bool {
     M1.iter().zip(M2.iter()).all(|(a, b)| (*a - *b).abs() < eps)
+}
+
+pub fn produceNoiseGen<const M: usize, const N: usize>(nt: f64) -> na::SMatrix<f64, M, N> {
+    let mut rng = rand::rng();
+    let normal_t = Normal::new(0.0, nt).unwrap();
+    na::SMatrix::<f64, M, N>::from_iterator((0..M * N).map(|_x| normal_t.sample(&mut rng)))
+}
+
+pub fn produceNoise(nt: f64, rn: f64) -> na::SMatrix<f64, 1, 6> {
+    let mut rng = rand::rng();
+    let normal_t = Normal::new(0.0, nt).unwrap();
+    let normal_r = Normal::new(0.0, rn).unwrap();
+
+    na::SMatrix::<f64, 1, 6>::new(
+        normal_t.sample(&mut rng),
+        normal_t.sample(&mut rng),
+        normal_t.sample(&mut rng),
+        normal_r.sample(&mut rng),
+        normal_r.sample(&mut rng),
+        normal_r.sample(&mut rng),
+    )
 }
