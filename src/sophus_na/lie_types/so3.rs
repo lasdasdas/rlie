@@ -6,7 +6,8 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use crate::nalgebra_lie::lie::SSMatrix;
-use crate::sophus::sophus_base::{LieCommon, LieTypes};
+use crate::sophus::sophus_base::{LieCommon, LieJacobianTrait, LieTypes};
+use crate::sophus_na::utils::{c4to3, skew};
 
 #[derive(Default, PartialEq, Copy, Clone)]
 pub struct SO3 {
@@ -53,8 +54,73 @@ impl SO3 {
     }
 }
 
-impl LieCommon for SO3 {}
+impl LieCommon for SO3 {
+    fn adjoint_matrix(&self) -> Self::Adjtype {
+        //
+        // Imlemented from eq 139 in "AmicroLieTheory"
+        //
 
+        self.get_rotation()
+    }
+}
+
+impl LieJacobianTrait for SO3 {
+    fn inv_jacobian(&self) -> <Self as LieTypes>::Adjtype {
+        //
+        // Imlemented from eq 140 in "AmicroLieTheory"
+        //
+
+        -self.get_rotation()
+    }
+
+    fn app_jacobian(&self, p: &<Self as LieTypes>::Pttype) -> <Self as LieTypes>::Appjtype {
+        //
+        // imlemented from eq 150 in "amicrolietheory"
+        //
+
+        let vx = skew(p);
+        let R = self.get_rotation();
+        -R * vx
+    }
+
+    // fn app_jacobian_wrt_p(&self) -> <Self as LieTypes>::Appjtype{
+    //     self.get_rotation()
+    // }
+
+    fn composition_jacobian(&self) -> <Self as LieTypes>::Adjtype {
+        //
+        // Imlemented from eq 141 in "AmicroLieTheory"
+        //
+
+        self.get_rotation().transpose()
+    }
+
+    fn right_jacobian(&self) -> <Self as LieTypes>::Adjtype {
+        //
+        // Imlemented from eq 147l in "AmicroLieTheory"
+        //
+
+        self.left_jacobian().transpose()
+    }
+
+    fn left_jacobian(&self) -> <Self as LieTypes>::Adjtype {
+        //
+        // Imlemented from eq 145 in "AmicroLieTheory"
+        //
+
+        let x = self.get();
+
+        let I = na::SMatrix::<f64, 3, 3>::identity();
+
+        let thetas: na::SMatrix<f64, 3, 1> = x.fixed_view::<3, 1>(3, 0).into();
+
+        let theta = thetas.norm();
+        let th_skew = skew(&thetas);
+
+        I + (1.0 - f64::cos(theta) / theta.powi(2)) * th_skew
+            + ((theta - f64::sin(theta)) / theta.powi(3)) * th_skew * th_skew
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

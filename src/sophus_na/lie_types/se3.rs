@@ -160,10 +160,10 @@ impl LieJacobianTrait for SE3{
 
     fn inv_jacobian(&self,) -> <SE3 as LieTypes>::Adjtype {
 
-        // Imlemented from eq 176 in "AmicroLieTheory"
+        // Implemented from eq 176 in "AmicroLieTheory"
 
         let mut ret = na::SMatrix::<f64, 6, 6>::zeros();
-        let R = self.get_rotation().transpose();
+        let R = self.get_rotation();
         let t = self.get_translation();
 
         ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&R);
@@ -175,7 +175,7 @@ impl LieJacobianTrait for SE3{
 
     fn app_jacobian(&self, p: &<Self as LieTypes>::Pttype) -> <Self as LieTypes>::Appjtype{
 
-        // imlemented from eq 182 in "amicrolietheory"
+        // Implemented from eq 182 in "amicrolietheory"
 
         let px = skew(&c4to3(p));
         let mut ret = na::SMatrix::<f64, 3, 6>::zeros();
@@ -191,7 +191,7 @@ impl LieJacobianTrait for SE3{
 
     fn composition_jacobian(&self) -> <Self as LieTypes>::Adjtype{
 
-        // imlemented from eq 182 in "amicrolietheory"
+        // Implemented from eq 182 in "amicrolietheory"
 
         let R_t = self.get_rotation();
         let t = self.get_translation();
@@ -205,7 +205,7 @@ impl LieJacobianTrait for SE3{
 
     fn right_jacobian(&self) -> <Self as LieTypes>::Adjtype{
 
-        // TODO: check, I think I found this in JLBlanco
+        // From rigth below eq 180 in "amicrolietheory"
 
         let nself = Self{
             data: -self.get(),
@@ -216,7 +216,7 @@ impl LieJacobianTrait for SE3{
 
     fn left_jacobian(&self) -> <Self as LieTypes>::Adjtype{
 
-        // imlemented from eq 170a in "amicrolietheory"
+        // Implemented from eq 170a in "amicrolietheory"
 
         let x = self.get();
 
