@@ -1,0 +1,41 @@
+#![allow(dead_code)]
+#![allow(non_snake_case)]
+
+extern crate nalgebra;
+use nalgebra as na;
+
+use super::super::utils::{smatrix_to_dmatrix, svec_to_dvec};
+use crate::sophus::sophus_base::LieCommon;
+use crate::sophus_na::edges::sophus_edge::{BaseEdge, EdgeTrait};
+use crate::sophus_na::vertices::sophus_vertex::{SE3Vertex, VertexTrait};
+
+pub struct EdgeSE3Marker;
+pub type EdgeSE3 = BaseEdge<na::SMatrix<f64, 6, 1>, 6, EdgeSE3Marker>;
+impl EdgeTrait for EdgeSE3 {
+    fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
+        let se3_vertex = v[0]
+            .as_any()
+            .downcast_ref::<SE3Vertex>()
+            .expect("SE3 vertex failed to cast");
+
+        // // Eqn  177 from "AMicroLietheory"
+        // Rb =
+        // let j1 = na::SMatrix::<f64, 6, 6>::zeros();
+        //
+        // // Eqn  178 from "AMicroLietheory"
+        // let j2 = na::DMatrix::identity(6, 6);
+
+        // vec![smatrix_to_dmatrix(&j1), j2]
+        unimplemented!();
+    }
+    fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
+        let se3_vertex = v[0]
+            .as_any()
+            .downcast_ref::<SE3Vertex>()
+            .expect("SE3 vertex failed to cast");
+
+        let r = se3_vertex.data.get_t() - self.data;
+
+        svec_to_dvec(&r)
+    }
+}

@@ -181,9 +181,11 @@ mod test2 {
 
     //use faer::linalg::qr::no_pivoting::inverse;
 
-    use crate::sophus_na::edges::pointxyz::EdgePointXYZ;
+    use crate::sophus_na::edges::pointxyz_prior::EdgePointXYZ;
     //use crate::sophus_na::edges::pointxyz_pointxyz::EdgePointXYZPointXYZ;
     use crate::sophus_na::edges::se3_pointxyz::EdgeSE3Point;
+    use crate::sophus_na::edges::se3_prior::EdgeSE3;
+    use crate::sophus_na::edges::se3_se3::EdgeSE3SE3;
     use crate::sophus_na::lie_types::se3::SE3;
     use crate::sophus_na::lie_types::se3::getsamplepointcloud;
     use crate::sophus_na::utils::produceNoiseGen;
