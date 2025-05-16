@@ -51,7 +51,8 @@ pub fn manifold_optim() {
 
         let mut J = na::SMatrix::<f64, 3, 6>::zeros();
         J.fixed_view_mut::<3, 3>(0, 0).copy_from(&(R * I3));
-        J.fixed_view_mut::<3, 3>(0, 3).copy_from(&(R * -skew(p1_3)));
+        J.fixed_view_mut::<3, 3>(0, 3)
+            .copy_from(&(R * -skew(&p1_3)));
 
         // Solving for:
         // Jt * J * d = -Jt*f(x)
@@ -68,7 +69,7 @@ pub fn manifold_optim() {
         // Increment assuming I + skew(w) + t
         let mut e = I4;
         e.fixed_view_mut::<3, 3>(0, 0)
-            .copy_from(&(I3 + skew(deltarot.into())));
+            .copy_from(&(I3 + skew(&deltarot.into())));
         e.fixed_view_mut::<3, 1>(0, 3).copy_from(&deltatrans);
 
         // rhs update

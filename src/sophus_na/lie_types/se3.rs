@@ -16,7 +16,7 @@ use nalgebra as na;
 
 use crate::nalgebra_lie::lie::*;
 use crate::sophus::sophus_base::*;
-use crate::sophus_na::utils::skew;
+use crate::sophus_na::utils::{skew, c4to3};
 
 
 
@@ -72,11 +72,14 @@ impl LieTypes for SE3 {
     type Thattype = SSMatrix<f64, 4>;
     type Ttype = na::SMatrix<f64, 6, 1>;
 
-    type Pttype = na::SMatrix<f64, 4, 1>; // {2.1, -0.14, 0.0, 1.0}
+    type Pttype = na::SMatrix<f64, 4, 1>; 
     type Ptarrtype =
         na::Matrix<f64, na::Dyn, na::Const<4>, na::VecStorage<f64, na::Dyn, na::Const<4>>>;
 
     type Adjtype = na::SMatrix<f64, 6, 6>;
+
+    type Appjtype = na::SMatrix<f64, 3, 6>;
+
     const TSIZE :usize = 6;
 
     fn get(&self) -> Self::Ttype {
@@ -138,66 +141,72 @@ impl LieCommon for SE3 {
     //     ret
     // }
     
-    //TODO review
+    //Closed form "reimplementation" for adjoint_matrix fn
     fn adjoint_matrix(&self) -> Self::Adjtype {
         let mut ret = na::SMatrix::<f64, 6, 6>::zeros();
         let R = self.get_rotation();
-        let p = self.get_translation();
 
-        let p_skew = skew(p);
+        let t_skew = skew(&self.get_translation());
         ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&R);
         ret.fixed_view_mut::<3, 3>(3, 3).copy_from(&R);
-        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&(-R.transpose()*p_skew));
+        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&(t_skew * R));
 
         ret
     }
 }
 
-// TODO all of this should be moved to shopus trait
-impl SE3 {
 
+impl LieJacobianTrait for SE3{
 
-    pub fn inv_jacobian(&self,) -> na::SMatrix<f64, 6, 6> {
+    fn inv_jacobian(&self,) -> <SE3 as LieTypes>::Adjtype {
+
+        // Imlemented from eq 176 in "AmicroLieTheory"
+
         let mut ret = na::SMatrix::<f64, 6, 6>::zeros();
-        let R = self.get_rotation();
+        let R = self.get_rotation().transpose();
         let t = self.get_translation();
 
         ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&R);
-        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&(skew(t)*R));
+        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&(skew(&t)*R));
         ret.fixed_view_mut::<3, 3>(3, 3).copy_from(&R);
 
         -ret
     }
 
-    pub fn app_jacobian(&self, p: <Self as LieTypes>::Pttype) -> na::SMatrix<f64, 3, 6> {
+    fn app_jacobian(&self, p: &<Self as LieTypes>::Pttype) -> <Self as LieTypes>::Appjtype{
 
-        let otptrans = skew(p.fixed_view::<3,1>(0,0).into());
+        // imlemented from eq 182 in "amicrolietheory"
 
+        let px = skew(&c4to3(p));
         let mut ret = na::SMatrix::<f64, 3, 6>::zeros();
         let R = self.get_rotation();
         ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&R);
-        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&( R* -otptrans));
-
+        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&( -R * px));
         ret
     }
-    pub fn app_jacobian_wrt_p(&self) -> na::SMatrix<f64, 3, 3> {
-        self.get_rotation()
 
-    }
+    // fn app_jacobian_wrt_p(&self) -> <Self as LieTypes>::Appjtype{
+    //     self.get_rotation()
+    // }
 
+    fn composition_jacobian(&self) -> <Self as LieTypes>::Adjtype{
 
-    pub fn composition_jacobian(&self) -> na::SMatrix<f64,6,6> {
-        let R = self.get_rotation();
-        let p = self.get_translation();
-        let p_skew = skew(p);
+        // imlemented from eq 182 in "amicrolietheory"
+
+        let R_t = self.get_rotation();
+        let t = self.get_translation();
+        let t_skew = skew(&t);
         let mut ret = nalgebra::SMatrix::<f64, 6,6>::zeros();
-        ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&R.transpose());
-        ret.fixed_view_mut::<3, 3>(3, 3).copy_from(&R.transpose());
-        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(& (-R.transpose() *(-p_skew)));
+        ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&R_t);
+        ret.fixed_view_mut::<3, 3>(3, 3).copy_from(&R_t);
+        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(& (-R_t *t_skew));
         ret
     }
 
-    pub fn right_jacobian(&self) -> na::SMatrix<f64,6,6> {
+    fn right_jacobian(&self) -> <Self as LieTypes>::Adjtype{
+
+        // TODO: check, I think I found this in JLBlanco
+
         let nself = Self{
             data: -self.get(),
         };
@@ -205,20 +214,20 @@ impl SE3 {
         nself.left_jacobian()
     }
 
-    pub fn left_jacobian(&self) -> na::SMatrix<f64,6,6> {
-        let x = self.get().transpose();
+    fn left_jacobian(&self) -> <Self as LieTypes>::Adjtype{
+
+        // imlemented from eq 170a in "amicrolietheory"
+
+        let x = self.get();
 
         let I = na::SMatrix::<f64, 3, 3>::identity();
 
-        let thetas : na::SMatrix<f64,1,3> = x.fixed_view::<1, 3>(0, 3).into();
+        let thetas : na::SMatrix<f64,3,1> = x.fixed_view::<3, 1>(3, 0).into();
+
         let theta = thetas.norm();
+        let th_skew = skew(&thetas);
 
-
-
-        let th_skew = skew(thetas.transpose());
-
-        let p = x.fixed_view::<1, 3>(0, 0);
-        let p_skew = skew(p.transpose());
+        let p_skew = skew(&x.fixed_view::<3, 1>(0, 0).into());
 
 
         let Jl = I

@@ -12,7 +12,7 @@ use std::marker::PhantomData;
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::sophus::sophus_base::{LieCommon, LieTypes};
+use crate::sophus::sophus_base::{LieCommon, LieJacobianTrait, LieTypes};
 use crate::sophus_na::lie_types::se3::SE3;
 
 use super::super::utils::{CastAsAny, svec_to_dvec};
@@ -67,7 +67,9 @@ impl<const OSIZE: usize, MarkerT: 'static> VertexTrait
 impl<T: 'static, const OSIZE: usize, MarkerT: 'static, const M: usize> VertexTrait
     for BaseVertex<T, OSIZE, MarkerT>
 where
-    T: LieTypes<Ttype = na::SMatrix<f64, OSIZE, 1>, Xtype = na::SMatrix<f64, M, M>> + LieCommon,
+    T: LieTypes<Ttype = na::SMatrix<f64, OSIZE, 1>, Xtype = na::SMatrix<f64, M, M>>
+        + LieCommon
+        + LieJacobianTrait,
 {
     fn get_optim_size(&self) -> usize {
         OSIZE

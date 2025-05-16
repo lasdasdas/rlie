@@ -22,7 +22,6 @@ impl<T: 'static, const RSIZE: usize, MarkerT: 'static> BaseEdge<T, RSIZE, Marker
     pub fn new(d: T, v: Vec<usize>, info: na::SMatrix<f64, RSIZE, RSIZE>) -> Self {
         Self {
             data: d,
-            //TODO add
             info_m: info,
             vertices: v,
             _pd: PhantomData,

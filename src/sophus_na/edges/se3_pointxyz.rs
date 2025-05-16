@@ -5,7 +5,7 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use super::super::utils::{c3to4, c4to3, smatrix_to_dmatrix, svec_to_dvec};
-use crate::sophus::sophus_base::LieCommon;
+use crate::sophus::sophus_base::{LieCommon, LieJacobianTrait};
 use crate::sophus_na::edges::sophus_edge::{BaseEdge, EdgeTrait};
 use crate::sophus_na::vertices::sophus_vertex::{PointXYZVertex, SE3Vertex, VertexTrait};
 
@@ -26,7 +26,7 @@ impl EdgeTrait for EdgeSE3Point {
             .downcast_ref::<PointXYZVertex>()
             .expect("PointVertex failed to cast");
 
-        let j1 = se3_vertex.data.app_jacobian(c3to4(&self.data));
+        let j1 = se3_vertex.data.app_jacobian(&c3to4(&self.data));
         let j2 = se3_vertex.data.get_rotation();
 
         vec![smatrix_to_dmatrix(&j1), smatrix_to_dmatrix(&j2)]

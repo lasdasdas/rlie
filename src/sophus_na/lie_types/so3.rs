@@ -1,11 +1,6 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
-// #![warn(
-//     clippy::all,
-//     clippy::pedantic,
-//     clippy::nursery,
-//     clippy::cargo,
-// )]
+// #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 extern crate nalgebra;
 use nalgebra as na;
@@ -24,11 +19,12 @@ impl LieTypes for SO3 {
     type Thattype = SSMatrix<f64, 3>;
     type Ttype = na::SMatrix<f64, 3, 1>;
 
-    type Pttype = na::SMatrix<f64, 3, 1>; // {2.1, -0.14, 0.0, 1.0}
+    type Pttype = na::SMatrix<f64, 3, 1>;
     type Ptarrtype =
         na::Matrix<f64, na::Dyn, na::Const<3>, na::VecStorage<f64, na::Dyn, na::Const<3>>>;
 
     type Adjtype = na::SMatrix<f64, 3, 3>;
+    type Appjtype = na::SMatrix<f64, 3, 3>;
 
     fn get(&self) -> Self::Ttype {
         self.data

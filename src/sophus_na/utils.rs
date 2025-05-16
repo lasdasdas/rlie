@@ -18,21 +18,27 @@ impl<T: 'static> CastAsAny for T {
     }
 }
 
+#[inline(always)]
 pub fn smatrix_to_dmatrix<T: na::Scalar, const R: usize, const C: usize>(
     smatrix: &na::SMatrix<T, R, C>,
 ) -> na::DMatrix<T> {
     na::DMatrix::<T>::from_iterator(R, C, smatrix.iter().cloned())
 }
+
+#[inline(always)]
 pub fn svec_to_dvec<T: na::Scalar, const R: usize>(svec: &na::SVector<T, R>) -> na::DVector<T> {
     na::DVector::<T>::from_iterator(R, svec.iter().cloned())
 }
 
+#[inline(always)]
 pub fn c3to4(v: &na::SMatrix<f64, 3, 1>) -> na::SMatrix<f64, 4, 1> {
     let mut r = na::SMatrix::<f64, 4, 1>::zeros();
     r[(3, 0)] = 1.0;
     r.fixed_view_mut::<3, 1>(0, 0).copy_from(v);
     r
 }
+
+#[inline(always)]
 pub fn c4to3(v: &na::SMatrix<f64, 4, 1>) -> na::SMatrix<f64, 3, 1> {
     v.fixed_view::<3, 1>(0, 0).into()
 }
@@ -64,7 +70,8 @@ impl<const M: usize, const N: usize> MatrixTraits<na::SMatrix<f64, M, N>>
 }
 
 // Helper functions
-pub fn skew(v: na::SVector<f64, 3>) -> na::SMatrix<f64, 3, 3> {
+#[inline(always)]
+pub fn skew(v: &na::SVector<f64, 3>) -> na::SMatrix<f64, 3, 3> {
     na::SMatrix::<f64, 3, 3>::new(
         0.0, -v[2], v[1], //
         v[2], 0.0, -v[0], //
@@ -75,14 +82,14 @@ pub fn skew(v: na::SVector<f64, 3>) -> na::SMatrix<f64, 3, 3> {
 pub fn expR(v: na::SVector<f64, 3>) -> na::SMatrix<f64, 3, 3> {
     let theta = v.norm();
     let I = na::SMatrix::<f64, 3, 3>::identity();
-    let th_skew = skew(v.normalize());
+    let th_skew = skew(&v.normalize());
 
     I + th_skew * f64::sin(theta) + th_skew * th_skew * (1.0 - f64::cos(theta))
 }
 pub fn Vrot(v: na::SVector<f64, 3>) -> na::SMatrix<f64, 3, 3> {
     let theta = v.norm();
     let I = na::SMatrix::<f64, 3, 3>::identity();
-    let th_skew = skew(v);
+    let th_skew = skew(&v);
 
     I + (1.0 - f64::cos(theta)) / theta.powi(2) * th_skew
         + (theta - f64::sin(theta)) / theta.powi(3) * th_skew * th_skew

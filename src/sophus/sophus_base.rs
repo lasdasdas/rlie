@@ -190,7 +190,7 @@ where
 pub trait LieJacobianTrait: LieTypes {
     fn inv_jacobian(&self) -> <Self as LieTypes>::Adjtype;
 
-    fn app_jacobian(&self, p: <Self as LieTypes>::Pttype) -> <Self as LieTypes>::Appjtype;
+    fn app_jacobian(&self, p: &<Self as LieTypes>::Pttype) -> <Self as LieTypes>::Appjtype;
     //TODO Review?  Add type?
     //fn app_jacobian_wrt_p(&self) -> <Self as LieTypes>::Appjtype;
 
