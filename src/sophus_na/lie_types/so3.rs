@@ -10,14 +10,8 @@
 extern crate nalgebra;
 use nalgebra as na;
 
-//use rand::Rng;
-//use rand::distributions::{Normal, Distribution};
-// use rand::prelude::*;
-// use rand_distr::{Distribution, Normal};
-
-use crate::nalgebra_lie::lie::*;
-use crate::sophus::sophus_base::*;
-use crate::sophus_na::utils::eq;
+use crate::nalgebra_lie::lie::SSMatrix;
+use crate::sophus::sophus_base::{LieCommon, LieTypes};
 
 #[derive(Default, PartialEq, Copy, Clone)]
 pub struct SO3 {
@@ -25,6 +19,7 @@ pub struct SO3 {
 }
 
 impl LieTypes for SO3 {
+    const TSIZE: usize = 3;
     type Xtype = SSMatrix<f64, 3>;
     type Thattype = SSMatrix<f64, 3>;
     type Ttype = na::SMatrix<f64, 3, 1>;
@@ -34,7 +29,6 @@ impl LieTypes for SO3 {
         na::Matrix<f64, na::Dyn, na::Const<3>, na::VecStorage<f64, na::Dyn, na::Const<3>>>;
 
     type Adjtype = na::SMatrix<f64, 3, 3>;
-    const TSIZE: usize = 3;
 
     fn get(&self) -> Self::Ttype {
         self.data
@@ -67,8 +61,8 @@ impl LieCommon for SO3 {}
 
 #[cfg(test)]
 mod tests {
-    //use crate::sophus_na::SO3;3
     use super::*;
+    use crate::{sophus::sophus_base::SqMatrixTraits, sophus_na::utils::eq};
 
     #[test]
     fn veehat() {

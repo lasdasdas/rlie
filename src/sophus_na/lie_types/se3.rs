@@ -7,42 +7,18 @@
 //     clippy::cargo,
 // )]
 
+use rand::Rng;
+use rand::prelude::*;
+
 extern crate nalgebra;
 use nalgebra as na;
 
-use rand::Rng;
-//use rand::distributions::{Normal, Distribution};
-use rand::prelude::*;
-use rand_distr::{Distribution, Normal};
 
 use crate::nalgebra_lie::lie::*;
 use crate::sophus::sophus_base::*;
-use crate::sophus_na::utils::*;
+use crate::sophus_na::utils::skew;
 
 
-pub fn produceNoiseGen<const M: usize, const N:usize>(nt: f64) -> na::SMatrix<f64,M,N> {
-
-    let mut rng = rand::rng();
-    let normal_t = Normal::new(0.0, nt).unwrap();
-    na::SMatrix::<f64,M,N>::from_iterator((0..M*N).map(|_x| normal_t.sample(& mut rng)))
-}
-
-pub fn produceNoise(nt: f64, rn: f64) -> na::SMatrix<f64,1,6> {
-
-    let mut rng = rand::rng();
-    let normal_t = Normal::new(0.0, nt).unwrap();
-    let normal_r = Normal::new(0.0, rn).unwrap();
-
-    na::SMatrix::<f64,1,6>::new(
-        normal_t.sample(& mut rng),
-        normal_t.sample(& mut rng),
-        normal_t.sample(& mut rng),
-        normal_r.sample(& mut rng),
-        normal_r.sample(& mut rng),
-        normal_r.sample(& mut rng),
-    )
-
-}
 
 #[derive(Default, PartialEq, Copy, Clone)]
 pub struct SE3 {
@@ -72,7 +48,7 @@ pub fn getsamplepointcloud(
 
 impl  SE3 {
     pub fn apply_n(&self, pts: &<Self as LieTypes>::Ptarrtype) -> <Self as LieTypes>::Ptarrtype{
-        let mut pts_clone = <SE3 as LieTypes>::Ptarrtype::zeros(pts.nrows());
+        let mut pts_clone = <Self as LieTypes>::Ptarrtype::zeros(pts.nrows());
 
         for i in 0..pts.nrows(){
             let ptrot = self.apply(pts.row(i).transpose());
@@ -81,9 +57,9 @@ impl  SE3 {
         pts_clone
     }
 
-    pub fn inverse(&self) -> SE3 {
-        SE3{
-            data: SE3::Log(&self.get_x().inv())
+    pub fn inverse(&self) -> Self {
+        Self{
+            data: Self::Log(&self.get_x().inv())
         }
     }
     pub fn apply3(&self, pt: &na::SVector<f64,3>) -> na::SVector<f64,3> {
@@ -222,7 +198,7 @@ impl SE3 {
     }
 
     pub fn right_jacobian(&self) -> na::SMatrix<f64,6,6> {
-        let nself = SE3 {
+        let nself = Self{
             data: -self.get(),
         };
 
@@ -285,7 +261,8 @@ impl SE3 {
 
 #[cfg(test)]
 mod tests {
-    //use crate::sophus_na::SE;3
+
+    use crate::sophus_na::utils::eq;
     use super::*;
 
     #[test]
