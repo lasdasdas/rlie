@@ -1,13 +1,13 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
-// #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
+#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 extern crate nalgebra;
 use nalgebra as na;
 
 use crate::nalgebra_lie::lie::SSMatrix;
 use crate::sophus::sophus_base::{LieCommon, LieJacobianTrait, LieTypes};
-use crate::sophus_na::utils::{c4to3, skew};
+use crate::sophus_na::utils::skew;
 
 #[derive(Default, PartialEq, Copy, Clone)]
 pub struct SO3 {
@@ -57,7 +57,7 @@ impl SO3 {
 impl LieCommon for SO3 {
     fn adjoint_matrix(&self) -> Self::Adjtype {
         //
-        // Imlemented from eq 139 in "AmicroLieTheory"
+        // Implemented from eq 139 in "AmicroLieTheory"
         //
 
         self.get_rotation()
@@ -67,7 +67,7 @@ impl LieCommon for SO3 {
 impl LieJacobianTrait for SO3 {
     fn inv_jacobian(&self) -> <Self as LieTypes>::Adjtype {
         //
-        // Imlemented from eq 140 in "AmicroLieTheory"
+        // Implemented from eq 140 in "AmicroLieTheory"
         //
 
         -self.get_rotation()
@@ -75,7 +75,7 @@ impl LieJacobianTrait for SO3 {
 
     fn app_jacobian(&self, p: &<Self as LieTypes>::Pttype) -> <Self as LieTypes>::Appjtype {
         //
-        // imlemented from eq 150 in "amicrolietheory"
+        // Implemented from eq 150 in "amicrolietheory"
         //
 
         let vx = skew(p);
@@ -89,7 +89,7 @@ impl LieJacobianTrait for SO3 {
 
     fn composition_jacobian(&self) -> <Self as LieTypes>::Adjtype {
         //
-        // Imlemented from eq 141 in "AmicroLieTheory"
+        // Implemented from eq 141 in "AmicroLieTheory"
         //
 
         self.get_rotation().transpose()
@@ -97,7 +97,7 @@ impl LieJacobianTrait for SO3 {
 
     fn right_jacobian(&self) -> <Self as LieTypes>::Adjtype {
         //
-        // Imlemented from eq 147l in "AmicroLieTheory"
+        // Implemented from eq 147l in "AmicroLieTheory"
         //
 
         self.left_jacobian().transpose()
@@ -105,7 +105,7 @@ impl LieJacobianTrait for SO3 {
 
     fn left_jacobian(&self) -> <Self as LieTypes>::Adjtype {
         //
-        // Imlemented from eq 145 in "AmicroLieTheory"
+        // Implemented from eq 145 in "AmicroLieTheory"
         //
 
         let x = self.get();

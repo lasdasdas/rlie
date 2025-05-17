@@ -8,8 +8,9 @@
 // )]
 
 extern crate nalgebra;
-//use faer::sparse::*;
-// use faer::{Mat, Scale, mat};
+use faer::sparse::*;
+use faer::{Mat, Scale, mat};
+
 use itertools::izip;
 use nalgebra as na;
 use std::collections::BTreeMap;
@@ -24,6 +25,30 @@ pub struct Solver {
 }
 
 trait SolverTraits {}
+
+type TripElement = faer::sparse::Triplet<usize, usize, f64>;
+trait TripletInsert {
+    fn insert_matrix(&mut self, offset: (usize, usize), size: (usize, usize), m: &na::DMatrix<f64>);
+    fn insert_vector(&mut self, offset: usize, size: usize, m: &na::DVector<f64>);
+}
+impl TripletInsert for Vec<TripElement> {
+    fn insert_matrix(
+        &mut self,
+        offset: (usize, usize),
+        size: (usize, usize),
+        m: &na::DMatrix<f64>,
+    ) {
+        let new_elements = (0..size.0)
+            .flat_map(|i| (0..size.1).map(move |j| (i, j)))
+            .map(|(i, j)| TripElement::new(offset.0 + i, offset.1 + j, m[(i, j)]));
+
+        self.extend(new_elements);
+    }
+    fn insert_vector(&mut self, offset: usize, size: usize, m: &na::DVector<f64>) {
+        let new_elements = (0..size).map(|i| TripElement::new(offset + i, 0, m[(i, 0)]));
+        self.extend(new_elements);
+    }
+}
 
 impl Solver {
     pub fn addVertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize {
@@ -66,32 +91,20 @@ impl Solver {
             _ => *findopt.unwrap().0 + 1,
         }
     }
-    pub fn solve(&mut self) {
-        let n = self.compute_size();
-        println!("------------");
-        println!("Optimizable size is: {}", n);
-        println!("Edges size is: {}", self.edges.len());
-        println!("Vertices size is: {}", self.vertices.len());
-        println!("------------");
 
-        for (_key, vertex) in self.vertices.iter_mut() {
-            if !vertex.is_optimizable() {
-                continue;
-            }
-            println!("vertex {_key}    -> {:.4}", vertex.get());
-        }
-        // Changes for Sparse / faer
-        //let jacobian: SparseColMat<usize, f64> = SparseColMat::<usize, f64>::new(n, n);
-        //let mat = SparseColMat::try_new_from_triplets(4, 4, Vec::new());
-        //let residual: SparseColMat<usize, f64> = SparseColMat::<usize, f64>::zeros(n, n);
-        // let tripletvec = Vec::<Triplet<f64, usize, usize>>::new();
-
-        // Maps edges and vertices to a map in the
-        // optimization get_vertices
-        // TODO, maybe move?
+    fn get_edge_map(&self) -> (BTreeMap<usize, usize>, usize) {
         let mut edge_map = BTreeMap::<usize, usize>::new();
-        let mut vertex_map = BTreeMap::<usize, usize>::new();
+        let mut edge_acc = 0;
+        // TODO, skip non optimizable?
+        for (_key, edge) in self.edges.iter() {
+            edge_map.insert(*_key, edge_acc);
+            edge_acc += edge.get_residual_size();
+        }
+        (edge_map, edge_acc)
+    }
 
+    fn get_vertex_map(&self) -> (BTreeMap<usize, usize>, usize) {
+        let mut vertex_map = BTreeMap::<usize, usize>::new();
         let mut vertex_acc = 0;
         for (_key, vertex) in self.vertices.iter() {
             if !vertex.is_optimizable() {
@@ -100,12 +113,12 @@ impl Solver {
             vertex_map.insert(*_key, vertex_acc);
             vertex_acc += vertex.get_optim_size();
         }
+        (vertex_map, vertex_acc)
+    }
 
-        let mut edge_acc = 0;
-        for (_key, edge) in self.edges.iter() {
-            edge_map.insert(*_key, edge_acc);
-            edge_acc += edge.get_residual_size();
-        }
+    fn linearize(&self) -> (na::DMatrix<f64>, na::DMatrix<f64>) {
+        let (edge_map, edge_acc) = self.get_edge_map();
+        let (vertex_map, vertex_acc) = self.get_vertex_map();
 
         let mut gj = na::DMatrix::<f64>::zeros(edge_acc, vertex_acc);
         let mut gr = na::DMatrix::<f64>::zeros(edge_acc, 1);
@@ -142,12 +155,94 @@ impl Solver {
             gr.view_mut((*offset_edge, 0), residual.shape())
                 .copy_from(&residual);
         }
+        (gj, gr)
+    }
 
+    pub fn linearize_faer(&self) -> (SparseColMat<usize, f64>, SparseColMat<usize, f64>) {
+        let (edge_map, edge_acc) = self.get_edge_map();
+        let (vertex_map, vertex_acc) = self.get_vertex_map();
+
+        // let mut gj = na::DMatrix::<f64>::zeros(edge_acc, vertex_acc);
+        // let mut gr = na::DMatrix::<f64>::zeros(edge_acc, 1);
+
+        let mut gj_v = Vec::<TripElement>::default();
+        let mut gr_v = Vec::<TripElement>::default();
+
+        for (_key, edge) in self.edges.iter() {
+            // Indices of the vertices reported by edge
+            let ii = (edge).get_vertices();
+
+            // Actual vertices
+            let vvec = self.query_vertices(&ii);
+
+            // Edge contains optimizable edges?
+            if !vvec.iter().cloned().any(|x| x.is_optimizable()) {
+                continue;
+            }
+
+            //Get jacobian data
+            let residual = edge.get_residual_i(vvec.as_slice());
+            let j_vec = edge.get_jacobians(&vvec);
+
+            //Map to global J and R
+            let offset_edge = edge_map.get(_key).unwrap();
+
+            for (i, v, j) in izip!(ii, vvec, j_vec) {
+                if !v.is_optimizable() {
+                    continue;
+                }
+
+                let offset_vertex = vertex_map.get(&i.clone()).unwrap();
+                gj_v.insert_matrix((*offset_edge, *offset_vertex), j.shape(), &j);
+            }
+            gr_v.insert_vector(*offset_edge, residual.nrows(), &residual);
+        }
+
+        let gr =
+            SparseColMat::<usize, f64>::try_new_from_triplets(edge_acc, vertex_acc, &gr_v).unwrap();
+        let gj =
+            SparseColMat::<usize, f64>::try_new_from_triplets(edge_acc, vertex_acc, &gj_v).unwrap();
+
+        (gj, gr)
+    }
+
+    pub fn print_info(&self) {
+        let n = self.compute_size();
+        println!("------------");
+        println!("Optimizable size is: {}", n);
+        println!("Edges size is: {}", self.edges.len());
+        println!("Vertices size is: {}", self.vertices.len());
+        println!("------------");
+    }
+
+    pub fn solve(&mut self) {
+        // Solve dense matrices
+        let (gj, gr) = self.linearize();
+        let (_vertex_map, _vertex_acc) = self.get_vertex_map();
         // Solve for delta equation
         let svd = na::linalg::SVD::new(gj.transpose() * gj.clone(), true, true);
         let delta = svd
             .solve(&(-gj.transpose() * gr.clone()), 1e-5)
             .expect("SVD failed to find any valid solution");
+
+        // Solve faer
+        let (gjf, grf) = self.linearize_faer();
+        //   let mut solver = faer::sparse::linalg::solvers::Lu::new();
+
+        let gjft = gjf.clone().into_transpose().to_col_major().unwrap();
+        let A = gjft.clone() * gjf;
+        let b = -gjft * grf;
+
+        //     let sqr = faer::sparse::linalg::solvers::SymbolicQr::try_new(gjf.symbolic());
+        //
+        //     let sqr1 = faer::sparse::linalg::solvers::Qr::try_new_with_symbolic(sqr);
+        //
+        // solver.factorize()?; // Perform the factorization
+        // let x = solver.solve(b)?; // Solve the system
+        //
+        //     gjf.solveL
+
+        let (vertex_map, _vertex_acc) = self.get_vertex_map();
 
         // Remap delta to vertices with
         // delta update
