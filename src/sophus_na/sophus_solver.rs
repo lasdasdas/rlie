@@ -218,28 +218,7 @@ impl Solver {
         println!("------------");
     }
 
-    pub fn solve(&mut self) {
-        // Solve dense matrices
-        let (gj, gr) = self.linearize();
-        let (_vertex_map, _vertex_acc) = self.get_vertex_map();
-        // Solve for delta equation
-        let svd = na::linalg::SVD::new(gj.transpose() * gj.clone(), true, true);
-        let delta = svd
-            .solve(&(-gj.transpose() * gr.clone()), 1e-5)
-            .expect("SVD failed to find any valid solution");
-
-        // Solve faer
-        let (jacobian, residual) = self.linearize_faer();
-
-        // Probably not correct either
-        let jacobian_transpose = jacobian.transpose().to_col_major().unwrap();
-        let A = &jacobian_transpose * &jacobian;
-        let b = -&jacobian_transpose * &residual;
-
-        let solution = A.sp_qr().unwrap().solve_lstsq(b.to_dense());
-
-        dbg!(solution);
-
+    pub fn update_delta(&mut self, delta: na::DVector<f64>) {
         let (vertex_map, _vertex_acc) = self.get_vertex_map();
 
         // Remap delta to vertices with
@@ -255,6 +234,48 @@ impl Solver {
 
             vertex.delta_update(&curr);
         }
+    }
+
+    pub fn solve_faer(&mut self) {
+        // Solve for delta equation
+        let (jacobian, residual) = self.linearize_faer();
+        //Just till I figure out the
+        //norm in faer
+        let gr = na::DVector::<f64>::from_iterator(
+            residual.ncols(),
+            (0..residual.ncols()).map(|x| residual[(x, 0)]),
+        );
+
+        // Probably not correct either
+        // TODO sarah comment: No need to do the JtJ,
+        // QR will solve that for us
+        let jacobian_transpose = jacobian.transpose().to_col_major().unwrap();
+        let A = &jacobian_transpose * &jacobian;
+        let b = -&jacobian_transpose * &residual;
+        let solution = A.sp_qr().unwrap().solve_lstsq(b.to_dense());
+
+        let delta = na::DVector::<f64>::from_iterator(
+            solution.ncols(),
+            (0..solution.ncols()).map(|x| solution[(x, 0)]),
+        );
+        self.update_delta(delta);
+        println!("GLOBAL R     {}", gr.norm());
+    }
+
+    pub fn solve(&mut self) {
+        // Solve dense matrices
+        let (gj, gr) = self.linearize();
+        let (_vertex_map, _vertex_acc) = self.get_vertex_map();
+        // Solve for delta equation
+        // TODO sarah comment: No need to do the JtJ,
+        // QR will solve that for us
+        let gjt = gj.transpose();
+        let svd = na::linalg::SVD::new(&gjt * &gj, true, true);
+        let delta = svd
+            .solve(&(-gjt * &gr), 1e-5)
+            .expect("SVD failed to find any valid solution");
+
+        self.update_delta(delta.column(0).into());
         println!("GLOBAL R     {}", gr.norm());
     }
 
@@ -285,9 +306,7 @@ mod test2 {
     use crate::sophus_na::vertices::sophus_vertex::{PointXYZVertex, SE3Vertex};
 
     use super::*;
-
-    #[test]
-    fn solversample() {
+    fn getsolver() -> Solver {
         let mut s = Solver::default();
 
         let prt_pre0 = SE3 {
@@ -343,6 +362,20 @@ mod test2 {
             );
             s.addEdge(be2);
         }
+        s
+    }
+    #[test]
+    fn solversample_na() {
+        let mut s = getsolver();
+        for i in 0..30 {
+            println!("--------------------------{i}--------------------------");
+            s.solve();
+        }
+    }
+
+    #[test]
+    fn solversample_faer() {
+        let mut s = getsolver();
         for i in 0..30 {
             println!("--------------------------{i}--------------------------");
             s.solve();
