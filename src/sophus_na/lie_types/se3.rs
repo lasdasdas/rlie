@@ -289,6 +289,7 @@ mod tests {
         X.data = [1.0, 1.0, 0.01, 1.0, 2.1, 2.0].into();
         assert_eq!(X.data, SE3::vee(&SE3::hat(&X.data)));
     }
+
     #[test]
     fn pmlr() {
         let X = SE3 {

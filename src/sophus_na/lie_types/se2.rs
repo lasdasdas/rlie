@@ -1,0 +1,143 @@
+extern crate nalgebra;
+use nalgebra as na;
+use crate::nalgebra_lie::lie::{SSMatrix};
+use crate::sophus::sophus_base::{LieTypes, LieCommon};
+
+pub struct SE2 {
+    // Rigid motion, tangent vector with dimension 3 (2 translation + 1 rotation)
+    // Reference: Table I, row 4, column 4
+    pub data: na::SMatrix<f64, 3, 1>,
+}
+
+impl LieTypes for SE2 {
+    type Xtype = SSMatrix<f64, 3>; // 3x3; Table I, row 4, column 4
+    type Thattype = SSMatrix<f64, 3>; // 3x3; Table I, row 4, column 6, matrix exponentail
+    type Ttype = na::SMatrix<f64, 3, 1>; // Tangent 3x1: Table I, row 4, column 8
+
+    // Note:
+    // This could also be 2x1 vector, but convention is 3 for pure matrix operation
+    // because additional dimension refers addition which inherits to matrix operation
+    // this is faster, but due to this dimension needs more memory
+    // in comparison to two dimensions, which occupies less memory but is slower
+    // due to more operations
+    // When 3x1: action would be M[3x3]xPt[3x1]
+    // When 2x1: action would be R[2x2]xPt[2x1] + t[2x1]
+    type Pttype = na::SMatrix<f64, 3, 1>; // Point 2x1 x,y und 1.0 ex.: {2.1, -0.14, 1.0}
+
+    // Note:
+    // VecStorage is the only one that works with dynamic matrices
+    type Ptarrtype =
+        na::Matrix<f64, na::Dyn, na::Const<3>,
+         na::VecStorage<f64, na::Dyn, na::Const<3>>>;
+
+    type Adjtype = na::SMatrix<f64, 3, 3>; // tau x tau
+
+    type Appjtype = na::SMatrix<f64, 2, 4>; // TODO: ??
+
+    // 1. M: square(size); number of rows of X  
+    // 2: x, y, omega; size of tau
+    // <3, 3>
+    const TSIZE :usize = 3;
+
+    fn get(&self) -> Self::Ttype {
+        self.data
+    }
+
+    fn set(&mut self, a: Self::Ttype) {
+        self.data = a;
+    }
+
+    fn hat(a: &Self::Ttype) -> Self::Thattype {
+        Self::Thattype::new(
+            0.0  , -a[2], a[0],
+            a[2] , 0.0  , a[1],
+            0.0  , 0.0  , 0.0
+        )
+    }
+
+    fn vee(a: &Self::Thattype) -> Self::Ttype {
+        Self::Ttype::new(
+            a[(0, 2)],
+            a[(1, 2)],
+            a[(1, 0)],
+        )
+    }
+}
+
+impl LieCommon for SE2 {}
+
+impl SE2 {
+    pub fn get_rotation(&self) -> na::SMatrix<f64,2,2> {
+        self.get_x().fixed_view::<2, 2>(0, 0).into()
+    }
+
+    pub fn get_translation(&self) -> na::SVector<f64,2> {
+        self.get_x().fixed_view::<2, 1>(0, 2).into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn se2structure() {
+        // Create an instance of SE2; a point in manifold
+        // x and y at 1.0; phi rotated by 0.0
+        let X = SE2 {
+            data: [1.0, 1.0, 0.0].into(),
+        };
+
+        // Test structure of data array
+        assert_eq!(X.data[0], 1.0);
+    }
+
+    #[test]
+    fn se2rotation() {
+        let X = SE2 {
+            data: [1.0, 1.0, 0.0].into(),
+        };
+
+        let rot = X.get_rotation();
+
+        // Expects rotation matrix
+        // cos 0.0  sin 0.0
+        // -sin 0.0 cos 0.0
+        // Which is the identity matrix in this case
+        assert_eq!(rot[(0, 0)], 1.0);
+        assert_eq!(rot[(1, 1)], 1.0);
+        assert_eq!(rot[(0, 1)], 0.0);
+        assert_eq!(rot[(1, 0)], 0.0);
+    }
+
+    #[test]
+    fn se2_hat_test() {
+        let X = SE2 {
+            data: [1.0, 1.0, 0.0].into(),
+        };
+
+        let x_hat = SE2::hat(&X.data);
+        assert_eq!(x_hat[(2, 2)], 0.0); // always 0
+        assert_eq!(x_hat[(2, 1)], 0.0); // always 0
+        assert_eq!(x_hat[(0, 0)], 0.0); // angle phi is 0
+        assert_eq!(x_hat[(0, 1)], 0.0); // angle phi is 0
+        assert_eq!(x_hat[(1, 0)], 0.0); // angle phi is 0
+        assert_eq!(x_hat[(1, 1)], 0.0); // angle phi is 0
+    }
+
+    #[test]
+    fn se2_veehat_test() {
+        let X = SE2 {
+            data: [1.0, 1.0, 0.0].into(),
+        };
+
+        let x_hat = SE2::hat(&X.data);
+        let x_vee = SE2::vee(&x_hat);
+
+        // Expects the serial application of hat and vee
+        // to be equal to original input data
+        assert_eq!(x_vee[0], 1.0);
+        assert_eq!(x_vee[1], 1.0);
+        assert_eq!(x_vee[2], 0.0);
+    }
+}
