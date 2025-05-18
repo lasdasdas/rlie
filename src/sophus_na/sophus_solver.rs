@@ -8,9 +8,12 @@
 // )]
 
 extern crate nalgebra;
+use faer::linalg::solvers::{SolveCore, SolveLstsq};
+use faer::sparse::linalg::solvers::*;
 use faer::sparse::*;
-use faer::{Mat, Scale, mat};
 
+use faer::mat::AsMatRef;
+use faer::{Mat, Scale, mat};
 use itertools::izip;
 use nalgebra as na;
 use std::collections::BTreeMap;
@@ -226,21 +229,16 @@ impl Solver {
             .expect("SVD failed to find any valid solution");
 
         // Solve faer
-        let (gjf, grf) = self.linearize_faer();
-        //   let mut solver = faer::sparse::linalg::solvers::Lu::new();
+        let (jacobian, residual) = self.linearize_faer();
 
-        let gjft = gjf.clone().into_transpose().to_col_major().unwrap();
-        let A = gjft.clone() * gjf;
-        let b = -gjft * grf;
+        // Probably not correct either
+        let jacobian_transpose = jacobian.transpose().to_col_major().unwrap();
+        let A = &jacobian_transpose * &jacobian;
+        let b = -&jacobian_transpose * &residual;
 
-        //     let sqr = faer::sparse::linalg::solvers::SymbolicQr::try_new(gjf.symbolic());
-        //
-        //     let sqr1 = faer::sparse::linalg::solvers::Qr::try_new_with_symbolic(sqr);
-        //
-        // solver.factorize()?; // Perform the factorization
-        // let x = solver.solve(b)?; // Solve the system
-        //
-        //     gjf.solveL
+        let solution = A.sp_qr().unwrap().solve_lstsq(b.to_dense());
+
+        dbg!(solution);
 
         let (vertex_map, _vertex_acc) = self.get_vertex_map();
 
