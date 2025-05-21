@@ -1,11 +1,5 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
-// #![warn(
-//     clippy::all,
-//     clippy::pedantic,
-//     clippy::nursery,
-//     clippy::cargo,
-// )]
 
 use std::marker::PhantomData;
 
@@ -17,13 +11,14 @@ use crate::sophus_na::lie_types::se3::SE3;
 
 use super::super::utils::{CastAsAny, svec_to_dvec};
 
-pub struct BaseVertex<T, const OSIZE: usize, MarkerT> {
+#[derive(Default, PartialEq, Copy, Clone)]
+pub struct BaseVertex<T: Copy, const OSIZE: usize, MarkerT> {
     pub data: T,
     pub optimizable: bool,
     _pd: PhantomData<MarkerT>,
 }
 
-impl<T: 'static, const OSIZE: usize, MarkerT: 'static> BaseVertex<T, OSIZE, MarkerT> {
+impl<T: 'static + Copy, const OSIZE: usize, MarkerT: 'static> BaseVertex<T, OSIZE, MarkerT> {
     pub fn new(d: T, o: bool) -> Self {
         Self {
             data: d,
@@ -33,7 +28,7 @@ impl<T: 'static, const OSIZE: usize, MarkerT: 'static> BaseVertex<T, OSIZE, Mark
     }
 }
 
-pub trait VertexTrait: CastAsAny {
+pub trait VertexTrait: CastAsAny + BoxCopy {
     fn get_optim_size(&self) -> usize;
     fn is_optimizable(&self) -> bool;
     fn delta_update(&mut self, d: &na::DVector<f64>);
@@ -41,11 +36,31 @@ pub trait VertexTrait: CastAsAny {
     fn get(&self) -> na::DVector<f64>;
 }
 
+pub trait BoxCopy {
+    fn clone_as_box(&self) -> Box<dyn VertexTrait>;
+}
+
+impl Clone for Box<dyn VertexTrait> {
+    fn clone(&self) -> Self {
+        (*self).clone_as_box()
+    }
+}
+
+impl<T> BoxCopy for T
+where
+    T: Copy + VertexTrait + 'static,
+{
+    fn clone_as_box(&self) -> Box<dyn VertexTrait> {
+        Box::new(*self)
+    }
+}
+
 // Blanket euclidean implementation
-impl<const OSIZE: usize, MarkerT: 'static> VertexTrait
+impl<const OSIZE: usize, MarkerT: 'static + Clone + Copy> VertexTrait
     for BaseVertex<na::SVector<f64, OSIZE>, OSIZE, MarkerT>
 {
     fn get_optim_size(&self) -> usize {
+        // x y theta
         OSIZE
     }
     fn is_optimizable(&self) -> bool {
@@ -64,12 +79,15 @@ impl<const OSIZE: usize, MarkerT: 'static> VertexTrait
 
 // Implemntation where storage type is of LieTypes generic
 // SVector of any size where the vector respresents the DOF
-impl<T: 'static, const OSIZE: usize, MarkerT: 'static, const M: usize> VertexTrait
-    for BaseVertex<T, OSIZE, MarkerT>
+impl<T, const OSIZE: usize, MarkerT, const M: usize> VertexTrait for BaseVertex<T, OSIZE, MarkerT>
 where
     T: LieTypes<Ttype = na::SMatrix<f64, OSIZE, 1>, Xtype = na::SMatrix<f64, M, M>>
         + LieCommon
-        + LieJacobianTrait,
+        + LieJacobianTrait
+        + Clone
+        + Copy
+        + 'static,
+    MarkerT: 'static + Copy + Clone,
 {
     fn get_optim_size(&self) -> usize {
         OSIZE
@@ -99,7 +117,12 @@ where
 // ------------------ CUSTOM IMPLEMENTATIONS ------------------
 //
 
+#[derive(Default, PartialEq, Copy, Clone)]
 pub struct Point3dVertexMarker;
 pub type PointXYZVertex = BaseVertex<na::SMatrix<f64, 3, 1>, 3, Point3dVertexMarker>;
+
+#[derive(Default, PartialEq, Copy, Clone)]
+pub struct Point2dVertexMarker;
+pub type PointXYVertex = BaseVertex<na::SMatrix<f64, 2, 1>, 2, Point2dVertexMarker>;
 
 pub type SE3Vertex = BaseVertex<SE3, 6, SE3>;

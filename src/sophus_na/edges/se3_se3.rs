@@ -10,6 +10,7 @@ use crate::sophus_na::edges::sophus_edge::{BaseEdge, EdgeTrait};
 use crate::sophus_na::lie_types::se3::SE3;
 use crate::sophus_na::vertices::sophus_vertex::{SE3Vertex, VertexTrait};
 
+#[derive(Clone)]
 pub struct EdgeSE3SE3Marker;
 pub type EdgeSE3SE3 = BaseEdge<na::SMatrix<f64, 6, 1>, 6, EdgeSE3SE3Marker>;
 impl EdgeTrait for EdgeSE3SE3 {

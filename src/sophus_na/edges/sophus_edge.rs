@@ -11,14 +11,15 @@ use super::super::utils::{CastAsAny, smatrix_to_dmatrix};
 use crate::nalgebra_lie::lie::matrixsqroot;
 use crate::sophus_na::vertices::sophus_vertex::*;
 
-pub struct BaseEdge<T, const RSIZE: usize, MarkerT> {
+#[derive(PartialEq, Clone)]
+pub struct BaseEdge<T: Clone, const RSIZE: usize, MarkerT> {
     pub data: T,
     info_m: na::SMatrix<f64, RSIZE, RSIZE>,
     vertices: Vec<usize>,
     _pd: PhantomData<MarkerT>,
 }
 
-impl<T: 'static, const RSIZE: usize, MarkerT: 'static> BaseEdge<T, RSIZE, MarkerT> {
+impl<T: 'static + Clone, const RSIZE: usize, MarkerT: 'static> BaseEdge<T, RSIZE, MarkerT> {
     pub fn new(d: T, v: Vec<usize>, info: na::SMatrix<f64, RSIZE, RSIZE>) -> Self {
         Self {
             data: d,
@@ -29,6 +30,25 @@ impl<T: 'static, const RSIZE: usize, MarkerT: 'static> BaseEdge<T, RSIZE, Marker
     }
 }
 
+pub trait BoxCopyE {
+    fn clone_as_box_e(&self) -> Box<dyn EdgeTrait>;
+}
+
+impl<T> BoxCopyE for T
+where
+    T: Clone + EdgeTrait + 'static,
+{
+    fn clone_as_box_e(&self) -> Box<dyn EdgeTrait> {
+        Box::new(self.clone())
+    }
+}
+
+impl Clone for Box<dyn EdgeTrait> {
+    fn clone(&self) -> Self {
+        (*self).clone_as_box_e()
+    }
+}
+
 pub trait EdgeTraitBase: Any + CastAsAny {
     fn get_vertices(&self) -> Vec<usize>;
     fn get_residual_size(&self) -> usize;
@@ -36,7 +56,7 @@ pub trait EdgeTraitBase: Any + CastAsAny {
     fn get_info_sqrt(&self) -> na::DMatrix<f64>;
 }
 
-impl<T: 'static, const RSIZE: usize, MarkerT: 'static> EdgeTraitBase
+impl<T: 'static + Clone, const RSIZE: usize, MarkerT: 'static> EdgeTraitBase
     for BaseEdge<T, RSIZE, MarkerT>
 {
     fn get_vertices(&self) -> Vec<usize> {
@@ -53,7 +73,7 @@ impl<T: 'static, const RSIZE: usize, MarkerT: 'static> EdgeTraitBase
     }
 }
 
-pub trait EdgeTrait: EdgeTraitBase {
+pub trait EdgeTrait: EdgeTraitBase + BoxCopyE {
     fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>>;
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64>;
     fn get_residual_i(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {

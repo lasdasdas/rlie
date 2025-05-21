@@ -9,6 +9,7 @@ use crate::sophus::sophus_base::{LieCommon, LieJacobianTrait};
 use crate::sophus_na::edges::sophus_edge::{BaseEdge, EdgeTrait};
 use crate::sophus_na::vertices::sophus_vertex::{PointXYZVertex, SE3Vertex, VertexTrait};
 
+#[derive(Clone)]
 pub struct EdgeSE3PointMarker;
 pub type EdgeSE3Point = BaseEdge<na::SMatrix<f64, 3, 1>, 3, EdgeSE3PointMarker>;
 impl EdgeTrait for EdgeSE3Point {

@@ -8,12 +8,9 @@
 // )]
 
 extern crate nalgebra;
-use faer::linalg::solvers::{SolveCore, SolveLstsq};
-use faer::sparse::linalg::solvers::*;
+use faer::linalg::solvers::SolveLstsq;
 use faer::sparse::*;
 
-use faer::mat::AsMatRef;
-use faer::{Mat, Scale, mat};
 use itertools::izip;
 use nalgebra as na;
 use std::collections::BTreeMap;
@@ -54,21 +51,19 @@ impl TripletInsert for Vec<TripElement> {
 }
 
 impl Solver {
-    pub fn addVertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize {
+    pub fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize {
         let newid = self.get_vertex_id();
         //print!("I AM INSERTING THIS, {in_}");
         self.vertices.insert(newid, Box::new(in_));
         newid
     }
-    pub fn addEdge<T: EdgeTrait>(&mut self, in_: T) -> usize {
+    pub fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> usize {
         let newid = self.get_edge_id();
         self.edges.insert(newid, Box::new(in_));
         newid
     }
 
-    // TODO listen to clippy if possible on the
-    // return type pts_arg
-    pub fn query_vertices(&self, indices: &Vec<usize>) -> Vec<&dyn VertexTrait> {
+    pub fn query_vertices(&self, indices: &[usize]) -> Vec<&dyn VertexTrait> {
         let q: Vec<&dyn VertexTrait> = indices
             .iter()
             .map(|x| self.vertices.get(x).expect("dsf").as_ref())
@@ -236,7 +231,24 @@ impl Solver {
         }
     }
 
-    pub fn solve_faer(&mut self) {
+    pub fn get_x(&self) -> na::DVector<f64> {
+        let (vertex_map, vertex_acc) = self.get_vertex_map();
+        let mut ret = na::DVector::<f64>::zeros(vertex_acc);
+        // Remap delta to vertices with
+        // delta update
+        for (_key, vertex) in self.vertices.iter() {
+            if !vertex.is_optimizable() {
+                continue;
+            }
+            let offset = vertex_map.get(_key).unwrap();
+            let vtx_size = vertex.get_optim_size();
+            ret.view_mut((*offset, 0), (vtx_size, 1))
+                .copy_from(&vertex.get());
+        }
+        ret
+    }
+
+    pub fn solve_faer(&mut self) -> na::DVector<f64> {
         // Solve for delta equation
         let (jacobian, residual) = self.linearize_faer();
         //Just till I figure out the
@@ -246,13 +258,7 @@ impl Solver {
             (0..residual.ncols()).map(|x| residual[(x, 0)]),
         );
 
-        // Probably not correct either
-        // TODO sarah comment: No need to do the JtJ,
-        // QR will solve that for us
-        let jacobian_transpose = jacobian.transpose().to_col_major().unwrap();
-        let A = &jacobian_transpose * &jacobian;
-        let b = -&jacobian_transpose * &residual;
-        let solution = A.sp_qr().unwrap().solve_lstsq(b.to_dense());
+        let solution = jacobian.sp_qr().unwrap().solve_lstsq(-residual.to_dense());
 
         let delta = na::DVector::<f64>::from_iterator(
             solution.ncols(),
@@ -260,9 +266,12 @@ impl Solver {
         );
         self.update_delta(delta);
         println!("GLOBAL R     {}", gr.norm());
+        let x = self.get_x();
+        println!("X     {:.4}", x);
+        x
     }
 
-    pub fn solve(&mut self) {
+    pub fn solve_na(&mut self) -> na::DVector<f64> {
         // Solve dense matrices
         let (gj, gr) = self.linearize();
         let (_vertex_map, _vertex_acc) = self.get_vertex_map();
@@ -277,6 +286,11 @@ impl Solver {
 
         self.update_delta(delta.column(0).into());
         println!("GLOBAL R     {}", gr.norm());
+        let x = self.get_x();
+        println!("X     {:.4}", x);
+        let x = self.get_x();
+        println!("X     {:.4}", x);
+        x
     }
 
     pub fn compute_size(&self) -> usize {
@@ -294,65 +308,65 @@ impl Solver {
 mod test2 {
 
     //use faer::linalg::qr::no_pivoting::inverse;
-
-    use crate::sophus_na::edges::pointxyz_prior::EdgePointXYZ;
+    // use crate::sophus_na::edges::pointxyz_prior::EdgePointXYZ;
+    //use crate::sophus_na::edges::se3_prior::EdgeSE3;
     //use crate::sophus_na::edges::pointxyz_pointxyz::EdgePointXYZPointXYZ;
+    // use crate::sophus_na::edges::se3_se3::EdgeSE3SE3;
     use crate::sophus_na::edges::se3_pointxyz::EdgeSE3Point;
-    use crate::sophus_na::edges::se3_prior::EdgeSE3;
-    use crate::sophus_na::edges::se3_se3::EdgeSE3SE3;
     use crate::sophus_na::lie_types::se3::SE3;
     use crate::sophus_na::lie_types::se3::getsamplepointcloud;
     use crate::sophus_na::utils::produceNoiseGen;
     use crate::sophus_na::vertices::sophus_vertex::{PointXYZVertex, SE3Vertex};
 
     use super::*;
-    fn getsolver() -> Solver {
+    fn get_solver() -> Solver {
         let mut s = Solver::default();
 
-        let prt_pre0 = SE3 {
+        let x0 = SE3 {
             data: na::Vector6::new(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
         };
-        let prt_pre_v = SE3Vertex::new(prt_pre0, false);
+        let x0_vertex = SE3Vertex::new(x0, false);
 
-        let prt_pre = SE3 {
+        let x1_initialguess = SE3 {
             data: na::Vector6::new(1.0, 1.1, 0.1, 1.0, 1.0, 0.2),
         };
-        let prt_v = SE3Vertex::new(prt_pre, true);
+        let x1_vertex_initialguess = SE3Vertex::new(x1_initialguess, true);
 
-        let prt_pre_noise = SE3 {
+        // Dataset creation
+        let x1_true = SE3 {
             data: na::Vector6::new(1.0, 1.0, 0.1, 0.1, 0.1, 0.1),
         };
-        let N = 12;
 
-        let (pts, _pts_trans) = getsamplepointcloud(N, prt_pre_noise, 0);
+        let Nofpoints = 12;
 
+        let (pts, _pts_trans) = getsamplepointcloud(Nofpoints, x1_true, 0);
+
+        // Optimization starts here
         // SE3 pose 0 (identity) and pose 1
-        s.addVertex(prt_pre_v);
-        s.addVertex(prt_v);
+        s.add_vertex(x0_vertex);
+        s.add_vertex(x1_vertex_initialguess);
 
-        for i in 0..N {
+        for i in 0..Nofpoints {
             // An optimizable vertex for each point
 
-            let a1 = s.addVertex(PointXYZVertex::new(
+            let a1 = s.add_vertex(PointXYZVertex::new(
                 pts.fixed_view::<1, 3>(i, 0).transpose(),
                 true,
             ));
-            s.addEdge(EdgePointXYZ::new(
-                pts.fixed_view::<1, 3>(i, 0).transpose(),
-                vec![a1],
-                1.0 * na::SMatrix::<f64, 3, 3>::from_diagonal(&na::SVector::<f64, 3>::new(
-                    1.0, 1.0, 1.0,
-                )),
-            ));
+            // s.add_edge(EdgePointXYZ::new(
+            //     pts.fixed_view::<1, 3>(i, 0).transpose(),
+            //     vec![a1],
+            //     1.0 * na::SMatrix::<f64, 3, 3>::from_diagonal(&na::SVector::<f64, 3>::new(
+            //         1.0, 1.0, 1.0,
+            //     )),
+            // ));
 
             let be = EdgeSE3Point::new(
                 pts.fixed_view::<1, 3>(i, 0).transpose() + produceNoiseGen::<3, 1>(0.02),
                 vec![0, a1],
-                1.0 * na::SMatrix::<f64, 3, 3>::from_diagonal(&na::SVector::<f64, 3>::new(
-                    1.0, 1.0, 1.0,
-                )),
+                na::SMatrix::<f64, 3, 3>::from_diagonal(&na::SVector::<f64, 3>::new(1.0, 1.0, 1.0)),
             );
-            s.addEdge(be);
+            s.add_edge(be);
 
             // Point seen from edge1
             let be2 = EdgeSE3Point::new(
@@ -360,89 +374,38 @@ mod test2 {
                 vec![1, a1],
                 na::SMatrix::<f64, 3, 3>::from_diagonal(&na::SVector::<f64, 3>::new(1.0, 1.0, 1.0)),
             );
-            s.addEdge(be2);
+            s.add_edge(be2);
         }
         s
     }
     #[test]
-    fn solversample_na() {
-        let mut s = getsolver();
+    fn solversample_both() {
+        let mut s = get_solver();
+
         for i in 0..30 {
             println!("--------------------------{i}--------------------------");
-            s.solve();
+            s.solve_na();
+        }
+    }
+
+    #[test]
+    fn solversample_na() {
+        let mut s = get_solver();
+        for i in 0..30 {
+            println!("--------------------------{i}--------------------------");
+            s.solve_na();
         }
     }
 
     #[test]
     fn solversample_faer() {
-        let mut s = getsolver();
+        let mut s = get_solver();
         for i in 0..30 {
             println!("--------------------------{i}--------------------------");
-            s.solve();
+            s.solve_faer();
         }
     }
 
-    #[test]
-    fn ownershiptest() {
-        // let n = SparseColMat::<usize, f64>::try_new_from_triplets(
-        //     3,
-        //     4,
-        //     &[
-        //         Triplet::new(1, 0, 1.0),
-        //         Triplet::new(0, 1, 2.0),
-        //         Triplet::new(2, 1, 3.0),
-        //         Triplet::new(0, 2, 4.0),
-        //         Triplet::new(1, 2, 5.0),
-        //         Triplet::new(2, 2, 6.0),
-        //         Triplet::new(0, 3, 7.0),
-        //     ],
-        // )
-        // .expect("Sparsematrix creation failed");
-        //
-        // let mut sol = Solver {
-        //     edges: BTreeMap::new(),
-        //     vertices: BTreeMap::new(),
-        //     //data: n,
-        // };
-        //
-        // let prt = SE3 {
-        //     data: na::Vector6::new(0.0, 0.0, 0.0, 0.1, 0.1, 0.1),
-        // };
-        //Should not work?
-        // sol.addVertex(prt);
-        // useSE3(prt);
-    }
-
-    #[test]
-    fn sparsetest() {
-        // let n = SparseColMat::<usize, f64>::try_new_from_triplets(
-        //     3,
-        //     4,
-        //     &[
-        //         Triplet::new(1, 0, 1.0),
-        //         Triplet::new(0, 1, 2.0),
-        //         Triplet::new(2, 1, 3.0),
-        //         Triplet::new(0, 2, 4.0),
-        //         Triplet::new(1, 2, 5.0),
-        //         Triplet::new(2, 2, 6.0),
-        //         Triplet::new(0, 3, 7.0),
-        //     ],
-        // )
-        // .expect("Sparsematrix creation failed");
-        //
-        // let mut sol = Solver {
-        //     edges: BTreeMap::new(),
-        //     vertices: BTreeMap::new(),
-        //     // data: n,
-        // };
-        //
-        // let prt = SE3 {
-        //     data: na::Vector6::new(0.0, 0.0, 0.0, 0.1, 0.1, 0.1),
-        // };
-        //Should not work?
-        // sol.addVertex(prt);
-        // useSE3(prt);
-    }
     #[test]
     fn postest() {
         let prt_pre = SE3 {

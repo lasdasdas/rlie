@@ -8,6 +8,7 @@ use super::super::utils::svec_to_dvec;
 use crate::sophus_na::edges::sophus_edge::{BaseEdge, EdgeTrait};
 use crate::sophus_na::vertices::sophus_vertex::{PointXYZVertex, VertexTrait};
 
+#[derive(Clone)]
 pub struct EdgePointXYZPointXYZMarker;
 pub type EdgePointXYZPointXYZ = BaseEdge<na::SMatrix<f64, 3, 1>, 3, EdgePointXYZPointXYZMarker>;
 impl EdgeTrait for EdgePointXYZPointXYZ {

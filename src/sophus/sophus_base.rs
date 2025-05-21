@@ -182,6 +182,7 @@ where
     }
     fn delta_update(&mut self, d: &Self::Ttype) {
         let approx_delta = Self::Thattype::identity() + Self::hat(d);
+        let approx_delta = Self::Exp(d);
         let a = Self::Log(&(self.get_x() * approx_delta));
         self.set(a);
     }
