@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use crate::sophus_na::edges::sophus_edge::EdgeTrait;
 use crate::sophus_na::vertices::sophus_vertex::VertexTrait;
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Solver {
     edges: BTreeMap<usize, Box<dyn EdgeTrait>>,
     vertices: BTreeMap<usize, Box<dyn VertexTrait>>,
