@@ -34,6 +34,7 @@ pub trait BoxCopyE {
     fn clone_as_box_e(&self) -> Box<dyn EdgeTrait>;
 }
 
+// TODO, no need to duplify. Bad bad bad
 impl<T> BoxCopyE for T
 where
     T: Clone + EdgeTrait + 'static,

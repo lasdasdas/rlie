@@ -11,14 +11,16 @@ use crate::sophus_na::lie_types::se3::SE3;
 
 use super::super::utils::{CastAsAny, svec_to_dvec};
 
-#[derive(Default, PartialEq, Copy, Clone)]
-pub struct BaseVertex<T: Copy, const OSIZE: usize, MarkerT> {
+#[derive(Default, PartialEq, Clone)]
+pub struct BaseVertex<T, const OSIZE: usize, MarkerT: Clone> {
     pub data: T,
     pub optimizable: bool,
     _pd: PhantomData<MarkerT>,
 }
 
-impl<T: 'static + Copy, const OSIZE: usize, MarkerT: 'static> BaseVertex<T, OSIZE, MarkerT> {
+impl<T: 'static + Clone, const OSIZE: usize, MarkerT: Clone + 'static>
+    BaseVertex<T, OSIZE, MarkerT>
+{
     pub fn new(d: T, o: bool) -> Self {
         Self {
             data: d,
@@ -48,15 +50,15 @@ impl Clone for Box<dyn VertexTrait> {
 
 impl<T> BoxCopy for T
 where
-    T: Copy + VertexTrait + 'static,
+    T: Clone + VertexTrait + 'static,
 {
     fn clone_as_box(&self) -> Box<dyn VertexTrait> {
-        Box::new(*self)
+        Box::new(self.clone())
     }
 }
 
 // Blanket euclidean implementation
-impl<const OSIZE: usize, MarkerT: 'static + Clone + Copy> VertexTrait
+impl<const OSIZE: usize, MarkerT: 'static + Clone> VertexTrait
     for BaseVertex<na::SVector<f64, OSIZE>, OSIZE, MarkerT>
 {
     fn get_optim_size(&self) -> usize {
@@ -85,9 +87,8 @@ where
         + LieCommon
         + LieJacobianTrait
         + Clone
-        + Copy
         + 'static,
-    MarkerT: 'static + Copy + Clone,
+    MarkerT: 'static + Clone,
 {
     fn get_optim_size(&self) -> usize {
         OSIZE
@@ -117,12 +118,14 @@ where
 // ------------------ CUSTOM IMPLEMENTATIONS ------------------
 //
 
-#[derive(Default, PartialEq, Copy, Clone)]
+#[derive(Default, PartialEq, Clone)]
 pub struct Point3dVertexMarker;
 pub type PointXYZVertex = BaseVertex<na::SMatrix<f64, 3, 1>, 3, Point3dVertexMarker>;
 
-#[derive(Default, PartialEq, Copy, Clone)]
+#[derive(Default, PartialEq, Clone)]
 pub struct Point2dVertexMarker;
 pub type PointXYVertex = BaseVertex<na::SMatrix<f64, 2, 1>, 2, Point2dVertexMarker>;
 
+//I can use the class on itself as a marker because this will be
+//the only Vertex that implements this, I am not using generic storage na::SMatrix
 pub type SE3Vertex = BaseVertex<SE3, 6, SE3>;

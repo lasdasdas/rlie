@@ -181,8 +181,9 @@ where
         adj_ret
     }
     fn delta_update(&mut self, d: &Self::Ttype) {
+        // A tutorial on SE(3) JL Blanco calls for this instead of Exp
         let approx_delta = Self::Thattype::identity() + Self::hat(d);
-        let approx_delta = Self::Exp(d);
+        // This could be Log of left_plus // TODO
         let a = Self::Log(&(self.get_x() * approx_delta));
         self.set(a);
     }

@@ -4,7 +4,7 @@
 extern crate nalgebra;
 use nalgebra as na;
 
-use super::super::utils::{smatrix_to_dmatrix, svec_to_dvec};
+use super::super::utils::svec_to_dvec;
 use crate::sophus::sophus_base::LieCommon;
 use crate::sophus_na::edges::sophus_edge::{BaseEdge, EdgeTrait};
 use crate::sophus_na::vertices::sophus_vertex::{SE3Vertex, VertexTrait};
@@ -14,7 +14,7 @@ pub struct EdgeSE3Marker;
 pub type EdgeSE3 = BaseEdge<na::SMatrix<f64, 6, 1>, 6, EdgeSE3Marker>;
 impl EdgeTrait for EdgeSE3 {
     fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
-        let se3_vertex = v[0]
+        let _se3_vertex = v[0]
             .as_any()
             .downcast_ref::<SE3Vertex>()
             .expect("SE3 vertex failed to cast");
