@@ -328,7 +328,7 @@ impl SolverHessianTraitsNa for SolverBase {
         let (edge_map, edge_acc) = self.get_edge_map();
         let (vertex_map, vertex_acc) = self.get_vertex_map();
 
-        let mut gh = na::DMatrix::<f64>::zeros(vertex_acc, vertex_acc);
+        let mut gh = na::DMatrix::<f64>::zeros(edge_acc, edge_acc);
         let mut gr = na::DMatrix::<f64>::zeros(vertex_acc, 1);
 
         for (_key, edge) in self.edges.iter() {
@@ -361,39 +361,46 @@ impl SolverHessianTraitsNa for SolverBase {
 
             //Map to global H and R
             // TODO what do with unoptimizable here?
-            let info = edge.get_info();
+            let info = edge.get_info_sqrt();
             for i in 0..ii.len() {
                 println!("...{i:.2 }");
                 // Copy into global resiudal
-                let jat_i = &j_vec[i];
+                let j_at_i = &j_vec[i];
+
+                if vvec.iter().cloned().any(|x| !x.is_optimizable()) {
+                    continue;
+                }
                 let offset_i = vertex_map.get(&ii[i]).unwrap();
                 // let offset_i = edge_map.get(_key).unwrap();
-                let r = jat_i.transpose() * &info * &residual;
+                let r = j_at_i.transpose() * &info * &residual;
                 println!("{}   {}", r.shape().0, r.shape().1);
                 println!("{}   {}", gr.shape().0, gr.shape().1);
                 println!("...{offset_i:.2 }");
                 gr.view_mut((*offset_i, 0), r.shape()).copy_from(&r);
                 for j in i..ii.len() {
                     // Copy into global hessian
-                    let jat_j = &j_vec[j];
-                    let h = jat_i.transpose() * &info * jat_j;
+                    let j_at_j = &j_vec[j];
+                    let h = j_at_i.transpose() * &info * j_at_j;
                     let offset_j = vertex_map.get(&ii[j]).unwrap();
                     let offset_i = vertex_map.get(&ii[j]).unwrap();
                     println!("keyyy   {_key}");
                     println!("{gh:.2}");
-                    println!("{}   {}", h.shape().0, h.shape().1);
-                    println!("{}   {}", gh.shape().0, gh.shape().1);
-                    println!("...{offset_i:.2 }          {offset_j:.2 }");
+                    println!("hsize{}   {}", h.shape().0, h.shape().1);
+                    println!("ghsize{}   {}", gh.shape().0, gh.shape().1);
+                    println!("vertex acc{}   edge acc{}", vertex_acc, edge_acc);
+                    println!("off off...{offset_i:.2 }          {offset_j:.2 }");
                     // assert!(gh.view_mut((*offset_i, *offset_j), h.shape()).norm() < 0.01);
                     // assert!(
                     //     gh.view_mut((*offset_j, *offset_i), h.transpose().shape())
                     //         .norm()
                     //         < 0.01
                     // );
-                    // gh.view_mut((*offset_i, *offset_j), h.shape()).copy_from(&h);
-                    //
-                    // gh.view_mut((*offset_j, *offset_i), h.transpose().shape())
-                    //     .copy_from(&h.transpose());
+                    // gh.view_mut((*offset_i, *offset_j), h.shape()) += h;
+                    let mut v = gh.view_mut((*offset_i, *offset_j), h.shape());
+                    v += &h;
+
+                    let mut v = gh.view_mut((*offset_j, *offset_i), h.transpose().shape());
+                    v += &h.transpose();
                 }
             }
         }
@@ -411,12 +418,19 @@ impl SolverHessianTraitsNa for SolverBase {
     #[time_function]
     fn solvestep(&mut self) -> na::DVector<f64> {
         // Solve dense matrices
-        // let (gj, gr) = <Self as SolverHessianTraitsNa>::linearize(self);
+        let (gj, gr) = <Self as SolverHessianTraitsNa>::linearize(self);
+        println!("hessian from g2o");
+        println!("{gj:.2}");
         // let cho = na::linalg::Cholesky::new(gj).expect("Cholesky one failed to find PD matrix");
 
         let (gj_tmp, gr_tmp) = <Self as SolverTraitsNa>::linearize(self);
         let gj = gj_tmp.transpose() * &gj_tmp;
         let gr = gj_tmp.transpose() * &gr_tmp;
+
+        println!("hessian from manual");
+        println!("{gj:.2}");
+
+        panic!();
         // let cho =
         //     na::linalg::Cholesky::new(gj.clone()).expect("Cholesky one failed to find PD matrix");
         // println!("{gj:.1}");
@@ -501,7 +515,7 @@ mod test2 {
             data: na::Vector6::new(1.0, 1.0, 0.1, 0.1, 0.1, 0.1),
         };
 
-        let Nofpoints = 6;
+        let Nofpoints = 3;
 
         let (pts, _pts_trans) = getsamplepointcloud(Nofpoints, x1_true, 0);
 

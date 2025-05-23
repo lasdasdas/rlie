@@ -19,6 +19,19 @@ impl<T: 'static> CastAsAny for T {
 }
 
 #[inline(always)]
+pub fn view_addassign(
+    rhs: &mut na::Matrix<
+        f64,
+        na::Dyn,
+        na::Dyn,
+        na::ViewStorageMut<f64, na::Dyn, na::Dyn, na::Const<0>, na::Const<0>>,
+    >,
+    lhs: na::DMatrix<f64>,
+) {
+    *rhs += lhs
+}
+
+#[inline(always)]
 pub fn smatrix_to_dmatrix<T: na::Scalar, const R: usize, const C: usize>(
     smatrix: &na::SMatrix<T, R, C>,
 ) -> na::DMatrix<T> {
