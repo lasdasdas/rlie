@@ -328,8 +328,8 @@ impl SolverHessianTraitsNa for SolverBase {
         let (edge_map, edge_acc) = self.get_edge_map();
         let (vertex_map, vertex_acc) = self.get_vertex_map();
 
-        let mut gh = na::DMatrix::<f64>::zeros(vertex_acc, vertex_acc);
-        let mut gr = na::DMatrix::<f64>::zeros(vertex_acc, 1);
+        let mut gh = na::DMatrix::<f64>::zeros(edge_acc, edge_acc);
+        let mut gr = na::DMatrix::<f64>::zeros(edge_acc, 1);
 
         for (_key, edge) in self.edges.iter() {
             // Indices of the vertices reported by edge
@@ -376,14 +376,17 @@ impl SolverHessianTraitsNa for SolverBase {
                     println!("{}   {}", gh.shape().0, gh.shape().1);
                     println!("...{offset_j:.2 }");
                     gh.view_mut((*offset_i, *offset_j), h.shape()).copy_from(&h);
+
+                    gh.view_mut((*offset_j, *offset_i), h.transpose().shape())
+                        .copy_from(&h.transpose());
                 }
             }
-
-            println!("{gh:.2 }");
-            println!("{}   {}", gh.shape().0, gh.shape().1);
-            println!("{gr:.2 }");
         }
 
+        println!("{gh:.2 }");
+        println!("{}   {}", gh.shape().0, gh.shape().1);
+        println!("{gr:.2 }");
+        println!("norm check {:.2 }", (gh.transpose() - &gh).norm());
         println!("{edge_acc}");
         println!("{vertex_acc}");
         println!("got here");
@@ -394,6 +397,8 @@ impl SolverHessianTraitsNa for SolverBase {
     fn solvestep(&mut self) -> na::DVector<f64> {
         // Solve dense matrices
         let (gj, gr) = <Self as SolverHessianTraitsNa>::linearize(self);
+        let cho = na::linalg::Cholesky::new(gj).expect("Cholesky one failed to find PD matrix");
+
         let (gj_tmp, gr_tmp) = <Self as SolverTraitsNa>::linearize(self);
         let gj = gj_tmp.transpose() * &gj_tmp;
         let gr = gj_tmp.transpose() * &gr_tmp;
