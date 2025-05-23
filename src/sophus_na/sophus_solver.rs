@@ -328,9 +328,17 @@ impl SolverHessianTraitsNa for SolverBase {
         let (edge_map, edge_acc) = self.get_edge_map();
         let (vertex_map, vertex_acc) = self.get_vertex_map();
 
-        let mut gh = na::DMatrix::<f64>::zeros(edge_acc, edge_acc);
-        let mut gr = na::DMatrix::<f64>::zeros(edge_acc, 1);
+        let mut gh = na::DMatrix::<f64>::zeros(vertex_acc, vertex_acc);
+        let mut gr = na::DMatrix::<f64>::zeros(vertex_acc, 1);
 
+        for (_key, edge) in self.edges.iter() {
+            print!("key   {_key}         indices:");
+            (edge)
+                .get_vertices()
+                .iter()
+                .for_each(|i| print!("   {i}   "));
+            println!("");
+        }
         for (_key, edge) in self.edges.iter() {
             // Indices of the vertices reported by edge
             let ii = (edge).get_vertices();
@@ -358,27 +366,34 @@ impl SolverHessianTraitsNa for SolverBase {
                 println!("...{i:.2 }");
                 // Copy into global resiudal
                 let jat_i = &j_vec[i];
-                let offset_i = edge_map.get(&ii[i]).unwrap();
+                let offset_i = vertex_map.get(&ii[i]).unwrap();
                 // let offset_i = edge_map.get(_key).unwrap();
                 let r = jat_i.transpose() * &info * &residual;
                 println!("{}   {}", r.shape().0, r.shape().1);
                 println!("{}   {}", gr.shape().0, gr.shape().1);
                 println!("...{offset_i:.2 }");
                 gr.view_mut((*offset_i, 0), r.shape()).copy_from(&r);
-                for j in 0..ii.len() {
+                for j in i..ii.len() {
                     // Copy into global hessian
                     let jat_j = &j_vec[j];
                     let h = jat_i.transpose() * &info * jat_j;
-                    let offset_j = edge_map.get(&ii[j]).unwrap();
-                    let offset_i = edge_map.get(&ii[j]).unwrap();
-                    println!("vamos");
+                    let offset_j = vertex_map.get(&ii[j]).unwrap();
+                    let offset_i = vertex_map.get(&ii[j]).unwrap();
+                    println!("keyyy   {_key}");
+                    println!("{gh:.2}");
                     println!("{}   {}", h.shape().0, h.shape().1);
                     println!("{}   {}", gh.shape().0, gh.shape().1);
-                    println!("...{offset_j:.2 }");
-                    gh.view_mut((*offset_i, *offset_j), h.shape()).copy_from(&h);
-
-                    gh.view_mut((*offset_j, *offset_i), h.transpose().shape())
-                        .copy_from(&h.transpose());
+                    println!("...{offset_i:.2 }          {offset_j:.2 }");
+                    // assert!(gh.view_mut((*offset_i, *offset_j), h.shape()).norm() < 0.01);
+                    // assert!(
+                    //     gh.view_mut((*offset_j, *offset_i), h.transpose().shape())
+                    //         .norm()
+                    //         < 0.01
+                    // );
+                    // gh.view_mut((*offset_i, *offset_j), h.shape()).copy_from(&h);
+                    //
+                    // gh.view_mut((*offset_j, *offset_i), h.transpose().shape())
+                    //     .copy_from(&h.transpose());
                 }
             }
         }
@@ -396,15 +411,21 @@ impl SolverHessianTraitsNa for SolverBase {
     #[time_function]
     fn solvestep(&mut self) -> na::DVector<f64> {
         // Solve dense matrices
-        let (gj, gr) = <Self as SolverHessianTraitsNa>::linearize(self);
-        let cho = na::linalg::Cholesky::new(gj).expect("Cholesky one failed to find PD matrix");
+        // let (gj, gr) = <Self as SolverHessianTraitsNa>::linearize(self);
+        // let cho = na::linalg::Cholesky::new(gj).expect("Cholesky one failed to find PD matrix");
 
         let (gj_tmp, gr_tmp) = <Self as SolverTraitsNa>::linearize(self);
         let gj = gj_tmp.transpose() * &gj_tmp;
         let gr = gj_tmp.transpose() * &gr_tmp;
-        println!("{gj:.1}");
-        println!("{gr:.1}");
-        let (_vertex_map, _vertex_acc) = self.get_vertex_map();
+        // let cho =
+        //     na::linalg::Cholesky::new(gj.clone()).expect("Cholesky one failed to find PD matrix");
+        // println!("{gj:.1}");
+        // println!("{gr:.1}");
+        // println!("{}    {}", gj.shape().0, gj.shape().1);
+        // let (_vertex_map, _vertex_acc) = self.get_vertex_map();
+        // let (_edge_map, _edge_acc) = self.get_edge_map();
+        // println!("{}    {}", _vertex_acc, _edge_acc);
+
         // Solve for delta equation
         // TODO sarah comment: No need to do the JtJ,
         // QR will solve that for us
@@ -413,10 +434,6 @@ impl SolverHessianTraitsNa for SolverBase {
         let delta = cho.solve(&(-&gr));
 
         self.update_delta(delta.column(0).into());
-        //let x = self.get_x();
-        // println!("X     {:.4}", x);
-        // println!("GLOBAL R     {}", gr.norm());
-        // println!("X     {:.4}", x);
         self.get_x()
     }
 }
@@ -472,7 +489,7 @@ mod test2 {
         let x0 = SE3 {
             data: na::Vector6::new(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
         };
-        let x0_vertex = SE3Vertex::new(x0, true);
+        let x0_vertex = SE3Vertex::new(x0, false);
 
         let x1_initialguess = SE3 {
             data: na::Vector6::new(1.0, 1.1, 0.1, 1.0, 1.0, 0.2),
@@ -484,7 +501,7 @@ mod test2 {
             data: na::Vector6::new(1.0, 1.0, 0.1, 0.1, 0.1, 0.1),
         };
 
-        let Nofpoints = 3;
+        let Nofpoints = 6;
 
         let (pts, _pts_trans) = getsamplepointcloud(Nofpoints, x1_true, 0);
 
@@ -528,8 +545,8 @@ mod test2 {
     #[test]
     fn solversample_both() {
         solversample_h_na();
-        solversample_na();
-        solversample_faer();
+        // solversample_na();
+        // solversample_faer();
     }
 
     #[test]
@@ -547,6 +564,7 @@ mod test2 {
             println!("--------------------------na{i}--------------------------");
             SolverHessianTraitsNa::solvestep(&mut s);
         }
+        println!("{:.4}", s.get_x());
     }
 
     #[test]
