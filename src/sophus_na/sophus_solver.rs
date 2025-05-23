@@ -7,8 +7,12 @@
 //     clippy::cargo,
 // )]
 
+extern crate code_timing_macros;
 extern crate nalgebra;
+use code_timing_macros::*;
+
 use faer::linalg::solvers::SolveLstsq;
+use faer::sparse::linalg::solvers::Llt;
 use faer::sparse::*;
 
 use itertools::izip;
@@ -19,12 +23,22 @@ use crate::sophus_na::edges::sophus_edge::EdgeTrait;
 use crate::sophus_na::vertices::sophus_vertex::VertexTrait;
 
 #[derive(Default, Clone)]
-pub struct Solver {
+pub struct SolverBase {
     edges: BTreeMap<usize, Box<dyn EdgeTrait>>,
     vertices: BTreeMap<usize, Box<dyn VertexTrait>>,
 }
 
-trait SolverTraits {}
+trait SolverTraitsInterface {
+    fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize;
+    fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> usize;
+    fn get_vertex_id(&self) -> usize;
+    fn get_edge_id(&self) -> usize;
+    fn get_edge_map(&self) -> (BTreeMap<usize, usize>, usize);
+    fn query_vertices(&self, indices: &[usize]) -> Vec<&dyn VertexTrait>;
+    fn get_vertex_map(&self) -> (BTreeMap<usize, usize>, usize);
+    fn update_delta(&mut self, delta: na::DVector<f64>);
+    fn get_x(&self) -> na::DVector<f64>;
+}
 
 type TripElement = faer::sparse::Triplet<usize, usize, f64>;
 trait TripletInsert {
@@ -50,29 +64,28 @@ impl TripletInsert for Vec<TripElement> {
     }
 }
 
-impl Solver {
-    pub fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize {
+impl SolverTraitsInterface for SolverBase {
+    fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize {
         let newid = self.get_vertex_id();
-        //print!("I AM INSERTING THIS, {in_}");
         self.vertices.insert(newid, Box::new(in_));
         newid
     }
-    pub fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> usize {
+    fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> usize {
         let newid = self.get_edge_id();
         self.edges.insert(newid, Box::new(in_));
         newid
     }
 
-    pub fn query_vertices(&self, indices: &[usize]) -> Vec<&dyn VertexTrait> {
+    fn query_vertices(&self, indices: &[usize]) -> Vec<&dyn VertexTrait> {
         let q: Vec<&dyn VertexTrait> = indices
             .iter()
-            .map(|x| self.vertices.get(x).expect("dsf").as_ref())
+            .map(|x| self.vertices.get(x).unwrap().as_ref())
             .collect();
 
         q
     }
 
-    pub fn get_vertex_id(&self) -> usize {
+    fn get_vertex_id(&self) -> usize {
         let findopt = self.vertices.iter().next_back();
 
         match findopt {
@@ -81,7 +94,7 @@ impl Solver {
         }
     }
 
-    pub fn get_edge_id(&self) -> usize {
+    fn get_edge_id(&self) -> usize {
         let findopt = self.edges.iter().next_back();
 
         match findopt {
@@ -113,50 +126,87 @@ impl Solver {
         }
         (vertex_map, vertex_acc)
     }
+    fn update_delta(&mut self, delta: na::DVector<f64>) {
+        let (vertex_map, _vertex_acc) = self.get_vertex_map();
 
-    fn linearize(&self) -> (na::DMatrix<f64>, na::DMatrix<f64>) {
-        let (edge_map, edge_acc) = self.get_edge_map();
-        let (vertex_map, vertex_acc) = self.get_vertex_map();
-
-        let mut gj = na::DMatrix::<f64>::zeros(edge_acc, vertex_acc);
-        let mut gr = na::DMatrix::<f64>::zeros(edge_acc, 1);
-
-        for (_key, edge) in self.edges.iter() {
-            // Indices of the vertices reported by edge
-            let ii = (edge).get_vertices();
-
-            // Actual vertices
-            let vvec = self.query_vertices(&ii);
-
-            // Edge contains optimizable edges?
-            if !vvec.iter().cloned().any(|x| x.is_optimizable()) {
+        // Remap delta to vertices with
+        // delta update
+        for (_key, vertex) in self.vertices.iter_mut() {
+            if !vertex.is_optimizable() {
                 continue;
             }
+            let offset = vertex_map.get(_key).unwrap();
+            let vtx_size = vertex.get_optim_size();
+            let mut curr: na::DVector<f64> = vertex.get();
+            curr.copy_from(&delta.view((*offset, 0), (vtx_size, 1)));
 
-            //Get jacobian data
-            let residual = edge.get_residual_i(vvec.as_slice());
-            let j_vec = edge.get_jacobians(&vvec);
-
-            //Map to global J and R
-            let offset_edge = edge_map.get(_key).unwrap();
-
-            for (i, v, j) in izip!(ii, vvec, j_vec) {
-                if !v.is_optimizable() {
-                    continue;
-                }
-
-                let offset_vertex = vertex_map.get(&i.clone()).unwrap();
-                gj.view_mut((*offset_edge, *offset_vertex), j.shape())
-                    .copy_from(&j);
-            }
-
-            gr.view_mut((*offset_edge, 0), residual.shape())
-                .copy_from(&residual);
+            vertex.delta_update(&curr);
         }
-        (gj, gr)
     }
 
-    pub fn linearize_faer(&self) -> (SparseColMat<usize, f64>, SparseColMat<usize, f64>) {
+    fn get_x(&self) -> na::DVector<f64> {
+        let (vertex_map, vertex_acc) = self.get_vertex_map();
+        let mut ret = na::DVector::<f64>::zeros(vertex_acc);
+        // Remap delta to vertices with
+        // delta update
+        for (_key, vertex) in self.vertices.iter() {
+            if !vertex.is_optimizable() {
+                continue;
+            }
+            let offset = vertex_map.get(_key).unwrap();
+            let vtx_size = vertex.get_optim_size();
+            ret.view_mut((*offset, 0), (vtx_size, 1))
+                .copy_from(&vertex.get());
+        }
+        ret
+    }
+}
+
+trait SolverTraitsNa {
+    fn solvestep(&mut self) -> na::DVector<f64>;
+    fn linearize(&self) -> (na::DMatrix<f64>, na::DMatrix<f64>);
+}
+
+trait SolverTraitsFaer {
+    fn solvestep(&mut self) -> na::DVector<f64>;
+    fn linearize(&self) -> (SparseColMat<usize, f64>, SparseColMat<usize, f64>);
+}
+
+trait SolverHessianTraitsFaer {
+    fn solvestep(&mut self) -> na::DVector<f64>;
+    fn linearize(&self) -> (SparseColMat<usize, f64>, SparseColMat<usize, f64>);
+}
+
+trait SolverHessianTraitsNa {
+    fn solvestep(&mut self) -> na::DVector<f64>;
+    fn linearize(&self) -> (na::DMatrix<f64>, na::DMatrix<f64>);
+}
+
+impl SolverTraitsFaer for SolverBase {
+    fn solvestep(&mut self) -> na::DVector<f64> {
+        // Solve for delta equation
+        let (jacobian, residual) = <Self as SolverTraitsFaer>::linearize(self);
+        //Just till I figure out the
+        //norm in faer
+        let gr = na::DVector::<f64>::from_iterator(
+            residual.ncols(),
+            (0..residual.ncols()).map(|x| residual[(x, 0)]),
+        );
+
+        let solution = jacobian.sp_qr().unwrap().solve_lstsq(-residual.to_dense());
+
+        let delta = na::DVector::<f64>::from_iterator(
+            solution.ncols(),
+            (0..solution.ncols()).map(|x| solution[(x, 0)]),
+        );
+        self.update_delta(delta);
+        //let x = self.get_x();
+        // println!("GLOBAL R     {}", gr.norm());
+        // println!("X     {:.4}", x);
+        self.get_x()
+    }
+    #[time_function]
+    fn linearize(&self) -> (SparseColMat<usize, f64>, SparseColMat<usize, f64>) {
         let (edge_map, edge_acc) = self.get_edge_map();
         let (vertex_map, vertex_acc) = self.get_vertex_map();
 
@@ -203,96 +253,169 @@ impl Solver {
 
         (gj, gr)
     }
+}
 
-    pub fn print_info(&self) {
-        let n = self.compute_size();
-        println!("------------");
-        println!("Optimizable size is: {}", n);
-        println!("Edges size is: {}", self.edges.len());
-        println!("Vertices size is: {}", self.vertices.len());
-        println!("------------");
-    }
-
-    pub fn update_delta(&mut self, delta: na::DVector<f64>) {
-        let (vertex_map, _vertex_acc) = self.get_vertex_map();
-
-        // Remap delta to vertices with
-        // delta update
-        for (_key, vertex) in self.vertices.iter_mut() {
-            if !vertex.is_optimizable() {
-                continue;
-            }
-            let offset = vertex_map.get(_key).unwrap();
-            let vtx_size = vertex.get_optim_size();
-            let mut curr: na::DVector<f64> = vertex.get();
-            curr.copy_from(&delta.view((*offset, 0), (vtx_size, 1)));
-
-            vertex.delta_update(&curr);
-        }
-    }
-
-    pub fn get_x(&self) -> na::DVector<f64> {
+impl SolverTraitsNa for SolverBase {
+    #[time_function]
+    fn linearize(&self) -> (na::DMatrix<f64>, na::DMatrix<f64>) {
+        let (edge_map, edge_acc) = self.get_edge_map();
         let (vertex_map, vertex_acc) = self.get_vertex_map();
-        let mut ret = na::DVector::<f64>::zeros(vertex_acc);
-        // Remap delta to vertices with
-        // delta update
-        for (_key, vertex) in self.vertices.iter() {
-            if !vertex.is_optimizable() {
+
+        let mut gj = na::DMatrix::<f64>::zeros(edge_acc, vertex_acc);
+        let mut gr = na::DMatrix::<f64>::zeros(edge_acc, 1);
+
+        for (_key, edge) in self.edges.iter() {
+            // Indices of the vertices reported by edge
+            let ii = (edge).get_vertices();
+
+            // Actual vertices
+            let vvec = self.query_vertices(&ii);
+
+            // Edge contains optimizable edges?
+            if !vvec.iter().cloned().any(|x| x.is_optimizable()) {
                 continue;
             }
-            let offset = vertex_map.get(_key).unwrap();
-            let vtx_size = vertex.get_optim_size();
-            ret.view_mut((*offset, 0), (vtx_size, 1))
-                .copy_from(&vertex.get());
+
+            //Get jacobian data
+            let residual = edge.get_residual_i(vvec.as_slice());
+            let j_vec = edge.get_jacobians(&vvec);
+
+            //Map to global J and R
+            let offset_edge = edge_map.get(_key).unwrap();
+
+            for (i, v, j) in izip!(ii, vvec, j_vec) {
+                if !v.is_optimizable() {
+                    continue;
+                }
+
+                let offset_vertex = vertex_map.get(&i.clone()).unwrap();
+                gj.view_mut((*offset_edge, *offset_vertex), j.shape())
+                    .copy_from(&j);
+            }
+
+            gr.view_mut((*offset_edge, 0), residual.shape())
+                .copy_from(&residual);
         }
-        ret
+        (gj, gr)
     }
 
-    pub fn solve_faer(&mut self) -> na::DVector<f64> {
-        // Solve for delta equation
-        let (jacobian, residual) = self.linearize_faer();
-        //Just till I figure out the
-        //norm in faer
-        let gr = na::DVector::<f64>::from_iterator(
-            residual.ncols(),
-            (0..residual.ncols()).map(|x| residual[(x, 0)]),
-        );
-
-        let solution = jacobian.sp_qr().unwrap().solve_lstsq(-residual.to_dense());
-
-        let delta = na::DVector::<f64>::from_iterator(
-            solution.ncols(),
-            (0..solution.ncols()).map(|x| solution[(x, 0)]),
-        );
-        self.update_delta(delta);
-        println!("GLOBAL R     {}", gr.norm());
-        let x = self.get_x();
-        println!("X     {:.4}", x);
-        x
-    }
-
-    pub fn solve_na(&mut self) -> na::DVector<f64> {
+    #[time_function]
+    fn solvestep(&mut self) -> na::DVector<f64> {
         // Solve dense matrices
-        let (gj, gr) = self.linearize();
+        let (gj, gr) = <Self as SolverTraitsNa>::linearize(self);
         let (_vertex_map, _vertex_acc) = self.get_vertex_map();
         // Solve for delta equation
         // TODO sarah comment: No need to do the JtJ,
         // QR will solve that for us
-        let gjt = gj.transpose();
-        let svd = na::linalg::SVD::new(&gjt * &gj, true, true);
+        // let gjt = gj.transpose();
+        let svd = na::linalg::SVD::new(gj, true, true);
         let delta = svd
-            .solve(&(-gjt * &gr), 1e-5)
+            .solve(&(-&gr), 1e-5)
             .expect("SVD failed to find any valid solution");
 
         self.update_delta(delta.column(0).into());
-        println!("GLOBAL R     {}", gr.norm());
-        let x = self.get_x();
-        println!("X     {:.4}", x);
-        let x = self.get_x();
-        println!("X     {:.4}", x);
-        x
+        //let x = self.get_x();
+        // println!("X     {:.4}", x);
+        // println!("GLOBAL R     {}", gr.norm());
+        // println!("X     {:.4}", x);
+        self.get_x()
+    }
+}
+
+impl SolverHessianTraitsNa for SolverBase {
+    #[time_function]
+    fn linearize(&self) -> (na::DMatrix<f64>, na::DMatrix<f64>) {
+        let (edge_map, edge_acc) = self.get_edge_map();
+        let (vertex_map, vertex_acc) = self.get_vertex_map();
+
+        let mut gh = na::DMatrix::<f64>::zeros(vertex_acc, vertex_acc);
+        let mut gr = na::DMatrix::<f64>::zeros(vertex_acc, 1);
+
+        for (_key, edge) in self.edges.iter() {
+            // Indices of the vertices reported by edge
+            let ii = (edge).get_vertices();
+
+            // Actual vertices
+            let vvec = self.query_vertices(&ii);
+
+            // Edge contains optimizable edges?
+            if !vvec.iter().cloned().any(|x| x.is_optimizable()) {
+                continue;
+            }
+
+            //Get jacobian data
+            let residual = edge.get_residual_i(vvec.as_slice());
+            let j_vec = edge.get_jacobians(&vvec);
+
+            j_vec.iter().for_each(|x| {
+                println!("{}    {}", x.shape().0, x.shape().1);
+            });
+
+            //Map to global H and R
+            // TODO what do with unoptimizable here?
+            let info = edge.get_info();
+            for i in 0..ii.len() {
+                println!("...{i:.2 }");
+                // Copy into global resiudal
+                let jat_i = &j_vec[i];
+                let offset_i = edge_map.get(&ii[i]).unwrap();
+                // let offset_i = edge_map.get(_key).unwrap();
+                let r = jat_i.transpose() * &info * &residual;
+                println!("{}   {}", r.shape().0, r.shape().1);
+                println!("{}   {}", gr.shape().0, gr.shape().1);
+                println!("...{offset_i:.2 }");
+                gr.view_mut((*offset_i, 0), r.shape()).copy_from(&r);
+                for j in 0..ii.len() {
+                    // Copy into global hessian
+                    let jat_j = &j_vec[j];
+                    let h = jat_i.transpose() * &info * jat_j;
+                    let offset_j = edge_map.get(&ii[j]).unwrap();
+                    let offset_i = edge_map.get(&ii[j]).unwrap();
+                    println!("vamos");
+                    println!("{}   {}", h.shape().0, h.shape().1);
+                    println!("{}   {}", gh.shape().0, gh.shape().1);
+                    println!("...{offset_j:.2 }");
+                    gh.view_mut((*offset_i, *offset_j), h.shape()).copy_from(&h);
+                }
+            }
+
+            println!("{gh:.2 }");
+            println!("{}   {}", gh.shape().0, gh.shape().1);
+            println!("{gr:.2 }");
+        }
+
+        println!("{edge_acc}");
+        println!("{vertex_acc}");
+        println!("got here");
+        (gh, gr)
     }
 
+    #[time_function]
+    fn solvestep(&mut self) -> na::DVector<f64> {
+        // Solve dense matrices
+        let (gj, gr) = <Self as SolverHessianTraitsNa>::linearize(self);
+        let (gj_tmp, gr_tmp) = <Self as SolverTraitsNa>::linearize(self);
+        let gj = gj_tmp.transpose() * &gj_tmp;
+        let gr = gj_tmp.transpose() * &gr_tmp;
+        println!("{gj:.1}");
+        println!("{gr:.1}");
+        let (_vertex_map, _vertex_acc) = self.get_vertex_map();
+        // Solve for delta equation
+        // TODO sarah comment: No need to do the JtJ,
+        // QR will solve that for us
+        // let gjt = gj.transpose();
+        let cho = na::linalg::Cholesky::new(gj).expect("Cholesky failed to find PD matrix");
+        let delta = cho.solve(&(-&gr));
+
+        self.update_delta(delta.column(0).into());
+        //let x = self.get_x();
+        // println!("X     {:.4}", x);
+        // println!("GLOBAL R     {}", gr.norm());
+        // println!("X     {:.4}", x);
+        self.get_x()
+    }
+}
+impl SolverBase {
     pub fn compute_size(&self) -> usize {
         let mut n: usize = 0;
         for (_key, vertex) in self.vertices.iter() {
@@ -302,8 +425,27 @@ impl Solver {
         }
         n
     }
+    pub fn print_info(&self) {
+        let n = self.compute_size();
+        println!("------------");
+        println!("Optimizable size is: {}", n);
+        println!("Edges size is: {}", self.edges.len());
+        println!("Vertices size is: {}", self.vertices.len());
+        println!("------------");
+    }
+    fn get_hessian_map(&self) -> (BTreeMap<usize, usize>, usize) {
+        let mut vertex_map = BTreeMap::<usize, usize>::new();
+        let mut vertex_acc = 0;
+        for (_key, vertex) in self.vertices.iter() {
+            if !vertex.is_optimizable() {
+                continue;
+            }
+            vertex_map.insert(*_key, vertex_acc);
+            vertex_acc += vertex.get_optim_size();
+        }
+        (vertex_map, vertex_acc)
+    }
 }
-
 #[cfg(test)]
 mod test2 {
 
@@ -319,13 +461,13 @@ mod test2 {
     use crate::sophus_na::vertices::sophus_vertex::{PointXYZVertex, SE3Vertex};
 
     use super::*;
-    fn get_solver() -> Solver {
-        let mut s = Solver::default();
+    fn get_solver() -> SolverBase {
+        let mut s = SolverBase::default();
 
         let x0 = SE3 {
             data: na::Vector6::new(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
         };
-        let x0_vertex = SE3Vertex::new(x0, false);
+        let x0_vertex = SE3Vertex::new(x0, true);
 
         let x1_initialguess = SE3 {
             data: na::Vector6::new(1.0, 1.1, 0.1, 1.0, 1.0, 0.2),
@@ -337,7 +479,7 @@ mod test2 {
             data: na::Vector6::new(1.0, 1.0, 0.1, 0.1, 0.1, 0.1),
         };
 
-        let Nofpoints = 12;
+        let Nofpoints = 3;
 
         let (pts, _pts_trans) = getsamplepointcloud(Nofpoints, x1_true, 0);
 
@@ -380,29 +522,34 @@ mod test2 {
     }
     #[test]
     fn solversample_both() {
-        let mut s = get_solver();
-
-        for i in 0..30 {
-            println!("--------------------------{i}--------------------------");
-            s.solve_na();
-        }
+        solversample_h_na();
+        solversample_na();
+        solversample_faer();
     }
 
     #[test]
     fn solversample_na() {
         let mut s = get_solver();
-        for i in 0..30 {
-            println!("--------------------------{i}--------------------------");
-            s.solve_na();
+        for i in 0..6 {
+            println!("--------------------------na{i}--------------------------");
+            SolverTraitsNa::solvestep(&mut s);
+        }
+    }
+    #[test]
+    fn solversample_h_na() {
+        let mut s = get_solver();
+        for i in 0..6 {
+            println!("--------------------------na{i}--------------------------");
+            SolverHessianTraitsNa::solvestep(&mut s);
         }
     }
 
     #[test]
     fn solversample_faer() {
         let mut s = get_solver();
-        for i in 0..30 {
-            println!("--------------------------{i}--------------------------");
-            s.solve_faer();
+        for i in 0..6 {
+            println!("--------------------------fa{i}--------------------------");
+            SolverTraitsFaer::solvestep(&mut s);
         }
     }
 

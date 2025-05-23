@@ -80,4 +80,21 @@ pub trait EdgeTrait: EdgeTraitBase + BoxCopyE {
     fn get_residual_i(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         self.get_info_sqrt().transpose() * self.get_residual(v)
     }
+    // Equation 23 in g2o paper
+    fn get_hessian_i(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
+        let js = self.get_jacobians(v);
+        let i = self.get_info_sqrt();
+
+        js.iter().map(|x| x.transpose() * &i * x).collect()
+    }
+
+    // Equation 23 in g2o paper
+    fn get_hessian_r(&self, v: &[&dyn VertexTrait]) -> Vec<na::DVector<f64>> {
+        // Equation 23 in g2o paper
+        let js = self.get_jacobians(v);
+        let i = self.get_info_sqrt();
+        let r = self.get_residual(v);
+
+        js.iter().map(|x| x.transpose() * &i * &r).collect()
+    }
 }
