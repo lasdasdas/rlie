@@ -1,20 +1,16 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
-// #![warn(
-//     clippy::all,
-//     clippy::pedantic,
-//     clippy::nursery,
-//     clippy::cargo,
-// )]
+#![allow(unexpected_cfgs)]
 
 extern crate code_timing_macros;
 extern crate nalgebra;
 use code_timing_macros::*;
 
 use faer::linalg::solvers::SolveLstsq;
-use faer::sparse::linalg::solvers::Llt;
+//use faer::sparse::linalg::solvers::Llt;
 use faer::sparse::*;
 
+//use faer::traits::pulp::bytemuck::offset_of;
 use itertools::izip;
 use nalgebra as na;
 use std::collections::BTreeMap;
@@ -188,10 +184,10 @@ impl SolverTraitsFaer for SolverBase {
         let (jacobian, residual) = <Self as SolverTraitsFaer>::linearize(self);
         //Just till I figure out the
         //norm in faer
-        let gr = na::DVector::<f64>::from_iterator(
-            residual.ncols(),
-            (0..residual.ncols()).map(|x| residual[(x, 0)]),
-        );
+        // let gr = na::DVector::<f64>::from_iterator(
+        //     residual.ncols(),
+        //     (0..residual.ncols()).map(|x| residual[(x, 0)]),
+        // );
 
         let solution = jacobian.sp_qr().unwrap().solve_lstsq(-residual.to_dense());
 
@@ -200,9 +196,6 @@ impl SolverTraitsFaer for SolverBase {
             (0..solution.ncols()).map(|x| solution[(x, 0)]),
         );
         self.update_delta(delta);
-        //let x = self.get_x();
-        // println!("GLOBAL R     {}", gr.norm());
-        // println!("X     {:.4}", x);
         self.get_x()
     }
     #[time_function]
@@ -314,10 +307,6 @@ impl SolverTraitsNa for SolverBase {
             .expect("SVD failed to find any valid solution");
 
         self.update_delta(delta.column(0).into());
-        //let x = self.get_x();
-        // println!("X     {:.4}", x);
-        // println!("GLOBAL R     {}", gr.norm());
-        // println!("X     {:.4}", x);
         self.get_x()
     }
 }
@@ -325,20 +314,11 @@ impl SolverTraitsNa for SolverBase {
 impl SolverHessianTraitsNa for SolverBase {
     #[time_function]
     fn linearize(&self) -> (na::DMatrix<f64>, na::DMatrix<f64>) {
-        let (edge_map, edge_acc) = self.get_edge_map();
         let (vertex_map, vertex_acc) = self.get_vertex_map();
 
-        let mut gh = na::DMatrix::<f64>::zeros(edge_acc, edge_acc);
+        let mut gh = na::DMatrix::<f64>::zeros(vertex_acc, vertex_acc);
         let mut gr = na::DMatrix::<f64>::zeros(vertex_acc, 1);
 
-        for (_key, edge) in self.edges.iter() {
-            print!("key   {_key}         indices:");
-            (edge)
-                .get_vertices()
-                .iter()
-                .for_each(|i| print!("   {i}   "));
-            println!("");
-        }
         for (_key, edge) in self.edges.iter() {
             // Indices of the vertices reported by edge
             let ii = (edge).get_vertices();
@@ -346,58 +326,38 @@ impl SolverHessianTraitsNa for SolverBase {
             // Actual vertices
             let vvec = self.query_vertices(&ii);
 
-            // Edge contains optimizable edges?
-            if !vvec.iter().cloned().any(|x| x.is_optimizable()) {
-                continue;
-            }
-
             //Get jacobian data
             let residual = edge.get_residual_i(vvec.as_slice());
             let j_vec = edge.get_jacobians(&vvec);
 
-            j_vec.iter().for_each(|x| {
-                println!("{}    {}", x.shape().0, x.shape().1);
-            });
-
             //Map to global H and R
-            // TODO what do with unoptimizable here?
             let info = edge.get_info_sqrt();
             for i in 0..ii.len() {
-                println!("...{i:.2 }");
-                // Copy into global resiudal
-                let j_at_i = &j_vec[i];
-
-                if vvec.iter().cloned().any(|x| !x.is_optimizable()) {
+                if !vvec[i].is_optimizable() {
                     continue;
                 }
+                let j_at_i = &j_vec[i];
                 let offset_i = vertex_map.get(&ii[i]).unwrap();
-                // let offset_i = edge_map.get(_key).unwrap();
+
+                //TODO not sure if correct
                 let r = j_at_i.transpose() * &info * &residual;
-                println!("{}   {}", r.shape().0, r.shape().1);
-                println!("{}   {}", gr.shape().0, gr.shape().1);
-                println!("...{offset_i:.2 }");
                 gr.view_mut((*offset_i, 0), r.shape()).copy_from(&r);
+
                 for j in i..ii.len() {
+                    if !vvec[j].is_optimizable() {
+                        continue;
+                    }
                     // Copy into global hessian
                     let j_at_j = &j_vec[j];
                     let h = j_at_i.transpose() * &info * j_at_j;
                     let offset_j = vertex_map.get(&ii[j]).unwrap();
-                    let offset_i = vertex_map.get(&ii[j]).unwrap();
-                    println!("keyyy   {_key}");
-                    println!("{gh:.2}");
-                    println!("hsize{}   {}", h.shape().0, h.shape().1);
-                    println!("ghsize{}   {}", gh.shape().0, gh.shape().1);
-                    println!("vertex acc{}   edge acc{}", vertex_acc, edge_acc);
-                    println!("off off...{offset_i:.2 }          {offset_j:.2 }");
-                    // assert!(gh.view_mut((*offset_i, *offset_j), h.shape()).norm() < 0.01);
-                    // assert!(
-                    //     gh.view_mut((*offset_j, *offset_i), h.transpose().shape())
-                    //         .norm()
-                    //         < 0.01
-                    // );
-                    // gh.view_mut((*offset_i, *offset_j), h.shape()) += h;
+
                     let mut v = gh.view_mut((*offset_i, *offset_j), h.shape());
                     v += &h;
+
+                    if offset_i == offset_j {
+                        continue;
+                    }
 
                     let mut v = gh.view_mut((*offset_j, *offset_i), h.transpose().shape());
                     v += &h.transpose();
@@ -405,13 +365,6 @@ impl SolverHessianTraitsNa for SolverBase {
             }
         }
 
-        println!("{gh:.2 }");
-        println!("{}   {}", gh.shape().0, gh.shape().1);
-        println!("{gr:.2 }");
-        println!("norm check {:.2 }", (gh.transpose() - &gh).norm());
-        println!("{edge_acc}");
-        println!("{vertex_acc}");
-        println!("got here");
         (gh, gr)
     }
 
@@ -419,38 +372,14 @@ impl SolverHessianTraitsNa for SolverBase {
     fn solvestep(&mut self) -> na::DVector<f64> {
         // Solve dense matrices
         let (gj, gr) = <Self as SolverHessianTraitsNa>::linearize(self);
-        println!("hessian from g2o");
-        println!("{gj:.2}");
-        // let cho = na::linalg::Cholesky::new(gj).expect("Cholesky one failed to find PD matrix");
 
-        let (gj_tmp, gr_tmp) = <Self as SolverTraitsNa>::linearize(self);
-        let gj = gj_tmp.transpose() * &gj_tmp;
-        let gr = gj_tmp.transpose() * &gr_tmp;
-
-        println!("hessian from manual");
-        println!("{gj:.2}");
-
-        panic!();
-        // let cho =
-        //     na::linalg::Cholesky::new(gj.clone()).expect("Cholesky one failed to find PD matrix");
-        // println!("{gj:.1}");
-        // println!("{gr:.1}");
-        // println!("{}    {}", gj.shape().0, gj.shape().1);
-        // let (_vertex_map, _vertex_acc) = self.get_vertex_map();
-        // let (_edge_map, _edge_acc) = self.get_edge_map();
-        // println!("{}    {}", _vertex_acc, _edge_acc);
-
-        // Solve for delta equation
-        // TODO sarah comment: No need to do the JtJ,
-        // QR will solve that for us
-        // let gjt = gj.transpose();
         let cho = na::linalg::Cholesky::new(gj).expect("Cholesky failed to find PD matrix");
         let delta = cho.solve(&(-&gr));
-
         self.update_delta(delta.column(0).into());
         self.get_x()
     }
 }
+
 impl SolverBase {
     pub fn compute_size(&self) -> usize {
         let mut n: usize = 0;
