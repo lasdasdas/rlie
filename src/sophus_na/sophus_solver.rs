@@ -2,11 +2,11 @@
 #![allow(non_snake_case)]
 #![allow(unexpected_cfgs)]
 
-extern crate code_timing_macros;
 extern crate nalgebra;
-use code_timing_macros::*;
+use faer::mat::AsMatMut;
+use timed::timed;
 
-use faer::linalg::solvers::SolveLstsq;
+use faer::linalg::solvers::{SolveCore, SolveLstsq};
 //use faer::sparse::linalg::solvers::Llt;
 use faer::sparse::*;
 
@@ -168,14 +168,37 @@ trait SolverTraitsFaer {
     fn linearize(&self) -> (SparseColMat<usize, f64>, SparseColMat<usize, f64>);
 }
 
-trait SolverHessianTraitsFaer {
+trait SolverHessianTraitsFaer: SolverTraitsFaer {
     fn solvestep(&mut self) -> na::DVector<f64>;
-    fn linearize(&self) -> (SparseColMat<usize, f64>, SparseColMat<usize, f64>);
+    //fn linearize(&self) -> (SparseColMat<usize, f64>, SparseColMat<usize, f64>);
 }
 
 trait SolverHessianTraitsNa {
     fn solvestep(&mut self) -> na::DVector<f64>;
     fn linearize(&self) -> (na::DMatrix<f64>, na::DMatrix<f64>);
+}
+impl SolverHessianTraitsFaer for SolverBase {
+    #[timed(duration(printer = "println!"))]
+    fn solvestep(&mut self) -> na::DVector<f64> {
+        // Solve for delta equation
+        let (jacobian, residual) = <Self as SolverTraitsFaer>::linearize(self);
+        let jacobian_transpose = jacobian.transpose().to_col_major().unwrap();
+
+        let h = &jacobian_transpose * &jacobian;
+        let mut rh = (-jacobian_transpose * residual).to_dense();
+        println!("cols {}   rows   {}", rh.ncols(), rh.nrows());
+
+        h.sp_cholesky(faer::Side::Lower)
+            .unwrap()
+            .solve_in_place_with_conj(faer::Conj::No, rh.as_mat_mut());
+
+        println!("---cols {}   rows   {}", rh.ncols(), rh.nrows());
+        let delta =
+            na::DVector::<f64>::from_iterator(rh.ncols(), (0..rh.ncols()).map(|x| rh[(x, 0)]));
+        println!("{delta}");
+        self.update_delta(delta);
+        self.get_x()
+    }
 }
 
 impl SolverTraitsFaer for SolverBase {
@@ -198,7 +221,7 @@ impl SolverTraitsFaer for SolverBase {
         self.update_delta(delta);
         self.get_x()
     }
-    #[time_function]
+    #[timed(duration(printer = "println!"))]
     fn linearize(&self) -> (SparseColMat<usize, f64>, SparseColMat<usize, f64>) {
         let (edge_map, edge_acc) = self.get_edge_map();
         let (vertex_map, vertex_acc) = self.get_vertex_map();
@@ -249,7 +272,7 @@ impl SolverTraitsFaer for SolverBase {
 }
 
 impl SolverTraitsNa for SolverBase {
-    #[time_function]
+    #[timed(duration(printer = "println!"))]
     fn linearize(&self) -> (na::DMatrix<f64>, na::DMatrix<f64>) {
         let (edge_map, edge_acc) = self.get_edge_map();
         let (vertex_map, vertex_acc) = self.get_vertex_map();
@@ -292,7 +315,7 @@ impl SolverTraitsNa for SolverBase {
         (gj, gr)
     }
 
-    #[time_function]
+    #[timed(duration(printer = "println!"))]
     fn solvestep(&mut self) -> na::DVector<f64> {
         // Solve dense matrices
         let (gj, gr) = <Self as SolverTraitsNa>::linearize(self);
@@ -312,7 +335,7 @@ impl SolverTraitsNa for SolverBase {
 }
 
 impl SolverHessianTraitsNa for SolverBase {
-    #[time_function]
+    #[timed(duration(printer = "println!"))]
     fn linearize(&self) -> (na::DMatrix<f64>, na::DMatrix<f64>) {
         let (vertex_map, vertex_acc) = self.get_vertex_map();
 
@@ -339,9 +362,11 @@ impl SolverHessianTraitsNa for SolverBase {
                 let j_at_i = &j_vec[i];
                 let offset_i = vertex_map.get(&ii[i]).unwrap();
 
+                //Residual
                 //TODO not sure if correct
                 let r = j_at_i.transpose() * &info * &residual;
-                gr.view_mut((*offset_i, 0), r.shape()).copy_from(&r);
+                let mut v = gr.view_mut((*offset_i, 0), r.shape());
+                v += &r;
 
                 for j in i..ii.len() {
                     if !vvec[j].is_optimizable() {
@@ -351,6 +376,11 @@ impl SolverHessianTraitsNa for SolverBase {
                     let j_at_j = &j_vec[j];
                     let h = j_at_i.transpose() * &info * j_at_j;
                     let offset_j = vertex_map.get(&ii[j]).unwrap();
+
+                    //Residual
+                    let r = j_at_j.transpose() * &info * &residual;
+                    let mut v = gr.view_mut((*offset_j, 0), r.shape());
+                    v += &r;
 
                     let mut v = gh.view_mut((*offset_i, *offset_j), h.shape());
                     v += &h;
@@ -368,7 +398,7 @@ impl SolverHessianTraitsNa for SolverBase {
         (gh, gr)
     }
 
-    #[time_function]
+    #[timed(duration(printer = "println!"))]
     fn solvestep(&mut self) -> na::DVector<f64> {
         // Solve dense matrices
         let (gj, gr) = <Self as SolverHessianTraitsNa>::linearize(self);
@@ -444,7 +474,7 @@ mod test2 {
             data: na::Vector6::new(1.0, 1.0, 0.1, 0.1, 0.1, 0.1),
         };
 
-        let Nofpoints = 3;
+        let Nofpoints = 5;
 
         let (pts, _pts_trans) = getsamplepointcloud(Nofpoints, x1_true, 0);
 
@@ -488,14 +518,14 @@ mod test2 {
     #[test]
     fn solversample_both() {
         solversample_h_na();
-        // solversample_na();
-        // solversample_faer();
+        //solversample_na();
+        solversample_faer();
     }
 
     #[test]
     fn solversample_na() {
         let mut s = get_solver();
-        for i in 0..6 {
+        for i in 0..3 {
             println!("--------------------------na{i}--------------------------");
             SolverTraitsNa::solvestep(&mut s);
         }
@@ -503,11 +533,11 @@ mod test2 {
     #[test]
     fn solversample_h_na() {
         let mut s = get_solver();
-        for i in 0..6 {
-            println!("--------------------------na{i}--------------------------");
+        for i in 0..3 {
+            println!("--------------------------nah{i}--------------------------");
             SolverHessianTraitsNa::solvestep(&mut s);
         }
-        println!("{:.4}", s.get_x());
+        // println!("{:.4}", s.get_x());
     }
 
     #[test]
@@ -515,7 +545,7 @@ mod test2 {
         let mut s = get_solver();
         for i in 0..6 {
             println!("--------------------------fa{i}--------------------------");
-            SolverTraitsFaer::solvestep(&mut s);
+            SolverHessianTraitsFaer::solvestep(&mut s);
         }
     }
 
