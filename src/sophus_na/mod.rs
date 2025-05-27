@@ -1,4 +1,3 @@
-mod sophus_solver;
 mod utils;
 mod edges {
     pub mod pointxyz_pointxyz;
@@ -16,4 +15,11 @@ mod lie_types {
     pub mod se3;
     pub mod se3example;
     pub mod so3;
+}
+
+mod solvers {
+    pub mod dense_traits;
+    pub mod solver_base;
+    pub mod solver_examples;
+    pub mod sparse_traits;
 }

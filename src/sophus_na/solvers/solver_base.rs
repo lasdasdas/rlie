@@ -1,0 +1,147 @@
+#![allow(dead_code)]
+#![allow(non_snake_case)]
+#![allow(unexpected_cfgs)]
+
+extern crate nalgebra;
+
+use nalgebra as na;
+use std::collections::BTreeMap;
+
+use crate::sophus_na::edges::sophus_edge::EdgeTrait;
+use crate::sophus_na::vertices::sophus_vertex::VertexTrait;
+
+#[derive(Default, Clone)]
+pub struct SolverBase {
+    pub edges: BTreeMap<usize, Box<dyn EdgeTrait>>,
+    vertices: BTreeMap<usize, Box<dyn VertexTrait>>,
+}
+
+pub trait SolverTraitsInterface {
+    fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize;
+    fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> usize;
+    fn get_vertex_id(&self) -> usize;
+    fn get_edge_id(&self) -> usize;
+    fn get_edge_map(&self) -> (BTreeMap<usize, usize>, usize);
+    fn query_vertices(&self, indices: &[usize]) -> Vec<&dyn VertexTrait>;
+    fn get_vertex_map(&self) -> (BTreeMap<usize, usize>, usize);
+    fn update_delta(&mut self, delta: na::DVector<f64>);
+    fn get_x(&self) -> na::DVector<f64>;
+}
+
+impl SolverTraitsInterface for SolverBase {
+    fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize {
+        let newid = self.get_vertex_id();
+        self.vertices.insert(newid, Box::new(in_));
+        newid
+    }
+    fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> usize {
+        let newid = self.get_edge_id();
+        self.edges.insert(newid, Box::new(in_));
+        newid
+    }
+
+    fn query_vertices(&self, indices: &[usize]) -> Vec<&dyn VertexTrait> {
+        let q: Vec<&dyn VertexTrait> = indices
+            .iter()
+            .map(|x| self.vertices.get(x).unwrap().as_ref())
+            .collect();
+
+        q
+    }
+
+    fn get_vertex_id(&self) -> usize {
+        let findopt = self.vertices.iter().next_back();
+
+        match findopt {
+            None => 0,
+            _ => *findopt.unwrap().0 + 1,
+        }
+    }
+
+    fn get_edge_id(&self) -> usize {
+        let findopt = self.edges.iter().next_back();
+
+        match findopt {
+            None => 0,
+            _ => *findopt.unwrap().0 + 1,
+        }
+    }
+
+    fn get_edge_map(&self) -> (BTreeMap<usize, usize>, usize) {
+        let mut edge_map = BTreeMap::<usize, usize>::new();
+        let mut edge_acc = 0;
+        // TODO, skip non optimizable?
+        for (_key, edge) in self.edges.iter() {
+            edge_map.insert(*_key, edge_acc);
+            edge_acc += edge.get_residual_size();
+        }
+        (edge_map, edge_acc)
+    }
+
+    fn get_vertex_map(&self) -> (BTreeMap<usize, usize>, usize) {
+        let mut vertex_map = BTreeMap::<usize, usize>::new();
+        let mut vertex_acc = 0;
+        for (_key, vertex) in self.vertices.iter() {
+            if !vertex.is_optimizable() {
+                continue;
+            }
+            vertex_map.insert(*_key, vertex_acc);
+            vertex_acc += vertex.get_optim_size();
+        }
+        (vertex_map, vertex_acc)
+    }
+    fn update_delta(&mut self, delta: na::DVector<f64>) {
+        let (vertex_map, _vertex_acc) = self.get_vertex_map();
+
+        // Remap delta to vertices with
+        // delta update
+        for (_key, vertex) in self.vertices.iter_mut() {
+            if !vertex.is_optimizable() {
+                continue;
+            }
+            let offset = vertex_map.get(_key).unwrap();
+            let vtx_size = vertex.get_optim_size();
+            let mut curr: na::DVector<f64> = vertex.get();
+            curr.copy_from(&delta.view((*offset, 0), (vtx_size, 1)));
+
+            vertex.delta_update(&curr);
+        }
+    }
+
+    fn get_x(&self) -> na::DVector<f64> {
+        let (vertex_map, vertex_acc) = self.get_vertex_map();
+        let mut ret = na::DVector::<f64>::zeros(vertex_acc);
+        // Remap delta to vertices with
+        // delta update
+        for (_key, vertex) in self.vertices.iter() {
+            if !vertex.is_optimizable() {
+                continue;
+            }
+            let offset = vertex_map.get(_key).unwrap();
+            let vtx_size = vertex.get_optim_size();
+            ret.view_mut((*offset, 0), (vtx_size, 1))
+                .copy_from(&vertex.get());
+        }
+        ret
+    }
+}
+
+impl SolverBase {
+    pub fn compute_size(&self) -> usize {
+        let mut n: usize = 0;
+        for (_key, vertex) in self.vertices.iter() {
+            if vertex.is_optimizable() {
+                n += vertex.get_optim_size();
+            }
+        }
+        n
+    }
+    pub fn print_info(&self) {
+        let n = self.compute_size();
+        println!("------------");
+        println!("Optimizable size is: {}", n);
+        println!("Edges size is: {}", self.edges.len());
+        println!("Vertices size is: {}", self.vertices.len());
+        println!("------------");
+    }
+}
