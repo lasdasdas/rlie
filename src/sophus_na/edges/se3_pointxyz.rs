@@ -10,9 +10,9 @@ use crate::sophus_na::edges::sophus_edge::{BaseEdge, EdgeTrait};
 use crate::sophus_na::vertices::sophus_vertex::{PointXYZVertex, SE3Vertex, VertexTrait};
 
 #[derive(Clone)]
-pub struct EdgeSE3PointMarker;
-pub type EdgeSE3Point = BaseEdge<na::SMatrix<f64, 3, 1>, 3, EdgeSE3PointMarker>;
-impl EdgeTrait for EdgeSE3Point {
+pub struct EdgeSE3PointXYZMarker;
+pub type EdgeSE3PointXYZ = BaseEdge<na::SMatrix<f64, 3, 1>, 3, EdgeSE3PointXYZMarker>;
+impl EdgeTrait for EdgeSE3PointXYZ {
     fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
         let se3_vertex = v[0]
             .as_any()

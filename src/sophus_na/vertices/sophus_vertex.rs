@@ -119,8 +119,8 @@ where
 //
 
 #[derive(Default, PartialEq, Clone)]
-pub struct Point3dVertexMarker;
-pub type PointXYZVertex = BaseVertex<na::SMatrix<f64, 3, 1>, 3, Point3dVertexMarker>;
+pub struct PointXYZVertexMarker;
+pub type PointXYZVertex = BaseVertex<na::SMatrix<f64, 3, 1>, 3, PointXYZVertexMarker>;
 
 #[derive(Default, PartialEq, Clone)]
 pub struct Point2dVertexMarker;

@@ -3,7 +3,7 @@ extern crate nalgebra;
 #[cfg(test)]
 mod test2 {
 
-    use crate::sophus_na::edges::se3_pointxyz::EdgeSE3Point;
+    use crate::sophus_na::edges::se3_pointxyz::EdgeSE3PointXYZ;
     use crate::sophus_na::lie_types::se3::SE3;
     use crate::sophus_na::lie_types::se3::getsamplepointcloud;
     use crate::sophus_na::solvers::dense_traits::*;
@@ -56,7 +56,7 @@ mod test2 {
             //     )),
             // ));
 
-            let be = EdgeSE3Point::new(
+            let be = EdgeSE3PointXYZ::new(
                 pts.fixed_view::<1, 3>(i, 0).transpose() + produceNoiseGen::<3, 1>(0.02),
                 vec![0, a1],
                 na::SMatrix::<f64, 3, 3>::from_diagonal(&na::SVector::<f64, 3>::new(1.0, 1.0, 1.0)),
@@ -64,7 +64,7 @@ mod test2 {
             s.add_edge(be);
 
             // Point seen from edge1
-            let be2 = EdgeSE3Point::new(
+            let be2 = EdgeSE3PointXYZ::new(
                 _pts_trans.fixed_view::<1, 3>(i, 0).transpose() + produceNoiseGen::<3, 1>(0.03),
                 vec![1, a1],
                 na::SMatrix::<f64, 3, 3>::from_diagonal(&na::SVector::<f64, 3>::new(1.0, 1.0, 1.0)),
