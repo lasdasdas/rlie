@@ -213,12 +213,6 @@ impl SolverTraitsFaer for SolverBase {
     fn solvestep(&mut self) -> na::DVector<f64> {
         // Solve for delta equation
         let (jacobian, residual) = <Self as SolverTraitsFaer>::linearize(self);
-        //Just till I figure out the
-        //norm in faer
-        // let gr = na::DVector::<f64>::from_iterator(
-        //     residual.ncols(),
-        //     (0..residual.ncols()).map(|x| residual[(x, 0)]),
-        // );
 
         let solution = jacobian.sp_qr().unwrap().solve_lstsq(-residual.to_dense());
 
@@ -316,17 +310,27 @@ impl SolverTraitsNa for SolverBase {
                     .copy_from(&j);
             }
 
-            gr.view_mut((*offset_edge, 0), residual.shape())
-                .copy_from(&residual);
+            let mut v = gr.view_mut((*offset_edge, 0), residual.shape());
+            v += residual;
         }
         (gj, gr)
     }
 
     #[timed(duration(printer = "println!"))]
     fn solvestep(&mut self) -> na::DVector<f64> {
+        // let (gj, gr) = <Self as SolverTraitsNa>::linearize(self);
+        // let (_vertex_map, _vertex_acc) = self.get_vertex_map();
+        // // Solve for delta equation
+        // let svd = na::linalg::SVD::new(gj.transpose() * gj.clone(), true, true);
+        // let delta = svd
+        //     .solve(&(-gj.transpose() * gr.clone()), 1e-5)
+        //     .expect("SVD failed to find any valid solution");
+        // let d2 = delta.column(0);
+        // self.update_delta(d2.into());
+        // self.get_x()
+
         // Solve dense matrices
         let (gj, gr) = <Self as SolverTraitsNa>::linearize(self);
-        let (_vertex_map, _vertex_acc) = self.get_vertex_map();
         // Solve for delta equation
         // TODO sarah comment: No need to do the JtJ,
         // QR will solve that for us
@@ -337,10 +341,10 @@ impl SolverTraitsNa for SolverBase {
         //     .expect("SVD failed to find any valid solution");
 
         let svd = na::linalg::QR::new(gj.transpose() * &gj);
+        let b = gj.transpose() * &gr;
         let delta = svd
             .solve(&(-&(gj.transpose() * gr)))
             .expect("SVD failed to find any valid solution");
-        println!("{delta}");
 
         self.update_delta(delta.column(0).into());
         self.get_x()
@@ -373,15 +377,17 @@ impl SolverHessianTraitsNa for SolverBase {
                     continue;
                 }
                 let j_at_i = &j_vec[i];
-                let offset_i = vertex_map.get(&ii[i]).unwrap();
-
-                //Residual
-                //TODO not sure if correct
                 let r = j_at_i.transpose() * &info * &residual;
+                let offset_i = vertex_map.get(&ii[i]).unwrap();
                 let mut v = gr.view_mut((*offset_i, 0), r.shape());
-                // println!("{}", v.norm());
-                // assert!(v.norm() < 0.01);
                 v += &r;
+            }
+            for i in 0..ii.len() {
+                if !vvec[i].is_optimizable() {
+                    continue;
+                }
+                let j_at_i = &j_vec[i];
+                let offset_i = vertex_map.get(&ii[i]).unwrap();
 
                 for j in i..ii.len() {
                     if !vvec[j].is_optimizable() {
@@ -398,12 +404,6 @@ impl SolverHessianTraitsNa for SolverBase {
                     if offset_i == offset_j {
                         continue;
                     }
-                    //Residual
-                    let r = j_at_j.transpose() * &info * &residual;
-                    let mut v = gr.view_mut((*offset_j, 0), r.shape());
-                    // println!("{}", v.norm());
-                    //assert!(v.norm() < 0.01);
-                    v += &r;
 
                     let mut v = gh.view_mut((*offset_j, *offset_i), h.transpose().shape());
                     v += &h.transpose();
@@ -417,7 +417,14 @@ impl SolverHessianTraitsNa for SolverBase {
     #[timed(duration(printer = "println!"))]
     fn solvestep(&mut self) -> na::DVector<f64> {
         // Solve dense matrices
+        let (gj, gr) = <Self as SolverTraitsNa>::linearize(self);
+        let bnormal = gj.transpose() * &gr;
+        let gjtgj = gj.transpose() * &gj;
+
         let (gj, gr) = <Self as SolverHessianTraitsNa>::linearize(self);
+
+        assert!((&gr - &bnormal).norm() < 0.1);
+        assert!((&gj - &gjtgj).norm() < 0.1);
 
         let cho = na::linalg::Cholesky::new(gj).expect("Cholesky failed to find PD matrix");
         let delta = cho.solve(&(-&gr));
@@ -490,7 +497,7 @@ mod test2 {
             data: na::Vector6::new(1.0, 1.0, 0.1, 0.1, 0.1, 0.1),
         };
 
-        let Nofpoints = 30;
+        let Nofpoints = 40;
 
         let (pts, _pts_trans) = getsamplepointcloud(Nofpoints, x1_true, 0);
 
@@ -541,7 +548,7 @@ mod test2 {
     #[test]
     fn solversample_na() {
         let mut s = get_solver();
-        for i in 0..300 {
+        for i in 0..30 {
             println!("--------------------------na{i}--------------------------");
             SolverTraitsNa::solvestep(&mut s);
         }
@@ -552,7 +559,7 @@ mod test2 {
     #[test]
     fn solversample_h_na() {
         let mut s = get_solver();
-        for i in 0..3 {
+        for i in 0..30 {
             println!("--------------------------nah{i}--------------------------");
             SolverHessianTraitsNa::solvestep(&mut s);
         }
