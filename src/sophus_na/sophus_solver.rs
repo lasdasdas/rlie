@@ -181,21 +181,29 @@ impl SolverHessianTraitsFaer for SolverBase {
     #[timed(duration(printer = "println!"))]
     fn solvestep(&mut self) -> na::DVector<f64> {
         // Solve for delta equation
-        let (jacobian, residual) = <Self as SolverTraitsFaer>::linearize(self);
+        let (_, residual_na) = <Self as SolverHessianTraitsNa>::linearize(self);
+        let (jacobian, _) = <Self as SolverTraitsFaer>::linearize(self);
         let jacobian_transpose = jacobian.transpose().to_col_major().unwrap();
 
+        let mut dm =
+            faer::Mat::from_fn(residual_na.shape().0, residual_na.shape().1, move |i, j| {
+                residual_na[(i, j)]
+            });
+
         let h = &jacobian_transpose * &jacobian;
-        let mut rh = (-jacobian_transpose * residual).to_dense();
-        println!("cols {}   rows   {}", rh.ncols(), rh.nrows());
+        // let mut rh = (-residual).to_dense();
+        // println!("cols {}   rows   {}", rh.ncols(), rh.nrows());
 
         h.sp_cholesky(faer::Side::Lower)
             .unwrap()
-            .solve_in_place_with_conj(faer::Conj::No, rh.as_mat_mut());
+            .solve_in_place_with_conj(faer::Conj::No, dm.as_mat_mut());
 
-        println!("---cols {}   rows   {}", rh.ncols(), rh.nrows());
+        //let dm = dm.transpose();
+
+        println!("---cols {}   rows   {}", dm.ncols(), dm.nrows());
         let delta =
-            na::DVector::<f64>::from_iterator(rh.ncols(), (0..rh.ncols()).map(|x| rh[(x, 0)]));
-        println!("{delta}");
+            na::DVector::<f64>::from_iterator(dm.nrows(), (0..dm.nrows()).map(|x| dm[(x, 0)]));
+        //println!("{delta}");
         self.update_delta(delta);
         self.get_x()
     }
@@ -262,8 +270,7 @@ impl SolverTraitsFaer for SolverBase {
             gr_v.insert_vector(*offset_edge, residual.nrows(), &residual);
         }
 
-        let gr =
-            SparseColMat::<usize, f64>::try_new_from_triplets(edge_acc, vertex_acc, &gr_v).unwrap();
+        let gr = SparseColMat::<usize, f64>::try_new_from_triplets(edge_acc, 1, &gr_v).unwrap();
         let gj =
             SparseColMat::<usize, f64>::try_new_from_triplets(edge_acc, vertex_acc, &gj_v).unwrap();
 
@@ -324,10 +331,16 @@ impl SolverTraitsNa for SolverBase {
         // TODO sarah comment: No need to do the JtJ,
         // QR will solve that for us
         // let gjt = gj.transpose();
-        let svd = na::linalg::SVD::new(gj, true, true);
+        // let svd = na::linalg::SVD::new(gj, true, true);
+        // let delta = svd
+        //     .solve(&(-&gr), 1e-5)
+        //     .expect("SVD failed to find any valid solution");
+
+        let svd = na::linalg::QR::new(gj.transpose() * &gj);
         let delta = svd
-            .solve(&(-&gr), 1e-5)
+            .solve(&(-&(gj.transpose() * gr)))
             .expect("SVD failed to find any valid solution");
+        println!("{delta}");
 
         self.update_delta(delta.column(0).into());
         self.get_x()
@@ -366,6 +379,8 @@ impl SolverHessianTraitsNa for SolverBase {
                 //TODO not sure if correct
                 let r = j_at_i.transpose() * &info * &residual;
                 let mut v = gr.view_mut((*offset_i, 0), r.shape());
+                // println!("{}", v.norm());
+                // assert!(v.norm() < 0.01);
                 v += &r;
 
                 for j in i..ii.len() {
@@ -377,17 +392,18 @@ impl SolverHessianTraitsNa for SolverBase {
                     let h = j_at_i.transpose() * &info * j_at_j;
                     let offset_j = vertex_map.get(&ii[j]).unwrap();
 
-                    //Residual
-                    let r = j_at_j.transpose() * &info * &residual;
-                    let mut v = gr.view_mut((*offset_j, 0), r.shape());
-                    v += &r;
-
                     let mut v = gh.view_mut((*offset_i, *offset_j), h.shape());
                     v += &h;
 
                     if offset_i == offset_j {
                         continue;
                     }
+                    //Residual
+                    let r = j_at_j.transpose() * &info * &residual;
+                    let mut v = gr.view_mut((*offset_j, 0), r.shape());
+                    // println!("{}", v.norm());
+                    //assert!(v.norm() < 0.01);
+                    v += &r;
 
                     let mut v = gh.view_mut((*offset_j, *offset_i), h.transpose().shape());
                     v += &h.transpose();
@@ -474,7 +490,7 @@ mod test2 {
             data: na::Vector6::new(1.0, 1.0, 0.1, 0.1, 0.1, 0.1),
         };
 
-        let Nofpoints = 5;
+        let Nofpoints = 30;
 
         let (pts, _pts_trans) = getsamplepointcloud(Nofpoints, x1_true, 0);
 
@@ -517,18 +533,21 @@ mod test2 {
     }
     #[test]
     fn solversample_both() {
+        solversample_na();
         solversample_h_na();
-        //solversample_na();
-        solversample_faer();
+        // solversample_faer();
     }
 
     #[test]
     fn solversample_na() {
         let mut s = get_solver();
-        for i in 0..3 {
+        for i in 0..300 {
             println!("--------------------------na{i}--------------------------");
             SolverTraitsNa::solvestep(&mut s);
         }
+        let x = s.get_x();
+        println!("{:.4}", s.get_x());
+        println!("{:.2}    {:.2}", x.shape().0, x.shape().1);
     }
     #[test]
     fn solversample_h_na() {
@@ -537,7 +556,10 @@ mod test2 {
             println!("--------------------------nah{i}--------------------------");
             SolverHessianTraitsNa::solvestep(&mut s);
         }
-        // println!("{:.4}", s.get_x());
+        let x = s.get_x();
+        println!("{:.2}", x.view((0, 0), (12, 1)));
+        //println!("{:.2}", s.get_x());
+        println!("{:.2}    {:.2}", x.shape().0, x.shape().1);
     }
 
     #[test]
@@ -547,6 +569,10 @@ mod test2 {
             println!("--------------------------fa{i}--------------------------");
             SolverHessianTraitsFaer::solvestep(&mut s);
         }
+        let x = s.get_x();
+        println!("{:.2}", x.view((0, 0), (12, 1)));
+        //println!("{:.2}", s.get_x());
+        println!("{:.2}    {:.2}", x.shape().0, x.shape().1);
     }
 
     #[test]
