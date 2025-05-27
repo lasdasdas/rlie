@@ -1,34 +1,17 @@
 extern crate nalgebra;
-use faer::mat::AsMatMut;
-use timed::timed;
 
-use faer::linalg::solvers::{SolveCore, SolveLstsq};
-//use faer::sparse::linalg::solvers::Llt;
-use faer::sparse::*;
-
-//use faer::traits::pulp::bytemuck::offset_of;
-use itertools::izip;
-use nalgebra as na;
-use std::collections::BTreeMap;
-
-use crate::sophus_na::edges::sophus_edge::EdgeTrait;
-use crate::sophus_na::vertices::sophus_vertex::VertexTrait;
-
-use crate::sophus_na::solvers::solver_base::*;
 #[cfg(test)]
-
 mod test2 {
 
-    //use faer::linalg::qr::no_pivoting::inverse;
-    // use crate::sophus_na::edges::pointxyz_prior::EdgePointXYZ;
-    //use crate::sophus_na::edges::se3_prior::EdgeSE3;
-    //use crate::sophus_na::edges::pointxyz_pointxyz::EdgePointXYZPointXYZ;
-    // use crate::sophus_na::edges::se3_se3::EdgeSE3SE3;
     use crate::sophus_na::edges::se3_pointxyz::EdgeSE3Point;
     use crate::sophus_na::lie_types::se3::SE3;
     use crate::sophus_na::lie_types::se3::getsamplepointcloud;
+    use crate::sophus_na::solvers::dense_traits::*;
+    use crate::sophus_na::solvers::solver_base::*;
+    use crate::sophus_na::solvers::sparse_traits::*;
     use crate::sophus_na::utils::produceNoiseGen;
     use crate::sophus_na::vertices::sophus_vertex::{PointXYZVertex, SE3Vertex};
+    use nalgebra as na;
 
     use super::*;
     fn get_solver() -> SolverBase {
@@ -49,16 +32,16 @@ mod test2 {
             data: na::Vector6::new(1.0, 1.0, 0.1, 0.1, 0.1, 0.1),
         };
 
-        let Nofpoints = 40;
+        let n = 40;
 
-        let (pts, _pts_trans) = getsamplepointcloud(Nofpoints, x1_true, 0);
+        let (pts, _pts_trans) = getsamplepointcloud(n, x1_true, 0);
 
         // Optimization starts here
         // SE3 pose 0 (identity) and pose 1
         s.add_vertex(x0_vertex);
         s.add_vertex(x1_vertex_initialguess);
 
-        for i in 0..Nofpoints {
+        for i in 0..n {
             // An optimizable vertex for each point
 
             let a1 = s.add_vertex(PointXYZVertex::new(
@@ -92,9 +75,9 @@ mod test2 {
     }
     #[test]
     fn solversample_both() {
-        solversample_na();
-        solversample_h_na();
-        // solversample_faer();
+        //solversample_na();
+        //solversample_h_na();
+        solversample_faer();
     }
 
     #[test]
@@ -102,23 +85,18 @@ mod test2 {
         let mut s = get_solver();
         for i in 0..30 {
             println!("--------------------------na{i}--------------------------");
-            //SolverTraitsNa::solvestep(&mut s);
+            SolverTraitsNa::solvestep(&mut s);
         }
-        let x = s.get_x();
-        println!("{:.4}", s.get_x());
-        println!("{:.2}    {:.2}", x.shape().0, x.shape().1);
+        s.print_info();
     }
     #[test]
     fn solversample_h_na() {
         let mut s = get_solver();
         for i in 0..30 {
             println!("--------------------------nah{i}--------------------------");
-            //SolverHessianTraitsNa::solvestep(&mut s);
+            SolverHessianTraitsNa::solvestep(&mut s);
         }
-        let x = s.get_x();
-        println!("{:.2}", x.view((0, 0), (12, 1)));
-        //println!("{:.2}", s.get_x());
-        println!("{:.2}    {:.2}", x.shape().0, x.shape().1);
+        s.print_info();
     }
 
     #[test]
@@ -126,25 +104,8 @@ mod test2 {
         let mut s = get_solver();
         for i in 0..6 {
             println!("--------------------------fa{i}--------------------------");
-            //SolverHessianTraitsFaer::solvestep(&mut s);
+            SolverHessianTraitsFaer::solvestep(&mut s);
         }
-        let x = s.get_x();
-        println!("{:.2}", x.view((0, 0), (12, 1)));
-        //println!("{:.2}", s.get_x());
-        println!("{:.2}    {:.2}", x.shape().0, x.shape().1);
-    }
-
-    #[test]
-    fn postest() {
-        let prt_pre = SE3 {
-            data: na::Vector6::new(1.0, 0.0, 0.0, 0.0, 0.0, 0.0),
-        };
-
-        let N = 3;
-
-        let (pts, pts_trans) = getsamplepointcloud(N, prt_pre, 1);
-
-        println!("{pts}");
-        println!("{pts_trans}");
+        s.print_info();
     }
 }

@@ -26,6 +26,7 @@ pub trait SolverTraitsInterface {
     fn get_vertex_map(&self) -> (BTreeMap<usize, usize>, usize);
     fn update_delta(&mut self, delta: na::DVector<f64>);
     fn get_x(&self) -> na::DVector<f64>;
+    fn get_residual(&self) -> na::DVector<f64>;
 }
 
 impl SolverTraitsInterface for SolverBase {
@@ -124,6 +125,25 @@ impl SolverTraitsInterface for SolverBase {
         }
         ret
     }
+
+    fn get_residual(&self) -> na::DVector<f64> {
+        let (edge_map, edge_acc) = self.get_edge_map();
+        let mut ret = na::DVector::<f64>::zeros(edge_acc);
+
+        for (_key, edge) in self.edges.iter() {
+            // Indices of the vertices reported by edge
+            let ii = (edge).get_vertices();
+
+            // Actual vertices
+            let vvec = self.query_vertices(&ii);
+            let residual = edge.get_residual_i(vvec.as_slice());
+
+            let offset_edge = edge_map.get(_key).unwrap();
+            let mut v = ret.view_mut((*offset_edge, 0), residual.shape());
+            v += residual;
+        }
+        ret
+    }
 }
 
 impl SolverBase {
@@ -142,6 +162,8 @@ impl SolverBase {
         println!("Optimizable size is: {}", n);
         println!("Edges size is: {}", self.edges.len());
         println!("Vertices size is: {}", self.vertices.len());
+        println!("State vector is: {:.2}", self.get_x().transpose());
+        println!("Residual is: {}", self.get_residual().norm());
         println!("------------");
     }
 }

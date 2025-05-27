@@ -35,12 +35,12 @@ impl TripletInsert for Vec<TripElement> {
         self.extend(new_elements);
     }
 }
-trait SolverTraitsFaer: SolverTraitsInterface {
+pub trait SolverTraitsFaer: SolverTraitsInterface {
     fn solvestep(&mut self) -> na::DVector<f64>;
     fn linearize(&self) -> (SparseColMat<usize, f64>, SparseColMat<usize, f64>);
 }
 
-trait SolverHessianTraitsFaer: SolverTraitsFaer {
+pub trait SolverHessianTraitsFaer: SolverTraitsFaer {
     fn solvestep(&mut self) -> na::DVector<f64>;
 }
 
@@ -48,13 +48,12 @@ impl SolverHessianTraitsFaer for SolverBase {
     #[timed(duration(printer = "println!"))]
     fn solvestep(&mut self) -> na::DVector<f64> {
         // Solve for delta equation
-        //
-        // TODO: this might be wrong, dm of bad size: why?
-        //
-        let (jacobian, residual) = <Self as SolverTraitsFaer>::linearize(self);
+        let (jacobian, residual) = Self::linearize(self);
         let jacobian_transpose = jacobian.transpose().to_col_major().unwrap();
 
-        let mut dm = (&jacobian_transpose * residual).to_dense();
+        println!("{:.4}", residual.ncols());
+        println!("{:.4}", residual.nrows());
+        let mut dm = (-&jacobian_transpose * residual).to_dense();
         let h = &jacobian_transpose * &jacobian;
 
         h.sp_cholesky(faer::Side::Lower)
@@ -71,7 +70,7 @@ impl SolverHessianTraitsFaer for SolverBase {
 impl SolverTraitsFaer for SolverBase {
     fn solvestep(&mut self) -> na::DVector<f64> {
         // Solve for delta equation
-        let (jacobian, residual) = <Self as SolverTraitsFaer>::linearize(self);
+        let (jacobian, residual) = Self::linearize(self);
 
         let solution = jacobian.sp_qr().unwrap().solve_lstsq(-residual.to_dense());
 
