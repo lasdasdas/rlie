@@ -12,6 +12,7 @@ mod vertices {
 }
 
 mod lie_types {
+    pub mod quat;
     pub mod se3;
     pub mod se3example;
     pub mod so3;
@@ -22,4 +23,8 @@ mod solvers {
     pub mod solver_base;
     pub mod solver_examples;
     pub mod sparse_traits;
+}
+
+mod io {
+    pub mod sophus_io;
 }

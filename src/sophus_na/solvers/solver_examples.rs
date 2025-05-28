@@ -13,7 +13,6 @@ mod test2 {
     use crate::sophus_na::vertices::sophus_vertex::{PointXYZVertex, SE3Vertex};
     use nalgebra as na;
 
-    use super::*;
     fn get_solver() -> SolverBase {
         let mut s = SolverBase::default();
 
@@ -75,6 +74,12 @@ mod test2 {
     }
     #[test]
     fn solversample_both() {
+        //solversample_na();
+        //solversample_h_na();
+        solversample_faer();
+    }
+    #[test]
+    fn solversample_both_bench() {
         //solversample_na();
         //solversample_h_na();
         solversample_faer();
