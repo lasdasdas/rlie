@@ -23,39 +23,7 @@ pub trait SqMatrixTraits<T> {
     fn log(&self) -> T;
 }
 
-pub trait LieTypes
-where
-    Self::Adjtype: Index<(usize, usize), Output = f64>,
-    Self::Adjtype: IndexMut<(usize, usize), Output = f64>,
-    Self::Adjtype: MatrixTraits<Self::Adjtype>,
-    //
-    Self::Ptarrtype: Mul<Self::Xtype, Output = Self::Ptarrtype>,
-    //
-    Self::Thattype: Add<Self::Thattype, Output = Self::Thattype>,
-    Self::Thattype: Copy,
-    Self::Thattype: From<Self::Xtype>,
-    Self::Thattype: MatrixTraits<Self::Thattype> + SqMatrixTraits<Self::Thattype>,
-    Self::Thattype: Mul<Self::Pttype, Output = Self::Pttype>,
-    Self::Thattype: Mul<Self::Thattype, Output = Self::Thattype>,
-    Self::Thattype: Mul<Self::Xtype, Output = Self::Xtype>,
-    //
-    Self::Ttype: Index<(usize, usize), Output = f64>,
-    Self::Ttype: IndexMut<(usize, usize), Output = f64>,
-    Self::Ttype: MatrixTraits<Self::Ttype>,
-    //
-    Self::Xtype: Add<Self::Thattype, Output = Self::Xtype>,
-    Self::Xtype: Add<Self::Xtype, Output = Self::Xtype>, // a = xtype1 + xtype2
-    Self::Xtype: AddAssign<Self::Xtype>,                 // a =+ xtype2
-    Self::Xtype: Copy,
-    Self::Xtype: From<Self::Thattype>,
-    Self::Xtype: MatrixTraits<Self::Xtype> + SqMatrixTraits<Self::Xtype>,
-    Self::Xtype: Mul<Self::Pttype, Output = Self::Pttype>,
-    Self::Xtype: Mul<Self::Thattype, Output = Self::Xtype>, //TODO review
-    Self::Xtype: Mul<Self::Xtype, Output = Self::Xtype>,
-    Self::Xtype: MulAssign,
-    Self::Xtype: Neg<Output = Self::Xtype>,
-    Self::Xtype: Sub<Self::Xtype, Output = Self::Xtype>,
-{
+pub trait LieTypes {
     // X belongs in the manifold space SE(3) 4x4  // cursive M
     type Xtype;
 
@@ -98,6 +66,36 @@ where
 */
 pub trait LieCommon: LieTypes
 where
+    Self::Adjtype: Index<(usize, usize), Output = f64>,
+    Self::Adjtype: IndexMut<(usize, usize), Output = f64>,
+    Self::Adjtype: MatrixTraits<Self::Adjtype>,
+    //
+    Self::Ptarrtype: Mul<Self::Xtype, Output = Self::Ptarrtype>,
+    //
+    Self::Thattype: Add<Self::Thattype, Output = Self::Thattype>,
+    Self::Thattype: Copy,
+    Self::Thattype: From<Self::Xtype>,
+    Self::Thattype: MatrixTraits<Self::Thattype> + SqMatrixTraits<Self::Thattype>,
+    Self::Thattype: Mul<Self::Pttype, Output = Self::Pttype>,
+    Self::Thattype: Mul<Self::Thattype, Output = Self::Thattype>,
+    Self::Thattype: Mul<Self::Xtype, Output = Self::Xtype>,
+    //
+    Self::Ttype: Index<(usize, usize), Output = f64>,
+    Self::Ttype: IndexMut<(usize, usize), Output = f64>,
+    Self::Ttype: MatrixTraits<Self::Ttype>,
+    //
+    Self::Xtype: Add<Self::Thattype, Output = Self::Xtype>,
+    Self::Xtype: Add<Self::Xtype, Output = Self::Xtype>, // a = xtype1 + xtype2
+    Self::Xtype: AddAssign<Self::Xtype>,                 // a =+ xtype2
+    Self::Xtype: Copy,
+    Self::Xtype: From<Self::Thattype>,
+    Self::Xtype: MatrixTraits<Self::Xtype> + SqMatrixTraits<Self::Xtype>,
+    Self::Xtype: Mul<Self::Pttype, Output = Self::Pttype>,
+    Self::Xtype: Mul<Self::Thattype, Output = Self::Xtype>, //TODO review
+    Self::Xtype: Mul<Self::Xtype, Output = Self::Xtype>,
+    Self::Xtype: MulAssign,
+    Self::Xtype: Neg<Output = Self::Xtype>,
+    Self::Xtype: Sub<Self::Xtype, Output = Self::Xtype>,
     f64: Mul<Self::Xtype, Output = Self::Xtype>,
 {
     fn apply(&self, _in_: Self::Pttype) -> Self::Pttype {

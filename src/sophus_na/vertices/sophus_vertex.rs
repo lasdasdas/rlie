@@ -83,8 +83,19 @@ impl<const OSIZE: usize, MarkerT: 'static + Clone> VertexTrait
 // SVector of any size where the vector respresents the DOF
 impl<T, const OSIZE: usize, MarkerT, const M: usize> VertexTrait for BaseVertex<T, OSIZE, MarkerT>
 where
-    T: LieTypes<Ttype = na::SMatrix<f64, OSIZE, 1>, Xtype = na::SMatrix<f64, M, M>>
-        + LieCommon
+    T: LieTypes<
+            Ttype = na::SMatrix<f64, OSIZE, 1>,
+            Pttype = na::SMatrix<f64, M, 1>,
+            Ptarrtype = na::Matrix<
+                f64,
+                na::Dyn,
+                na::Const<M>,
+                na::VecStorage<f64, na::Dyn, na::Const<M>>,
+            >,
+            Thattype = na::SMatrix<f64, M, M>,
+            Xtype = na::SMatrix<f64, M, M>,
+            Adjtype = na::SMatrix<f64, OSIZE, OSIZE>,
+        > + LieCommon
         + LieJacobianTrait
         + Clone
         + 'static,
