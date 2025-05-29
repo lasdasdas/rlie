@@ -11,8 +11,8 @@ pub struct SE2 {
 
 impl LieTypes for SE2 {
     type Xtype = SSMatrix<f64, 3>; // 3x3; Table I, row 4, column 4
-    type Thattype = SSMatrix<f64, 3>; // 3x3; Table I, row 4, column 6, matrix exponentail
-    type Ttype = na::SMatrix<f64, 3, 1>; // Tangent 3x1: Table I, row 4, column 8
+    type Thattype = SSMatrix<f64, 3>; // 3x3; Table I, row 4, column 6, matrix exponental, eq. 153 (left)
+    type Ttype = na::SMatrix<f64, 3, 1>; // Tangent 3x1: Table I, row 4, column 8, eq. 153 (right)
 
     // Note:
     // This could also be 2x1 vector, but convention is 3 for pure matrix operation
@@ -64,7 +64,12 @@ impl LieTypes for SE2 {
     }
 }
 
-impl LieCommon for SE2 {}
+impl LieCommon for SE2 {
+    // TODO: Implement to optimize
+    // fn Exp(in_: Self::Ttype) -> Self::Xtype {
+    //     in_
+    // }
+}
 
 impl SE2 {
     pub fn get_rotation(&self) -> na::SMatrix<f64,2,2> {
@@ -74,6 +79,12 @@ impl SE2 {
     pub fn get_translation(&self) -> na::SVector<f64,2> {
         self.get_x().fixed_view::<2, 1>(0, 2).into()
     }
+
+    // pub fn inverse(&self) -> Self {
+    //     Self{
+    //         data: Self::Log(&self.get_x().inv())
+    //     }
+    // }
 }
 
 #[cfg(test)]
