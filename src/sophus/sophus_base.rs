@@ -10,11 +10,15 @@ use std::ops::MulAssign;
 use std::ops::Neg;
 use std::ops::Sub;
 
+enum State {
+    Reading,
+    Eof,
+}
+
 // Minimum matrix requirement trait
 pub trait MatrixTraits<T>: std::fmt::Display {
     fn zeros() -> T;
 }
-
 // Minimum matrix requirement trait - square matrices
 pub trait SqMatrixTraits<T> {
     fn identity() -> T;
@@ -33,6 +37,7 @@ pub trait LieTypes {
     // X belongs in the tangent space vector.
     // TSIZE must be its size
     type Ttype;
+    type Compositiontype;
     const TSIZE: usize;
 
     // Type of point i.e. the object that the lie group
@@ -52,20 +57,37 @@ pub trait LieTypes {
     fn hat(a: &Self::Ttype) -> Self::Thattype;
     fn vee(a: &Self::Thattype) -> Self::Ttype;
 }
+enum CompositionTypeEnum {
+    SE,
+}
 
-/* LieCommon relies on the interface implemented on LieTypes
-// to provide a base implementation for most common Lie group
-// operations.
-//
-// Log, Exp and Adjoint are provided but they are not optimal
-// implementations, that can't be written in a closed-form
-// solution at this point. In particular, Log and Exp are very
-// inefficient The user can overwritte them when
-// implementing LieCommon.
-//
-*/
-pub trait LieCommon: LieTypes
+pub trait CompositionTrait<M, J>: LieTypes {
+    fn compose(a: &J, b: &J) -> Self::Xtype;
+}
+struct MultCompositionM {}
+
+impl<T: LieTypes> CompositionTrait<MultCompositionM, T::Xtype> for T
 where
+    T::Xtype: for<'a> Mul<&'a T::Xtype, Output = T::Xtype> + Clone,
+{
+    fn compose(a: &Self::Xtype, b: &Self::Xtype) -> Self::Xtype {
+        a.clone() * b
+    }
+}
+
+struct SumCompositionM {}
+impl<T: LieTypes> CompositionTrait<SumCompositionM, T::Xtype> for T
+where
+    T::Xtype: for<'a> Add<&'a T::Xtype, Output = T::Xtype> + Clone,
+{
+    fn compose(a: &Self::Xtype, b: &Self::Xtype) -> Self::Xtype {
+        a.clone() + b
+    }
+}
+
+pub trait LieCommon
+where
+    Self: LieTypes,
     Self::Adjtype: Index<(usize, usize), Output = f64>,
     Self::Adjtype: IndexMut<(usize, usize), Output = f64>,
     Self::Adjtype: MatrixTraits<Self::Adjtype>,
@@ -99,13 +121,15 @@ where
     f64: Mul<Self::Xtype, Output = Self::Xtype>,
 {
     fn apply(&self, _in_: Self::Pttype) -> Self::Pttype {
-        Self::Exp(&self.get()) * _in_
+        unimplemented!();
+        // <Self::Compositiontype>::compose(&Self::Exp(&self.get()), &_in_)
     }
 
     fn exp(_in_: &Self::Thattype) -> Self::Xtype {
         _in_.exp().into()
     }
 
+    // se puede generalizar
     fn Exp(in_: &Self::Ttype) -> Self::Xtype {
         Self::exp(&Self::hat(in_))
     }
@@ -114,25 +138,30 @@ where
         SqMatrixTraits::<Self::Xtype>::log(_in_).into()
     }
 
+    // se puede generalizar
     fn Log(_in_: &Self::Xtype) -> Self::Ttype {
-        Self::vee(&SqMatrixTraits::<Self::Xtype>::log(_in_).into())
+        Self::vee(&<Self as LieCommon>::log(_in_))
     }
 
+    // se puede generalizar
     fn get_that(&self) -> Self::Thattype {
         Self::hat(&self.get())
     }
 
+    // se puede generalizar
     fn get_x(&self) -> Self::Xtype {
         Self::Exp(&self.get())
     }
 
+    // se puede generalizar
     fn get_t(&self) -> Self::Ttype {
         self.get()
     }
 
     // Eqn 25
     fn right_plus(x: &Self::Xtype, x_tau: &Self::Ttype) -> Self::Xtype {
-        *x * Self::Exp(x_tau)
+        unimplemented!()
+        //CompositionTrait::<Self::Compositiontype, Self::Xtype>::compose(x, x)
     }
 
     // Eqn 26
@@ -158,26 +187,26 @@ where
         Self::vee(&(X * tau * X.inv()).into())
     }
 
-    fn adjoint_m_at_x(&self) -> Self::Thattype {
-        let tau = self.get_that();
-        let X = Self::exp(&tau);
-        (X * tau * X.inv()).into()
-    }
+    // fn adjoint_m_at_x(&self) -> Self::Thattype {
+    //     let tau = self.get_that();
+    //     let X = Self::exp(&tau);
+    //     (X * tau * X.inv()).into()
+    // }
 
-    fn adjoint_matrix(&self) -> Self::Adjtype {
-        let mut adj_ret: Self::Adjtype = Self::Adjtype::zeros();
-
-        for i in 0..Self::TSIZE {
-            let mut v = Self::Ttype::zeros();
-            v[(i, 0)] = 1.0;
-            let v2 = self.adjoint_vee(&v);
-
-            for j in 0..Self::TSIZE {
-                adj_ret[(i, j)] = v2[(j, 0)];
-            }
-        }
-        adj_ret
-    }
+    // fn adjoint_matrix(&self) -> Self::Adjtype {
+    //     let mut adj_ret: Self::Adjtype = Self::Adjtype::zeros();
+    //
+    //     for i in 0..Self::TSIZE {
+    //         let mut v = Self::Ttype::zeros();
+    //         v[(i, 0)] = 1.0;
+    //         let v2 = self.adjoint_vee(&v);
+    //
+    //         for j in 0..Self::TSIZE {
+    //             adj_ret[(i, j)] = v2[(j, 0)];
+    //         }
+    //     }
+    //     adj_ret
+    // }
     fn delta_update(&mut self, d: &Self::Ttype) {
         // A tutorial on SE(3) JL Blanco calls for this instead of Exp
         let approx_delta = Self::Thattype::identity() + Self::hat(d);
@@ -186,6 +215,8 @@ where
         self.set(a);
     }
 }
+
+//pub trait LieCommon: LieCommon0 {}
 
 pub trait LieJacobianTrait: LieTypes {
     fn inv_jacobian(&self) -> <Self as LieTypes>::Adjtype;
