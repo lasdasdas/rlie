@@ -15,17 +15,11 @@ use std::ops::Sub;
 pub trait MatrixTraits<T>: std::fmt::Display {
     fn zeros() -> T;
 }
-// Minimum matrix requirement trait - square matrices
-pub trait SqMatrixTraits<T> {
-    fn identity() -> T;
-    fn exp(&self) -> T;
-    fn inv(&self) -> T;
-    fn log(&self) -> T;
-}
 
 pub trait LieTypes
 where
     Self: SqMatrixTraitsDispatch<Self::SqMatrixtype, Self::Xtype, Self::Thattype>,
+    Self: CompositionTrait<Self::Compositiontype, Self::Xtype>,
 {
     // X belongs in the manifold space SE(3) 4x4  // cursive M
     type Xtype;
@@ -83,29 +77,10 @@ where
 }
 
 pub trait SqMatrixTraitsDispatch<M, J, T> {
+    fn identity() -> J;
     fn inv(a: &J) -> J;
     fn log(a: &J) -> T;
     fn exp(a: &T) -> J;
-}
-pub struct NumericSq {}
-
-impl<T: LieTypes> SqMatrixTraitsDispatch<NumericSq, T::Xtype, T::Thattype> for T
-where
-    T::Xtype: for<'a> Mul<&'a T::Xtype, Output = T::Xtype> + Clone,
-    T::Xtype: MatrixTraits<T::Xtype> + SqMatrixTraits<T::Xtype>,
-    T::Thattype: MatrixTraits<T::Thattype> + SqMatrixTraits<T::Thattype>,
-    T::Xtype: From<T::Thattype>,
-    T::Thattype: From<T::Xtype>,
-{
-    fn log(a: &T::Xtype) -> T::Thattype {
-        a.log().into()
-    }
-    fn exp(a: &T::Thattype) -> T::Xtype {
-        a.exp().into()
-    }
-    fn inv(a: &T::Xtype) -> T::Xtype {
-        a.inv()
-    }
 }
 
 pub trait LieCommon
@@ -120,7 +95,7 @@ where
     Self::Thattype: Add<Self::Thattype, Output = Self::Thattype>,
     Self::Thattype: Copy,
     Self::Thattype: From<Self::Xtype>,
-    Self::Thattype: MatrixTraits<Self::Thattype> + SqMatrixTraits<Self::Thattype>,
+    Self::Thattype: MatrixTraits<Self::Thattype>,
     Self::Thattype: Mul<Self::Pttype, Output = Self::Pttype>,
     Self::Thattype: Mul<Self::Thattype, Output = Self::Thattype>,
     Self::Thattype: Mul<Self::Xtype, Output = Self::Xtype>,
@@ -134,7 +109,7 @@ where
     Self::Xtype: AddAssign<Self::Xtype>,                 // a =+ xtype2
     Self::Xtype: Copy,
     Self::Xtype: From<Self::Thattype>,
-    Self::Xtype: MatrixTraits<Self::Xtype> + SqMatrixTraits<Self::Xtype>,
+    Self::Xtype: MatrixTraits<Self::Xtype>,
     Self::Xtype: Mul<Self::Pttype, Output = Self::Pttype>,
     Self::Xtype: Mul<Self::Thattype, Output = Self::Xtype>, //TODO review
     Self::Xtype: Mul<Self::Xtype, Output = Self::Xtype>,
@@ -148,29 +123,15 @@ where
         // <Self::Compositiontype>::compose(&Self::Exp(&self.get()), &_in_)
     }
 
-    #[inline]
-    fn exp(_in_: &Self::Thattype) -> Self::Xtype {
-        _in_.exp().into()
-    }
-
-    // se puede generalizar
     fn Exp(in_: &Self::Ttype) -> Self::Xtype {
-        <Self as SqMatrixTraitsDispatch<Self::SqMatrixtype, Self::Xtype, Self::Thattype>>::exp(
-            &Self::hat(in_),
-        )
-    }
-    #[inline]
-    fn log(_in_: &Self::Xtype) -> Self::Thattype {
-        SqMatrixTraits::<Self::Xtype>::log(_in_).into()
+        // <Self as SqMatrixTraitsDispatch<Self::SqMatrixtype, Self::Xtype, Self::Thattype>>::exp(_in_)
+        // would be the "right" way to call log and exp. But I will not do that, thats insane
+        Self::exp(&Self::hat(in_))
     }
 
     // se puede generalizar
     fn Log(_in_: &Self::Xtype) -> Self::Ttype {
-        Self::vee(&<Self as SqMatrixTraitsDispatch<
-            Self::SqMatrixtype,
-            Self::Xtype,
-            Self::Thattype,
-        >>::log(_in_))
+        Self::vee(&Self::log(_in_))
     }
 
     // se puede generalizar
@@ -198,13 +159,8 @@ where
     }
 
     // Eqn 26
-    fn right_minus<T, Q>(y: &Self::Xtype, x: &Self::Xtype) -> Self::Ttype
-    where
-        Self: LieTypes<Xtype = Q, Compositiontype = T>,
-        Self: CompositionTrait<T, Q>,
-    {
-        <Self as CompositionTrait<T, Q>>::compose(y, y);
-        Self::Log(&(x.inv() * *y))
+    fn right_minus(y: &Self::Xtype, x: &Self::Xtype) -> Self::Ttype {
+        Self::Log(&Self::compose(&Self::inv(x), &y))
     }
 
     // Eqn 27
@@ -214,15 +170,16 @@ where
 
     // Eqn 28
     fn left_minus(y: &Self::Xtype, x: &Self::Xtype) -> Self::Ttype {
-        Self::Log(&(*y * x.inv()))
+        Self::Log(&Self::compose(&Self::inv(x), &y))
     }
 
     // Eqn ??
     fn adjoint_vee(&self, a: &Self::Ttype) -> Self::Ttype {
         let tau = Self::hat(a);
-        let X = <Self as LieCommon>::exp(&self.get_that());
-
-        Self::vee(&(X * tau * X.inv()).into())
+        let X = Self::exp(&self.get_that());
+        // TODO
+        // Unclear what composition is needed here
+        Self::vee(&(X * tau * Self::inv(&X)).into())
     }
 
     // fn adjoint_m_at_x(&self) -> Self::Thattype {
@@ -246,11 +203,17 @@ where
     //     adj_ret
     // }
     fn delta_update(&mut self, d: &Self::Ttype) {
+        // TODO
+        // TODO
+        // TODO
+        // TODO
+        // A bit of thought is required here still, commenting for now
+        unimplemented!()
         // A tutorial on SE(3) JL Blanco calls for this instead of Exp
-        let approx_delta = Self::Thattype::identity() + Self::hat(d);
+        // let approx_delta = Self::Thattype::identity() + Self::hat(d);
         // This could be Log of left_plus // TODO
-        let a = Self::Log(&(self.get_x() * approx_delta));
-        self.set(a);
+        // let a = Self::Log(&(self.get_x() * approx_delta));
+        // self.set(a);
     }
 }
 

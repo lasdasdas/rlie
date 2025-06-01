@@ -14,6 +14,7 @@ extern crate nalgebra;
 use nalgebra as na;
 
 
+use crate::sophus_na::lie_types::core::*;
 use crate::nalgebra_lie::lie::*;
 use crate::sophus::sophus_base::*;
 use crate::sophus_na::utils::{skew, c4to3};
@@ -56,20 +57,11 @@ impl  SE3 {
         }
         pts_clone
     }
-    //
-    // pub fn inverse(&self) -> Self {
-    //     Self{
-    //         data: Self::Log(&self.get_x().inv())
-    //     }
-    // }
-    // pub fn apply3(&self, pt: &na::SVector<f64,3>) -> na::SVector<f64,3> {
-    //     self.get_rotation() * pt + self.get_translation()
-    // }
 }
 
 impl LieTypes for SE3 {
     type Compositiontype = MultCompositionM;
-    type SqMatrixtype  = NumericSq;
+    type SqMatrixtype  = NumericSqNa;
     type Xtype = SSMatrix<f64, 4>;
     type Thattype = SSMatrix<f64, 4>;
     type Ttype = na::SMatrix<f64, 6, 1>;

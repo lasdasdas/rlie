@@ -4,7 +4,7 @@
 use nalgebra as na;
 
 use crate::nalgebra_lie::lie::{SSMatrix, generic_exp, generic_log};
-use crate::sophus::sophus_base::{MatrixTraits, SqMatrixTraits};
+use crate::sophus::sophus_base::MatrixTraits;
 
 use rand_distr::{Distribution, Normal};
 
@@ -54,24 +54,6 @@ pub fn c3to4(v: &na::SMatrix<f64, 3, 1>) -> na::SMatrix<f64, 4, 1> {
 #[inline(always)]
 pub fn c4to3(v: &na::SMatrix<f64, 4, 1>) -> na::SMatrix<f64, 3, 1> {
     v.fixed_view::<3, 1>(0, 0).into()
-}
-
-impl<const M: usize> SqMatrixTraits<SSMatrix<f64, M>> for SSMatrix<f64, M> {
-    fn exp(&self) -> SSMatrix<f64, M> {
-        generic_exp(self)
-    }
-
-    fn inv(&self) -> SSMatrix<f64, M> {
-        self.try_inverse().unwrap()
-    }
-
-    fn log(&self) -> SSMatrix<f64, M> {
-        generic_log(self)
-    }
-
-    fn identity() -> SSMatrix<f64, M> {
-        na::SMatrix::<f64, M, M>::identity()
-    }
 }
 
 impl<const M: usize, const N: usize> MatrixTraits<na::SMatrix<f64, M, N>>

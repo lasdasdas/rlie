@@ -12,6 +12,7 @@ mod vertices {
 }
 
 mod lie_types {
+    pub mod core;
     pub mod quat;
     pub mod se3;
     pub mod se3example;
