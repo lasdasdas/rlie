@@ -68,7 +68,7 @@ impl  SE3 {
 }
 
 impl LieTypes for SE3 {
-    type Compositiontype = Self;
+    type Compositiontype = MultCompositionM;
     type Xtype = SSMatrix<f64, 4>;
     type Thattype = SSMatrix<f64, 4>;
     type Ttype = na::SMatrix<f64, 6, 1>;

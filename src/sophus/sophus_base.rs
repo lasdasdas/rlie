@@ -1,6 +1,7 @@
 #![allow(non_snake_case)]
 #![allow(dead_code)]
 
+use std::collections::LinkedList;
 use std::ops::Add;
 use std::ops::AddAssign;
 use std::ops::Index;
@@ -64,7 +65,7 @@ enum CompositionTypeEnum {
 pub trait CompositionTrait<M, J>: LieTypes {
     fn compose(a: &J, b: &J) -> Self::Xtype;
 }
-struct MultCompositionM {}
+pub struct MultCompositionM {}
 
 impl<T: LieTypes> CompositionTrait<MultCompositionM, T::Xtype> for T
 where
@@ -159,13 +160,21 @@ where
     }
 
     // Eqn 25
-    fn right_plus(x: &Self::Xtype, x_tau: &Self::Ttype) -> Self::Xtype {
-        unimplemented!()
-        //CompositionTrait::<Self::Compositiontype, Self::Xtype>::compose(x, x)
+    fn right_plus<T, Q>(x: &Self::Xtype, x_tau: &Self::Ttype) -> Self::Xtype
+    where
+        Self: LieTypes<Xtype = Q, Compositiontype = T>,
+        Self: CompositionTrait<T, Q>,
+    {
+        <Self as CompositionTrait<T, Self::Xtype>>::compose(x, &Self::Exp(x_tau))
     }
 
     // Eqn 26
-    fn right_minus(y: &Self::Xtype, x: &Self::Xtype) -> Self::Ttype {
+    fn right_minus<T, Q>(y: &Self::Xtype, x: &Self::Xtype) -> Self::Ttype
+    where
+        Self: LieTypes<Xtype = Q, Compositiontype = T>,
+        Self: CompositionTrait<T, Q>,
+    {
+        <Self as CompositionTrait<T, Q>>::compose(y, y);
         Self::Log(&(x.inv() * *y))
     }
 
