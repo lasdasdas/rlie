@@ -14,17 +14,17 @@ use nalgebra::geometry::UnitQuaternion as qtn;
 pub struct Quaternion {
     pub data: qtn<f64>,
 }
-
-struct QtnCompositionMarker {}
-impl<T> CompositionTrait<QtnCompositionMarker, T::Xtype> for T
-where
-    T: LieTypes,
-    T::Xtype: Clone,
-{
-    fn compose(a: &Self::Xtype, b: &Self::Xtype) -> Self::Xtype {
-        a.clone()
-    }
-}
+//
+// struct QtnCompositionMarker {}
+// impl<T> CompositionTrait<QtnCompositionMarker, T::Xtype> for T
+// where
+//     T: LieTypes,
+//     T::Xtype: Clone,
+// {
+//     fn compose(a: &Self::Xtype, b: &Self::Xtype) -> Self::Xtype {
+//         a.clone()
+//     }
+// }
 
 //THIS could be just for T in Quaternion class, no need extern
 //for a marker like this:
@@ -42,42 +42,42 @@ where
 //     }
 // }
 
-impl LieTypes for Quaternion {
-    type Compositiontype = QtnCompositionMarker;
-    const TSIZE: usize = 3;
-    type Xtype = na::SMatrix<f64, 4, 1>;
-    type Thattype = na::SMatrix<f64, 3, 1>;
-    type Ttype = na::SMatrix<f64, 3, 1>;
-
-    type Pttype = na::SMatrix<f64, 3, 1>;
-    type Ptarrtype =
-        na::Matrix<f64, na::Dyn, na::Const<3>, na::VecStorage<f64, na::Dyn, na::Const<3>>>;
-
-    type Adjtype = na::SMatrix<f64, 3, 3>;
-    type Appjtype = na::SMatrix<f64, 3, 3>;
-
-    fn get(&self) -> Self::Ttype {
-        self.data
-            .into_inner()
-            .coords
-            .fixed_view::<3, 1>(0, 0)
-            .into()
-    }
-
-    fn hat(a: &Self::Ttype) -> Self::Thattype {
-        //TODO
-        Self::Thattype::new(0.0, -a[2], a[1])
-    }
-
-    fn vee(a: &Self::Thattype) -> Self::Ttype {
-        //TODO
-        Self::Ttype::new(0.0, -a[2], a[1])
-    }
-
-    fn set(&mut self, a: Self::Ttype) {
-        self.data = qtn::<f64>::new(a);
-    }
-}
+// impl LieTypes for Quaternion {
+//     type Compositiontype = QtnCompositionMarker;
+//     const TSIZE: usize = 3;
+//     type Xtype = na::SMatrix<f64, 4, 1>;
+//     type Thattype = na::SMatrix<f64, 3, 1>;
+//     type Ttype = na::SMatrix<f64, 3, 1>;
+//
+//     type Pttype = na::SMatrix<f64, 3, 1>;
+//     type Ptarrtype =
+//         na::Matrix<f64, na::Dyn, na::Const<3>, na::VecStorage<f64, na::Dyn, na::Const<3>>>;
+//
+//     type Adjtype = na::SMatrix<f64, 3, 3>;
+//     type Appjtype = na::SMatrix<f64, 3, 3>;
+//
+//     fn get(&self) -> Self::Ttype {
+//         self.data
+//             .into_inner()
+//             .coords
+//             .fixed_view::<3, 1>(0, 0)
+//             .into()
+//     }
+//
+//     fn hat(a: &Self::Ttype) -> Self::Thattype {
+//         //TODO
+//         Self::Thattype::new(0.0, -a[2], a[1])
+//     }
+//
+//     fn vee(a: &Self::Thattype) -> Self::Ttype {
+//         //TODO
+//         Self::Ttype::new(0.0, -a[2], a[1])
+//     }
+//
+//     fn set(&mut self, a: Self::Ttype) {
+//         self.data = qtn::<f64>::new(a);
+//     }
+// }
 
 //impl<T> LieCommon for T where T: LieTypes {}
 // impl Quaternion {

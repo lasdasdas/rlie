@@ -11,11 +11,6 @@ use std::ops::MulAssign;
 use std::ops::Neg;
 use std::ops::Sub;
 
-enum State {
-    Reading,
-    Eof,
-}
-
 // Minimum matrix requirement trait
 pub trait MatrixTraits<T>: std::fmt::Display {
     fn zeros() -> T;
@@ -28,7 +23,10 @@ pub trait SqMatrixTraits<T> {
     fn log(&self) -> T;
 }
 
-pub trait LieTypes {
+pub trait LieTypes
+where
+    Self: SqMatrixTraitsDispatch<Self::SqMatrixtype, Self::Xtype, Self::Thattype>,
+{
     // X belongs in the manifold space SE(3) 4x4  // cursive M
     type Xtype;
 
@@ -39,6 +37,7 @@ pub trait LieTypes {
     // TSIZE must be its size
     type Ttype;
     type Compositiontype;
+    type SqMatrixtype;
     const TSIZE: usize;
 
     // Type of point i.e. the object that the lie group
@@ -58,12 +57,9 @@ pub trait LieTypes {
     fn hat(a: &Self::Ttype) -> Self::Thattype;
     fn vee(a: &Self::Thattype) -> Self::Ttype;
 }
-enum CompositionTypeEnum {
-    SE,
-}
 
-pub trait CompositionTrait<M, J>: LieTypes {
-    fn compose(a: &J, b: &J) -> Self::Xtype;
+pub trait CompositionTrait<M, J> {
+    fn compose(a: &J, b: &J) -> J;
 }
 pub struct MultCompositionM {}
 
@@ -71,7 +67,7 @@ impl<T: LieTypes> CompositionTrait<MultCompositionM, T::Xtype> for T
 where
     T::Xtype: for<'a> Mul<&'a T::Xtype, Output = T::Xtype> + Clone,
 {
-    fn compose(a: &Self::Xtype, b: &Self::Xtype) -> Self::Xtype {
+    fn compose(a: &T::Xtype, b: &T::Xtype) -> T::Xtype {
         a.clone() * b
     }
 }
@@ -79,10 +75,36 @@ where
 struct SumCompositionM {}
 impl<T: LieTypes> CompositionTrait<SumCompositionM, T::Xtype> for T
 where
-    T::Xtype: for<'a> Add<&'a T::Xtype, Output = T::Xtype> + Clone,
+    T::Xtype: Add<T::Xtype, Output = T::Xtype> + Clone,
 {
-    fn compose(a: &Self::Xtype, b: &Self::Xtype) -> Self::Xtype {
-        a.clone() + b
+    fn compose(a: &T::Xtype, b: &T::Xtype) -> T::Xtype {
+        a.clone() + b.clone()
+    }
+}
+
+pub trait SqMatrixTraitsDispatch<M, J, T> {
+    fn inv(a: &J) -> J;
+    fn log(a: &J) -> T;
+    fn exp(a: &T) -> J;
+}
+pub struct NumericSq {}
+
+impl<T: LieTypes> SqMatrixTraitsDispatch<NumericSq, T::Xtype, T::Thattype> for T
+where
+    T::Xtype: for<'a> Mul<&'a T::Xtype, Output = T::Xtype> + Clone,
+    T::Xtype: MatrixTraits<T::Xtype> + SqMatrixTraits<T::Xtype>,
+    T::Thattype: MatrixTraits<T::Thattype> + SqMatrixTraits<T::Thattype>,
+    T::Xtype: From<T::Thattype>,
+    T::Thattype: From<T::Xtype>,
+{
+    fn log(a: &T::Xtype) -> T::Thattype {
+        a.log().into()
+    }
+    fn exp(a: &T::Thattype) -> T::Xtype {
+        a.exp().into()
+    }
+    fn inv(a: &T::Xtype) -> T::Xtype {
+        a.inv()
     }
 }
 
@@ -126,22 +148,29 @@ where
         // <Self::Compositiontype>::compose(&Self::Exp(&self.get()), &_in_)
     }
 
+    #[inline]
     fn exp(_in_: &Self::Thattype) -> Self::Xtype {
         _in_.exp().into()
     }
 
     // se puede generalizar
     fn Exp(in_: &Self::Ttype) -> Self::Xtype {
-        Self::exp(&Self::hat(in_))
+        <Self as SqMatrixTraitsDispatch<Self::SqMatrixtype, Self::Xtype, Self::Thattype>>::exp(
+            &Self::hat(in_),
+        )
     }
-
+    #[inline]
     fn log(_in_: &Self::Xtype) -> Self::Thattype {
         SqMatrixTraits::<Self::Xtype>::log(_in_).into()
     }
 
     // se puede generalizar
     fn Log(_in_: &Self::Xtype) -> Self::Ttype {
-        Self::vee(&<Self as LieCommon>::log(_in_))
+        Self::vee(&<Self as SqMatrixTraitsDispatch<
+            Self::SqMatrixtype,
+            Self::Xtype,
+            Self::Thattype,
+        >>::log(_in_))
     }
 
     // se puede generalizar
@@ -191,7 +220,7 @@ where
     // Eqn ??
     fn adjoint_vee(&self, a: &Self::Ttype) -> Self::Ttype {
         let tau = Self::hat(a);
-        let X = Self::exp(&self.get_that());
+        let X = <Self as LieCommon>::exp(&self.get_that());
 
         Self::vee(&(X * tau * X.inv()).into())
     }
@@ -224,8 +253,6 @@ where
         self.set(a);
     }
 }
-
-//pub trait LieCommon: LieCommon0 {}
 
 pub trait LieJacobianTrait: LieTypes {
     fn inv_jacobian(&self) -> <Self as LieTypes>::Adjtype;

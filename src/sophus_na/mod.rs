@@ -28,3 +28,7 @@ mod solvers {
 mod io {
     pub mod sophus_io;
 }
+
+mod tests {
+    pub mod toytest;
+}

@@ -56,19 +56,20 @@ impl  SE3 {
         }
         pts_clone
     }
-
-    pub fn inverse(&self) -> Self {
-        Self{
-            data: Self::Log(&self.get_x().inv())
-        }
-    }
-    pub fn apply3(&self, pt: &na::SVector<f64,3>) -> na::SVector<f64,3> {
-        self.get_rotation() * pt + self.get_translation()
-    }
+    //
+    // pub fn inverse(&self) -> Self {
+    //     Self{
+    //         data: Self::Log(&self.get_x().inv())
+    //     }
+    // }
+    // pub fn apply3(&self, pt: &na::SVector<f64,3>) -> na::SVector<f64,3> {
+    //     self.get_rotation() * pt + self.get_translation()
+    // }
 }
 
 impl LieTypes for SE3 {
     type Compositiontype = MultCompositionM;
+    type SqMatrixtype  = NumericSq;
     type Xtype = SSMatrix<f64, 4>;
     type Thattype = SSMatrix<f64, 4>;
     type Ttype = na::SMatrix<f64, 6, 1>;
