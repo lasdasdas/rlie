@@ -6,9 +6,8 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use crate::nalgebra_lie::lie::SSMatrix;
-use crate::sophus::sophus_base::*;
-use crate::sophus::sophus_base::{LieCommon, LieJacobianTrait, LieTypes};
-use crate::sophus_na::lie_types::core::*;
+use crate::sophus::sophus_base::{LieCommon, LieJacobianTrait, LieTypes, MultCompositionM};
+use crate::sophus_na::lie_types::core::NumericSqNa;
 use crate::sophus_na::utils::skew;
 
 #[derive(Default, PartialEq, Copy, Clone)]

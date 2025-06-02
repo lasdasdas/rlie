@@ -1,11 +1,5 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
-// #![warn(
-//     clippy::all,
-//     clippy::pedantic,
-//     clippy::nursery,
-//     clippy::cargo,
-// )]
 
 extern crate nalgebra;
 use nalgebra as na;
@@ -41,12 +35,16 @@ where
 // Implementation for quaternion composition:
 pub struct QtnCompositionNa {}
 impl<T: LieTypes> CompositionTrait<QtnCompositionNa, T::Xtype> for T
-// where
-//     T::Xtype: Add<T::Xtype, Output = T::Xtype> + Clone,
+where
+    T: LieTypes<Xtype = na::SMatrix<f64, 4, 1>, Thattype = na::SMatrix<f64, 3, 1>>,
 {
     fn compose(a: &T::Xtype, b: &T::Xtype) -> T::Xtype {
-        unimplemented!()
-        //a.clone() + b.clone()
+        na::SMatrix::<f64, 4, 1>::new(
+            a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3], // w3
+            a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2], // x3
+            a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1], // y3
+            a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0], // z3
+        )
     }
 }
 
@@ -57,17 +55,44 @@ impl<T: LieTypes> SqMatrixTraitsDispatch<QuaterionSqNa, T::Xtype, T::Thattype> f
 where
     T: LieTypes<Xtype = na::SMatrix<f64, 4, 1>, Thattype = na::SMatrix<f64, 3, 1>>,
 {
+    // TODO: Is double cover needed here??
+    //
+    // TODO  Note from:
+    // For small-angle quaternions, (105b) diverges. We then use the a truncated Taylor series
+    // for the arctan() function, getting, (106)
+    // implement maybe?
+    //
+    // This function is implemented on 105b of Quaternion
+    // kinematics for the error-state Kalman filter
+    // by Joan Sola
     fn log(a: &T::Xtype) -> T::Thattype {
-        unimplemented!();
+        let a_doublecover = a * 1.0_f64.copysign(a[0]);
+        let v = a_doublecover.fixed_view::<3, 1>(1, 0);
+        let norm_v = a.fixed_view::<3, 1>(1, 0).norm();
+
+        if norm_v < 1e-8 {
+            na::SMatrix::<f64, 3, 1>::new(0.0, 0.0, 0.0)
+        } else {
+            let scale = norm_v.atan2(a_doublecover[0]);
+            scale * v
+        }
     }
     fn exp(a: &T::Thattype) -> T::Xtype {
-        unimplemented!();
+        let norm_v = a.fixed_view::<3, 1>(1, 0).norm();
+        //TODO, what is a reasonable EPSILON?
+        if norm_v < 1e-8 {
+            Self::identity()
+        } else {
+            let scale = norm_v.sin() / norm_v;
+
+            na::SMatrix::<f64, 4, 1>::new(norm_v.cos(), scale * a[1], scale * a[2], scale * a[2])
+        }
     }
     fn inv(a: &T::Xtype) -> T::Xtype {
-        unimplemented!();
+        na::SMatrix::<f64, 4, 1>::new(a[0], -a[1], -a[2], -a[3])
     }
 
     fn identity() -> T::Xtype {
-        unimplemented!();
+        na::SMatrix::<f64, 4, 1>::new(1.0, 0.0, 0.0, 0.0)
     }
 }

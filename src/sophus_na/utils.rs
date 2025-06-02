@@ -3,7 +3,6 @@
 
 use nalgebra as na;
 
-use crate::nalgebra_lie::lie::{SSMatrix, generic_exp, generic_log};
 use crate::sophus::sophus_base::MatrixTraits;
 
 use rand_distr::{Distribution, Normal};

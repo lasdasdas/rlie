@@ -5,10 +5,8 @@
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::sophus::sophus_base::*;
-use crate::sophus::sophus_base::{LieCommon, LieJacobianTrait, LieTypes};
-use crate::sophus_na::lie_types::core::*;
-use crate::sophus_na::utils::skew;
+use crate::sophus::sophus_base::{LieCommon, /*LieJacobianTrait,*/ LieTypes};
+use crate::sophus_na::lie_types::core::{QtnCompositionNa, QuaterionSqNa};
 use nalgebra::geometry::UnitQuaternion as qtn;
 
 #[derive(Default, PartialEq, Copy, Clone)]
@@ -40,18 +38,16 @@ impl LieTypes for Quaternion {
     }
 
     fn hat(a: &Self::Ttype) -> Self::Thattype {
-        //TODO
-        unimplemented!()
-        // Self::Thattype::new(0.0, -a[2], a[1])
+        0.5 * a
     }
 
     fn vee(a: &Self::Thattype) -> Self::Ttype {
-        //TODO
-        unimplemented!()
-        // Self::Ttype::new(0.0, -a[2], a[1])
+        2.0 * a
     }
 
     fn set(&mut self, a: Self::Ttype) {
         self.data = qtn::<f64>::new(a);
     }
 }
+
+impl LieCommon for Quaternion {}
