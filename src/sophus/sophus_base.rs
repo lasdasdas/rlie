@@ -18,8 +18,9 @@ pub trait MatrixTraits<T>: std::fmt::Display {
 
 pub trait LieTypes
 where
-    Self: SqMatrixTraitsDispatch<Self::SqMatrixtype, Self::Xtype, Self::Thattype>,
+    Self: SqMatrixTrait<Self::SqMatrixtype, Self::Xtype, Self::Thattype>,
     Self: CompositionTrait<Self::Compositiontype, Self::Xtype>,
+    Self: PtCompositionTrait<Self::Ptcompositiontype, Self::Xtype, Self::Pttype>,
 {
     // X belongs in the manifold space SE(3) 4x4  // cursive M
     type Xtype;
@@ -30,6 +31,7 @@ where
     // X belongs in the tangent space vector.
     // TSIZE must be its size
     type Ttype;
+    type Ptcompositiontype;
     type Compositiontype;
     type SqMatrixtype;
     const TSIZE: usize;
@@ -50,6 +52,20 @@ where
     fn set(&mut self, a: Self::Ttype);
     fn hat(a: &Self::Ttype) -> Self::Thattype;
     fn vee(a: &Self::Thattype) -> Self::Ttype;
+}
+
+pub trait PtCompositionTrait<M, J, T> {
+    fn pt_compose(a: &J, pt: &T) -> T;
+}
+
+pub struct PtCompostitionSOM {}
+impl<T: LieTypes> PtCompositionTrait<PtCompostitionSOM, T::Xtype, T::Pttype> for T
+where
+    T::Xtype: for<'a> Mul<&'a T::Pttype, Output = T::Pttype> + Clone,
+{
+    fn pt_compose(a: &T::Xtype, b: &T::Pttype) -> T::Pttype {
+        a.clone() * b
+    }
 }
 
 pub trait CompositionTrait<M, J> {
@@ -76,7 +92,7 @@ where
     }
 }
 
-pub trait SqMatrixTraitsDispatch<M, J, T> {
+pub trait SqMatrixTrait<M, J, T> {
     fn identity() -> J;
     fn inv(a: &J) -> J;
     fn log(a: &J) -> T;
@@ -86,30 +102,14 @@ pub trait SqMatrixTraitsDispatch<M, J, T> {
 pub trait LieCommon
 where
     Self: LieTypes,
-    Self::Adjtype: Index<(usize, usize), Output = f64>,
-    Self::Adjtype: IndexMut<(usize, usize), Output = f64>,
-    Self::Adjtype: MatrixTraits<Self::Adjtype>,
-    Self::Thattype: Add<Self::Thattype, Output = Self::Thattype>,
-    Self::Thattype: Copy,
-    Self::Thattype: MatrixTraits<Self::Thattype>,
-    Self::Ttype: Index<(usize, usize), Output = f64>,
-    Self::Ttype: IndexMut<(usize, usize), Output = f64>,
-    Self::Ttype: MatrixTraits<Self::Ttype>,
-    Self::Xtype: Add<Self::Xtype, Output = Self::Xtype>, // a = xtype1 + xtype2
-    Self::Xtype: AddAssign<Self::Xtype>,                 // a =+ xtype2
-    Self::Xtype: Copy,
-    Self::Xtype: MatrixTraits<Self::Xtype>,
-    Self::Xtype: Neg<Output = Self::Xtype>,
-    Self::Xtype: Sub<Self::Xtype, Output = Self::Xtype>,
-    f64: Mul<Self::Xtype, Output = Self::Xtype>,
 {
-    fn apply(&self, _in_: Self::Pttype) -> Self::Pttype {
-        unimplemented!();
+    fn apply(&self, pt: &Self::Pttype) -> Self::Pttype {
         // <Self::Compositiontype>::compose(&Self::Exp(&self.get()), &_in_)
+        Self::pt_compose(&self.get_x(), pt)
     }
 
     fn Exp(in_: &Self::Ttype) -> Self::Xtype {
-        // <Self as SqMatrixTraitsDispatch<Self::SqMatrixtype, Self::Xtype, Self::Thattype>>::exp(_in_)
+        // <Self as SqMatrixTrait<Self::SqMatrixtype, Self::Xtype, Self::Thattype>>::exp(_in_)
         // would be the "right" way to call log and exp. But I will not do that, thats insane
         Self::exp(&Self::hat(in_))
     }
@@ -194,12 +194,13 @@ where
         // TODO
         // TODO
         // A bit of thought is required here still, commenting for now
-        unimplemented!()
         // A tutorial on SE(3) JL Blanco calls for this instead of Exp
-        // let approx_delta = Self::Thattype::identity() + Self::hat(d);
+        //let approx_delta = Self::Thattype::identity() + Self::hat(d);
         // This could be Log of left_plus // TODO
-        // let a = Self::Log(&(self.get_x() * approx_delta));
-        // self.set(a);
+        //let a = Self::Log(&(self.get_x() * approx_delta));
+
+        let a = Self::Log(&Self::compose(&self.get_x(), &Self::Exp(d)));
+        self.set(a);
     }
 }
 

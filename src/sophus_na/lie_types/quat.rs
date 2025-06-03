@@ -9,12 +9,15 @@ use crate::sophus::sophus_base::{LieCommon, /*LieJacobianTrait,*/ LieTypes};
 use crate::sophus_na::lie_types::core::{QtnCompositionNa, QuaterionSqNa};
 use nalgebra::geometry::UnitQuaternion as qtn;
 
+use super::core::PtCompostitionQTM;
+
 #[derive(Default, PartialEq, Copy, Clone)]
 pub struct Quaternion {
     pub data: qtn<f64>,
 }
 
 impl LieTypes for Quaternion {
+    type Ptcompositiontype = PtCompostitionQTM;
     type Compositiontype = QtnCompositionNa;
     type SqMatrixtype = QuaterionSqNa;
     const TSIZE: usize = 3;
@@ -22,7 +25,7 @@ impl LieTypes for Quaternion {
     type Thattype = na::SMatrix<f64, 3, 1>;
     type Ttype = na::SMatrix<f64, 3, 1>;
 
-    type Pttype = na::SMatrix<f64, 3, 1>;
+    type Pttype = na::SMatrix<f64, 4, 1>;
     type Ptarrtype =
         na::Matrix<f64, na::Dyn, na::Const<3>, na::VecStorage<f64, na::Dyn, na::Const<3>>>;
 
@@ -51,3 +54,31 @@ impl LieTypes for Quaternion {
 }
 
 impl LieCommon for Quaternion {}
+
+#[cfg(test)]
+mod tests {
+
+    use super::*;
+
+    #[test]
+    fn veehat() {
+        let X = Quaternion {
+            data: qtn::from_euler_angles(0.1, 0.2, 0.3),
+        };
+        assert_eq!(X.get(), Quaternion::vee(&Quaternion::hat(&X.get())));
+    }
+    #[test]
+    fn pmlr() {}
+
+    #[test]
+    fn logexp_test() {}
+
+    #[test]
+    fn adjtest() {}
+
+    #[test]
+    fn sanitycheck() {}
+
+    #[test]
+    fn normtest() {}
+}

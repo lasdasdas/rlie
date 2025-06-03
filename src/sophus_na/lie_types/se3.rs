@@ -52,7 +52,7 @@ impl  SE3 {
         let mut pts_clone = <Self as LieTypes>::Ptarrtype::zeros(pts.nrows());
 
         for i in 0..pts.nrows(){
-            let ptrot = self.apply(pts.row(i).transpose());
+            let ptrot = self.apply(&pts.row(i).transpose());
             pts_clone.fixed_view_mut::<1, 4>(i, 0).copy_from(&ptrot.transpose());
         }
         pts_clone
@@ -60,18 +60,17 @@ impl  SE3 {
 }
 
 impl LieTypes for SE3 {
+    type Ptcompositiontype = PtCompostitionSOM;
     type Compositiontype = MultCompositionM;
     type SqMatrixtype  = NumericSqNa;
+
     type Xtype = SSMatrix<f64, 4>;
     type Thattype = SSMatrix<f64, 4>;
     type Ttype = na::SMatrix<f64, 6, 1>;
-
     type Pttype = na::SMatrix<f64, 4, 1>; 
     type Ptarrtype =
         na::Matrix<f64, na::Dyn, na::Const<4>, na::VecStorage<f64, na::Dyn, na::Const<4>>>;
-
     type Adjtype = na::SMatrix<f64, 6, 6>;
-
     type Appjtype = na::SMatrix<f64, 3, 6>;
 
     const TSIZE :usize = 6;

@@ -13,7 +13,7 @@ use crate::sophus::sophus_base::*;
 // 1. A blanket implementation to bootstrap nex types
 // 2. Reference for other implementations
 pub struct NumericSqNa {}
-impl<T: LieTypes, const M: usize> SqMatrixTraitsDispatch<NumericSqNa, T::Xtype, T::Thattype> for T
+impl<T: LieTypes, const M: usize> SqMatrixTrait<NumericSqNa, T::Xtype, T::Thattype> for T
 where
     T: LieTypes<Xtype = na::SMatrix<f64, M, M>, Thattype = na::SMatrix<f64, M, M>>,
 {
@@ -51,7 +51,7 @@ where
 // Quaternion works very differently so, a brand new
 // implementation is needed
 pub struct QuaterionSqNa {}
-impl<T: LieTypes> SqMatrixTraitsDispatch<QuaterionSqNa, T::Xtype, T::Thattype> for T
+impl<T: LieTypes> SqMatrixTrait<QuaterionSqNa, T::Xtype, T::Thattype> for T
 where
     T: LieTypes<Xtype = na::SMatrix<f64, 4, 1>, Thattype = na::SMatrix<f64, 3, 1>>,
 {
@@ -94,5 +94,16 @@ where
 
     fn identity() -> T::Xtype {
         na::SMatrix::<f64, 4, 1>::new(1.0, 0.0, 0.0, 0.0)
+    }
+}
+
+pub struct PtCompostitionQTM {}
+impl<T: LieTypes> PtCompositionTrait<PtCompostitionQTM, T::Xtype, T::Pttype> for T
+where
+    T: LieTypes<Xtype = na::SMatrix<f64, 4, 1>, Pttype = na::SMatrix<f64, 4, 1>>,
+{
+    fn pt_compose(q: &T::Xtype, pt: &T::Pttype) -> T::Pttype {
+        let qcc = T::Xtype::new(q[0], -q[1], -q[2], -q[3]);
+        q * pt.transpose() * qcc
     }
 }

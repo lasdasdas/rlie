@@ -6,7 +6,9 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use crate::nalgebra_lie::lie::SSMatrix;
-use crate::sophus::sophus_base::{LieCommon, LieJacobianTrait, LieTypes, MultCompositionM};
+use crate::sophus::sophus_base::{
+    LieCommon, LieJacobianTrait, LieTypes, MultCompositionM, PtCompostitionSOM,
+};
 use crate::sophus_na::lie_types::core::NumericSqNa;
 use crate::sophus_na::utils::skew;
 
@@ -17,6 +19,7 @@ pub struct SO3 {
 
 impl LieTypes for SO3 {
     const TSIZE: usize = 3;
+    type Ptcompositiontype = PtCompostitionSOM;
     type Compositiontype = MultCompositionM;
     type SqMatrixtype = NumericSqNa;
     type Xtype = SSMatrix<f64, 3>;

@@ -27,7 +27,7 @@ pub fn manifold_optim() {
     };
 
     // Rotated point
-    let pt2 = prt_pre.apply(pt1);
+    let pt2 = prt_pre.apply(&pt1);
 
     // Initial guess
     let prt_initial_guess = SE3 {

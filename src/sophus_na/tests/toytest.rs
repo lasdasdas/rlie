@@ -1,3 +1,4 @@
+#![allow(warnings)]
 use std::ops::Add;
 use std::ops::Mul;
 
@@ -47,8 +48,7 @@ where
     fn uses_composition(a: &Self::Xtype, b: &Self::Xtype) -> Self::Xtype {
         let a_modified = Self::pre_composition(a.clone());
         let b_modified = Self::pre_composition(b.clone());
-        let c = Self::compose(&a_modified, &b_modified);
-        c
+        Self::compose(&a_modified, &b_modified)
     }
     fn pre_composition(a: Self::Xtype) -> Self::Xtype {
         // stuff done here:
