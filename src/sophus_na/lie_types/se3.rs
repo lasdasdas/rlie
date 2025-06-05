@@ -73,7 +73,6 @@ impl LieTypes for SE3 {
     type Adjtype = na::SMatrix<f64, 6, 6>;
     type Appjtype = na::SMatrix<f64, 3, 6>;
 
-    const TSIZE :usize = 6;
 
     fn get(&self) -> Self::Ttype {
         self.data

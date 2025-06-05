@@ -40,8 +40,6 @@ impl LieTypes for SE3quat {
     type Adjtype = na::SMatrix<f64, 6, 6>;
     type Appjtype = na::SMatrix<f64, 3, 6>;
 
-    const TSIZE: usize = 6;
-
     fn get(&self) -> Self::Ttype {
         // TODO There is def way to grab this:
         let q = self.qtn.into_inner().coords;

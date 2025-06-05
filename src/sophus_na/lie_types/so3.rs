@@ -18,7 +18,6 @@ pub struct SO3 {
 }
 
 impl LieTypes for SO3 {
-    const TSIZE: usize = 3;
     type Ptcompositiontype = PtCompostitionSOM;
     type Compositiontype = MultCompositionM;
     type SqMatrixtype = NumericSqNa;

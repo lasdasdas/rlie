@@ -20,7 +20,6 @@ impl LieTypes for Quaternion {
     type Ptcompositiontype = PtCompostitionQTM;
     type Compositiontype = QtnCompositionNa;
     type SqMatrixtype = QuaterionSqNa;
-    const TSIZE: usize = 3;
     type Xtype = na::SMatrix<f64, 4, 1>;
     type Thattype = na::SMatrix<f64, 3, 1>;
     type Ttype = na::SMatrix<f64, 3, 1>;

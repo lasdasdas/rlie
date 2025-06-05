@@ -34,7 +34,6 @@ where
     type Ptcompositiontype;
     type Compositiontype;
     type SqMatrixtype;
-    const TSIZE: usize;
 
     // Type of point i.e. the object that the lie group
     // that implements this has an action
