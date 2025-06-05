@@ -16,6 +16,7 @@ mod lie_types {
     pub mod quat;
     pub mod se3;
     pub mod se3example;
+    pub mod se3quat;
     pub mod so3;
 }
 

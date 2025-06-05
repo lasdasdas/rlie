@@ -68,24 +68,24 @@ where
     fn log(a: &T::Xtype) -> T::Thattype {
         let a_doublecover = a * 1.0_f64.copysign(a[0]);
         let v = a_doublecover.fixed_view::<3, 1>(1, 0);
-        let norm_v = a.fixed_view::<3, 1>(1, 0).norm();
+        let norm_v = v.norm();
 
         if norm_v < 1e-8 {
             na::SMatrix::<f64, 3, 1>::new(0.0, 0.0, 0.0)
         } else {
             let scale = norm_v.atan2(a_doublecover[0]);
-            scale * v
+            scale * v / norm_v
         }
     }
     fn exp(a: &T::Thattype) -> T::Xtype {
-        let norm_v = a.fixed_view::<3, 1>(1, 0).norm();
+        let norm_v = a.norm();
         //TODO, what is a reasonable EPSILON?
         if norm_v < 1e-8 {
             Self::identity()
         } else {
             let scale = norm_v.sin() / norm_v;
 
-            na::SMatrix::<f64, 4, 1>::new(norm_v.cos(), scale * a[1], scale * a[2], scale * a[2])
+            na::SMatrix::<f64, 4, 1>::new(norm_v.cos(), scale * a[0], scale * a[1], scale * a[2])
         }
     }
     fn inv(a: &T::Xtype) -> T::Xtype {

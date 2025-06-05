@@ -7,6 +7,7 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use crate::sophus::sophus_base::{LieCommon, LieJacobianTrait, LieTypes};
+use crate::sophus_na::lie_types::quat::Quaternion;
 use crate::sophus_na::lie_types::se3::SE3;
 
 use super::super::utils::{CastAsAny, svec_to_dvec};
@@ -140,3 +141,4 @@ pub type PointXYVertex = BaseVertex<na::SMatrix<f64, 2, 1>, 2, Point2dVertexMark
 //I can use the class on itself as a marker because this will be
 //the only Vertex that implements this, I am not using generic storage na::SMatrix
 pub type SE3Vertex = BaseVertex<SE3, 6, SE3>;
+pub type QuaternionVertex = BaseVertex<Quaternion, 6, Quaternion>;
