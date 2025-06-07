@@ -25,7 +25,7 @@ pub trait SolverTraitsInterface {
     fn query_vertices(&self, indices: &[usize]) -> Vec<&dyn VertexTrait>;
     fn get_vertex_map(&self) -> (BTreeMap<usize, usize>, usize);
     fn update_delta(&mut self, delta: na::DVector<f64>);
-    fn get_x(&self) -> na::DVector<f64>;
+    // fn get_x(&self) -> na::DVector<f64>;
     fn get_residual(&self) -> na::DVector<f64>;
 }
 
@@ -102,29 +102,28 @@ impl SolverTraitsInterface for SolverBase {
             }
             let offset = vertex_map.get(_key).unwrap();
             let vtx_size = vertex.get_optim_size();
-            let mut curr: na::DVector<f64> = vertex.get();
+            let mut curr = na::DVector::<f64>::zeros(vtx_size);
             curr.copy_from(&delta.view((*offset, 0), (vtx_size, 1)));
-
             vertex.delta_update(&curr);
         }
     }
 
-    fn get_x(&self) -> na::DVector<f64> {
-        let (vertex_map, vertex_acc) = self.get_vertex_map();
-        let mut ret = na::DVector::<f64>::zeros(vertex_acc);
-        // Remap delta to vertices with
-        // delta update
-        for (_key, vertex) in self.vertices.iter() {
-            if !vertex.is_optimizable() {
-                continue;
-            }
-            let offset = vertex_map.get(_key).unwrap();
-            let vtx_size = vertex.get_optim_size();
-            ret.view_mut((*offset, 0), (vtx_size, 1))
-                .copy_from(&vertex.get());
-        }
-        ret
-    }
+    // fn get_x(&self) -> na::DVector<f64> {
+    //     let (vertex_map, vertex_acc) = self.get_vertex_map();
+    //     let mut ret = na::DVector::<f64>::zeros(vertex_acc);
+    //     // Remap delta to vertices with
+    //     // delta update
+    //     for (_key, vertex) in self.vertices.iter() {
+    //         if !vertex.is_optimizable() {
+    //             continue;
+    //         }
+    //         let offset = vertex_map.get(_key).unwrap();
+    //         let vtx_size = vertex.get_optim_size();
+    //         ret.view_mut((*offset, 0), (vtx_size, 1))
+    //             .copy_from(&vertex.get());
+    //     }
+    //     ret
+    // }
 
     fn get_residual(&self) -> na::DVector<f64> {
         let (edge_map, edge_acc) = self.get_edge_map();
@@ -162,7 +161,7 @@ impl SolverBase {
         println!("Optimizable size is: {}", n);
         println!("Edges size is: {}", self.edges.len());
         println!("Vertices size is: {}", self.vertices.len());
-        println!("State vector is: {:.2}", self.get_x().transpose());
+        // println!("State vector is: {:.2}", self.get_x().transpose());
         println!("Residual is: {}", self.get_residual().norm());
         println!("------------");
     }

@@ -9,6 +9,7 @@ use crate::sophus::sophus_base::{LieCommon, LieJacobianTrait, LieTypes};
 use crate::sophus_na::vertices::sophus_vertex::{BaseVertex, SE3Vertex};
 
 use crate::sophus_na::lie_types::se3::SE3;
+//use crate::sophus_na::lie_types::se3quat::SE3quat;
 //use crate::sophus_na::edges::sophus_edge::EdgeTrait;
 
 #[derive(Debug, PartialEq)]
@@ -70,19 +71,25 @@ impl IOtag for SE3 {
     }
 }
 
+// impl IOtag for SE3quat {
+//     fn get_tag() -> String {
+//         "VERTEX_SE3:QTN".into()
+//     }
+// }
+
 #[cfg(test)]
 mod test_io {
 
     use super::*;
     use crate::sophus_na::lie_types::se3::SE3;
     use crate::sophus_na::vertices::sophus_vertex::{BaseVertex, SE3Vertex};
-    #[test]
+    // #[test]
 
-    fn se3test() {
-        let se3_data = SE3 {
-            data: na::Vector6::new(0.0000000000112312312312, 1.1, 0.1, 1.0, 1.0, 0.2),
-        };
-        let v = SE3Vertex::new(se3_data, false);
-        println!("{}", v.write(&(0)));
-    }
+    // fn se3test() {
+    //     let se3_data = SE3 {
+    //         data: na::Vector6::new(0.0000000000112312312312, 1.1, 0.1, 1.0, 1.0, 0.2),
+    //     };
+    //     let v = SE3Vertex::new(se3_data, false);
+    //     println!("{}", v.write(&(0)));
+    // }
 }

@@ -35,8 +35,8 @@ pub trait VertexTrait: CastAsAny + BoxCopy {
     fn get_optim_size(&self) -> usize;
     fn is_optimizable(&self) -> bool;
     fn delta_update(&mut self, d: &na::DVector<f64>);
-    fn set(&mut self, d: &na::DVector<f64>);
-    fn get(&self) -> na::DVector<f64>;
+    // fn set(&mut self, d: &na::DVector<f64>);
+    // fn get(&self) -> na::DVector<f64>;
 }
 
 pub trait BoxCopy {
@@ -72,12 +72,12 @@ impl<const OSIZE: usize, MarkerT: 'static + Clone> VertexTrait
     fn delta_update(&mut self, d: &na::DVector<f64>) {
         self.data += d;
     }
-    fn set(&mut self, d: &na::DVector<f64>) {
-        self.data.copy_from(d);
-    }
-    fn get(&self) -> na::DVector<f64> {
-        svec_to_dvec(&self.data)
-    }
+    // fn set(&mut self, d: &na::DVector<f64>) {
+    //     self.data.copy_from(d);
+    // }
+    // fn get(&self) -> na::DVector<f64> {
+    //     svec_to_dvec(&self.data)
+    // }
 }
 
 // Implemntation where storage type is of LieTypes generic
@@ -108,22 +108,22 @@ where
     fn is_optimizable(&self) -> bool {
         self.optimizable
     }
-    fn set(&mut self, d: &na::DVector<f64>) {
-        // Copy into a static matrix of know size
-        let a = na::SMatrix::<f64, OSIZE, 1>::from_iterator_generic(
-            na::Const::<OSIZE>,
-            na::Const::<1>,
-            d.iter().copied(),
-        );
-        self.data.set(a);
-    }
+    // fn set(&mut self, d: &na::DVector<f64>) {
+    //     // Copy into a static matrix of know size
+    //     let a = na::SMatrix::<f64, OSIZE, 1>::from_iterator_generic(
+    //         na::Const::<OSIZE>,
+    //         na::Const::<1>,
+    //         d.iter().copied(),
+    //     );
+    //     self.data.set(a);
+    // }
     fn delta_update(&mut self, delta: &na::DVector<f64>) {
         let deltastatic = delta.fixed_view::<OSIZE, 1>(0, 0);
         self.data.delta_update(&deltastatic.into());
     }
-    fn get(&self) -> na::DVector<f64> {
-        svec_to_dvec(&self.data.get())
-    }
+    // fn get(&self) -> na::DVector<f64> {
+    //     svec_to_dvec(&self.data.get())
+    // }
 }
 
 //

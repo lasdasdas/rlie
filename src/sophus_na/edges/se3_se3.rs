@@ -5,10 +5,11 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use super::super::utils::svec_to_dvec;
-use crate::sophus::sophus_base::LieCommon;
 use crate::sophus_na::edges::sophus_edge::{BaseEdge, EdgeTrait};
-use crate::sophus_na::lie_types::se3::SE3;
 use crate::sophus_na::vertices::sophus_vertex::{SE3Vertex, VertexTrait};
+
+use crate::sophus::sophus_base::{LieCommon, LieTypes};
+use crate::sophus_na::lie_types::se3::SE3;
 
 #[derive(Clone)]
 pub struct EdgeSE3SE3Marker;

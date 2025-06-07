@@ -63,7 +63,9 @@ impl SolverHessianTraitsFaer for SolverBase {
         let delta =
             na::DVector::<f64>::from_iterator(dm.nrows(), (0..dm.nrows()).map(|x| dm[(x, 0)]));
         self.update_delta(delta);
-        self.get_x()
+        // TODO
+        na::DVector::<f64>::zeros(5)
+        //self.get_x()
     }
 }
 
@@ -79,7 +81,9 @@ impl SolverTraitsFaer for SolverBase {
             (0..solution.ncols()).map(|x| solution[(x, 0)]),
         );
         self.update_delta(delta);
-        self.get_x()
+        //self.get_x()
+        // TODO
+        na::DVector::<f64>::zeros(5)
     }
     #[timed(duration(printer = "println!"))]
     fn linearize(&self) -> (SparseColMat<usize, f64>, SparseColMat<usize, f64>) {

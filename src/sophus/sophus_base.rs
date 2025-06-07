@@ -47,10 +47,11 @@ where
     // Type of the action jacobian ptsize x tsize
     type Appjtype;
 
-    fn get(&self) -> Self::Ttype;
-    fn set(&mut self, a: Self::Ttype);
+    fn get_x(&self) -> Self::Xtype;
+    fn set(&mut self, a: &Self::Xtype);
     fn hat(a: &Self::Ttype) -> Self::Thattype;
     fn vee(a: &Self::Thattype) -> Self::Ttype;
+    fn inverse(&self) -> Self;
 }
 
 pub trait PtCompositionTrait<M, J, T> {
@@ -118,20 +119,20 @@ where
         Self::vee(&Self::log(_in_))
     }
 
-    // se puede generalizar
-    fn get_that(&self) -> Self::Thattype {
-        Self::hat(&self.get())
-    }
-
-    // se puede generalizar
-    fn get_x(&self) -> Self::Xtype {
-        Self::Exp(&self.get())
-    }
-
-    // se puede generalizar
-    fn get_t(&self) -> Self::Ttype {
-        self.get()
-    }
+    // // se puede generalizar
+    // fn get_that(&self) -> Self::Thattype {
+    //     Self::hat(&self.get())
+    // }
+    //
+    // // se puede generalizar
+    // fn get_x(&self) -> Self::Xtype {
+    //     Self::Exp(&self.get())
+    // }
+    //
+    // // se puede generalizar
+    // fn get_t(&self) -> Self::Ttype {
+    //     self.get()
+    // }
 
     // Eqn 25
     fn right_plus<T, Q>(x: &Self::Xtype, x_tau: &Self::Ttype) -> Self::Xtype
@@ -198,8 +199,8 @@ where
         // This could be Log of left_plus // TODO
         //let a = Self::Log(&(self.get_x() * approx_delta));
 
-        let a = Self::Log(&Self::compose(&self.get_x(), &Self::Exp(d)));
-        self.set(a);
+        let a = Self::compose(&self.get_x(), &Self::Exp(d));
+        self.set(&a);
     }
 }
 

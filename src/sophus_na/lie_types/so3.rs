@@ -11,10 +11,11 @@ use crate::sophus::sophus_base::{
 };
 use crate::sophus_na::lie_types::core::NumericSqNa;
 use crate::sophus_na::utils::skew;
+use nalgebra::geometry::*;
 
 #[derive(Default, PartialEq, Copy, Clone)]
 pub struct SO3 {
-    pub data: na::SMatrix<f64, 3, 1>,
+    pub data: na::geometry::Rotation3<f64>,
 }
 
 impl LieTypes for SO3 {
@@ -32,8 +33,8 @@ impl LieTypes for SO3 {
     type Adjtype = na::SMatrix<f64, 3, 3>;
     type Appjtype = na::SMatrix<f64, 3, 3>;
 
-    fn get(&self) -> Self::Ttype {
-        self.data
+    fn get_x(&self) -> Self::Xtype {
+        *(self.data.clone()).matrix()
     }
 
     fn hat(a: &Self::Ttype) -> Self::Thattype {
@@ -48,8 +49,13 @@ impl LieTypes for SO3 {
         Self::Ttype::new(a[(2, 1)], a[(0, 2)], a[(1, 0)])
     }
 
-    fn set(&mut self, a: Self::Ttype) {
-        self.data = a;
+    fn set(&mut self, a: &Self::Xtype) {
+        self.data = na::geometry::Rotation3::<f64>::from_matrix(a);
+    }
+    fn inverse(&self) -> Self {
+        Self {
+            data: self.data.inverse(),
+        }
     }
 }
 
@@ -113,7 +119,7 @@ impl LieJacobianTrait for SO3 {
         // Implemented from eq 145 in "AmicroLieTheory"
         //
 
-        let x = self.get();
+        let x = self.get_x();
 
         let I = na::SMatrix::<f64, 3, 3>::identity();
 

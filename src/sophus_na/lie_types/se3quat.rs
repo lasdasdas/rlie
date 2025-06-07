@@ -87,6 +87,7 @@ impl LieTypes for SE3quat {
     }
 }
 
+impl LieCommon for SE3quat {}
 // impl SE3 {
 //     pub fn get_rotation(&self) -> na::SMatrix<f64, 3, 3> {
 //         self.get_x().fixed_view::<3, 3>(0, 0).into()

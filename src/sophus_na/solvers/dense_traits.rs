@@ -83,7 +83,9 @@ impl SolverTraitsNa for SolverBase {
             .expect("SVD failed to find any valid solution");
 
         self.update_delta(delta.column(0).into());
-        self.get_x()
+        // self.get_x()
+        // TODO
+        na::DVector::<f64>::zeros(5)
     }
 }
 
@@ -165,6 +167,8 @@ impl SolverHessianTraitsNa for SolverBase {
         let cho = na::linalg::Cholesky::new(gj).expect("Cholesky failed to find PD matrix");
         let delta = cho.solve(&(-&gr));
         self.update_delta(delta.column(0).into());
-        self.get_x()
+        //self.get_x()
+        // TODO
+        na::DVector::<f64>::zeros(5)
     }
 }
