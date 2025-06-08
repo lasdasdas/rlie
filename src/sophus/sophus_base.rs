@@ -3,13 +3,7 @@
 #![allow(unused_variables)]
 
 use std::ops::Add;
-use std::ops::AddAssign;
-use std::ops::Index;
-use std::ops::IndexMut;
 use std::ops::Mul;
-//use std::ops::MulAssign;
-use std::ops::Neg;
-use std::ops::Sub;
 
 // Minimum matrix requirement trait
 pub trait MatrixTraits<T>: std::fmt::Display {
@@ -22,26 +16,26 @@ where
     Self: CompositionTrait<Self::Compositiontype, Self::Xtype>,
     Self: PtCompositionTrait<Self::Ptcompositiontype, Self::Xtype, Self::Pttype>,
 {
-    // X belongs in the manifold space SE(3) 4x4  // cursive M
+    // X belongs in the manifold space
     type Xtype;
 
-    // X belongs in the tangent space space SE(3) 4x4 // cursive m
+    // That  belongs in the manifold space
     type Thattype;
 
     // X belongs in the tangent space vector.
-    // TSIZE must be its size
     type Ttype;
+    // What implementation do we need for operations?
     type Ptcompositiontype;
     type Compositiontype;
     type SqMatrixtype;
 
     // Type of point i.e. the object that the lie group
-    // that implements this has an action
+    // that implements this has an action on
     type Pttype;
     type Ptarrtype;
 
-    // Type of tsize x tsize. Used for adjoints
-    // and also jacobians
+    //TODO maybe move to Jacobian traits
+    //Adjoint size
     type Adjtype;
 
     // Type of the action jacobian ptsize x tsize
@@ -52,6 +46,7 @@ where
     fn hat(a: &Self::Ttype) -> Self::Thattype;
     fn vee(a: &Self::Thattype) -> Self::Ttype;
     fn inverse(&self) -> Self;
+    fn from_x(a: &Self::Xtype) -> Self;
 }
 
 pub trait PtCompositionTrait<M, J, T> {
@@ -102,6 +97,7 @@ pub trait SqMatrixTrait<M, J, T> {
 pub trait LieCommon
 where
     Self: LieTypes,
+    Self::Xtype: std::fmt::Display,
 {
     fn apply(&self, pt: &Self::Pttype) -> Self::Pttype {
         // <Self::Compositiontype>::compose(&Self::Exp(&self.get()), &_in_)
@@ -130,9 +126,9 @@ where
     // }
     //
     // // se puede generalizar
-    // fn get_t(&self) -> Self::Ttype {
-    //     self.get()
-    // }
+    fn get_t(&self) -> Self::Ttype {
+        Self::Log(&self.get_x())
+    }
 
     // Eqn 25
     fn right_plus<T, Q>(x: &Self::Xtype, x_tau: &Self::Ttype) -> Self::Xtype
@@ -141,6 +137,16 @@ where
         Self: CompositionTrait<T, Q>,
     {
         <Self as CompositionTrait<T, Self::Xtype>>::compose(x, &Self::Exp(x_tau))
+    }
+
+    fn inner_composition(x: &Self::Xtype, y: &Self::Xtype) -> Self::Xtype
+    where
+        Self: CompositionTrait<Self::Compositiontype, Self::Xtype>,
+    {
+        <Self as CompositionTrait<
+            Self::Compositiontype, //
+            Self::Xtype,
+        >>::compose(x, y)
     }
 
     // Eqn 26
@@ -200,7 +206,11 @@ where
         //let a = Self::Log(&(self.get_x() * approx_delta));
 
         let a = Self::compose(&self.get_x(), &Self::Exp(d));
+        //println!("{:.4}", self.get_x());
         self.set(&a);
+    }
+    fn print(&self) {
+        println!("{}", self.get_x());
     }
 }
 

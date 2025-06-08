@@ -57,6 +57,11 @@ impl LieTypes for SO3 {
             data: self.data.inverse(),
         }
     }
+    fn from_x(a: &Self::Xtype) -> Self {
+        Self {
+            data: na::geometry::Rotation3::<f64>::from_matrix(a),
+        }
+    }
 }
 
 impl SO3 {

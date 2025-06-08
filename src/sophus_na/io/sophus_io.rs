@@ -50,6 +50,7 @@ where
         + LieJacobianTrait
         + Clone
         + 'static,
+    T::Xtype: std::fmt::Display,
     MarkerT: 'static + Clone + IOtag,
 {
     fn write(&self, index: &usize) -> String {

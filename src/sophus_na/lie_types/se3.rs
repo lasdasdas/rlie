@@ -108,16 +108,37 @@ impl LieTypes for SE3 {
     fn set(&mut self, a: &Self::Xtype) {
         let q = qtn::from_matrix(&a.fixed_view::<3,3>(0,0).into());
         let t =  Translation3::new(a[(3,0)], a[(3,1)],a[(3,2)]);
+        let t =  Translation3::new(a[(0,3)], a[(1,3)],a[(2,3)]);
+        //println!("{t}");
         self.data = Isometry3::from_parts(t, q);
     }
 
     fn inverse(&self) -> Self{
         Self{ data: self.data.inverse()}
     }
+
+    fn from_x(a: &Self::Xtype) -> Self{
+        let q = qtn::from_matrix(&a.fixed_view::<3,3>(0,0).into());
+        let t =  Translation3::new(a[(0,3)], a[(1,3)],a[(2,3)]);
+        SE3 {data: Isometry3::from_parts(t, q)}
+    }
 }
 
 impl  SE3 {
 
+    pub fn from_xyzrpy( x: f64, y: f64, z: f64, roll: f64, pitch: f64, yaw: f64) -> SE3 {
+        let q = Rotation3::from_euler_angles(roll, pitch, yaw);
+        let t =  Translation3::new(x, y,z);
+        SE3 {data: Isometry3::from_parts(t, q.into())} 
+
+    }
+
+    pub fn from_xyzrpy_v( d : &na::SMatrix<f64,1,6>) -> SE3 {
+        let q = Rotation3::from_euler_angles(d[3], d[4], d[5]);
+        let t =  Translation3::new(d[0], d[1], d[2]);
+        SE3 {data: Isometry3::from_parts(t, q.into())} 
+
+    }
     pub fn get_rotation(&self) -> na::SMatrix<f64,3,3> {
         self.get_x().fixed_view::<3, 3>(0, 0).into()
     }
@@ -130,7 +151,10 @@ impl  SE3 {
 
 
 impl LieCommon for SE3 {
-
+    fn print(&self) {
+        let (r,p,y ) = self.data.rotation.euler_angles();
+        println!("t{} r{} {} {}", self.get_translation(), r, p ,y );
+    }
 }
 
 
@@ -204,6 +228,8 @@ impl LieJacobianTrait for SE3{
         let thetas : na::SMatrix<f64,3,1> = x.fixed_view::<3, 1>(3, 0).into();
 
         let theta = thetas.norm();
+
+        // TODO theta = 0 do something
         let th_skew = skew(&thetas);
 
         let p_skew = skew(&x.fixed_view::<3, 1>(0, 0).into());

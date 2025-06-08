@@ -164,5 +164,9 @@ impl SolverBase {
         // println!("State vector is: {:.2}", self.get_x().transpose());
         println!("Residual is: {}", self.get_residual().norm());
         println!("------------");
+        for (_key, vertex) in self.vertices.iter() {
+            println!("-------vxid: {_key}");
+            vertex.print();
+        }
     }
 }

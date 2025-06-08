@@ -1,10 +1,8 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
 
-use nalgebra as na;
-
 use crate::sophus::sophus_base::MatrixTraits;
-
+use nalgebra as na;
 use rand_distr::{Distribution, Normal};
 
 use std::any::Any;

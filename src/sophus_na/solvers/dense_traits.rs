@@ -7,13 +7,13 @@ use nalgebra as na;
 
 use crate::sophus_na::solvers::solver_base::*;
 
-pub trait SolverTraitsNa {
-    fn solvestep(&mut self) -> na::DVector<f64>;
+pub trait SolverTraitsNa: SolverTraitsInterface {
+    fn solvestep(&mut self) -> f64;
     fn linearize(&self) -> (na::DMatrix<f64>, na::DMatrix<f64>);
 }
 
-pub trait SolverHessianTraitsNa {
-    fn solvestep(&mut self) -> na::DVector<f64>;
+pub trait SolverHessianTraitsNa: SolverTraitsInterface {
+    fn solvestep(&mut self) -> f64;
     fn linearize(&self) -> (na::DMatrix<f64>, na::DMatrix<f64>);
 }
 
@@ -62,7 +62,7 @@ impl SolverTraitsNa for SolverBase {
     }
 
     #[timed(duration(printer = "println!"))]
-    fn solvestep(&mut self) -> na::DVector<f64> {
+    fn solvestep(&mut self) -> f64 {
         // SVD implementation also possible:
         // let (gj, gr) = <Self as SolverTraitsNa>::linearize(self);
         // let (_vertex_map, _vertex_acc) = self.get_vertex_map();
@@ -83,9 +83,7 @@ impl SolverTraitsNa for SolverBase {
             .expect("SVD failed to find any valid solution");
 
         self.update_delta(delta.column(0).into());
-        // self.get_x()
-        // TODO
-        na::DVector::<f64>::zeros(5)
+        self.get_residual().norm()
     }
 }
 
@@ -153,7 +151,7 @@ impl SolverHessianTraitsNa for SolverBase {
     }
 
     #[timed(duration(printer = "println!"))]
-    fn solvestep(&mut self) -> na::DVector<f64> {
+    fn solvestep(&mut self) -> f64 {
         // Solve dense matrices
         let (gj, gr) = <Self as SolverTraitsNa>::linearize(self);
         let bnormal = gj.transpose() * &gr;
@@ -167,8 +165,6 @@ impl SolverHessianTraitsNa for SolverBase {
         let cho = na::linalg::Cholesky::new(gj).expect("Cholesky failed to find PD matrix");
         let delta = cho.solve(&(-&gr));
         self.update_delta(delta.column(0).into());
-        //self.get_x()
-        // TODO
-        na::DVector::<f64>::zeros(5)
+        self.get_residual().norm()
     }
 }

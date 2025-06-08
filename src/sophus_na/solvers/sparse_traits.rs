@@ -36,17 +36,17 @@ impl TripletInsert for Vec<TripElement> {
     }
 }
 pub trait SolverTraitsFaer: SolverTraitsInterface {
-    fn solvestep(&mut self) -> na::DVector<f64>;
+    fn solvestep(&mut self) -> f64;
     fn linearize(&self) -> (SparseColMat<usize, f64>, SparseColMat<usize, f64>);
 }
 
 pub trait SolverHessianTraitsFaer: SolverTraitsFaer {
-    fn solvestep(&mut self) -> na::DVector<f64>;
+    fn solvestep(&mut self) -> f64;
 }
 
 impl SolverHessianTraitsFaer for SolverBase {
     #[timed(duration(printer = "println!"))]
-    fn solvestep(&mut self) -> na::DVector<f64> {
+    fn solvestep(&mut self) -> f64 {
         // Solve for delta equation
         let (jacobian, residual) = Self::linearize(self);
         let jacobian_transpose = jacobian.transpose().to_col_major().unwrap();
@@ -63,14 +63,12 @@ impl SolverHessianTraitsFaer for SolverBase {
         let delta =
             na::DVector::<f64>::from_iterator(dm.nrows(), (0..dm.nrows()).map(|x| dm[(x, 0)]));
         self.update_delta(delta);
-        // TODO
-        na::DVector::<f64>::zeros(5)
-        //self.get_x()
+        self.get_residual().norm()
     }
 }
 
 impl SolverTraitsFaer for SolverBase {
-    fn solvestep(&mut self) -> na::DVector<f64> {
+    fn solvestep(&mut self) -> f64 {
         // Solve for delta equation
         let (jacobian, residual) = Self::linearize(self);
 
@@ -81,9 +79,7 @@ impl SolverTraitsFaer for SolverBase {
             (0..solution.ncols()).map(|x| solution[(x, 0)]),
         );
         self.update_delta(delta);
-        //self.get_x()
-        // TODO
-        na::DVector::<f64>::zeros(5)
+        self.get_residual().norm()
     }
     #[timed(duration(printer = "println!"))]
     fn linearize(&self) -> (SparseColMat<usize, f64>, SparseColMat<usize, f64>) {

@@ -35,8 +35,8 @@ pub trait VertexTrait: CastAsAny + BoxCopy {
     fn get_optim_size(&self) -> usize;
     fn is_optimizable(&self) -> bool;
     fn delta_update(&mut self, d: &na::DVector<f64>);
+    fn print(&self);
     // fn set(&mut self, d: &na::DVector<f64>);
-    // fn get(&self) -> na::DVector<f64>;
 }
 
 pub trait BoxCopy {
@@ -71,6 +71,9 @@ impl<const OSIZE: usize, MarkerT: 'static + Clone> VertexTrait
     }
     fn delta_update(&mut self, d: &na::DVector<f64>) {
         self.data += d;
+    }
+    fn print(&self) {
+        println!("{}", self.data);
     }
     // fn set(&mut self, d: &na::DVector<f64>) {
     //     self.data.copy_from(d);
@@ -120,6 +123,9 @@ where
     fn delta_update(&mut self, delta: &na::DVector<f64>) {
         let deltastatic = delta.fixed_view::<OSIZE, 1>(0, 0);
         self.data.delta_update(&deltastatic.into());
+    }
+    fn print(&self) {
+        self.data.print();
     }
     // fn get(&self) -> na::DVector<f64> {
     //     svec_to_dvec(&self.data.get())

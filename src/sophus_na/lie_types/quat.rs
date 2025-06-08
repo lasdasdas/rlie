@@ -48,6 +48,11 @@ impl LieTypes for Quaternion {
     fn set(&mut self, a: &Self::Xtype) {
         self.data = qtn::<f64>::new(na::SMatrix::<f64, 3, 1>::new(a[1], a[2], a[3]));
     }
+    fn from_x(a: &Self::Xtype) -> Self {
+        Quaternion {
+            data: qtn::<f64>::new(na::SMatrix::<f64, 3, 1>::new(a[1], a[2], a[3])),
+        }
+    }
     fn inverse(&self) -> Self {
         Self {
             data: self.data.inverse(),
@@ -58,75 +63,49 @@ impl LieTypes for Quaternion {
 impl LieCommon for Quaternion {}
 
 impl Quaternion {
-    fn rotation(&self) -> na::SMatrix<f64, 3, 3> {
-        let a = self.get_x();
-        let qw = a[0];
-        let qx = a[1];
-        let qy = a[2];
-        let qz = a[3];
-
-        na::SMatrix::<f64, 3, 3>::new(
-            (2.0 * qz).mul_add(-qz, (2.0 * qy).mul_add(-qy, 1.0)),
-            (2.0 * qx).mul_add(qy, -(2.0 * qz * qw)),
-            (2.0 * qx).mul_add(qz, 2.0 * qy * qw),
-            (2.0 * qx).mul_add(qy, 2.0 * qz * qw),
-            (2.0 * qz).mul_add(-qz, (2.0 * qx).mul_add(-qx, 1.0)),
-            (2.0 * qx).mul_add(-qx, 1.0) * qx * qw,
-            (2.0 * qx).mul_add(qz, -(2.0 * qy * qw)),
-            (2.0 * qy).mul_add(qz, 2.0 * qx * qw),
-            (2.0 * qy).mul_add(-qy, (2.0 * qx).mul_add(-qx, 1.0)),
-        )
+    fn to_rotation(self) -> na::SMatrix<f64, 3, 3> {
+        self.data.to_rotation_matrix().into()
     }
 }
 
-// #[cfg(test)]
-// mod tests {
-//
-//     use super::*;
-//     use crate::sophus_na::utils::eq;
-//
-//     #[test]
-//     fn veehat() {
-//         let X = Quaternion {
-//             data: qtn::from_euler_angles(0.1, 0.2, 0.3),
-//         };
-//         assert_eq!(X.get(), Quaternion::vee(&Quaternion::hat(&X.get())));
-//
-//         let X = Quaternion {
-//             data: qtn::from_euler_angles(0.0, 0.0, 0.0),
-//         };
-//         assert_eq!(X.get(), Quaternion::vee(&Quaternion::hat(&X.get())));
-//     }
-//     #[test]
-//     fn explog() {
-//         let X = Quaternion {
-//             data: qtn::from_euler_angles(0.1, 0.2, 0.3),
-//         };
-//         assert!(eq(
-//             X.get(),
-//             Quaternion::Log(&Quaternion::Exp(&X.get())),
-//             1e-6
-//         ));
-//     }
-//     #[test]
-//     fn underlying() {
-//         let q_under = qtn::from_euler_angles(0.1, 0.2, 0.3);
-//         dbg!(q_under);
-//         let q = Quaternion { data: q_under };
-//         println!("asdf");
-//         println!("{} {}", q.get_x(), q_under.into_inner().coords);
-//         assert_eq!(q.get_x(), q_under.into_inner().coords);
-//     }
-//
-//     #[test]
-//     fn logexp_test() {}
-//
-//     #[test]
-//     fn adjtest() {}
-//
-//     #[test]
-//     fn sanitycheck() {}
-//
-//     #[test]
-//     fn normtest() {}
-// }
+#[cfg(test)]
+mod tests {
+
+    use super::*;
+    use crate::sophus_na::utils::eq;
+
+    #[test]
+    fn ExpLog() {
+        let X = Quaternion {
+            data: qtn::from_euler_angles(0.1, 0.2, 0.3),
+        };
+        assert!(eq(
+            X.get_x(),
+            Quaternion::Exp(&Quaternion::Log(&X.get_x())),
+            1e-7
+        ));
+
+        let X = Quaternion {
+            data: qtn::from_euler_angles(0.0, 0.0, 0.0),
+        };
+        assert!(eq(
+            X.get_x(),
+            Quaternion::Exp(&Quaternion::Log(&X.get_x())),
+            1e-7
+        ));
+    }
+    #[test]
+    fn explog() {}
+
+    #[test]
+    fn logexp_test() {}
+
+    #[test]
+    fn adjtest() {}
+
+    #[test]
+    fn sanitycheck() {}
+
+    #[test]
+    fn normtest() {}
+}
