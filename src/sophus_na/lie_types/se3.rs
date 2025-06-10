@@ -107,7 +107,7 @@ impl LieTypes for SE3 {
 
     fn set(&mut self, a: &Self::Xtype) {
         let q = qtn::from_matrix(&a.fixed_view::<3,3>(0,0).into());
-        let t =  Translation3::new(a[(3,0)], a[(3,1)],a[(3,2)]);
+        // let t =  Translation3::new(a[(3,0)], a[(3,1)],a[(3,2)]);
         let t =  Translation3::new(a[(0,3)], a[(1,3)],a[(2,3)]);
         //println!("{t}");
         self.data = Isometry3::from_parts(t, q);
@@ -273,27 +273,26 @@ impl LieJacobianTrait for SE3{
 
 
 
-// #[cfg(test)]
-// mod tests {
-//
-//     use crate::sophus_na::utils::eq;
-//     use super::*;
-//
-//     #[test]
-//     fn veehat() {
-//         let mut X = SE3 {
-//             data: [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into(),
-//         };
-//         assert_eq!(X.data, SE3::vee(&SE3::hat(&X.get_x)));
-//         X.data = [1.0, 1.0, 0.0, 0.0, 0.0, 2.0].into();
-//         assert_eq!(X.data, SE3::vee(&SE3::hat(&X.data)));
-//
-//         X.data = [1.0, 1.0, 1.0, 0.0, 1.0, 2.0].into();
-//         assert_eq!(X.data, SE3::vee(&SE3::hat(&X.data)));
-//
-//         X.data = [1.0, 1.0, 0.01, 1.0, 2.1, 2.0].into();
-//         assert_eq!(X.data, SE3::vee(&SE3::hat(&X.data)));
-//     }
+#[cfg(test)]
+mod tests {
+
+    use crate::sophus_na::utils::eq;
+    use super::*;
+
+    #[test]
+    fn sanity() {
+        let s = SE3::from_xyzrpy(1.0, 1.2, 1.1, 0.1, 0.2, 0.3);
+
+        let s2 = SE3::from_x(&s.get_x());
+        let sinv = s.inverse();
+
+        let I = <SE3 as LieTypes>::Xtype::identity();
+        assert!(eq(s.get_x(), s.get_x(), 1e-6));
+        assert!(eq(s.get_x(), s2.get_x(), 1e-6));
+        assert!(eq(I, SE3::inner_composition(&sinv.get_x(), &s2.get_x()), 1e-6));
+
+    }
+}
 //     #[test]
 //     fn pmlr() {
 //         let X = SE3 {

@@ -139,6 +139,7 @@ impl SolverTraitsInterface for SolverBase {
 
             let offset_edge = edge_map.get(_key).unwrap();
             let mut v = ret.view_mut((*offset_edge, 0), residual.shape());
+            println!("{_key} {}", residual.clone().norm());
             v += residual;
         }
         ret

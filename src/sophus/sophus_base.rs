@@ -161,7 +161,7 @@ where
 
     // Eqn 28
     fn left_minus(y: &Self::Xtype, x: &Self::Xtype) -> Self::Ttype {
-        Self::Log(&Self::compose(&Self::inv(x), y))
+        Self::Log(&Self::compose(x, &Self::inv(y)))
     }
 
     // Eqn ??

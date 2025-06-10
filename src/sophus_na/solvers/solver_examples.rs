@@ -7,7 +7,6 @@ use crate::sophus_na::edges::se3_pointxyz::EdgeSE3PointXYZ;
 use crate::sophus_na::lie_types::se3::SE3;
 
 use crate::sophus_na::lie_types::se3::*;
-use rand::Rng;
 use rand::prelude::*;
 // use crate::sophus_na::solvers::dense_traits::*;
 use crate::sophus_na::edges::se3_se3::EdgeSE3SE3;
@@ -22,27 +21,28 @@ use nalgebra as na;
 
 fn robot_sim() -> (SolverBase, SolverBase) {
     let mut s = SolverBase::default();
+    // Base reference
     let mut sbr = SolverBase::default();
 
     let x0 = SE3::from_xyzrpy(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
 
-    let mut state_s = x0.get_x();
-    let mut state_sbr = x0.get_x();
-
-    let N = 30;
-    let Npts = 50;
+    let N = 5;
+    let Npts = 5;
     let (pts, _pts_trans) = getsamplepointcloud(Npts, x0, 0);
 
     for i in 0..Npts {
-        let a1 = s.add_vertex(PointXYZVertex::new(
+        s.add_vertex(PointXYZVertex::new(
             pts.fixed_view::<1, 3>(i, 0).transpose(),
             false,
         ));
-        let a1 = sbr.add_vertex(PointXYZVertex::new(
+        sbr.add_vertex(PointXYZVertex::new(
             pts.fixed_view::<1, 3>(i, 0).transpose(),
             false,
         ));
     }
+    let mut state_s = x0.get_x();
+    // Base reference
+    let mut state_sbr = x0.get_x();
 
     let start = s.add_vertex(SE3Vertex::new(x0, false)) + 1;
     sbr.add_vertex(SE3Vertex::new(x0, false));
@@ -51,35 +51,36 @@ fn robot_sim() -> (SolverBase, SolverBase) {
         //x_meas will be the true pose of the robot.
         //x its SE3 representation in step
         //we update state_sbr
-        let x_meas_true = produceNoise(0.4, 0.1);
+        let x_meas_true = produceNoise(1.4, 1e-1);
         let x_true = SE3::from_xyzrpy_v(&x_meas_true);
         state_sbr = SE3::inner_composition(&state_sbr, &x_true.get_x());
         sbr.add_vertex(SE3Vertex::new(SE3::from_x(&state_sbr), true));
 
         //We add noise to the noised measurement
-        let x_meas = x_meas_true + produceNoise(0.01, 0.001);
+        let x_meas = x_meas_true + produceNoise(0.1, 0.01);
         let x = SE3::from_xyzrpy_v(&x_meas);
         state_s = SE3::inner_composition(&state_s, &x.get_x());
         s.add_vertex(SE3Vertex::new(SE3::from_x(&state_s), true));
         let be = EdgeSE3SE3::new(
             x.get_t(),
-            vec![i - 1, i],
-            na::SMatrix::<f64, 6, 6>::from_diagonal(&na::SVector::<f64, 6>::new(
-                1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
-            )),
+            vec![i, i - 1],
+            na::SMatrix::<f64, 6, 6>::identity(),
         );
+        print!("ss{state_s}");
+        //s.add_edge(be);
+        print!("sbr{state_sbr}");
 
-        // Sample 3 random points
+        // Sample random points
         let local_pts = x_true.apply_n(&pts);
 
         let mut rng = StdRng::seed_from_u64(0);
-        let sample_size = 35;
+        let sample_size = Npts;
         let results = rand::seq::index::sample(&mut rng, Npts, sample_size);
         for j in results {
             let be = EdgeSE3PointXYZ::new(
-                pts.fixed_view::<1, 3>(j, 0).transpose() + produceNoiseGen::<3, 1>(0.001),
+                local_pts.fixed_view::<1, 3>(j, 0).transpose(), /*+ produceNoiseGen::<3, 1>(0.000000001)*/
                 vec![i, j],
-                na::SMatrix::<f64, 3, 3>::from_diagonal(&na::SVector::<f64, 3>::new(1.0, 1.0, 1.0)),
+                na::SMatrix::<f64, 3, 3>::identity(),
             );
             s.add_edge(be);
         }
@@ -182,23 +183,22 @@ mod test2 {
     fn solversim_faer() {
         let (mut s, sbr) = robot_sim();
         //let mut noise = 0.0;
-        for i in 0..30 {
+        for i in 0..3 {
             println!("--------------------------na{i}--------------------------");
             let noise = SolverHessianTraitsFaer::solvestep(&mut s);
             println!("{noise}");
         }
-        // s.print_info();
+        s.print_info();
         println!("--------------------------other--------------------------");
-        // sbr.print_info();
+        sbr.print_info();
     }
 
     #[test]
     fn solversample_na() {
         let mut s = get_solver();
-        let mut noise = 0.0;
         for i in 0..30 {
-            println!("--------------------------na{i}--------------------------");
-            noise = SolverTraitsNa::solvestep(&mut s);
+            let noise = SolverHessianTraitsFaer::solvestep(&mut s);
+            println!("{noise}");
         }
         s.print_info();
     }
