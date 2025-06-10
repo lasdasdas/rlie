@@ -1,7 +1,8 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
 #![allow(unexpected_cfgs)]
-
+#![feature(file_buffered)]
+use std::fs::File;
 extern crate nalgebra;
 use nalgebra as na;
 
@@ -9,8 +10,16 @@ use crate::sophus::sophus_base::{LieCommon, LieJacobianTrait, LieTypes};
 use crate::sophus_na::vertices::sophus_vertex::{BaseVertex, SE3Vertex};
 
 use crate::sophus_na::lie_types::se3::SE3;
-//use crate::sophus_na::lie_types::se3quat::SE3quat;
+use crate::sophus_na::solvers::solver_base::*;
+
+use crate::sophus_na::vertices::sophus_vertex::PointXYZVertex;
+use regex::Regex;
+
 //use crate::sophus_na::edges::sophus_edge::EdgeTrait;
+//
+//use std::fs::File;
+use std::io::{self, BufRead};
+use std::path::Path;
 
 #[derive(Debug, PartialEq)]
 pub enum ParseError {
@@ -18,6 +27,14 @@ pub enum ParseError {
     InvalidId(std::num::ParseIntError),
     InvalidFloat(std::num::ParseFloatError),
     IncorrectNumberOfFields,
+    IncorrectFileParse,
+}
+fn read_lines<P>(filename: P) -> io::Result<io::Lines<io::BufReader<File>>>
+where
+    P: AsRef<Path>,
+{
+    let file = File::open(filename)?;
+    Ok(io::BufReader::new(file).lines())
 }
 
 pub trait IOtag {
@@ -29,7 +46,45 @@ where
     T: IOtag,
 {
     fn write(&self, index: &usize) -> String;
-    fn read(s: &str) -> Result<Box<T>, ParseError>;
+    fn read(s: &str) -> Result<(usize, Box<T>), ParseError>;
+}
+
+fn parse_to_solver(path: String) -> Result<SolverBase, ParseError> {
+    println!("1");
+    let mut s = SolverBase::default();
+    // let mut f = match File::open_buffered("foo.txt"){
+    //     Ok(f)  => f,
+    //     Err(e) => return Err(ParseError::IncorrectFileParse),
+    // };
+    println!("2");
+    let lines = match read_lines(path) {
+        Ok(lines) => lines,
+        Err(_e) => return Err(ParseError::IncorrectFileParse),
+    };
+    println!("3");
+
+    let se3_re = Regex::new(r"^VERTEX_SE3:QUAT").unwrap();
+    let se3se3edge_re = Regex::new(r"^EDGE_SE3:QUAT").unwrap();
+
+    for line in lines.into_iter() {
+        let line_v = match line {
+            Ok(line_v) => line_v,
+            Err(_e) => return Err(ParseError::IncorrectFileParse),
+        };
+
+        if se3_re.is_match(&line_v) {
+            println!("SEfoound: {}", line_v);
+            let (i, v) = SE3Vertex::read(line_v.as_str())?;
+            s.add_vertex_i(i, v);
+        } else if se3se3edge_re.is_match(&line_v) {
+            println!("SEfoound: {}", line_v);
+            //Parsing goes here
+        }
+
+        //println!("adf");
+    }
+
+    Ok(s)
 }
 
 impl<T, const OSIZE: usize, MarkerT> IOtag for BaseVertex<T, OSIZE, MarkerT>
@@ -61,14 +116,14 @@ where
         // i1.chain(i2).collect()
         "".to_string()
     }
-    fn read(_s: &str) -> Result<Box<BaseVertex<T, OSIZE, MarkerT>>, ParseError> {
+    fn read(_s: &str) -> Result<(usize, Box<BaseVertex<T, OSIZE, MarkerT>>), ParseError> {
         unimplemented!()
     }
 }
 
 impl IOtag for SE3 {
     fn get_tag() -> String {
-        "VERTEX_SE3:EULER".into()
+        "VERTEX_SE3:QUAT".into()
     }
 }
 
@@ -93,4 +148,10 @@ mod test_io {
     //     let v = SE3Vertex::new(se3_data, false);
     //     println!("{}", v.write(&(0)));
     // }
+    #[test]
+
+    fn parse_test() {
+        let v =
+            parse_to_solver("/home/da/cc/rsophus/src/sophus_na/io/sphere.g2o".to_string()).unwrap();
+    }
 }
