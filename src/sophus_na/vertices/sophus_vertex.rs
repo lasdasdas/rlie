@@ -13,14 +13,19 @@ use crate::sophus_na::lie_types::se3::SE3;
 use super::super::utils::{CastAsAny, svec_to_dvec};
 
 #[derive(Default, PartialEq, Clone)]
-pub struct BaseVertex<T, const OSIZE: usize, MarkerT: Clone> {
+pub struct BaseVertex<T, const OSIZE: usize, const USIZE: usize, MarkerT: Clone> {
     pub data: T,
     pub optimizable: bool,
     _pd: PhantomData<MarkerT>,
 }
+pub trait UnderlyingFromFloats<const USIZE: usize>: Sized {
+    fn underlying_from_floats(d: &[f64; USIZE]) -> Self {
+        unimplemented!()
+    }
+}
 
-impl<T: 'static + Clone, const OSIZE: usize, MarkerT: Clone + 'static>
-    BaseVertex<T, OSIZE, MarkerT>
+impl<T: 'static + Clone, const OSIZE: usize, const USIZE: usize, MarkerT: Clone + 'static>
+    BaseVertex<T, OSIZE, USIZE, MarkerT>
 {
     pub fn new(d: T, o: bool) -> Self {
         Self {
@@ -36,6 +41,7 @@ pub trait VertexTrait: CastAsAny + BoxCopy {
     fn is_optimizable(&self) -> bool;
     fn delta_update(&mut self, d: &na::DVector<f64>);
     fn print(&self);
+    //fn T_from_float([f64]);
     // fn set(&mut self, d: &na::DVector<f64>);
 }
 
@@ -59,8 +65,8 @@ where
 }
 
 // Blanket euclidean implementation
-impl<const OSIZE: usize, MarkerT: 'static + Clone> VertexTrait
-    for BaseVertex<na::SVector<f64, OSIZE>, OSIZE, MarkerT>
+impl<const OSIZE: usize, const USIZE: usize, MarkerT: 'static + Clone> VertexTrait
+    for BaseVertex<na::SVector<f64, OSIZE>, OSIZE, USIZE, MarkerT>
 {
     fn get_optim_size(&self) -> usize {
         // x y theta
@@ -85,7 +91,8 @@ impl<const OSIZE: usize, MarkerT: 'static + Clone> VertexTrait
 
 // Implemntation where storage type is of LieTypes generic
 // SVector of any size where the vector respresents the DOF
-impl<T, const OSIZE: usize, MarkerT, const M: usize> VertexTrait for BaseVertex<T, OSIZE, MarkerT>
+impl<T, const OSIZE: usize, const USIZE: usize, MarkerT, const M: usize> VertexTrait
+    for BaseVertex<T, OSIZE, USIZE, MarkerT>
 where
     T: LieTypes<
             Ttype = na::SMatrix<f64, OSIZE, 1>,
@@ -100,6 +107,7 @@ where
             Xtype = na::SMatrix<f64, M, M>,
             Adjtype = na::SMatrix<f64, OSIZE, OSIZE>,
         > + LieCommon
+        + UnderlyingFromFloats<USIZE>
         + LieJacobianTrait
         + Clone
         + 'static,
@@ -138,13 +146,23 @@ where
 
 #[derive(Default, PartialEq, Clone)]
 pub struct PointXYZVertexMarker;
-pub type PointXYZVertex = BaseVertex<na::SMatrix<f64, 3, 1>, 3, PointXYZVertexMarker>;
+pub type PointXYZVertex = BaseVertex<na::SMatrix<f64, 3, 1>, 3, 3, PointXYZVertexMarker>;
 
 #[derive(Default, PartialEq, Clone)]
 pub struct Point2dVertexMarker;
-pub type PointXYVertex = BaseVertex<na::SMatrix<f64, 2, 1>, 2, Point2dVertexMarker>;
+pub type PointXYVertex = BaseVertex<na::SMatrix<f64, 2, 1>, 2, 2, Point2dVertexMarker>;
 
 //I can use the class on itself as a marker because this will be
 //the only Vertex that implements this, I am not using generic storage na::SMatrix
-pub type SE3Vertex = BaseVertex<SE3, 6, SE3>;
-pub type QuaternionVertex = BaseVertex<Quaternion, 6, Quaternion>;
+impl UnderlyingFromFloats<7> for SE3 {
+    fn underlying_from_floats(d: &[f64; 7]) -> SE3 {
+        unimplemented!();
+    }
+}
+impl<const M: usize> UnderlyingFromFloats<M> for na::SMatrix<f64, M, 1> {
+    fn underlying_from_floats(d: &[f64; M]) -> na::SMatrix<f64, M, 1> {
+        na::SMatrix::<f64, M, 1>::from_iterator(d.iter().cloned())
+    }
+}
+pub type SE3Vertex = BaseVertex<SE3, 6, 7, SE3>;
+pub type QuaternionVertex = BaseVertex<Quaternion, 6, 4, Quaternion>;

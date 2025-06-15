@@ -2,8 +2,8 @@
 #![allow(dead_code)]
 
 extern crate nalgebra;
-use nalgebra as na;
 use nalgebra::geometry::*;
+use nalgebra::{self as na, SimdComplexField};
 
 use crate::nalgebra_lie::lie::SSMatrix;
 use crate::sophus::sophus_base::*;
@@ -71,11 +71,24 @@ impl LieTypes for SE2 {
         }
     }
     fn from_x(a: &Self::Xtype) -> Self {
-        let q = UnitComplex::from_matrix(&a.fixed_view::<2, 2>(0, 0).into());
+        let r = UnitComplex::from_matrix(&a.fixed_view::<2, 2>(0, 0).into());
         let t = Translation2::new(a[(0, 2)], a[(1, 2)]);
         SE2 {
-            data: Isometry2::from_parts(t, q),
+            data: Isometry2::from_parts(t, r),
         }
+    }
+    fn from_iterator(a: &[f64]) -> Self {
+        let t = Translation2::new(a[0], a[1]);
+        let r = UnitComplex::new(a[3]);
+        SE2 {
+            data: Isometry2::from_parts(t, r),
+        }
+    }
+    // impl Iterator< Item = f64>
+    fn into_iterator(self) -> impl Iterator<Item = f64> {
+        let theta = self.data.rotation.complex().to_polar().1;
+        let t = self.data.translation.vector.clone();
+        [t[0], t[1], theta].into_iter()
     }
 }
 

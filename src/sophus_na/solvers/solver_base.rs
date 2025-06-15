@@ -13,7 +13,7 @@ use crate::sophus_na::vertices::sophus_vertex::VertexTrait;
 #[derive(Default, Clone)]
 pub struct SolverBase {
     pub edges: BTreeMap<usize, Box<dyn EdgeTrait>>,
-    vertices: BTreeMap<usize, Box<dyn VertexTrait>>,
+    pub vertices: BTreeMap<usize, Box<dyn VertexTrait>>,
 }
 
 pub trait SolverTraitsInterface {

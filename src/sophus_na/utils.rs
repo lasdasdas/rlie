@@ -4,6 +4,7 @@
 use crate::sophus::sophus_base::MatrixTraits;
 use nalgebra as na;
 use rand_distr::{Distribution, Normal};
+use std::time::SystemTime;
 
 use std::any::Any;
 pub trait CastAsAny {
@@ -12,6 +13,35 @@ pub trait CastAsAny {
 impl<T: 'static> CastAsAny for T {
     fn as_any(&self) -> &dyn Any {
         self
+    }
+}
+
+pub struct SillyTimer {
+    t: std::time::Duration,
+    tag: String,
+}
+impl SillyTimer {
+    pub fn new(tag_in: &str) -> Self {
+        SillyTimer {
+            t: SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap(),
+            tag: tag_in.to_string(),
+        }
+    }
+}
+
+impl Drop for SillyTimer {
+    // Required method
+    fn drop(&mut self) {
+        let t2 = SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap();
+        println!(
+            "Timer: {} in : {:.4} us",
+            self.tag,
+            (t2 - self.t).as_micros() as f64 / 1000.0
+        )
     }
 }
 

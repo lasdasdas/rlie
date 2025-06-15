@@ -58,6 +58,18 @@ impl LieTypes for Quaternion {
             data: self.data.inverse(),
         }
     }
+    fn from_iterator(a: &[f64]) -> Self {
+        Quaternion {
+            data: na::geometry::UnitQuaternion::new_normalize(na::geometry::Quaternion::new(
+                a[3], a[4], a[5], a[6],
+            )),
+        }
+    }
+    // impl Iterator< Item = f64>
+    fn into_iterator(self) -> impl Iterator<Item = f64> {
+        let q = self.data.quaternion().clone();
+        [q[0], q[1], q[2], q[3]].into_iter()
+    }
 }
 
 impl LieCommon for Quaternion {}

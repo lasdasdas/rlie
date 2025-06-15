@@ -122,6 +122,18 @@ impl LieTypes for SE3 {
         let t =  Translation3::new(a[(0,3)], a[(1,3)],a[(2,3)]);
         SE3 {data: Isometry3::from_parts(t, q)}
     }
+
+    fn from_iterator(a: &[f64]) -> Self{
+        let t =  Translation3::new(a[0], a[1],a[2]);
+        let q = na::geometry::UnitQuaternion::new_normalize(na::geometry::Quaternion::new(a[3], a[4], a[5], a[6] ));
+        SE3 {data: Isometry3::from_parts(t, q)}
+    }
+    // impl Iterator< Item = f64>
+    fn into_iterator(self) -> impl Iterator< Item = f64>{
+        let q = self.data.rotation.quaternion().clone();
+        let t = self.data.translation.vector.clone();
+        [t[0],t[1],t[2],q[0],q[1],q[2],q[3],].into_iter()
+    }
 }
 
 impl  SE3 {

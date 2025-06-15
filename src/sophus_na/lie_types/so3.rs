@@ -62,6 +62,14 @@ impl LieTypes for SO3 {
             data: na::geometry::Rotation3::<f64>::from_matrix(a),
         }
     }
+    fn from_iterator(a: &[f64]) -> Self {
+        unimplemented!();
+    }
+
+    fn into_iterator(self) -> impl Iterator<Item = f64> {
+        [1.0].into_iter()
+        //TODO
+    }
 }
 
 impl SO3 {

@@ -47,6 +47,9 @@ where
     fn vee(a: &Self::Thattype) -> Self::Ttype;
     fn inverse(&self) -> Self;
     fn from_x(a: &Self::Xtype) -> Self;
+
+    fn into_iterator(self) -> impl Iterator<Item = f64>;
+    fn from_iterator(i: &[f64]) -> Self;
 }
 
 pub trait PtCompositionTrait<M, J, T> {
