@@ -61,11 +61,7 @@ fn robot_sim() -> (SolverBase, SolverBase) {
         let x = SE3::from_xyzrpy_v(&x_meas);
         state_s = SE3::inner_composition(&state_s, &x.get_x());
         s.add_vertex(SE3Vertex::new(SE3::from_x(&state_s), true));
-        let be = EdgeSE3SE3::new(
-            x.get_t(),
-            vec![i, i - 1],
-            na::SMatrix::<f64, 6, 6>::identity(),
-        );
+        let be = EdgeSE3SE3::new(x, vec![i, i - 1], na::SMatrix::<f64, 6, 6>::identity());
         print!("ss{state_s}");
         //s.add_edge(be);
         print!("sbr{state_sbr}");

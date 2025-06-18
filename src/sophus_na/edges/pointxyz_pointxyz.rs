@@ -10,7 +10,7 @@ use crate::sophus_na::vertices::sophus_vertex::{PointXYZVertex, VertexTrait};
 
 #[derive(Clone)]
 pub struct EdgePointXYZPointXYZMarker;
-pub type EdgePointXYZPointXYZ = BaseEdge<na::SMatrix<f64, 3, 1>, 3, EdgePointXYZPointXYZMarker>;
+pub type EdgePointXYZPointXYZ = BaseEdge<na::SMatrix<f64, 3, 1>, 3, 3, EdgePointXYZPointXYZMarker>;
 impl EdgeTrait for EdgePointXYZPointXYZ {
     fn get_jacobians(&self, _v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
         let j1 = na::DMatrix::<f64>::identity(3, 3);

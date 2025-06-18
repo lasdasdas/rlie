@@ -17,6 +17,7 @@ pub struct SE2 {
 }
 
 impl LieTypes for SE2 {
+    const USIZE: usize = 3;
     type Xtype = SSMatrix<f64, 3>; // 3x3; Table I, row 4, column 4
     type Thattype = SSMatrix<f64, 3>; // 3x3; Table I, row 4, column 6, matrix exponental, eq. 153 (left)
     type Ttype = na::SMatrix<f64, 3, 1>; // Tangent 3x1: Table I, row 4, column 8, eq. 153 (right)

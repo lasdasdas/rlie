@@ -13,6 +13,7 @@ use crate::sophus::sophus_base::{LieCommon, LieJacobianTrait, LieTypes};
 use crate::sophus_na::edges::se3_se3::EdgeSE3SE3;
 use crate::sophus_na::vertices::sophus_vertex::{BaseVertex, SE3Vertex};
 
+use crate::sophus_na::edges::sophus_edge::BaseEdge;
 use crate::sophus_na::lie_types::se3::SE3;
 use crate::sophus_na::solvers::solver_base::*;
 
@@ -46,12 +47,9 @@ pub trait IOtag {
     fn get_tag() -> String;
 }
 
-pub trait IO<T>
-where
-    T: IOtag,
-{
+pub trait IO: IOtag {
     fn write(&self, index: &usize) -> String;
-    fn read(s: &str) -> Result<(usize, Box<T>), ParseError>;
+    fn read(s: &str) -> Result<(usize, Box<Self>), ParseError>;
 }
 
 fn parse_to_solver(path: String) -> Result<SolverBase, ParseError> {
@@ -106,93 +104,7 @@ where
     }
 }
 
-// impl IO<SE3Vertex> for SE3Vertex {
-//     fn write(&self, index: &usize) -> String {
-//         unimplemented!()
-//     }
-//
-//     #[timed(duration(printer = "println!"))]
-//     fn read(_s: &str) -> Result<(usize, Box<Self>), ParseError> {
-//         let re = match Regex::new(
-//             r"VERTEX_SE3:QUAT\s+(\d+)\s+([-+]?\d+\.?\d*(?:[eE][-+]?\d+)?)\s+([-+]?\d+\.?\d*(?:[eE][-+]?\d+)?)\s+([-+]?\d+\.?\d*(?:[eE][-+]?\d+)?)\s+([-+]?\d+\.?\d*(?:[eE][-+]?\d+)?)\s+([-+]?\d+\.?\d*(?:[eE][-+]?\d+)?)\s+([-+]?\d+\.?\d*(?:[eE][-+]?\d+)?)\s+([-+]?\d+\.?\d*(?:[eE][-+]?\d+)?)",
-//         ) {
-//             Ok(re) => re,
-//             Err(_e) => return Err(ParseError::IncorrectFileParse),
-//         };
-//
-//         let caps = match re.captures(_s) {
-//             Some(caps) => caps,
-//             None => return Err(ParseError::IncorrectFileParse),
-//         };
-//
-//         let id = caps.get(1).unwrap().as_str().parse::<usize>().unwrap();
-//         let x = caps.get(2).unwrap().as_str().parse::<f64>().unwrap();
-//         let y = caps.get(3).unwrap().as_str().parse::<f64>().unwrap();
-//         let z = caps.get(4).unwrap().as_str().parse::<f64>().unwrap();
-//         let qw = caps.get(5).unwrap().as_str().parse::<f64>().unwrap();
-//         let qx = caps.get(6).unwrap().as_str().parse::<f64>().unwrap();
-//         let qy = caps.get(7).unwrap().as_str().parse::<f64>().unwrap();
-//         let qz = caps.get(8).unwrap().as_str().parse::<f64>().unwrap();
-//
-//         let t = na::Translation3::new(x, y, z);
-//
-//         let r = na::geometry::UnitQuaternion::new_normalize(na::geometry::Quaternion::new(
-//             qw, qx, qy, qz,
-//         ));
-//         let iso = na::geometry::Isometry3::from_parts(t, r);
-//
-//         // Construct the Isometry3d
-//         Ok((id, Box::new(SE3Vertex::new(SE3 { data: iso }, true))))
-//     }
-// }
-// impl IOtag for EdgeSE3SE3 {
-//     fn get_tag() -> String {
-//         "EDGE_SE3:QUAT".to_string()
-//     }
-// }
-
-// impl IO<EdgeSE3SE3> for EdgeSE3SE3 {
-//     fn write(&self, index: &usize) -> String {
-//         unimplemented!()
-//     }
-//
-//     #[timed(duration(printer = "println!"))]
-//     fn read(_s: &str) -> Result<(usize, Box<Self>), ParseError> {
-//         let re = match Regex::new(
-//             r"VERTEX_SE3:QUAT\s+(\d+)\s+([-+]?\d+\.?\d*(?:[eE][-+]?\d+)?)\s+([-+]?\d+\.?\d*(?:[eE][-+]?\d+)?)\s+([-+]?\d+\.?\d*(?:[eE][-+]?\d+)?)\s+([-+]?\d+\.?\d*(?:[eE][-+]?\d+)?)\s+([-+]?\d+\.?\d*(?:[eE][-+]?\d+)?)\s+([-+]?\d+\.?\d*(?:[eE][-+]?\d+)?)\s+([-+]?\d+\.?\d*(?:[eE][-+]?\d+)?)",
-//         ) {
-//             Ok(re) => re,
-//             Err(_e) => return Err(ParseError::IncorrectFileParse),
-//         };
-//
-//         let caps = match re.captures(_s) {
-//             Some(caps) => caps,
-//             None => return Err(ParseError::IncorrectFileParse),
-//         };
-//
-//         let id = caps.get(1).unwrap().as_str().parse::<usize>().unwrap();
-//         let x = caps.get(2).unwrap().as_str().parse::<f64>().unwrap();
-//         let y = caps.get(3).unwrap().as_str().parse::<f64>().unwrap();
-//         let z = caps.get(4).unwrap().as_str().parse::<f64>().unwrap();
-//         let qw = caps.get(5).unwrap().as_str().parse::<f64>().unwrap();
-//         let qx = caps.get(6).unwrap().as_str().parse::<f64>().unwrap();
-//         let qy = caps.get(7).unwrap().as_str().parse::<f64>().unwrap();
-//         let qz = caps.get(8).unwrap().as_str().parse::<f64>().unwrap();
-//
-//         let t = na::Translation3::new(x, y, z);
-//
-//         let r = na::geometry::UnitQuaternion::new_normalize(na::geometry::Quaternion::new(
-//             qw, qx, qy, qz,
-//         ));
-//         let iso = na::geometry::Isometry3::from_parts(t, r);
-//
-//         // Construct the Isometry3d
-//         unimplemented!()
-//     }
-// }
-
-impl<T, const OSIZE: usize, const USIZE: usize, MarkerT> IO<BaseVertex<T, OSIZE, USIZE, MarkerT>>
-    for BaseVertex<T, OSIZE, USIZE, MarkerT>
+impl<T, const OSIZE: usize, const USIZE: usize, MarkerT> IO for BaseVertex<T, OSIZE, USIZE, MarkerT>
 where
     T: LieCommon
         + //
@@ -239,6 +151,62 @@ where
     }
 }
 
+impl<T, const OSIZE: usize, const N: usize, MarkerT> IO for BaseEdge<T, OSIZE, N, MarkerT>
+where
+    T: LieCommon
+        + //
+        IOtag
+        + LieJacobianTrait
+        + Clone
+        + 'static,
+    T::Xtype: std::fmt::Display,
+    MarkerT: 'static + Clone + IOtag,
+    Self: IOtag,
+{
+    fn write(&self, index: &usize) -> String {
+        unimplemented!()
+    }
+    fn read(_s: &str) -> Result<(usize, Box<BaseEdge<T, OSIZE, N, MarkerT>>), ParseError> {
+        const TAG_LITERAL: &str = r"(\S+)";
+        const INTEGER_PATTERN: &str = r"\s+(\d+)";
+        const FLOAT_PATTERN: &str = r"([-+]?\d+\.?\d*(?:[eE][-+]?\d+)?)";
+
+        // 1st a single tag of string with the name of the vertex
+        // 2nd an Id for the vertex index
+        // 3rd a list of connected vertices by id.
+        // 4th floats belonging to lietype
+        // 5th information matrix of OSIZE^2
+        // 2nd and 3rd get grouped into one, and so do 4th and 5th
+
+        let repeated_usize: String = format!(r"\s+{}", INTEGER_PATTERN).repeat(N + 1);
+        let repeated_float: String = format!(r"\s+{}", FLOAT_PATTERN).repeat(T::USIZE);
+
+        let regex_string = format!(r"{}{}{}", TAG_LITERAL, repeated_usize, repeated_float);
+        let re = Regex::new(&regex_string)
+            .map_err(|e| format!("Failed to compile regex: {}", e))
+            .unwrap();
+
+        let c = re.captures(_s).unwrap(); // <- TODO: error should be caught here
+
+        let _tag = c.get(1).unwrap().as_str().to_string();
+        let id: usize = c.get(2).unwrap().as_str().parse().unwrap();
+
+        let vertices: Vec<usize> = (3..N + 3)
+            .map(|i| c.get(i).unwrap().as_str().parse::<usize>().unwrap())
+            .collect();
+
+        let float_size = T::USIZE + OSIZE * OSIZE;
+
+        let floats: Vec<f64> = (3 + N..3 + N + float_size)
+            .map(|i| c.get(i).unwrap().as_str().parse::<f64>().unwrap())
+            .collect();
+
+        let liemeas = T::from_iterator(&floats);
+        let info = na::SMatrix::<f64, OSIZE, OSIZE>::from_iterator(floats[4..].iter().cloned());
+
+        Ok((id, Box::<Self>::new(Self::new(liemeas, vertices, info))))
+    }
+}
 impl IOtag for SE3 {
     fn get_tag() -> String {
         "VERTEX_SE3:QUAT".into()

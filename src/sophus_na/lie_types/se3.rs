@@ -67,6 +67,7 @@ impl  SE3 {
 }
 
 impl LieTypes for SE3 {
+    const USIZE: usize = 7;
     type Ptcompositiontype = PtCompostitionSOM;
     type Compositiontype = MultCompositionM;
     type SqMatrixtype  = NumericSqNa;

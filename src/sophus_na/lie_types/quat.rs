@@ -17,6 +17,7 @@ pub struct Quaternion {
 }
 
 impl LieTypes for Quaternion {
+    const USIZE: usize = 4;
     type Ptcompositiontype = PtCompostitionQTM;
     type Compositiontype = QtnCompositionNa;
     type SqMatrixtype = QuaterionSqNa;
