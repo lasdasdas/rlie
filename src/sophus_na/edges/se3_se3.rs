@@ -11,9 +11,11 @@ use crate::sophus_na::vertices::sophus_vertex::{SE3Vertex, VertexTrait};
 use crate::sophus::sophus_base::{LieCommon, LieTypes};
 use crate::sophus_na::lie_types::se3::SE3;
 
+use crate::sophus_na::io::sophus_io::IOtag;
+
 #[derive(Clone)]
 pub struct EdgeSE3SE3Marker;
-pub type EdgeSE3SE3 = BaseEdge<SE3, 6, 7, EdgeSE3SE3Marker>;
+pub type EdgeSE3SE3 = BaseEdge<SE3, 6, 7, 2, EdgeSE3SE3Marker>;
 impl EdgeTrait for EdgeSE3SE3 {
     fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
         let _se3_vertex1 = v[0]
@@ -49,5 +51,10 @@ impl EdgeTrait for EdgeSE3SE3 {
         let r = x - self.data.get_t();
 
         svec_to_dvec(&r)
+    }
+}
+impl IOtag for EdgeSE3SE3 {
+    fn get_tag() -> String {
+        "EDGE_SE3:QUAT".to_string()
     }
 }

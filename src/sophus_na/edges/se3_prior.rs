@@ -12,7 +12,7 @@ use crate::sophus_na::vertices::sophus_vertex::{SE3Vertex, VertexTrait};
 
 #[derive(Clone)]
 pub struct EdgeSE3Marker;
-pub type EdgeSE3 = BaseEdge<SE3, 6, 7, EdgeSE3Marker>;
+pub type EdgeSE3 = BaseEdge<SE3, 6, 7, 1, EdgeSE3Marker>;
 impl EdgeTrait for EdgeSE3 {
     fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
         let _se3_vertex = v[0]

@@ -39,6 +39,7 @@ impl<T: 'static + Clone, const OSIZE: usize, const USIZE: usize, MarkerT: Clone 
 pub trait VertexTrait: CastAsAny + BoxCopy {
     fn get_optim_size(&self) -> usize;
     fn is_optimizable(&self) -> bool;
+    fn optimizable(&mut self, optimizable: bool);
     fn delta_update(&mut self, d: &na::DVector<f64>);
     fn print(&self);
     //fn T_from_float([f64]);
@@ -71,6 +72,9 @@ impl<const OSIZE: usize, const USIZE: usize, MarkerT: 'static + Clone> VertexTra
     fn get_optim_size(&self) -> usize {
         // x y theta
         OSIZE
+    }
+    fn optimizable(&mut self, optimizable: bool) {
+        self.optimizable = optimizable;
     }
     fn is_optimizable(&self) -> bool {
         self.optimizable
@@ -118,6 +122,9 @@ where
     }
     fn is_optimizable(&self) -> bool {
         self.optimizable
+    }
+    fn optimizable(&mut self, optimizable: bool) {
+        self.optimizable = optimizable;
     }
     // fn set(&mut self, d: &na::DVector<f64>) {
     //     // Copy into a static matrix of know size

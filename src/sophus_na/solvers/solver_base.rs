@@ -20,6 +20,7 @@ pub trait SolverTraitsInterface {
     fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize;
     fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> usize;
     fn add_vertex_i(&mut self, i: usize, in_: Box<dyn VertexTrait>) -> usize;
+    fn add_edge_i(&mut self, i: usize, in_: Box<dyn EdgeTrait>) -> usize;
     // fn add_edge_i<T: EdgeTrait>(&mut self, i: usize, in_: T) -> usize;
     fn get_vertex_id(&self) -> usize;
     fn get_edge_id(&self) -> usize;
@@ -36,6 +37,12 @@ impl SolverTraitsInterface for SolverBase {
         self.vertices.insert(i, in_);
         i
     }
+
+    fn add_edge_i(&mut self, i: usize, in_: Box<dyn EdgeTrait>) -> usize {
+        self.edges.insert(i, in_);
+        i
+    }
+
     fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize {
         let newid = self.get_vertex_id();
         self.vertices.insert(newid, Box::new(in_));

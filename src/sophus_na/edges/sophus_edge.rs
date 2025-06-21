@@ -11,16 +11,19 @@ use super::super::utils::{CastAsAny, smatrix_to_dmatrix};
 use crate::nalgebra_lie::lie::matrixsqroot;
 use crate::sophus_na::vertices::sophus_vertex::*;
 
+// Rsize -> Size of residual
+// N -> Size of underlying mapping
+// V -> Number of out vertices
 #[derive(PartialEq, Clone)]
-pub struct BaseEdge<T: Clone, const RSIZE: usize, const N: usize, MarkerT> {
+pub struct BaseEdge<T: Clone, const RSIZE: usize, const N: usize, const V: usize, MarkerT> {
     pub data: T,
     info_m: na::SMatrix<f64, RSIZE, RSIZE>,
     vertices: Vec<usize>,
     _pd: PhantomData<MarkerT>,
 }
 
-impl<T: 'static + Clone, const RSIZE: usize, const N: usize, MarkerT: 'static>
-    BaseEdge<T, RSIZE, N, MarkerT>
+impl<T: 'static + Clone, const RSIZE: usize, const N: usize, const V: usize, MarkerT: 'static>
+    BaseEdge<T, RSIZE, N, V, MarkerT>
 {
     pub fn new(d: T, v: Vec<usize>, info: na::SMatrix<f64, RSIZE, RSIZE>) -> Self {
         Self {
@@ -59,8 +62,8 @@ pub trait EdgeTraitBase: Any + CastAsAny {
     fn get_info_sqrt(&self) -> na::DMatrix<f64>;
 }
 
-impl<T: 'static + Clone, const RSIZE: usize, const N: usize, MarkerT: 'static> EdgeTraitBase
-    for BaseEdge<T, RSIZE, N, MarkerT>
+impl<T: 'static + Clone, const RSIZE: usize, const N: usize, const V: usize, MarkerT: 'static>
+    EdgeTraitBase for BaseEdge<T, RSIZE, N, V, MarkerT>
 {
     fn get_vertices(&self) -> Vec<usize> {
         self.vertices.to_vec()
