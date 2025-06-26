@@ -4,11 +4,11 @@
 extern crate nalgebra;
 use nalgebra as na;
 
-use super::super::utils::svec_to_dvec;
+use super::super::utils::{smatrix_to_dmatrix, svec_to_dvec};
 use crate::sophus_na::edges::sophus_edge::{BaseEdge, EdgeTrait};
 use crate::sophus_na::vertices::sophus_vertex::{SE3Vertex, VertexTrait};
 
-use crate::sophus::sophus_base::{LieCommon, LieTypes};
+use crate::sophus::sophus_base::{LieCommon, LieJacobianTrait, LieTypes};
 use crate::sophus_na::lie_types::se3::SE3;
 
 use crate::sophus_na::io::sophus_io::IOtag;
@@ -18,24 +18,29 @@ pub struct EdgeSE3SE3Marker;
 pub type EdgeSE3SE3 = BaseEdge<SE3, 6, 7, 2, EdgeSE3SE3Marker>;
 impl EdgeTrait for EdgeSE3SE3 {
     fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
-        let _se3_vertex1 = v[0]
+        let se3_vertex1 = v[0]
             .as_any()
             .downcast_ref::<SE3Vertex>()
             .expect("SE3 vertex failed to cast");
 
-        let _se3_vertex2 = v[1]
+        let se3_vertex2 = v[1]
             .as_any()
             .downcast_ref::<SE3Vertex>()
             .expect("PointVertex failed to cast");
 
-        // Should use 179 from "AMicroLieTheory"
-        unimplemented!();
+        let E = SE3::from_x(
+            &(self.data.inverse().get_x()
+                * (se3_vertex1.data.inverse().get_x() * se3_vertex2.data.get_x())),
+        );
 
-        // let j1 = se3_vertex.data.app_jacobian(c3to4(&self.data));
-        // let j2 = se3_vertex.data.get_rotation();
-        //
-        // vec![smatrix_to_dmatrix(&j1), smatrix_to_dmatrix(&j2)]
+        let d = SE3::from_x(&(se3_vertex1.data.inverse().get_x() * se3_vertex2.data.get_x()));
+
+        let j1 = d.adjoint_matrix() * E.right_jacobian_inv();
+        let j2 = E.right_jacobian_inv();
+
+        vec![smatrix_to_dmatrix(&j1), smatrix_to_dmatrix(&j2)]
     }
+
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         let se3_vertex1 = v[0]
             .as_any()

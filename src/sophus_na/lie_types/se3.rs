@@ -7,37 +7,32 @@
 //     clippy::cargo,
 // )]
 
+use std::convert::identity;
+
 use rand::Rng;
 use rand::prelude::*;
 
 extern crate nalgebra;
 use nalgebra as na;
 
-
-use crate::sophus_na::lie_types::core::*;
 use crate::nalgebra_lie::lie::*;
 use crate::sophus::sophus_base::*;
-use crate::sophus_na::utils::{skew, c4to3};
+use crate::sophus_na::lie_types::core::*;
+use crate::sophus_na::utils::{c4to3, skew};
 use nalgebra::geometry::UnitQuaternion as qtn;
 use nalgebra::geometry::*;
 
-
-
-
-
 #[derive(Default, PartialEq, Copy, Clone)]
 pub struct SE3 {
-    pub data : na::geometry::Isometry3<f64> ,
+    pub data: na::geometry::Isometry3<f64>,
 }
-
 
 pub fn getsamplepointcloud(
     N: usize,
     prt: SE3,
     seed: u64,
 ) -> (<SE3 as LieTypes>::Ptarrtype, <SE3 as LieTypes>::Ptarrtype) {
-    let b = na::geometry::Translation::<f64,3>::from([1.0, 1.0, 1.0]);
-
+    let b = na::geometry::Translation::<f64, 3>::from([1.0, 1.0, 1.0]);
 
     let mut rng = StdRng::seed_from_u64(seed);
 
@@ -54,13 +49,15 @@ pub fn getsamplepointcloud(
     (pts, pts_clone)
 }
 
-impl  SE3 {
-    pub fn apply_n(&self, pts: &<Self as LieTypes>::Ptarrtype) -> <Self as LieTypes>::Ptarrtype{
+impl SE3 {
+    pub fn apply_n(&self, pts: &<Self as LieTypes>::Ptarrtype) -> <Self as LieTypes>::Ptarrtype {
         let mut pts_clone = <Self as LieTypes>::Ptarrtype::zeros(pts.nrows());
 
-        for i in 0..pts.nrows(){
+        for i in 0..pts.nrows() {
             let ptrot = self.apply(&pts.row(i).transpose());
-            pts_clone.fixed_view_mut::<1, 4>(i, 0).copy_from(&ptrot.transpose());
+            pts_clone
+                .fixed_view_mut::<1, 4>(i, 0)
+                .copy_from(&ptrot.transpose());
         }
         pts_clone
     }
@@ -70,17 +67,16 @@ impl LieTypes for SE3 {
     const USIZE: usize = 7;
     type Ptcompositiontype = PtCompostitionSOM;
     type Compositiontype = MultCompositionM;
-    type SqMatrixtype  = NumericSqNa;
+    type SqMatrixtype = NumericSqNa;
 
     type Xtype = SSMatrix<f64, 4>;
     type Thattype = SSMatrix<f64, 4>;
     type Ttype = na::SMatrix<f64, 6, 1>;
-    type Pttype = na::SMatrix<f64, 4, 1>; 
+    type Pttype = na::SMatrix<f64, 4, 1>;
     type Ptarrtype =
         na::Matrix<f64, na::Dyn, na::Const<4>, na::VecStorage<f64, na::Dyn, na::Const<4>>>;
     type Adjtype = na::SMatrix<f64, 6, 6>;
     type Appjtype = na::SMatrix<f64, 3, 6>;
-
 
     fn get_x(&self) -> Self::Xtype {
         self.data.to_matrix()
@@ -88,10 +84,10 @@ impl LieTypes for SE3 {
 
     fn hat(a: &Self::Ttype) -> Self::Thattype {
         Self::Thattype::new(
-            0.0  , -a[5], a[4] , a[0], //
-            a[5] , 0.0  , -a[3], a[1], //
-            -a[4], a[3] , 0.0  , a[2], //
-            0.0  , 0.0  , 0.0  , 0.0 ,
+            0.0, -a[5], a[4], a[0], //
+            a[5], 0.0, -a[3], a[1], //
+            -a[4], a[3], 0.0, a[2], //
+            0.0, 0.0, 0.0, 0.0,
         )
     }
 
@@ -107,145 +103,89 @@ impl LieTypes for SE3 {
     }
 
     fn set(&mut self, a: &Self::Xtype) {
-        let q = qtn::from_matrix(&a.fixed_view::<3,3>(0,0).into());
+        let q = qtn::from_matrix(&a.fixed_view::<3, 3>(0, 0).into());
         // let t =  Translation3::new(a[(3,0)], a[(3,1)],a[(3,2)]);
-        let t =  Translation3::new(a[(0,3)], a[(1,3)],a[(2,3)]);
+        let t = Translation3::new(a[(0, 3)], a[(1, 3)], a[(2, 3)]);
         //println!("{t}");
         self.data = Isometry3::from_parts(t, q);
     }
 
-    fn inverse(&self) -> Self{
-        Self{ data: self.data.inverse()}
+    fn inverse(&self) -> Self {
+        Self {
+            data: self.data.inverse(),
+        }
     }
 
-    fn from_x(a: &Self::Xtype) -> Self{
-        let q = qtn::from_matrix(&a.fixed_view::<3,3>(0,0).into());
-        let t =  Translation3::new(a[(0,3)], a[(1,3)],a[(2,3)]);
-        SE3 {data: Isometry3::from_parts(t, q)}
+    fn from_x(a: &Self::Xtype) -> Self {
+        let q = qtn::from_matrix(&a.fixed_view::<3, 3>(0, 0).into());
+        let t = Translation3::new(a[(0, 3)], a[(1, 3)], a[(2, 3)]);
+        SE3 {
+            data: Isometry3::from_parts(t, q),
+        }
     }
 
-    fn from_iterator(a: &[f64]) -> Self{
-        let t =  Translation3::new(a[0], a[1],a[2]);
-        let q = na::geometry::UnitQuaternion::new_normalize(na::geometry::Quaternion::new(a[3], a[4], a[5], a[6] ));
-        SE3 {data: Isometry3::from_parts(t, q)}
+    fn from_iterator(a: &[f64]) -> Self {
+        let t = Translation3::new(a[0], a[1], a[2]);
+        let q = na::geometry::UnitQuaternion::new_normalize(na::geometry::Quaternion::new(
+            a[3], a[4], a[5], a[6],
+        ));
+        SE3 {
+            data: Isometry3::from_parts(t, q),
+        }
     }
     // impl Iterator< Item = f64>
-    fn into_iterator(self) -> impl Iterator< Item = f64>{
+    fn into_iterator(self) -> impl Iterator<Item = f64> {
         let q = self.data.rotation.quaternion().clone();
         let t = self.data.translation.vector.clone();
-        [t[0],t[1],t[2],q[0],q[1],q[2],q[3],].into_iter()
+        [t[0], t[1], t[2], q[0], q[1], q[2], q[3]].into_iter()
     }
 }
 
-impl  SE3 {
-
-    pub fn from_xyzrpy( x: f64, y: f64, z: f64, roll: f64, pitch: f64, yaw: f64) -> SE3 {
+impl SE3 {
+    pub fn from_xyzrpy(x: f64, y: f64, z: f64, roll: f64, pitch: f64, yaw: f64) -> SE3 {
         let q = Rotation3::from_euler_angles(roll, pitch, yaw);
-        let t =  Translation3::new(x, y,z);
-        SE3 {data: Isometry3::from_parts(t, q.into())} 
-
+        let t = Translation3::new(x, y, z);
+        SE3 {
+            data: Isometry3::from_parts(t, q.into()),
+        }
     }
 
-    pub fn from_xyzrpy_v( d : &na::SMatrix<f64,1,6>) -> SE3 {
+    pub fn from_xyzrpy_v(d: &na::SMatrix<f64, 1, 6>) -> SE3 {
         let q = Rotation3::from_euler_angles(d[3], d[4], d[5]);
-        let t =  Translation3::new(d[0], d[1], d[2]);
-        SE3 {data: Isometry3::from_parts(t, q.into())} 
-
+        let t = Translation3::new(d[0], d[1], d[2]);
+        SE3 {
+            data: Isometry3::from_parts(t, q.into()),
+        }
     }
-    pub fn get_rotation(&self) -> na::SMatrix<f64,3,3> {
+    pub fn get_rotation(&self) -> na::SMatrix<f64, 3, 3> {
         self.get_x().fixed_view::<3, 3>(0, 0).into()
     }
 
-    pub fn get_translation(&self) -> na::SVector<f64,3> {
+    pub fn get_translation(&self) -> na::SVector<f64, 3> {
         self.get_x().fixed_view::<3, 1>(0, 3).into()
     }
 
-}
+    pub fn adjoint_matrix(&self) -> <Self as LieTypes>::Adjtype {
+        let mut ret = <Self as LieTypes>::Adjtype::zeros();
 
-
-impl LieCommon for SE3 {
-    fn print(&self) {
-        let (r,p,y ) = self.data.rotation.euler_angles();
-        println!("t{} r{} {} {}", self.get_translation(), r, p ,y );
-    }
-}
-
-
-impl LieJacobianTrait for SE3{
-
-    fn inv_jacobian(&self,) -> <SE3 as LieTypes>::Adjtype {
-
-        // Implemented from eq 176 in "AmicroLieTheory"
-
-        let mut ret = na::SMatrix::<f64, 6, 6>::zeros();
-        let R = self.get_rotation();
         let t = self.get_translation();
+        let R = self.get_rotation();
 
         ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&R);
-        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&(skew(&t)*R));
+        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&(skew(&t) * R));
         ret.fixed_view_mut::<3, 3>(3, 3).copy_from(&R);
-
-        -ret
-    }
-
-    fn app_jacobian(&self, p: &<Self as LieTypes>::Pttype) -> <Self as LieTypes>::Appjtype{
-
-        // Implemented from eq 182 in "amicrolietheory"
-
-        let px = skew(&c4to3(p));
-        let mut ret = na::SMatrix::<f64, 3, 6>::zeros();
-        let R = self.get_rotation();
-        ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&R);
-        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&( -R * px));
         ret
     }
-
-    // fn app_jacobian_wrt_p(&self) -> <Self as LieTypes>::Appjtype{
-    //     self.get_rotation()
-    // }
-
-    fn composition_jacobian(&self) -> <Self as LieTypes>::Adjtype{
-
-        // Implemented from eq 182 in "amicrolietheory"
-
-        let R_t = self.get_rotation();
-        let t = self.get_translation();
-        let t_skew = skew(&t);
-        let mut ret = nalgebra::SMatrix::<f64, 6,6>::zeros();
-        ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&R_t);
-        ret.fixed_view_mut::<3, 3>(3, 3).copy_from(&R_t);
-        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(& (-R_t *t_skew));
-        ret
-    }
-
-    fn right_jacobian(&self) -> <Self as LieTypes>::Adjtype{
-
-        // From rigth below eq 180 in "amicrolietheory"
-        unimplemented!();
-
-        // let nself = Self{
-        //     data: -self.get(),
-        // };
-
-        //nself.left_jacobian()
-    }
-
-    fn left_jacobian(&self) -> <Self as LieTypes>::Adjtype{
-
-        // Implemented from eq 170a in "amicrolietheory"
-
-        let x = self.get_x();
+    fn left_jacobian_inner(tau: &<Self as LieTypes>::Ttype) -> <Self as LieTypes>::Adjtype {
 
         let I = na::SMatrix::<f64, 3, 3>::identity();
-
-        let thetas : na::SMatrix<f64,3,1> = x.fixed_view::<3, 1>(3, 0).into();
-
+        let pt : na::SMatrix<f64,3,1> = tau.fixed_view::<3, 1>(0, 0).into();
+        let thetas : na::SMatrix<f64,3,1> = tau.fixed_view::<3, 1>(3, 0).into();
         let theta = thetas.norm();
 
         // TODO theta = 0 do something
         let th_skew = skew(&thetas);
-
-        let p_skew = skew(&x.fixed_view::<3, 1>(0, 0).into());
+        let p_skew = skew(&pt);
 
 
         let Jl = I
@@ -281,16 +221,135 @@ impl LieJacobianTrait for SE3{
 
         ret
     }
+
+    fn left_jacobian_inner_inv(tau: &<Self as LieTypes>::Ttype) -> <Self as LieTypes>::Adjtype {
+
+        let I = na::SMatrix::<f64, 3, 3>::identity();
+        let pt : na::SMatrix<f64,3,1> = tau.fixed_view::<3, 1>(0, 0).into();
+        let thetas : na::SMatrix<f64,3,1> = tau.fixed_view::<3, 1>(3, 0).into();
+        let theta = thetas.norm();
+
+        // TODO theta = 0 do something
+        let th_skew = skew(&thetas);
+        let p_skew = skew(&pt);
+
+
+        let Jlinv = (I
+            + (1.0 - f64::cos(theta) / theta.powi(2)) * th_skew
+            + ((theta - f64::sin(theta)) / theta.powi(3)) * th_skew * th_skew).try_inverse().unwrap();
+
+        let pqtheta =
+
+        // Arg 1
+         0.5 * p_skew +
+
+        //Arg 2: scalar
+        ((theta - f64::sin(theta)) / theta.powi(3))
+        //Arg 2: matrices
+        * (th_skew * p_skew + p_skew * th_skew + th_skew * p_skew * th_skew)
+        
+        //Arg 3: scalar
+        - ((1.0 - theta.powi(2) / 2.0  - f64::cos(theta)) / theta.powi(4))
+        //Arg 3: matrices
+        * (th_skew * th_skew * p_skew + p_skew * th_skew * th_skew
+            - 3.0 * th_skew * p_skew * th_skew)
+        //Arg 4: scalar
+        -0.5
+            * ((1.0 - theta.powi(2) /2.0 - f64::cos(theta)) / theta.powi(4)
+                - 3.0 * (theta - f64::sin(theta) - theta.powi(3) / 6.0) / theta.powi(5))
+        //Arg 4: matrices
+                * (th_skew * p_skew * th_skew * th_skew + th_skew * th_skew * p_skew * th_skew);
+        
+        let mut ret = nalgebra::SMatrix::<f64, 6,6>::zeros();
+        ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&Jlinv);
+        ret.fixed_view_mut::<3, 3>(3, 3).copy_from(&Jlinv);
+        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&(Jlinv * pqtheta * Jlinv));
+
+        ret
+    }
+
+    pub fn right_jacobian_inv(&self) -> <Self as LieTypes>::Adjtype {
+        SE3::left_jacobian_inner_inv(&-self.get_t())
+    }
+
+    pub fn left_jacobian_inv(&self) -> <Self as LieTypes>::Adjtype {
+        // Implemented from eq 170a in "amicrolietheory"
+        SE3::left_jacobian_inner_inv(&self.get_t())
+    }
 }
 
+impl LieCommon for SE3 {
+    fn print(&self) {
+        let (r, p, y) = self.data.rotation.euler_angles();
+        println!("t{} r{} {} {}", self.get_translation(), r, p, y);
+    }
+}
 
+impl LieJacobianTrait for SE3 {
+    fn inv_jacobian(&self) -> <SE3 as LieTypes>::Adjtype {
+        // Implemented from eq 176 in "AmicroLieTheory"
 
+        let mut ret = na::SMatrix::<f64, 6, 6>::zeros();
+        let R = self.get_rotation();
+        let t = self.get_translation();
+
+        ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&R);
+        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&(skew(&t) * R));
+        ret.fixed_view_mut::<3, 3>(3, 3).copy_from(&R);
+
+        -ret
+    }
+
+    fn app_jacobian(&self, p: &<Self as LieTypes>::Pttype) -> <Self as LieTypes>::Appjtype {
+        // Implemented from eq 182 in "amicrolietheory"
+
+        let px = skew(&c4to3(p));
+        let mut ret = na::SMatrix::<f64, 3, 6>::zeros();
+        let R = self.get_rotation();
+        ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&R);
+        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&(-R * px));
+        ret
+    }
+
+    // fn app_jacobian_wrt_p(&self) -> <Self as LieTypes>::Appjtype{
+    //     self.get_rotation()
+    // }
+
+    fn composition_jacobian(&self) -> <Self as LieTypes>::Adjtype {
+        // Implemented from eq 161 in "amicrolietheory"
+
+        let R_t = self.get_rotation().transpose();
+        let t = self.get_translation();
+
+        let one_skew = skew(&na::SVector::<f64, 3>::new(1.0, 1.0, 1.0));
+
+        let I = na::SMatrix::<f64, 3, 3>::identity();
+
+        let test = one_skew * t;
+
+        let mut ret = nalgebra::SMatrix::<f64, 6, 6>::zeros();
+        ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&R_t);
+        // ret.fixed_view_mut::<3, 3>(0, 3).copy_from(& (-R_t *one_skew * t.transpose()));
+        // ret.fixed_view_mut::<3, 3>(3, 3).copy_from(&R_t);
+        ret
+    }
+
+    fn right_jacobian(&self) -> <Self as LieTypes>::Adjtype {
+        // From rigth below eq 180 in "amicrolietheory"
+        SE3::left_jacobian_inner(&-self.get_t())
+    }
+
+    fn left_jacobian(&self) -> <Self as LieTypes>::Adjtype {
+        // Implemented from eq 170a in "amicrolietheory"
+        SE3::left_jacobian_inner(&self.get_t())
+    }
+}
 
 #[cfg(test)]
 mod tests {
 
-    use crate::sophus_na::utils::eq;
     use super::*;
+    use crate::sophus_na::utils::eq;
 
     #[test]
     fn sanity() {
@@ -302,8 +361,11 @@ mod tests {
         let I = <SE3 as LieTypes>::Xtype::identity();
         assert!(eq(s.get_x(), s.get_x(), 1e-6));
         assert!(eq(s.get_x(), s2.get_x(), 1e-6));
-        assert!(eq(I, SE3::inner_composition(&sinv.get_x(), &s2.get_x()), 1e-6));
-
+        assert!(eq(
+            I,
+            SE3::inner_composition(&sinv.get_x(), &s2.get_x()),
+            1e-6
+        ));
     }
 }
 //     #[test]
