@@ -145,6 +145,27 @@ impl LieJacobianTrait for SO3 {
         I + (1.0 - f64::cos(theta) / theta.powi(2)) * th_skew
             + ((theta - f64::sin(theta)) / theta.powi(3)) * th_skew * th_skew
     }
+    // fn left_jacobian(&self) -> <Self as LieTypes>::Adjtype {
+    //     unimplemented!()
+    // }
+    // fn right_jacobian(&self) -> <Self as LieTypes>::Adjtype {
+    //     unimplemented!()
+    // }
+    fn left_jacobian_inv(&self) -> <Self as LieTypes>::Adjtype {
+        // TODO
+        // There is no closed option on AmicroLieTheory, this will do for now
+        self.left_jacobian()
+            .try_inverse()
+            .expect("inversion failed")
+    }
+
+    fn right_jacobian_inv(&self) -> <Self as LieTypes>::Adjtype {
+        // TODO
+        // There is no closed option on AmicroLieTheory, this will do for now
+        self.right_jacobian()
+            .try_inverse()
+            .expect("inversion failed")
+    }
 }
 // #[cfg(test)]
 // mod tests {

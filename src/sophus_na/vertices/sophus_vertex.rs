@@ -8,6 +8,7 @@ use nalgebra as na;
 
 use crate::sophus::sophus_base::{LieCommon, LieJacobianTrait, LieTypes};
 use crate::sophus_na::lie_types::quat::Quaternion;
+use crate::sophus_na::lie_types::se2::SE2;
 use crate::sophus_na::lie_types::se3::SE3;
 
 use super::super::utils::{CastAsAny, svec_to_dvec};
@@ -17,11 +18,6 @@ pub struct BaseVertex<T, const OSIZE: usize, const USIZE: usize, MarkerT: Clone>
     pub data: T,
     pub optimizable: bool,
     _pd: PhantomData<MarkerT>,
-}
-pub trait UnderlyingFromFloats<const USIZE: usize>: Sized {
-    fn underlying_from_floats(d: &[f64; USIZE]) -> Self {
-        unimplemented!()
-    }
 }
 
 impl<T: 'static + Clone, const OSIZE: usize, const USIZE: usize, MarkerT: Clone + 'static>
@@ -111,8 +107,6 @@ where
             Xtype = na::SMatrix<f64, M, M>,
             Adjtype = na::SMatrix<f64, OSIZE, OSIZE>,
         > + LieCommon
-        + UnderlyingFromFloats<USIZE>
-        + LieJacobianTrait
         + Clone
         + 'static,
     MarkerT: 'static + Clone,
@@ -159,17 +153,6 @@ pub type PointXYZVertex = BaseVertex<na::SMatrix<f64, 3, 1>, 3, 3, PointXYZVerte
 pub struct Point2dVertexMarker;
 pub type PointXYVertex = BaseVertex<na::SMatrix<f64, 2, 1>, 2, 2, Point2dVertexMarker>;
 
-//I can use the class on itself as a marker because this will be
-//the only Vertex that implements this, I am not using generic storage na::SMatrix
-impl UnderlyingFromFloats<7> for SE3 {
-    fn underlying_from_floats(d: &[f64; 7]) -> SE3 {
-        unimplemented!();
-    }
-}
-impl<const M: usize> UnderlyingFromFloats<M> for na::SMatrix<f64, M, 1> {
-    fn underlying_from_floats(d: &[f64; M]) -> na::SMatrix<f64, M, 1> {
-        na::SMatrix::<f64, M, 1>::from_iterator(d.iter().cloned())
-    }
-}
 pub type SE3Vertex = BaseVertex<SE3, 6, 7, SE3>;
+pub type SE2Vertex = BaseVertex<SE2, 3, 3, SE2>;
 pub type QuaternionVertex = BaseVertex<Quaternion, 6, 4, Quaternion>;

@@ -285,14 +285,6 @@ impl SE3 {
         ret
     }
 
-    pub fn right_jacobian_inv(&self) -> <Self as LieTypes>::Adjtype {
-        SE3::left_jacobian_inner_inv(&-self.get_t())
-    }
-
-    pub fn left_jacobian_inv(&self) -> <Self as LieTypes>::Adjtype {
-        // Implemented from eq 170a in "amicrolietheory"
-        SE3::left_jacobian_inner_inv(&self.get_t())
-    }
 }
 
 impl LieCommon for SE3 {
@@ -303,7 +295,7 @@ impl LieCommon for SE3 {
 }
 
 impl LieJacobianTrait for SE3 {
-    fn inv_jacobian(&self) -> <SE3 as LieTypes>::Adjtype {
+    fn inv_jacobian(&self) -> <Self as LieTypes>::Adjtype {
         // Implemented from eq 176 in "AmicroLieTheory"
 
         let mut ret = na::SMatrix::<f64, 6, 6>::zeros();
@@ -328,27 +320,8 @@ impl LieJacobianTrait for SE3 {
         ret
     }
 
-    // fn app_jacobian_wrt_p(&self) -> <Self as LieTypes>::Appjtype{
-    //     self.get_rotation()
-    // }
-
     fn composition_jacobian(&self) -> <Self as LieTypes>::Adjtype {
         unimplemented!();
-        // Implemented from eq 161 in "amicrolietheory"
-
-        // let R_t = self.get_rotation().transpose();
-        // let _t = self.get_translation();
-        //
-        // let _one_skew = skew(&na::SVector::<f64, 3>::new(1.0, 1.0, 1.0));
-        //
-        // let _I = na::SMatrix::<f64, 3, 3>::identity();
-        //
-        //
-        // let mut ret = nalgebra::SMatrix::<f64, 6, 6>::zeros();
-        // ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&R_t);
-        // // ret.fixed_view_mut::<3, 3>(0, 3).copy_from(& (-R_t *one_skew * t.transpose()));
-        // // ret.fixed_view_mut::<3, 3>(3, 3).copy_from(&R_t);
-        // ret
     }
 
     fn right_jacobian(&self) -> <Self as LieTypes>::Adjtype {
@@ -359,6 +332,14 @@ impl LieJacobianTrait for SE3 {
     fn left_jacobian(&self) -> <Self as LieTypes>::Adjtype {
         // Implemented from eq 170a in "amicrolietheory"
         SE3::left_jacobian_inner(&self.get_t())
+    }
+
+    fn right_jacobian_inv(&self) -> <Self as LieTypes>::Adjtype {
+        SE3::left_jacobian_inner_inv(&-self.get_t())
+    }
+
+    fn left_jacobian_inv(&self) -> <Self as LieTypes>::Adjtype {
+        SE3::left_jacobian_inner_inv(&self.get_t())
     }
 }
 

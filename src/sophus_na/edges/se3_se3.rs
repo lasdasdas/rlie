@@ -9,10 +9,8 @@ use crate::assert_no_nan;
 use crate::sophus_na::edges::sophus_edge::{BaseEdge, EdgeTrait};
 use crate::sophus_na::vertices::sophus_vertex::{SE3Vertex, VertexTrait};
 
-use crate::sophus::sophus_base::{LieCommon, LieTypes};
+use crate::sophus::sophus_base::{LieCommon, LieJacobianTrait, LieTypes};
 use crate::sophus_na::lie_types::se3::SE3;
-
-use crate::sophus_na::io::sophus_io::IOtag;
 
 #[derive(Clone)]
 pub struct EdgeSE3SE3Marker;
@@ -66,10 +64,5 @@ impl EdgeTrait for EdgeSE3SE3 {
                 * (se3_vertex1.data.inverse().get_x() * se3_vertex2.data.get_x())),
         );
         svec_to_dvec(&E)
-    }
-}
-impl IOtag for EdgeSE3SE3 {
-    fn get_tag() -> String {
-        "EDGE_SE3:QUAT".to_string()
     }
 }

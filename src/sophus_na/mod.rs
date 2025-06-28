@@ -2,6 +2,7 @@ mod utils;
 mod edges {
     pub mod pointxyz_pointxyz;
     pub mod pointxyz_prior;
+    pub mod se2_se2;
     pub mod se3_pointxyz;
     pub mod se3_prior;
     pub mod se3_se3;

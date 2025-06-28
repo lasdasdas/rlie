@@ -215,4 +215,6 @@ pub trait LieJacobianTrait: LieTypes {
     fn composition_jacobian(&self) -> <Self as LieTypes>::Adjtype;
     fn right_jacobian(&self) -> <Self as LieTypes>::Adjtype;
     fn left_jacobian(&self) -> <Self as LieTypes>::Adjtype;
+    fn right_jacobian_inv(&self) -> <Self as LieTypes>::Adjtype;
+    fn left_jacobian_inv(&self) -> <Self as LieTypes>::Adjtype;
 }

@@ -16,11 +16,13 @@ use nalgebra as na;
 
 use crate::assert_no_nan;
 
-use crate::sophus::sophus_base::{LieCommon, LieJacobianTrait, LieTypes};
+use crate::sophus::sophus_base::{LieCommon, LieTypes};
+use crate::sophus_na::edges::se2_se2::EdgeSE2SE2;
 use crate::sophus_na::edges::se3_se3::EdgeSE3SE3;
-use crate::sophus_na::vertices::sophus_vertex::{BaseVertex, SE3Vertex};
+use crate::sophus_na::vertices::sophus_vertex::{BaseVertex, SE2Vertex, SE3Vertex};
 
 use crate::sophus_na::edges::sophus_edge::BaseEdge;
+use crate::sophus_na::lie_types::se2::SE2;
 use crate::sophus_na::lie_types::se3::SE3;
 use crate::sophus_na::utils::SillyTimer;
 
@@ -48,11 +50,7 @@ where
     Ok(io::BufReader::new(file).lines())
 }
 
-pub trait IOtag {
-    fn get_tag() -> String;
-}
-
-pub trait IO: IOtag {
+pub trait IO {
     fn write(&self, index: &usize) -> String;
     fn read(s: &str) -> Result<(usize, Box<Self>), ParseError>;
 }
@@ -66,6 +64,8 @@ fn parse_to_solver(path: String) -> Result<SolverBase, ParseError> {
 
     let se3_re = Regex::new(r"^VERTEX_SE3:QUAT").unwrap();
     let se3se3edge_re = Regex::new(r"^EDGE_SE3:QUAT").unwrap();
+    let se2_re = Regex::new(r"^VERTEX_SE2").unwrap();
+    let se2se2edge_re = Regex::new(r"^EDGE_SE2").unwrap();
 
     for line in lines.into_iter() {
         let line_v = match line {
@@ -78,37 +78,42 @@ fn parse_to_solver(path: String) -> Result<SolverBase, ParseError> {
         if se3_re.is_match(&line_v) {
             let (i, v) = SE3Vertex::read(line_v.as_str())?;
             s.add_vertex_i(i, v);
-        } else if se3se3edge_re.is_match(&line_v) {
+        }
+        //
+        else if se2_re.is_match(&line_v) {
+            let (i, v) = SE2Vertex::read(line_v.as_str())?;
+            s.add_vertex_i(i, v);
+        }
+        //
+        else if se3se3edge_re.is_match(&line_v) {
             let (_i, e) = EdgeSE3SE3::read(line_v.as_str())?;
             s.add_edge(*e);
         }
+        //
+        else if se2se2edge_re.is_match(&line_v) {
+            let (_i, e) = EdgeSE2SE2::read(line_v.as_str())?;
+            s.add_edge(*e);
+        }
     }
-    let v = s.vertices.get_mut(&0).unwrap();
-    v.optimizable(false);
 
     Ok(s)
 }
 
-impl<T, const RSIZE: usize, const USIZE: usize, MarkerT> IOtag
-    for BaseVertex<T, RSIZE, USIZE, MarkerT>
-where
-    MarkerT: IOtag + Clone,
-{
-    fn get_tag() -> String {
-        MarkerT::get_tag()
-    }
-}
+// impl<T, const RSIZE: usize, const USIZE: usize, MarkerT> IOtag
+//     for BaseVertex<T, RSIZE, USIZE, MarkerT>
+// where
+//     MarkerT: IOtag + Clone,
+// {
+//     fn get_tag() -> String {
+//         MarkerT::get_tag()
+//     }
+// }
 
 impl<T, const RSIZE: usize, const USIZE: usize, MarkerT> IO for BaseVertex<T, RSIZE, USIZE, MarkerT>
 where
-    T: LieCommon
-        + //
-        IOtag
-        + LieJacobianTrait
-        + Clone
-        + 'static,
+    T: LieCommon + Clone + 'static,
     T::Xtype: std::fmt::Display,
-    MarkerT: 'static + Clone + IOtag,
+    MarkerT: 'static + Clone,
 {
     fn write(&self, _index: &usize) -> String {
         unimplemented!()
@@ -149,15 +154,9 @@ where
 impl<T, const RSIZE: usize, const N: usize, const V: usize, MarkerT> IO
     for BaseEdge<T, RSIZE, N, V, MarkerT>
 where
-    T: LieCommon
-        + //
-        IOtag
-        + LieJacobianTrait
-        + Clone
-        + 'static,
+    T: LieCommon + Clone + 'static,
     T::Xtype: std::fmt::Display,
-    MarkerT: 'static + Clone, //+ IOtag,
-    Self: IOtag,
+    MarkerT: 'static + Clone,
 {
     fn write(&self, _index: &usize) -> String {
         unimplemented!()
@@ -216,11 +215,6 @@ where
         Ok((1, Box::<Self>::new(Self::new(liemeas, vertices, info))))
     }
 }
-impl IOtag for SE3 {
-    fn get_tag() -> String {
-        "VERTEX_SE3:QUAT".into()
-    }
-}
 
 #[cfg(test)]
 mod test_io {
@@ -233,6 +227,8 @@ mod test_io {
         println!("The current directory is {}", path.display());
 
         let mut s = parse_to_solver("./src/sophus_na/io/data/tinyGrid3D.g2o".to_string()).unwrap();
+        let v = s.vertices.get_mut(&0).unwrap();
+        v.optimizable(false);
 
         for i in 0..12 {
             println!("--------------------------na{i}--------------------------");
@@ -250,6 +246,24 @@ mod test_io {
         println!("The current directory is {}", path.display());
 
         let mut s = parse_to_solver("./src/sophus_na/io/data/sphere.g2o".to_string()).unwrap();
+        let v = s.vertices.get_mut(&0).unwrap();
+        v.optimizable(false);
+
+        for i in 0..12 {
+            println!("--------------------------na{i}--------------------------");
+            let noise = SolverHessianTraitsFaer::solvestep(&mut s);
+            println!("noise {noise:.10}");
+            if noise < 1e-3 {
+                break;
+            }
+        }
+    }
+    #[test]
+    fn parse_test_ais2() {
+        let path = current_dir().unwrap();
+        println!("The current directory is {}", path.display());
+
+        let mut s = parse_to_solver("./src/sophus_na/io/data/ais2klinik.g2o".to_string()).unwrap();
 
         for i in 0..12 {
             println!("--------------------------na{i}--------------------------");
