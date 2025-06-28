@@ -152,7 +152,6 @@ impl SolverTraitsInterface for SolverBase {
 
             let offset_edge = edge_map.get(_key).unwrap();
             let mut v = ret.view_mut((*offset_edge, 0), residual.shape());
-            println!("{_key} {}", residual.clone().norm());
             v += residual;
         }
         ret
@@ -170,6 +169,16 @@ impl SolverBase {
         n
     }
     pub fn print_info(&self) {
+        let n = self.compute_size();
+        println!("------------");
+        println!("Optimizable size is: {}", n);
+        println!("Edges size is: {}", self.edges.len());
+        println!("Vertices size is: {}", self.vertices.len());
+        println!("Residual is: {}", self.get_residual().norm());
+        println!("------------");
+    }
+
+    pub fn print_info_extra(&self) {
         let n = self.compute_size();
         println!("------------");
         println!("Optimizable size is: {}", n);

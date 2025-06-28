@@ -7,11 +7,11 @@
 //     clippy::cargo,
 // )]
 
-use std::convert::identity;
 
 use rand::Rng;
 use rand::prelude::*;
 
+use crate::assert_no_nan;
 extern crate nalgebra;
 use nalgebra as na;
 
@@ -32,7 +32,6 @@ pub fn getsamplepointcloud(
     prt: SE3,
     seed: u64,
 ) -> (<SE3 as LieTypes>::Ptarrtype, <SE3 as LieTypes>::Ptarrtype) {
-    let b = na::geometry::Translation::<f64, 3>::from([1.0, 1.0, 1.0]);
 
     let mut rng = StdRng::seed_from_u64(seed);
 
@@ -103,10 +102,10 @@ impl LieTypes for SE3 {
     }
 
     fn set(&mut self, a: &Self::Xtype) {
+        assert_no_nan!(a);
+
         let q = qtn::from_matrix(&a.fixed_view::<3, 3>(0, 0).into());
-        // let t =  Translation3::new(a[(3,0)], a[(3,1)],a[(3,2)]);
         let t = Translation3::new(a[(0, 3)], a[(1, 3)], a[(2, 3)]);
-        //println!("{t}");
         self.data = Isometry3::from_parts(t, q);
     }
 
@@ -127,16 +126,18 @@ impl LieTypes for SE3 {
     fn from_iterator(a: &[f64]) -> Self {
         let t = Translation3::new(a[0], a[1], a[2]);
         let q = na::geometry::UnitQuaternion::new_normalize(na::geometry::Quaternion::new(
-            a[3], a[4], a[5], a[6],
+            a[6], a[3], a[4], a[5],
         ));
         SE3 {
             data: Isometry3::from_parts(t, q),
         }
+
     }
     // impl Iterator< Item = f64>
     fn into_iterator(self) -> impl Iterator<Item = f64> {
-        let q = self.data.rotation.quaternion().clone();
-        let t = self.data.translation.vector.clone();
+        let q = self.data.rotation.quaternion();
+        let t = self.data.translation.vector;
+        //TODO reivew order
         [t[0], t[1], t[2], q[0], q[1], q[2], q[3]].into_iter()
     }
 }
@@ -234,11 +235,26 @@ impl SE3 {
         let p_skew = skew(&pt);
 
 
-        let Jlinv = (I
-            + (1.0 - f64::cos(theta) / theta.powi(2)) * th_skew
-            + ((theta - f64::sin(theta)) / theta.powi(3)) * th_skew * th_skew).try_inverse().unwrap();
+        let Jlinv = if theta < 1e5 {
+            I + 0.5 * th_skew + (1.0 / 6.0) * th_skew * th_skew
+        }else{
 
-        let pqtheta =
+            (I
+            + (1.0 - f64::cos(theta) / theta.powi(2)) * th_skew
+            + ((theta - f64::sin(theta)) / theta.powi(3)) * th_skew * th_skew).try_inverse().unwrap()
+        };
+
+        let pqtheta = if theta < 1e5 {
+        // Taylor approximation
+        // TODO i am not sure about this
+        
+        0.5 * p_skew +
+        (1.0 / 6.0) * (th_skew * p_skew + p_skew * th_skew + th_skew * p_skew * th_skew) +
+        (1.0 / 24.0) * (th_skew * th_skew * p_skew + p_skew * th_skew * th_skew - 3.0 * th_skew * p_skew * th_skew) +
+        (1.0 / 120.0) * (th_skew * p_skew * th_skew * th_skew + th_skew * th_skew * p_skew * th_skew)
+
+        }
+        else{
 
         // Arg 1
          0.5 * p_skew +
@@ -258,8 +274,9 @@ impl SE3 {
             * ((1.0 - theta.powi(2) /2.0 - f64::cos(theta)) / theta.powi(4)
                 - 3.0 * (theta - f64::sin(theta) - theta.powi(3) / 6.0) / theta.powi(5))
         //Arg 4: matrices
-                * (th_skew * p_skew * th_skew * th_skew + th_skew * th_skew * p_skew * th_skew);
-        
+                * (th_skew * p_skew * th_skew * th_skew + th_skew * th_skew * p_skew * th_skew)
+        };
+
         let mut ret = nalgebra::SMatrix::<f64, 6,6>::zeros();
         ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&Jlinv);
         ret.fixed_view_mut::<3, 3>(3, 3).copy_from(&Jlinv);
@@ -316,22 +333,22 @@ impl LieJacobianTrait for SE3 {
     // }
 
     fn composition_jacobian(&self) -> <Self as LieTypes>::Adjtype {
+        unimplemented!();
         // Implemented from eq 161 in "amicrolietheory"
 
-        let R_t = self.get_rotation().transpose();
-        let t = self.get_translation();
-
-        let one_skew = skew(&na::SVector::<f64, 3>::new(1.0, 1.0, 1.0));
-
-        let I = na::SMatrix::<f64, 3, 3>::identity();
-
-        let test = one_skew * t;
-
-        let mut ret = nalgebra::SMatrix::<f64, 6, 6>::zeros();
-        ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&R_t);
-        // ret.fixed_view_mut::<3, 3>(0, 3).copy_from(& (-R_t *one_skew * t.transpose()));
-        // ret.fixed_view_mut::<3, 3>(3, 3).copy_from(&R_t);
-        ret
+        // let R_t = self.get_rotation().transpose();
+        // let _t = self.get_translation();
+        //
+        // let _one_skew = skew(&na::SVector::<f64, 3>::new(1.0, 1.0, 1.0));
+        //
+        // let _I = na::SMatrix::<f64, 3, 3>::identity();
+        //
+        //
+        // let mut ret = nalgebra::SMatrix::<f64, 6, 6>::zeros();
+        // ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&R_t);
+        // // ret.fixed_view_mut::<3, 3>(0, 3).copy_from(& (-R_t *one_skew * t.transpose()));
+        // // ret.fixed_view_mut::<3, 3>(3, 3).copy_from(&R_t);
+        // ret
     }
 
     fn right_jacobian(&self) -> <Self as LieTypes>::Adjtype {
@@ -347,6 +364,8 @@ impl LieJacobianTrait for SE3 {
 
 #[cfg(test)]
 mod tests {
+
+    use core::f64;
 
     use super::*;
     use crate::sophus_na::utils::eq;
@@ -366,6 +385,12 @@ mod tests {
             SE3::inner_composition(&sinv.get_x(), &s2.get_x()),
             1e-6
         ));
+    }
+    #[test]
+    fn infitite_loop() {
+        let mut rot = na::SMatrix::<f64, 3,3>::zeros();
+        rot.fill(f64::NAN);
+        let _q = UnitQuaternion::from_matrix(&rot);
     }
 }
 //     #[test]

@@ -51,15 +51,12 @@ impl SolverHessianTraitsFaer for SolverBase {
         let (jacobian, residual) = Self::linearize(self);
         let jacobian_transpose = jacobian.transpose().to_col_major().unwrap();
 
-        println!("{:.4}", residual.ncols());
-        println!("{:.4}", residual.nrows());
         let mut dm = (-&jacobian_transpose * residual).to_dense();
         let h = &jacobian_transpose * &jacobian;
 
         h.sp_cholesky(faer::Side::Lower)
             .unwrap()
             .solve_in_place_with_conj(faer::Conj::No, dm.as_mat_mut());
-
         let delta =
             na::DVector::<f64>::from_iterator(dm.nrows(), (0..dm.nrows()).map(|x| dm[(x, 0)]));
         self.update_delta(delta);

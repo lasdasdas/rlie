@@ -7,6 +7,23 @@ use rand_distr::{Distribution, Normal};
 use std::time::SystemTime;
 
 use std::any::Any;
+
+#[macro_export]
+macro_rules! assert_no_nan {
+    ($matrix:expr) => {{
+        let mat_ref = &$matrix;
+        let contains_nan = mat_ref.iter().any(|&x| x.is_nan());
+
+        if contains_nan {
+            panic!(
+                "Assertion failed: Matrix '{}' has NaN values \n{}\n",
+                stringify!($matrix),
+                mat_ref
+            );
+        }
+    }};
+}
+
 pub trait CastAsAny {
     fn as_any(&self) -> &dyn Any;
 }
@@ -28,6 +45,18 @@ impl SillyTimer {
                 .unwrap(),
             tag: tag_in.to_string(),
         }
+    }
+
+    pub fn now(&self, tag_in: &str) {
+        let t2 = SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap();
+        println!(
+            "Timer: {} in tag {} : {:.4} us",
+            self.tag,
+            tag_in,
+            (t2 - self.t).as_micros() as f64 / 1000.0
+        )
     }
 }
 

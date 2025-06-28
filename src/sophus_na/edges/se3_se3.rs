@@ -5,10 +5,11 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use super::super::utils::{smatrix_to_dmatrix, svec_to_dvec};
+use crate::assert_no_nan;
 use crate::sophus_na::edges::sophus_edge::{BaseEdge, EdgeTrait};
 use crate::sophus_na::vertices::sophus_vertex::{SE3Vertex, VertexTrait};
 
-use crate::sophus::sophus_base::{LieCommon, LieJacobianTrait, LieTypes};
+use crate::sophus::sophus_base::{LieCommon, LieTypes};
 use crate::sophus_na::lie_types::se3::SE3;
 
 use crate::sophus_na::io::sophus_io::IOtag;
@@ -26,17 +27,25 @@ impl EdgeTrait for EdgeSE3SE3 {
         let se3_vertex2 = v[1]
             .as_any()
             .downcast_ref::<SE3Vertex>()
-            .expect("PointVertex failed to cast");
+            .expect("SE3 vertex failed to cast");
 
         let E = SE3::from_x(
             &(self.data.inverse().get_x()
                 * (se3_vertex1.data.inverse().get_x() * se3_vertex2.data.get_x())),
         );
 
-        let d = SE3::from_x(&(se3_vertex1.data.inverse().get_x() * se3_vertex2.data.get_x()));
+        let d = SE3::from_x(&(se3_vertex2.data.inverse().get_x() * se3_vertex1.data.get_x()));
+        let Erjinv = E.right_jacobian_inv();
+        assert_no_nan!(E.get_x());
+        assert_no_nan!(d.get_x());
+        assert_no_nan!(Erjinv);
+        assert_no_nan!(d.adjoint_matrix());
 
-        let j1 = d.adjoint_matrix() * E.right_jacobian_inv();
+        let j1 = -d.adjoint_matrix() * E.right_jacobian_inv();
         let j2 = E.right_jacobian_inv();
+
+        assert_no_nan!(j1);
+        assert_no_nan!(j2);
 
         vec![smatrix_to_dmatrix(&j1), smatrix_to_dmatrix(&j2)]
     }
@@ -52,10 +61,11 @@ impl EdgeTrait for EdgeSE3SE3 {
             .downcast_ref::<SE3Vertex>()
             .expect("PointVertex failed to cast");
 
-        let x = SE3::left_minus(&se3_vertex1.data.get_x(), &se3_vertex2.data.get_x());
-        let r = x - self.data.get_t();
-
-        svec_to_dvec(&r)
+        let E = SE3::Log(
+            &(self.data.inverse().get_x()
+                * (se3_vertex1.data.inverse().get_x() * se3_vertex2.data.get_x())),
+        );
+        svec_to_dvec(&E)
     }
 }
 impl IOtag for EdgeSE3SE3 {

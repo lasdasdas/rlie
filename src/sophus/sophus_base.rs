@@ -114,22 +114,10 @@ where
         Self::exp(&Self::hat(in_))
     }
 
-    // se puede generalizar
     fn Log(_in_: &Self::Xtype) -> Self::Ttype {
         Self::vee(&Self::log(_in_))
     }
 
-    // // se puede generalizar
-    // fn get_that(&self) -> Self::Thattype {
-    //     Self::hat(&self.get())
-    // }
-    //
-    // // se puede generalizar
-    // fn get_x(&self) -> Self::Xtype {
-    //     Self::Exp(&self.get())
-    // }
-    //
-    // // se puede generalizar
     fn get_t(&self) -> Self::Ttype {
         Self::Log(&self.get_x())
     }
@@ -210,7 +198,6 @@ where
         //let a = Self::Log(&(self.get_x() * approx_delta));
 
         let a = Self::compose(&self.get_x(), &Self::Exp(d));
-        //println!("{:.4}", self.get_x());
         self.set(&a);
     }
     fn print(&self) {

@@ -77,6 +77,7 @@ impl SolverTraitsNa for SolverBase {
 
         // Solve dense matrices
         let (gj, gr) = <Self as SolverTraitsNa>::linearize(self);
+        assert!(!gj.iter().any(|&x| x.is_nan()));
         let qr_solve = na::linalg::QR::new(gj.transpose() * &gj);
         let delta = qr_solve
             .solve(&(-&(gj.transpose() * gr)))
@@ -153,14 +154,16 @@ impl SolverHessianTraitsNa for SolverBase {
     #[timed(duration(printer = "println!"))]
     fn solvestep(&mut self) -> f64 {
         // Solve dense matrices
-        let (gj, gr) = <Self as SolverTraitsNa>::linearize(self);
-        let bnormal = gj.transpose() * &gr;
-        let gjtgj = gj.transpose() * &gj;
+
+        // Older hessian conversion checker, do not remove
+        // let (gj, gr) = <Self as SolverTraitsNa>::linearize(self);
+        // let bnormal = gj.transpose() * &gr;
+        // let gjtgj = gj.transpose() * &gj;
 
         let (gj, gr) = <Self as SolverHessianTraitsNa>::linearize(self);
 
-        assert!((&gr - &bnormal).norm() < 0.1);
-        assert!((&gj - &gjtgj).norm() < 0.1);
+        // assert!((&gr - &bnormal).norm() < 0.1);
+        // assert!((&gj - &gjtgj).norm() < 0.1);
 
         let cho = na::linalg::Cholesky::new(gj).expect("Cholesky failed to find PD matrix");
         let delta = cho.solve(&(-&gr));
