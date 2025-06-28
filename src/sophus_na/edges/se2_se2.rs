@@ -17,29 +17,33 @@ pub struct EdgeSE2SE2Marker;
 pub type EdgeSE2SE2 = BaseEdge<SE2, 3, 3, 2, EdgeSE2SE2Marker>;
 impl EdgeTrait for EdgeSE2SE2 {
     fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
-        let se3_vertex1 = v[0]
+        let se2_vertex1 = v[0]
             .as_any()
             .downcast_ref::<SE2Vertex>()
             .expect("SE2 vertex failed to cast");
 
-        let se3_vertex2 = v[1]
+        let se2_vertex2 = v[1]
             .as_any()
             .downcast_ref::<SE2Vertex>()
             .expect("SE2 vertex failed to cast");
 
         let E = SE2::from_x(
             &(self.data.inverse().get_x()
-                * (se3_vertex1.data.inverse().get_x() * se3_vertex2.data.get_x())),
+                * (se2_vertex1.data.inverse().get_x() * se2_vertex2.data.get_x())),
         );
 
-        let d = SE2::from_x(&(se3_vertex2.data.inverse().get_x() * se3_vertex1.data.get_x()));
-        let Erjinv = E.right_jacobian_inv();
+        let d = SE2::from_x(
+            &(se2_vertex1.data.inverse().get_x()
+                * se2_vertex2.data.get_x()
+                * self.data.inverse().get_x()),
+        );
+        // let Erjinv = E.right_jacobian_inv();
         assert_no_nan!(E.get_x());
         assert_no_nan!(d.get_x());
-        assert_no_nan!(Erjinv);
+        // assert_no_nan!(Erjinv);
         assert_no_nan!(d.adjoint_matrix());
 
-        let j1 = -d.adjoint_matrix() * E.right_jacobian_inv();
+        let j1 = -d.right_jacobian_inv();
         let j2 = E.right_jacobian_inv();
 
         assert_no_nan!(j1);
