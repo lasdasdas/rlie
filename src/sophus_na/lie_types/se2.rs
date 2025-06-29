@@ -1,4 +1,3 @@
-#![allow(non_snake_case)]
 #![allow(dead_code)]
 
 extern crate nalgebra;
@@ -54,13 +53,15 @@ impl LieTypes for SE2 {
     }
 
     fn set(&mut self, a: &Self::Xtype) {
-        let q = UnitComplex::from_matrix(&a.fixed_view::<2, 2>(0, 0).into());
-        let t = Translation2::new(a[(0, 2)], a[(1, 2)]);
-        self.data = Isometry2::from_parts(t, q);
+        self.data = Self::from_x(a).data;
     }
 
     fn hat(a: &Self::Ttype) -> Self::Thattype {
-        Self::Thattype::new(0.0, -a[2], a[0], a[2], 0.0, a[1], 0.0, 0.0, 0.0)
+        Self::Thattype::new(
+            0.0, -a[2], a[0], //
+            a[2], 0.0, a[1], //
+            0.0, 0.0, 0.0,
+        )
     }
 
     fn vee(a: &Self::Thattype) -> Self::Ttype {
@@ -88,13 +89,30 @@ impl LieTypes for SE2 {
     }
     // impl Iterator< Item = f64>
     fn into_iterator(self) -> impl Iterator<Item = f64> {
-        let theta = self.data.rotation.complex().to_polar().1;
+        let theta = self.data.rotation.angle();
         let t = self.data.translation.vector;
         [t[0], t[1], theta].into_iter()
     }
 }
 
-impl LieCommon for SE2 {}
+impl LieCommon for SE2 {
+    // fn Exp(in_: &Self::Ttype) -> Self::Xtype {
+    //     let mut ret = <Self as LieTypes>::Xtype::zeros();
+    //     let theta = in_[2];
+    //     let t = na::SMatrix::<f64, 2, 1>::new(in_[0], in_[1]);
+    //     ret[(0, 0)] = theta.cos();
+    //     ret[(0, 1)] = -theta.sin();
+    //     ret[(1, 0)] = theta.sin();
+    //     ret[(1, 1)] = theta.cos();
+    //
+    //     let I = na::SMatrix::<f64, 2, 2>::zeros();
+    //     let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
+    //
+    //     let V = i
+    //
+    //     ret
+    // }
+}
 
 impl SE2 {
     pub fn get_rotation(&self) -> na::SMatrix<f64, 2, 2> {
@@ -102,6 +120,7 @@ impl SE2 {
     }
 
     pub fn get_translation(&self) -> na::SVector<f64, 2> {
+        // TODO inefficient
         self.get_x().fixed_view::<2, 1>(0, 2).into()
     }
 
@@ -113,24 +132,106 @@ impl SE2 {
         }
     }
     pub fn adjoint_matrix(&self) -> <Self as LieTypes>::Adjtype {
-        let p1 = self.data.translation.vector[0];
-        let p2 = self.data.translation.vector[1];
-        let theta = self.data.rotation.angle();
+        // let p1 = self.data.translation.vector[0];
+        // let p2 = self.data.translation.vector[1];
+        // let theta = self.data.rotation.angle();
+        //
+        // let cos_theta = theta.cos();
+        // let sin_theta = theta.sin();
+        //
+        // <Self as LieTypes>::Adjtype::new(
+        //     cos_theta,
+        //     -sin_theta,
+        //     p2 * sin_theta - p1 * cos_theta,
+        //     sin_theta,
+        //     cos_theta,
+        //     -p2 * cos_theta - p1 * sin_theta,
+        //     0.0,
+        //     0.0,
+        //     1.0,
+        // )
+        let R = self.get_rotation();
+        let t = self.get_translation();
+        let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
 
-        let cos_theta = theta.cos();
+        let tone_skew = one_skew * t;
+        let mut ret = <Self as LieTypes>::Adjtype::zeros();
+
+        ret.fixed_view_mut::<2, 2>(0, 0).copy_from(&R);
+        ret.fixed_view_mut::<2, 1>(0, 2).copy_from(&tone_skew);
+
+        ret[(2, 2)] = 1.0;
+        ret
+    }
+    fn right_jacobian_internal(p1: f64, p2: f64, theta: f64) -> <Self as LieTypes>::Adjtype {
+        // Implemented from eq 163 in "amicrolietheory"
+
         let sin_theta = theta.sin();
+        let cos_theta = theta.cos();
 
-        <Self as LieTypes>::Adjtype::new(
-            cos_theta,
-            -sin_theta,
-            p2 * sin_theta - p1 * cos_theta,
-            sin_theta,
-            cos_theta,
-            -p2 * cos_theta - p1 * sin_theta,
-            0.0,
-            0.0,
-            1.0,
-        )
+        const EPSILON: f64 = 1e-6;
+
+        if theta.abs() < EPSILON {
+            <Self as LieTypes>::Adjtype::new(
+                1.0,
+                0.0,
+                -p2 / 2.0 + p1 * theta / 6.0,
+                -theta / 2.0,
+                1.0 - theta * theta / 6.0,
+                p1 / 2.0 + p2 * theta / 6.0,
+                0.0,
+                0.0,
+                1.0,
+            )
+        } else {
+            <Self as LieTypes>::Adjtype::new(
+                sin_theta / theta,
+                (1.0 - cos_theta) / theta,
+                (theta * p1 - p2 + p2 * cos_theta - p1 * sin_theta) / (theta * theta),
+                (cos_theta - 1.0) / theta,
+                sin_theta / theta,
+                (theta * p2 + p1 - p1 * cos_theta - p2 * sin_theta) / (theta * theta),
+                0.0,
+                0.0,
+                1.0,
+            )
+        }
+    }
+    fn left_jacobian_internal(p1: f64, p2: f64, theta: f64) -> <Self as LieTypes>::Adjtype {
+        // Implemented from eq 163 in "amicrolietheory"
+
+        let sin_theta = theta.sin();
+        let cos_theta = theta.cos();
+
+        const EPSILON: f64 = 1e-9;
+
+        if theta.abs() < EPSILON {
+            // Taylor series approximations for theta -> 0
+            // Self::Adjtype::new(
+            //     1.0 - theta * theta / 6.0,
+            //     theta / 2.0,
+            //     p1 / 2.0 + p2 * theta / 6.0,
+            //     -theta / 2.0,
+            //     1.0 - theta * theta / 6.0,
+            //     p2 / 2.0 - p1 * theta / 6.0,
+            //     0.0,
+            //     0.0,
+            //     1.0,
+            // )
+            <Self as LieTypes>::Adjtype::identity()
+        } else {
+            <Self as LieTypes>::Adjtype::new(
+                sin_theta / theta,
+                (cos_theta - 1.0) / theta,
+                (theta * p1 + p2 - p2 * cos_theta - p1 * sin_theta) / (theta * theta),
+                (1.0 - cos_theta) / theta,
+                sin_theta / theta,
+                (-p1 + theta * p2 + p1 * cos_theta - p2 * sin_theta) / (theta * theta),
+                0.0,
+                0.0,
+                1.0,
+            )
+        }
     }
 }
 
@@ -152,37 +253,7 @@ impl LieJacobianTrait for SE2 {
         let p1 = self.data.translation.vector[0];
         let p2 = self.data.translation.vector[1];
         let theta = self.data.rotation.angle();
-        let sin_theta = theta.sin();
-        let cos_theta = theta.cos();
-
-        const EPSILON: f64 = 1e-9;
-
-        if theta.abs() < EPSILON {
-            // Taylor series approximations for theta -> 0
-            Self::Adjtype::new(
-                1.0 - theta * theta / 6.0,
-                theta / 2.0,
-                p1 / 2.0 + p2 * theta / 6.0,
-                -theta / 2.0,
-                1.0 - theta * theta / 6.0,
-                p2 / 2.0 - p1 * theta / 6.0,
-                0.0,
-                0.0,
-                1.0,
-            )
-        } else {
-            Self::Adjtype::new(
-                sin_theta / theta,
-                (cos_theta - 1.0) / theta,
-                (theta * p1 + p2 - p2 * cos_theta - p1 * sin_theta) / (theta * theta),
-                (1.0 - cos_theta) / theta,
-                sin_theta / theta,
-                (-p1 + theta * p2 + p1 * cos_theta - p2 * sin_theta) / (theta * theta),
-                0.0,
-                0.0,
-                1.0,
-            )
-        }
+        SE2::left_jacobian_internal(p1, p2, theta)
     }
 
     fn right_jacobian(&self) -> <Self as LieTypes>::Adjtype {
@@ -191,42 +262,18 @@ impl LieJacobianTrait for SE2 {
         let p2 = self.data.translation.vector[1];
         let theta = self.data.rotation.angle();
 
-        let sin_theta = theta.sin();
-        let cos_theta = theta.cos();
-
-        const EPSILON: f64 = 1e-9;
-
-        if theta.abs() < EPSILON {
-            Self::Adjtype::new(
-                1.0 - theta * theta / 6.0,
-                theta / 2.0,
-                -p2 / 2.0 + p1 * theta / 6.0,
-                -theta / 2.0,
-                1.0 - theta * theta / 6.0,
-                p1 / 2.0 + p2 * theta / 6.0,
-                0.0,
-                0.0,
-                1.0,
-            )
-        } else {
-            Self::Adjtype::new(
-                sin_theta / theta,
-                (1.0 - cos_theta) / theta,
-                (theta * p1 - p2 + p2 * cos_theta - p1 * sin_theta) / (theta * theta),
-                (cos_theta - 1.0) / theta,
-                sin_theta / theta,
-                (theta * p2 + p1 - p1 * cos_theta - p2 * sin_theta) / (theta * theta),
-                0.0,
-                0.0,
-                1.0,
-            )
-        }
+        SE2::right_jacobian_internal(p1, p2, theta)
     }
 
     fn right_jacobian_inv(&self) -> <Self as LieTypes>::Adjtype {
         // TODO
         // There is no closed option on AmicroLieTheory, this will do for now
-        self.right_jacobian()
+        let inverse = self.inverse();
+        let p1 = inverse.data.translation.vector[0];
+        let p2 = inverse.data.translation.vector[1];
+        let theta = inverse.data.rotation.angle();
+
+        SE2::right_jacobian_internal(p1, p2, theta)
             .try_inverse()
             .expect("inversion failed")
     }

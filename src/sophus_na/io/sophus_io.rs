@@ -85,7 +85,6 @@ fn parse_to_solver(path: String) -> Result<SolverBase, ParseError> {
         if se3_re.is_match(&line_v) {
             let (i, v) = SE3Vertex::read(line_v.as_str())?;
             s.add_vertex_i(i, v);
-            println!("vertex");
         }
         //
         else if se2_re.is_match(&line_v) {
@@ -245,6 +244,14 @@ mod test_io {
             println!("--------------------------na{i}--------------------------");
             let noise = SolverHessianTraitsFaer::solvestep(&mut s);
             println!("noise {noise:.10}");
+            let v = s
+                .vertices
+                .get_mut(&5)
+                .unwrap()
+                .as_any()
+                .downcast_ref::<SE2Vertex>()
+                .expect("SE3 vertex failed to cast");
+            println!("{}", v.data.data);
             if noise < 1e-3 {
                 break;
             }

@@ -121,23 +121,6 @@ impl SolverTraitsInterface for SolverBase {
         }
     }
 
-    // fn get_x(&self) -> na::DVector<f64> {
-    //     let (vertex_map, vertex_acc) = self.get_vertex_map();
-    //     let mut ret = na::DVector::<f64>::zeros(vertex_acc);
-    //     // Remap delta to vertices with
-    //     // delta update
-    //     for (_key, vertex) in self.vertices.iter() {
-    //         if !vertex.is_optimizable() {
-    //             continue;
-    //         }
-    //         let offset = vertex_map.get(_key).unwrap();
-    //         let vtx_size = vertex.get_optim_size();
-    //         ret.view_mut((*offset, 0), (vtx_size, 1))
-    //             .copy_from(&vertex.get());
-    //     }
-    //     ret
-    // }
-
     fn get_residual(&self) -> na::DVector<f64> {
         let (edge_map, edge_acc) = self.get_edge_map();
         let mut ret = na::DVector::<f64>::zeros(edge_acc);
