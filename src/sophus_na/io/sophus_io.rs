@@ -67,17 +67,25 @@ fn parse_to_solver(path: String) -> Result<SolverBase, ParseError> {
     let se2_re = Regex::new(r"^VERTEX_SE2").unwrap();
     let se2se2edge_re = Regex::new(r"^EDGE_SE2").unwrap();
 
+    let mut count = 0;
+
     for line in lines.into_iter() {
+        count += 1;
+
+        if count % 1000 == 0 {
+            println!("{count}");
+        }
         let line_v = match line {
             Ok(line_v) => line_v,
             Err(_e) => return Err(ParseError::IncorrectFileParse),
         };
 
-        let _t = SillyTimer::new("matching and inserting");
+        // let _t = SillyTimer::new("matching and inserting");
 
         if se3_re.is_match(&line_v) {
             let (i, v) = SE3Vertex::read(line_v.as_str())?;
             s.add_vertex_i(i, v);
+            println!("vertex");
         }
         //
         else if se2_re.is_match(&line_v) {
@@ -93,6 +101,11 @@ fn parse_to_solver(path: String) -> Result<SolverBase, ParseError> {
         else if se2se2edge_re.is_match(&line_v) {
             let (_i, e) = EdgeSE2SE2::read(line_v.as_str())?;
             s.add_edge(*e);
+        } else {
+            println!("{}", line_v.as_str());
+            panic!(
+                "if you see this, probably there are types that are uncovered and your program will fail"
+            );
         }
     }
 
@@ -118,30 +131,15 @@ where
     fn write(&self, _index: &usize) -> String {
         unimplemented!()
     }
+
     fn read(_s: &str) -> Result<(usize, Box<BaseVertex<T, RSIZE, USIZE, MarkerT>>), ParseError> {
-        const TAG_LITERAL: &str = r"(\S+)";
-        const INTEGER_PATTERN: &str = r"\s+(\d+)";
-        const FLOAT_PATTERN: &str = r"([-+]?\d+\.?\d*(?:[eE][-+]?\d+)?)";
+        let mut c = _s.split(" ");
+        let _tag = c.next().unwrap().to_string();
 
-        // 1st a single tag of string with the name of the vertex
-        // 2nd an Id for the vertex index
-        // 3rd a string of floats with underlying representation
+        let id = c.next().unwrap().parse::<usize>().unwrap();
 
-        let repeated_f64: String = format!(r"\s+{}", FLOAT_PATTERN).repeat(USIZE);
-
-        let regex_string = format!(r"{}{}{}", TAG_LITERAL, INTEGER_PATTERN, repeated_f64);
-        let re = Regex::new(&regex_string)
-            .map_err(|e| format!("Failed to compile regex: {}", e))
-            .unwrap();
-        let c = re.captures(_s).unwrap();
-
-        let _tag = c.get(1).unwrap().as_str().to_string();
-
-        let id_str = c.get(2).unwrap().as_str();
-        let id: usize = id_str.parse().unwrap();
-
-        let floats: Vec<f64> = (3..USIZE + 3)
-            .map(|i| c.get(i).unwrap().as_str().parse::<f64>().unwrap())
+        let floats: Vec<f64> = (0..USIZE)
+            .map(|_i| c.next().unwrap().parse::<f64>().unwrap())
             .collect();
 
         Ok((
@@ -162,49 +160,25 @@ where
         unimplemented!()
     }
     fn read(_s: &str) -> Result<(usize, Box<Self>), ParseError> {
-        const TAG_LITERAL: &str = r"(\S+)";
-        const INTEGER_PATTERN: &str = r"(\d+)";
-        const FLOAT_PATTERN: &str = r"([-+]?\d+\.?\d*(?:[eE][-+]?\d+)?)";
+        let mut c = _s.split(" ");
+        let _tag = c.next().unwrap().to_string();
 
-        // 1st a single tag of string with the name of the vertex
-        // 2nd an Id for the vertex index
-        // 3rd a list of connected vertices by id.
-        // 4th floats belonging to lietype
-        // 5th information matrix of RSIZE^2
-        // 2nd and 3rd get grouped into one, and so do 4th and 5th
+        let vertices: Vec<usize> = (0..V)
+            .map(|_| c.next().unwrap().parse::<usize>().unwrap())
+            .collect();
 
-        let repeated_usize: String = format!(r"\s+{}", INTEGER_PATTERN).repeat(V);
+        let meas_f: Vec<f64> = (0..N)
+            .map(|_| c.next().unwrap().parse::<f64>().unwrap())
+            .collect();
+        let liemeas = T::from_iterator(&meas_f);
 
         let info_size = (RSIZE * (RSIZE + 1)) / 2;
-        let float_size = T::USIZE + info_size;
+        let mut info_f = (0..info_size).map(|_| c.next().unwrap().parse::<f64>().unwrap());
 
-        let repeated_float: String = format!(r"\s+{}", FLOAT_PATTERN).repeat(float_size);
-
-        let regex_string = format!(r"{}{}{}", TAG_LITERAL, repeated_usize, repeated_float);
-        let re = Regex::new(&regex_string)
-            .map_err(|e| format!("Failed to compile regex: {}", e))
-            .unwrap();
-
-        let c = re.captures(_s).expect("regex does not match"); // <- TODO: error should be caught here
-
-        let _tag = c.get(1).unwrap().as_str().to_string();
-
-        let vertices: Vec<usize> = (2..V + 2)
-            .map(|i| c.get(i).unwrap().as_str().parse::<usize>().unwrap())
-            .collect();
-
-        let floats: Vec<f64> = (2 + V..2 + V + float_size)
-            .map(|i| c.get(i).unwrap().as_str().parse::<f64>().unwrap())
-            .collect();
-
-        let liemeas = T::from_iterator(&floats);
-
-        let mut info_f = floats[T::USIZE..float_size].iter();
-
-        let mut info = na::SMatrix::<f64, RSIZE, RSIZE>::identity();
+        let mut info = na::SMatrix::<f64, RSIZE, RSIZE>::zeros();
         for i in 0..RSIZE {
             for j in i..RSIZE {
-                let local = *info_f.next().unwrap();
+                let local = info_f.next().unwrap();
                 info[(i, j)] = local;
                 if i != j {
                     info[(j, i)] = local;
@@ -264,6 +238,27 @@ mod test_io {
         println!("The current directory is {}", path.display());
 
         let mut s = parse_to_solver("./src/sophus_na/io/data/ais2klinik.g2o".to_string()).unwrap();
+        let v = s.vertices.get_mut(&0).unwrap();
+        v.optimizable(false);
+
+        for i in 0..12 {
+            println!("--------------------------na{i}--------------------------");
+            let noise = SolverHessianTraitsFaer::solvestep(&mut s);
+            println!("noise {noise:.10}");
+            if noise < 1e-3 {
+                break;
+            }
+        }
+    }
+
+    #[test]
+    fn parse_test_mit() {
+        let path = current_dir().unwrap();
+        println!("The current directory is {}", path.display());
+
+        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
+        let v = s.vertices.get_mut(&0).unwrap();
+        v.optimizable(false);
 
         for i in 0..12 {
             println!("--------------------------na{i}--------------------------");
