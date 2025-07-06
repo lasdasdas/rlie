@@ -1,11 +1,10 @@
 #![allow(dead_code)]
+#![allow(non_snake_case)]
 
 extern crate nalgebra;
+use nalgebra as na;
 use nalgebra::geometry::*;
-use nalgebra::{self as na, SimdComplexField};
 
-use crate::assert_matrices_approx_eq;
-use crate::assert_no_nan;
 use crate::nalgebra_lie::lie::SSMatrix;
 use crate::sophus::sophus_base::*;
 use crate::sophus::sophus_base::{LieCommon, LieTypes};
@@ -149,13 +148,10 @@ impl LieAdjointTrait for SE2 {
         let t = self.get_translation();
         let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
 
-        // println!("{one_skew}");
-
-        let tone_skew = -one_skew * t;
         let mut ret = <Self as LieTypes>::Adjtype::zeros();
 
         ret.fixed_view_mut::<2, 2>(0, 0).copy_from(&R);
-        ret.fixed_view_mut::<2, 1>(0, 2).copy_from(&tone_skew);
+        ret.fixed_view_mut::<2, 1>(0, 2).copy_from(&(-one_skew * t));
 
         ret[(2, 2)] = 1.0;
         ret
@@ -187,6 +183,7 @@ impl SE2 {
         const EPSILON: f64 = 1e-6;
 
         if theta.abs() < EPSILON {
+            // Tylor expansion
             <Self as LieTypes>::Adjtype::new(
                 1.0,
                 0.0,
@@ -221,6 +218,7 @@ impl SE2 {
         const EPSILON: f64 = 1e-9;
 
         if theta.abs() < EPSILON {
+            // Tylor expansion
             <Self as LieTypes>::Adjtype::new(
                 1.0 - theta * theta / 6.0,
                 theta / 2.0,
@@ -232,7 +230,6 @@ impl SE2 {
                 0.0,
                 1.0,
             )
-            // <Self as LieTypes>::Adjtype::identity()
         } else {
             <Self as LieTypes>::Adjtype::new(
                 sin_theta / theta,
@@ -254,7 +251,7 @@ impl LieJacobianTrait for SE2 {
         unimplemented!()
     }
 
-    fn app_jacobian(&self, p: &<Self as LieTypes>::Pttype) -> <Self as LieTypes>::Appjtype {
+    fn app_jacobian(&self, _p: &<Self as LieTypes>::Pttype) -> <Self as LieTypes>::Appjtype {
         unimplemented!()
     }
 
@@ -264,25 +261,13 @@ impl LieJacobianTrait for SE2 {
 
     fn left_jacobian(&self) -> <Self as LieTypes>::Adjtype {
         // Implemented from eq 164 in "amicrolietheory"
-        // let p1 = self.data.translation.vector[0];
-        // let p2 = self.data.translation.vector[1];
-        // let theta = self.data.rotation.angle();
-        // SE2::left_jacobian_internal(p1, p2, theta)
         let x = self.get_t();
-        // let p1 = self.data.translation.vector[0];
-        // let p2 = self.data.translation.vector[1];
-        // let theta = self.data.rotation.angle();
-
         SE2::left_jacobian_internal(x[0], x[1], x[2])
     }
 
     fn right_jacobian(&self) -> <Self as LieTypes>::Adjtype {
         // Implemented from eq 163 in "amicrolietheory"
         let x = self.get_t();
-        // let p1 = self.data.translation.vector[0];
-        // let p2 = self.data.translation.vector[1];
-        // let theta = self.data.rotation.angle();
-
         SE2::right_jacobian_internal(x[0], x[1], x[2])
     }
 
@@ -293,7 +278,7 @@ impl LieJacobianTrait for SE2 {
     }
 
     fn left_jacobian_inv(&self) -> <Self as LieTypes>::Adjtype {
-        // TODO
+        // TODO check if - internal works
         // There is no closed option on AmicroLieTheory, this will do for now
         self.left_jacobian()
             .try_inverse()
@@ -303,6 +288,17 @@ impl LieJacobianTrait for SE2 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::assert_matrices_approx_eq;
+    use crate::assert_no_nan;
+
+    #[test]
+    fn no_nan() {
+        let X = SE2::from_xytheta(0.0, 0.0, 0.0);
+        assert_no_nan!(X.right_jacobian());
+        assert_no_nan!(X.left_jacobian());
+        assert_no_nan!(X.right_jacobian_inv());
+        assert_no_nan!(X.left_jacobian_inv());
+    }
 
     #[test]
     fn se2structure() {
@@ -396,11 +392,12 @@ mod tests {
         // assert_matrices_approx_eq!(X.get_x(), X2.get_x(), 1e-5);
     }
 
-    #[test]
-    fn adjtest() {
-        let X = SE2::from_xytheta(1.0, 1.0, 0.0);
-        let adj1 = <SE2 as LieAdjointTrait>::adjoint_matrix(&X);
-    }
+    // #[test]
+    // fn adjtest() {
+    //     let X = SE2::from_xytheta(1.0, 1.0, 0.0);
+    //     let adj1 = <SE2 as LieAdjointTrait>::adjoint_matrix(&X);
+    // }
+
     #[test]
     fn jacobian_properties() {
         let X = SE2::from_xytheta(1.0, 1.0, 1.0);
@@ -416,8 +413,7 @@ mod tests {
         println!("{}", rj.try_inverse().unwrap());
 
         assert_matrices_approx_eq!(rj.try_inverse().unwrap(), rji, 1e-5);
-
-        // assert_matrices_approx_eq!(adj, lj * rji, 1e-5);
+        assert_matrices_approx_eq!(adj, lj * rji, 1e-5);
         //assert_matrices_approx_eq!(lji * adj, rj, 1e-5);
     }
 }

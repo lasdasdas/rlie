@@ -1,6 +1,5 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
-use crate::assert_matrices_approx_eq;
 use crate::assert_no_nan;
 // #![warn(
 //     clippy::all,
@@ -192,7 +191,6 @@ impl SE3 {
     fn left_jacobian_inner(tau: &<Self as LieTypes>::Ttype) -> <Self as LieTypes>::Adjtype {
 
 
-        let I = na::SMatrix::<f64, 3, 3>::identity();
         let pt : na::SMatrix<f64,3,1> = tau.fixed_view::<3, 1>(0, 0).into();
         let thetas : na::SMatrix<f64,3,1> = tau.fixed_view::<3, 1>(3, 0).into();
         let theta = thetas.norm();
@@ -240,7 +238,6 @@ impl SE3 {
 
     fn left_jacobian_inner_inv(tau: &<Self as LieTypes>::Ttype) -> <Self as LieTypes>::Adjtype {
 
-        let I = na::SMatrix::<f64, 3, 3>::identity();
         let pt : na::SMatrix<f64,3,1> = tau.fixed_view::<3, 1>(0, 0).into();
         let thetas : na::SMatrix<f64,3,1> = tau.fixed_view::<3, 1>(3, 0).into();
         let theta = thetas.norm();
@@ -349,10 +346,10 @@ impl LieJacobianTrait for SE3 {
 #[cfg(test)]
 mod tests {
 
-    use core::f64;
 
     use super::*;
     use crate::sophus_na::utils::eq;
+    use crate::assert_matrices_approx_eq;
 
     #[test]
     fn sanity() {
@@ -413,7 +410,7 @@ mod tests {
         assert_matrices_approx_eq!(lj.try_inverse().unwrap(), lji, 1e-5);
 
         let rj = X.right_jacobian();
-        let rji = X.right_jacobian_inv();
+        let _rji = X.right_jacobian_inv();
 
         println!("{lj:.4}");
         println!("{:.4}", adj *rj);

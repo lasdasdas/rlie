@@ -44,21 +44,10 @@ impl EdgeTrait for EdgeSE3SE3 {
 
         let j1 = -d.adjoint_matrix() * E.right_jacobian_inv();
         let j2 = E.right_jacobian_inv();
-        //let j2 = <SE3 as LieTypes>::Adjtype::identity();
 
         assert_no_nan!(j1);
         assert_no_nan!(j2);
         vec![smatrix_to_dmatrix(&j1), smatrix_to_dmatrix(&j2)]
-        // let a = vec![smatrix_to_dmatrix(&j1), smatrix_to_dmatrix(&j2)];
-        // let b = self.get_jacobians_auto(v);
-        // let c = self.get_jacobians_auto2(v);
-        // let d = self.get_numerical_jacobians(v);
-        // println!("a{:.4},", a[0]);
-        // println!("b{:.4},", b[0]);
-        // println!("c{:.4},", c[0]);
-        // println!("d{:.4},", d[0]);
-
-        // a
     }
 
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
@@ -163,69 +152,5 @@ impl EdgeSE3SE3 {
             smatrix_to_dmatrix(&fv1.jacobian_at_auto(v1t)),
             smatrix_to_dmatrix(&fv2.jacobian_at_auto(v2t)),
         ]
-    }
-}
-// --- Numerical Jacobian Implementation ---
-impl EdgeSE3SE3 {
-    pub fn get_numerical_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
-        let se3_vertex1 = v[0]
-            .as_any()
-            .downcast_ref::<SE3Vertex>()
-            .expect("SE3 vertex failed to cast");
-        let se3_vertex2 = v[1]
-            .as_any()
-            .downcast_ref::<SE3Vertex>()
-            .expect("SE3 vertex failed to cast");
-
-        let T_data_inv = self.data.inverse();
-
-        let T_v1_current = se3_vertex1.data;
-        let T_v2_current = se3_vertex2.data;
-
-        // Define a small step size for numerical differentiation
-        let h: f64 = 1e-6; // A common choice for finite differences
-
-        // Function to calculate the residual vector (log map of the error SE3)
-        // This function takes T_v1 and T_v2 as input and returns a 6-D vector.
-        let calculate_residual =
-            |t1: &<SE3 as LieTypes>::Xtype, t2: &<SE3 as LieTypes>::Xtype| -> na::Vector6<f64> {
-                let error_se3 = T_data_inv.get_x() * (t1.try_inverse().unwrap() * t2);
-                SE3::Log(&error_se3) // Assuming log() directly returns Vector6 or can be vee'd
-            };
-
-        let current_residual = calculate_residual(&T_v1_current.get_x(), &T_v2_current.get_x());
-
-        let mut J1_numerical = na::DMatrix::<f64>::zeros(6, 6);
-        let mut J2_numerical = na::DMatrix::<f64>::zeros(6, 6);
-
-        // Calculate Jacobian J1_numerical w.r.t. se3_vertex1
-        for k in 0..6 {
-            let mut perturbation_vec = na::Vector6::<f64>::zeros();
-            perturbation_vec[k] = h;
-
-            // Perturb T_v1_current in its Lie algebra
-            let perturbed_T_v1 = T_v1_current.get_x() * SE3::Exp(&perturbation_vec);
-            let perturbed_residual = calculate_residual(&perturbed_T_v1, &T_v2_current.get_x());
-
-            // Forward difference approximation
-            let col_k = (perturbed_residual - current_residual) / h;
-            J1_numerical.set_column(k, &col_k);
-        }
-
-        // Calculate Jacobian J2_numerical w.r.t. se3_vertex2
-        for k in 0..6 {
-            let mut perturbation_vec = na::Vector6::<f64>::zeros();
-            perturbation_vec[k] = h;
-
-            // Perturb T_v2_current in its Lie algebra
-            let perturbed_T_v2 = T_v2_current.get_x() * SE3::Exp(&perturbation_vec);
-            let perturbed_residual = calculate_residual(&T_v1_current.get_x(), &perturbed_T_v2);
-
-            // Forward difference approximation
-            let col_k = (perturbed_residual - current_residual) / h;
-            J2_numerical.set_column(k, &col_k);
-        }
-
-        vec![J1_numerical, J2_numerical]
     }
 }

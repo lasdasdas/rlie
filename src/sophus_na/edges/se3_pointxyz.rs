@@ -5,11 +5,9 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use super::super::utils::{c3to4, c4to3, smatrix_to_dmatrix, svec_to_dvec};
-use crate::sophus::sophus_base::{LieCommon, LieJacobianTrait, LieTypes};
+use crate::sophus::sophus_base::{LieJacobianTrait, LieTypes};
 use crate::sophus_na::edges::sophus_edge::{BaseEdge, EdgeTrait};
 use crate::sophus_na::vertices::sophus_vertex::{PointXYZVertex, SE3Vertex, VertexTrait};
-
-use crate::sophus_na::lie_types::se3::SE3;
 
 #[derive(Clone)]
 pub struct EdgeSE3PointXYZMarker;

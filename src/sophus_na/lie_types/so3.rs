@@ -5,16 +5,13 @@
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::assert_matrices_approx_eq;
-use crate::assert_no_nan;
-
 use crate::nalgebra_lie::lie::SSMatrix;
 use crate::sophus::sophus_base::{
     LieAdjointTrait, LieCommon, LieJacobianTrait, LieTypes, MultCompositionM, PtCompostitionSOM,
 };
 use crate::sophus_na::lie_types::core::NumericSqNa;
 use crate::sophus_na::utils::skew;
-use nalgebra::geometry::*;
+use nalgebra::geometry::Rotation3;
 
 #[derive(Default, PartialEq, Copy, Clone)]
 pub struct SO3 {
@@ -66,7 +63,7 @@ impl LieTypes for SO3 {
             data: na::geometry::Rotation3::<f64>::from_matrix(a),
         }
     }
-    fn from_iterator(a: &[f64]) -> Self {
+    fn from_iterator(_a: &[f64]) -> Self {
         unimplemented!();
     }
 
@@ -81,9 +78,9 @@ impl SO3 {
         self.get_x().fixed_view::<3, 3>(0, 0).into()
     }
 
-    pub fn from_rpy(roll: f64, pitch: f64, yaw: f64) -> SO3 {
+    pub fn from_rpy(roll: f64, pitch: f64, yaw: f64) -> Self {
         let q = Rotation3::from_euler_angles(roll, pitch, yaw);
-        SO3 { data: q }
+        Self { data: q }
     }
 }
 
@@ -93,15 +90,7 @@ impl LieAdjointTrait for SO3 {
     }
 }
 
-impl LieCommon for SO3 {
-    // fn adjoint_matrix(&self) -> Self::Adjtype {
-    //     //
-    //     // Implemented from eq 139 in "AmicroLieTheory"
-    //     //
-    //
-    //     self.get_rotation()
-    // }
-}
+impl LieCommon for SO3 {}
 
 impl LieJacobianTrait for SO3 {
     fn inv_jacobian(&self) -> <Self as LieTypes>::Adjtype {
@@ -179,11 +168,13 @@ impl LieJacobianTrait for SO3 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sophus_na::utils::eq;
+    // use crate::sophus_na::utils::eq;
 
+    // use crate::assert_matrices_approx_eq;
+    use crate::assert_no_nan;
     #[test]
     fn no_nans() {
-        let mut X = SO3::from_rpy(1.0, 1.0, 1.0);
+        let X = SO3::from_rpy(1.0, 1.0, 1.0);
 
         assert_no_nan!(X.get_x());
         assert_no_nan!(X.left_jacobian());
@@ -192,7 +183,7 @@ mod tests {
         assert_no_nan!(X.right_jacobian_inv());
         assert_no_nan!(X.adjoint_matrix());
 
-        let mut X = SO3::from_rpy(0.0, 0.0, 0.0);
+        let X = SO3::from_rpy(0.0, 0.0, 0.0);
 
         assert_no_nan!(X.get_x());
         assert_no_nan!(X.left_jacobian());

@@ -1,3 +1,6 @@
+#![allow(non_snake_case)]
+#![allow(dead_code)]
+
 use crate::sophus::sophus_base::LieTypes;
 use crate::sophus::sophus_base::*;
 use crate::sophus_na::lie_types::se2::SE2;
@@ -7,6 +10,7 @@ use std::f64::consts::PI as pi;
 // use crate::sophus::sophus_base::LieTypes;
 
 pub fn single_step() -> bool {
+    #![allow(unused_variables)]
     // The robot moves through control signals
     // which are unknown at this point
 
@@ -44,8 +48,9 @@ pub fn single_step() -> bool {
     // Jacobian: 182
     // 166 to implement for jacobian
 
-    let has_found_controls = true;
-    has_found_controls
+    // let has_found_controls = true;
+    // has_found_controls
+    true
 }
 
 #[cfg(test)]

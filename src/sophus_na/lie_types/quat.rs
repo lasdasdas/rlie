@@ -50,7 +50,7 @@ impl LieTypes for Quaternion {
         self.data = qtn::<f64>::new(na::SMatrix::<f64, 3, 1>::new(a[1], a[2], a[3]));
     }
     fn from_x(a: &Self::Xtype) -> Self {
-        Quaternion {
+        Self {
             data: qtn::<f64>::new(na::SMatrix::<f64, 3, 1>::new(a[1], a[2], a[3])),
         }
     }
@@ -60,7 +60,7 @@ impl LieTypes for Quaternion {
         }
     }
     fn from_iterator(a: &[f64]) -> Self {
-        Quaternion {
+        Self {
             data: na::geometry::UnitQuaternion::new_normalize(na::geometry::Quaternion::new(
                 a[3], a[4], a[5], a[6],
             )),
@@ -68,7 +68,7 @@ impl LieTypes for Quaternion {
     }
     // impl Iterator< Item = f64>
     fn into_iterator(self) -> impl Iterator<Item = f64> {
-        let q = self.data.quaternion().clone();
+        let q = self.data.quaternion();
         [q[0], q[1], q[2], q[3]].into_iter()
     }
 }

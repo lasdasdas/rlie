@@ -17,21 +17,21 @@ use nalgebra as na;
 use crate::assert_no_nan;
 
 use crate::sophus::sophus_base::{LieCommon, LieTypes};
-use crate::sophus_na::edges::se2_se2::EdgeSE2SE2;
-use crate::sophus_na::edges::se3_se3::EdgeSE3SE3;
+
 use crate::sophus_na::vertices::sophus_vertex::{BaseVertex, SE2Vertex, SE3Vertex};
 
+use crate::sophus_na::edges::se2_se2::EdgeSE2SE2;
+use crate::sophus_na::edges::se3_se3::EdgeSE3SE3;
 use crate::sophus_na::edges::sophus_edge::BaseEdge;
+
 use crate::sophus_na::lie_types::se2::SE2;
 use crate::sophus_na::lie_types::se3::SE3;
-use crate::sophus_na::utils::SillyTimer;
 
 use crate::sophus_na::solvers::dense_traits::*;
 use crate::sophus_na::solvers::solver_base::*;
 use crate::sophus_na::solvers::sparse_traits::*;
-// use crate::sophus_na::solvers::solver_base::*;
-// use crate::sophus_na::vertices::sophus_vertex::PointXYZVertex;
-//use crate::sophus_na::edges::sophus_edge::EdgeTrait;
+
+use crate::sophus_na::utils::SillyTimer;
 
 #[derive(Debug, PartialEq)]
 pub enum ParseError {
@@ -113,16 +113,6 @@ fn parse_to_solver(path: String) -> Result<SolverBase, ParseError> {
 
     Ok(s)
 }
-
-// impl<T, const RSIZE: usize, const USIZE: usize, MarkerT> IOtag
-//     for BaseVertex<T, RSIZE, USIZE, MarkerT>
-// where
-//     MarkerT: IOtag + Clone,
-// {
-//     fn get_tag() -> String {
-//         MarkerT::get_tag()
-//     }
-// }
 
 impl<T, const RSIZE: usize, const USIZE: usize, MarkerT> IO for BaseVertex<T, RSIZE, USIZE, MarkerT>
 where

@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
+#![allow(unreachable_code)]
 
 use std::any::Any;
 use std::marker::PhantomData;
@@ -86,22 +87,21 @@ pub trait EdgeTrait: EdgeTraitBase + BoxCopyE {
         self.get_info().transpose() * self.get_residual(v)
     }
     // Equation 23 in g2o paper
-    fn get_hessian_i(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
+    fn get_hessian_i(&self, _v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
         unimplemented!("I am not sure about this:");
-        let js = self.get_jacobians(v);
-        let i = self.get_info_sqrt();
-
-        js.iter().map(|x| x.transpose() * &i * x).collect()
+        // let js = self.get_jacobians(v);
+        // let i = self.get_info_sqrt();
+        // js.iter().map(|x| x.transpose() * &i * x).collect()
     }
 
     // Equation 23 in g2o paper
-    fn get_hessian_r(&self, v: &[&dyn VertexTrait]) -> Vec<na::DVector<f64>> {
+    fn get_hessian_r(&self, _v: &[&dyn VertexTrait]) -> Vec<na::DVector<f64>> {
         unimplemented!("I am not sure about this:");
         // Equation 23 in g2o paper
-        let js = self.get_jacobians(v);
-        let i = self.get_info_sqrt();
-        let r = self.get_residual(v);
+        // let js = self.get_jacobians(v);
+        // let i = self.get_info_sqrt();
+        // let r = self.get_residual(v);
 
-        js.iter().map(|x| x.transpose() * &i * &r).collect()
+        // js.iter().map(|x| x.transpose() * &i * &r).collect()
     }
 }
