@@ -77,7 +77,10 @@ fn parse_to_solver(path: String) -> Result<SolverBase, ParseError> {
         }
         let line_v = match line {
             Ok(line_v) => line_v,
-            Err(_e) => return Err(ParseError::IncorrectFileParse),
+            Err(_e) => {
+                println!("Failed at line: {count}");
+                return Err(ParseError::IncorrectFileParse);
+            }
         };
 
         // let _t = SillyTimer::new("matching and inserting");
@@ -264,6 +267,24 @@ mod test_io {
         println!("The current directory is {}", path.display());
 
         let mut s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
+        let v = s.vertices.get_mut(&0).unwrap();
+        v.optimizable(false);
+
+        for i in 0..25 {
+            println!("--------------------------na{i}--------------------------");
+            let noise = SolverHessianTraitsFaer::solvestep(&mut s);
+            println!("noise {noise:.10}");
+            if noise < 1e-3 {
+                break;
+            }
+        }
+    }
+    #[test]
+    fn parse_test_city() {
+        let path = current_dir().unwrap();
+        println!("The current directory is {}", path.display());
+
+        let mut s = parse_to_solver("./src/sophus_na/io/data/city10000.g2o".to_string()).unwrap();
         let v = s.vertices.get_mut(&0).unwrap();
         v.optimizable(false);
 

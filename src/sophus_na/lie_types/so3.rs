@@ -5,9 +5,12 @@
 extern crate nalgebra;
 use nalgebra as na;
 
+use crate::assert_matrices_approx_eq;
+use crate::assert_no_nan;
+
 use crate::nalgebra_lie::lie::SSMatrix;
 use crate::sophus::sophus_base::{
-    LieCommon, LieJacobianTrait, LieTypes, MultCompositionM, PtCompostitionSOM,
+    LieAdjointTrait, LieCommon, LieJacobianTrait, LieTypes, MultCompositionM, PtCompostitionSOM,
 };
 use crate::sophus_na::lie_types::core::NumericSqNa;
 use crate::sophus_na::utils::skew;
@@ -77,6 +80,17 @@ impl SO3 {
     pub fn get_rotation(&self) -> na::SMatrix<f64, 3, 3> {
         self.get_x().fixed_view::<3, 3>(0, 0).into()
     }
+
+    pub fn from_rpy(roll: f64, pitch: f64, yaw: f64) -> SO3 {
+        let q = Rotation3::from_euler_angles(roll, pitch, yaw);
+        SO3 { data: q }
+    }
+}
+
+impl LieAdjointTrait for SO3 {
+    fn adjoint_matrix(&self) -> <Self as LieTypes>::Adjtype {
+        self.get_rotation()
+    }
 }
 
 impl LieCommon for SO3 {
@@ -133,24 +147,19 @@ impl LieJacobianTrait for SO3 {
         // Implemented from eq 145 in "AmicroLieTheory"
         //
 
-        let x = self.get_x();
-
         let I = na::SMatrix::<f64, 3, 3>::identity();
-
-        let thetas: na::SMatrix<f64, 3, 1> = x.fixed_view::<3, 1>(3, 0).into();
-
+        let thetas: na::SMatrix<f64, 3, 1> = self.get_t();
         let theta = thetas.norm();
         let th_skew = skew(&thetas);
 
-        I + (1.0 - f64::cos(theta) / theta.powi(2)) * th_skew
-            + ((theta - f64::sin(theta)) / theta.powi(3)) * th_skew * th_skew
+        if theta < 1e-6 {
+            I + 0.5 * th_skew + (1.0 / 6.0) * th_skew * th_skew
+        } else {
+            I + (1.0 - f64::cos(theta) / theta.powi(2)) * th_skew
+                + ((theta - f64::sin(theta)) / theta.powi(3)) * th_skew * th_skew
+        }
     }
-    // fn left_jacobian(&self) -> <Self as LieTypes>::Adjtype {
-    //     unimplemented!()
-    // }
-    // fn right_jacobian(&self) -> <Self as LieTypes>::Adjtype {
-    //     unimplemented!()
-    // }
+
     fn left_jacobian_inv(&self) -> <Self as LieTypes>::Adjtype {
         // TODO
         // There is no closed option on AmicroLieTheory, this will do for now
@@ -167,99 +176,119 @@ impl LieJacobianTrait for SO3 {
             .expect("inversion failed")
     }
 }
-// #[cfg(test)]
-// mod tests {
-//     use super::*;
-//     use crate::{sophus::sophus_base::SqMatrixTraits, sophus_na::utils::eq};
-//
-//     #[test]
-//     fn veehat() {
-//         let mut X = SO3 {
-//             data: [0.0, 0.0, 2.0].into(),
-//         };
-//         assert_eq!(X.data, SO3::vee(&SO3::hat(&X.data)));
-//         X.data = [0.0, 0.0, 2.0].into();
-//         assert_eq!(X.data, SO3::vee(&SO3::hat(&X.data)));
-//
-//         X.data = [0.0, 1.0, 2.0].into();
-//         assert_eq!(X.data, SO3::vee(&SO3::hat(&X.data)));
-//
-//         X.data = [1.0, 2.1, 2.0].into();
-//         assert_eq!(X.data, SO3::vee(&SO3::hat(&X.data)));
-//     }
-//     #[test]
-//     fn pmlr() {
-//         let X = SO3 {
-//             data: [0.0, 0.0, 2.0].into(),
-//         };
-//
-//         let Y = SO3 {
-//             data: [0.0, 0.0, 2.0].into(),
-//         };
-//
-//         let tau_x = SO3::right_minus(&Y.get_x(), &X.get_x());
-//         let tau_eps = SO3::left_minus(&Y.get_x(), &X.get_x());
-//
-//         let Y2 = SO3::right_plus(&X.get_x(), &tau_x);
-//         let Y3 = SO3::left_plus(&tau_eps, &X.get_x());
-//
-//         assert!(eq(Y2, Y.get_x(), 1e-6));
-//         assert!(eq(Y3, Y.get_x(), 1e-6));
-//     }
-//
-//     #[test]
-//     fn logexp_test() {
-//         let mut X = SO3 {
-//             data: [1.0, 1.0, 2.0].into(),
-//         };
-//         println!("{}", X.data);
-//         println!("{}", SO3::Log(&SO3::Exp(&X.get_t())));
-//
-//         assert!(eq(X.get_t(), SO3::Log(&SO3::Exp(&X.get_t())), 1e-6));
-//
-//         X.data = [1.0, 2.0, 2.0].into();
-//         assert!(eq(X.get_t(), SO3::Log(&SO3::Exp(&X.get_t())), 1e-6));
-//     }
-//
-//     #[test]
-//     fn adjtest() {
-//         let X = SO3 {
-//             data: [0.0, 0.0, 2.0].into(),
-//         };
-//
-//         let Y = SO3 {
-//             data: [0.0, 0.0, 2.0].into(),
-//         };
-//
-//         let adj = X.adjoint_matrix();
-//
-//         let tau_eps = SO3::left_minus(&Y.get_x(), &X.get_x());
-//         let tau_x = SO3::right_minus(&Y.get_x(), &X.get_x());
-//
-//         let tau_eps2 = adj.transpose() * tau_x;
-//
-//         assert!(eq(tau_eps2, tau_eps, 1e6));
-//     }
-//
-//     #[test]
-//     fn sanitycheck() {
-//         let X = SO3 {
-//             data: [1.0, 2.0, 3.0].into(),
-//         };
-//
-//         let _XporXinv = X.get_x() * X.get_x().inv();
-//
-//         let Y = SO3 {
-//             data: [0.0, 0.0, 2.0].into(),
-//         };
-//
-//         let adj = X.adjoint_matrix();
-//
-//         let tau_eps = SO3::left_minus(&Y.get_x(), &X.get_x());
-//         let tau_x = SO3::right_minus(&Y.get_x(), &X.get_x());
-//
-//         let tau_eps2 = adj.transpose() * tau_x;
-//
-//         assert!(eq(tau_eps2, tau_eps, 1e6));
-//     }
-// }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sophus_na::utils::eq;
+
+    #[test]
+    fn no_nans() {
+        let mut X = SO3::from_rpy(1.0, 1.0, 1.0);
+
+        assert_no_nan!(X.get_x());
+        assert_no_nan!(X.left_jacobian());
+        assert_no_nan!(X.left_jacobian_inv());
+        assert_no_nan!(X.right_jacobian());
+        assert_no_nan!(X.right_jacobian_inv());
+        assert_no_nan!(X.adjoint_matrix());
+
+        let mut X = SO3::from_rpy(0.0, 0.0, 0.0);
+
+        assert_no_nan!(X.get_x());
+        assert_no_nan!(X.left_jacobian());
+        assert_no_nan!(X.left_jacobian_inv());
+        assert_no_nan!(X.right_jacobian());
+        assert_no_nan!(X.right_jacobian_inv());
+        assert_no_nan!(X.adjoint_matrix());
+    }
+    // #[test]
+    // fn veehat() {
+    //     let mut X = SO3 {
+    //         data: [0.0, 0.0, 2.0].into(),
+    //     };
+    //     assert_eq!(X.data, SO3::vee(&SO3::hat(&X.data)));
+    //     X.data = [0.0, 0.0, 2.0].into();
+    //     assert_eq!(X.data, SO3::vee(&SO3::hat(&X.data)));
+    //
+    //     X.data = [0.0, 1.0, 2.0].into();
+    //     assert_eq!(X.data, SO3::vee(&SO3::hat(&X.data)));
+    //
+    //     X.data = [1.0, 2.1, 2.0].into();
+    //     assert_eq!(X.data, SO3::vee(&SO3::hat(&X.data)));
+    // }
+    // #[test]
+    // fn pmlr() {
+    //     let X = SO3 {
+    //         data: [0.0, 0.0, 2.0].into(),
+    //     };
+    //
+    //     let Y = SO3 {
+    //         data: [0.0, 0.0, 2.0].into(),
+    //     };
+    //
+    //     let tau_x = SO3::right_minus(&Y.get_x(), &X.get_x());
+    //     let tau_eps = SO3::left_minus(&Y.get_x(), &X.get_x());
+    //
+    //     let Y2 = SO3::right_plus(&X.get_x(), &tau_x);
+    //     let Y3 = SO3::left_plus(&tau_eps, &X.get_x());
+    //
+    //     assert!(eq(Y2, Y.get_x(), 1e-6));
+    //     assert!(eq(Y3, Y.get_x(), 1e-6));
+    // }
+    //
+    // #[test]
+    // fn logexp_test() {
+    //     let mut X = SO3 {
+    //         data: [1.0, 1.0, 2.0].into(),
+    //     };
+    //     println!("{}", X.data);
+    //     println!("{}", SO3::Log(&SO3::Exp(&X.get_t())));
+    //
+    //     assert!(eq(X.get_t(), SO3::Log(&SO3::Exp(&X.get_t())), 1e-6));
+    //
+    //     X.data = [1.0, 2.0, 2.0].into();
+    //     assert!(eq(X.get_t(), SO3::Log(&SO3::Exp(&X.get_t())), 1e-6));
+    // }
+    //
+    // #[test]
+    // fn adjtest() {
+    //     let X = SO3 {
+    //         data: [0.0, 0.0, 2.0].into(),
+    //     };
+    //
+    //     let Y = SO3 {
+    //         data: [0.0, 0.0, 2.0].into(),
+    //     };
+    //
+    //     let adj = X.adjoint_matrix();
+    //
+    //     let tau_eps = SO3::left_minus(&Y.get_x(), &X.get_x());
+    //     let tau_x = SO3::right_minus(&Y.get_x(), &X.get_x());
+    //
+    //     let tau_eps2 = adj.transpose() * tau_x;
+    //
+    //     assert!(eq(tau_eps2, tau_eps, 1e6));
+    // }
+    //
+    // #[test]
+    // fn sanitycheck() {
+    //     let X = SO3 {
+    //         data: [1.0, 2.0, 3.0].into(),
+    //     };
+    //
+    //     let _XporXinv = X.get_x() * X.get_x().inv();
+    //
+    //     let Y = SO3 {
+    //         data: [0.0, 0.0, 2.0].into(),
+    //     };
+    //
+    //     let adj = X.adjoint_matrix();
+    //
+    //     let tau_eps = SO3::left_minus(&Y.get_x(), &X.get_x());
+    //     let tau_x = SO3::right_minus(&Y.get_x(), &X.get_x());
+    //
+    //     let tau_eps2 = adj.transpose() * tau_x;
+    //
+    //     assert!(eq(tau_eps2, tau_eps, 1e6));
+    // }
+}

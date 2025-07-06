@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
+use crate::assert_matrices_approx_eq;
+use crate::assert_no_nan;
 // #![warn(
 //     clippy::all,
 //     clippy::pedantic,
@@ -11,13 +13,13 @@
 use rand::Rng;
 use rand::prelude::*;
 
-use crate::assert_no_nan;
 extern crate nalgebra;
 use nalgebra as na;
 
 use crate::nalgebra_lie::lie::*;
 use crate::sophus::sophus_base::*;
 use crate::sophus_na::lie_types::core::*;
+use crate::sophus_na::lie_types::so3::*;
 use crate::sophus_na::utils::{c4to3, skew};
 use nalgebra::geometry::UnitQuaternion as qtn;
 use nalgebra::geometry::*;
@@ -59,6 +61,21 @@ impl SE3 {
                 .copy_from(&ptrot.transpose());
         }
         pts_clone
+    }
+}
+
+impl LieAdjointTrait for SE3 {
+
+    fn adjoint_matrix(&self) -> <Self as LieTypes>::Adjtype {
+        let mut ret = <Self as LieTypes>::Adjtype::zeros();
+
+        let t = self.get_translation();
+        let R = self.get_rotation();
+
+        ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&R);
+        ret.fixed_view_mut::<3, 3>(3, 3).copy_from(&R);
+        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&(skew(&t) * R));
+        ret
     }
 }
 
@@ -143,6 +160,12 @@ impl LieTypes for SE3 {
 }
 
 impl SE3 {
+    pub fn get_so3(&self) -> SO3 {
+        SO3 {
+            data: self.data.rotation.to_rotation_matrix(),
+        }
+    }
+
     pub fn from_xyzrpy(x: f64, y: f64, z: f64, roll: f64, pitch: f64, yaw: f64) -> SE3 {
         let q = Rotation3::from_euler_angles(roll, pitch, yaw);
         let t = Translation3::new(x, y, z);
@@ -166,55 +189,47 @@ impl SE3 {
         self.get_x().fixed_view::<3, 1>(0, 3).into()
     }
 
-    pub fn adjoint_matrix(&self) -> <Self as LieTypes>::Adjtype {
-        let mut ret = <Self as LieTypes>::Adjtype::zeros();
-
-        let t = self.get_translation();
-        let R = self.get_rotation();
-
-        ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&R);
-        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&(skew(&t) * R));
-        ret.fixed_view_mut::<3, 3>(3, 3).copy_from(&R);
-        ret
-    }
     fn left_jacobian_inner(tau: &<Self as LieTypes>::Ttype) -> <Self as LieTypes>::Adjtype {
+
 
         let I = na::SMatrix::<f64, 3, 3>::identity();
         let pt : na::SMatrix<f64,3,1> = tau.fixed_view::<3, 1>(0, 0).into();
         let thetas : na::SMatrix<f64,3,1> = tau.fixed_view::<3, 1>(3, 0).into();
         let theta = thetas.norm();
 
-        // TODO theta = 0 do something
+        let so3 = SO3::from_x(&SO3::Exp(&thetas));
+
         let th_skew = skew(&thetas);
         let p_skew = skew(&pt);
 
 
-        let Jl = I
-            + (1.0 - f64::cos(theta) / theta.powi(2)) * th_skew
-            + ((theta - f64::sin(theta)) / theta.powi(3)) * th_skew * th_skew;
+        let Jl = so3.left_jacobian();
 
-        let pqtheta =
+        let pqtheta = if theta < 1e-6{
+            0.5 * p_skew
+        }else{
+            // Arg 1
+            0.5 * p_skew +
 
-        // Arg 1
-         0.5 * p_skew +
-
-        //Arg 2: scalar
-        ((theta - f64::sin(theta)) / theta.powi(3))
-        //Arg 2: matrices
-        * (th_skew * p_skew + p_skew * th_skew + th_skew * p_skew * th_skew)
+            //Arg 2: scalar
+            ((theta - f64::sin(theta)) / theta.powi(3))
+            //Arg 2: matrices
+            * (th_skew * p_skew + p_skew * th_skew + th_skew * p_skew * th_skew)
+            
+            //Arg 3: scalar
+            - ((1.0 - theta.powi(2) / 2.0  - f64::cos(theta)) / theta.powi(4))
+            //Arg 3: matrices
+            * (th_skew * th_skew * p_skew + p_skew * th_skew * th_skew
+                - 3.0 * th_skew * p_skew * th_skew)
+            //Arg 4: scalar
+            -0.5
+                * ((1.0 - theta.powi(2) /2.0 - f64::cos(theta)) / theta.powi(4)
+                    - 3.0 * (theta - f64::sin(theta) - theta.powi(3) / 6.0) / theta.powi(5))
+            //Arg 4: matrices
+                    * (th_skew * p_skew * th_skew * th_skew + th_skew * th_skew * p_skew * th_skew)
         
-        //Arg 3: scalar
-        - ((1.0 - theta.powi(2) / 2.0  - f64::cos(theta)) / theta.powi(4))
-        //Arg 3: matrices
-        * (th_skew * th_skew * p_skew + p_skew * th_skew * th_skew
-            - 3.0 * th_skew * p_skew * th_skew)
-        //Arg 4: scalar
-        -0.5
-            * ((1.0 - theta.powi(2) /2.0 - f64::cos(theta)) / theta.powi(4)
-                - 3.0 * (theta - f64::sin(theta) - theta.powi(3) / 6.0) / theta.powi(5))
-        //Arg 4: matrices
-                * (th_skew * p_skew * th_skew * th_skew + th_skew * th_skew * p_skew * th_skew);
-        
+        };
+
         let mut ret = nalgebra::SMatrix::<f64, 6,6>::zeros();
         ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&Jl);
         ret.fixed_view_mut::<3, 3>(3, 3).copy_from(&Jl);
@@ -230,57 +245,43 @@ impl SE3 {
         let thetas : na::SMatrix<f64,3,1> = tau.fixed_view::<3, 1>(3, 0).into();
         let theta = thetas.norm();
 
-        // TODO theta = 0 do something
         let th_skew = skew(&thetas);
         let p_skew = skew(&pt);
+        let so3 = SO3::from_x(&SO3::Exp(&thetas));
 
 
-        let Jlinv = if theta < 1e5 {
-            I + 0.5 * th_skew + (1.0 / 6.0) * th_skew * th_skew
-        }else{
+        let Jlinv = so3.left_jacobian_inv();
 
-            (I
-            + (1.0 - f64::cos(theta) / theta.powi(2)) * th_skew
-            + ((theta - f64::sin(theta)) / theta.powi(3)) * th_skew * th_skew).try_inverse().unwrap()
-        };
 
-        let pqtheta = if theta < 1e5 {
-        // Taylor approximation
-        // TODO i am not sure about this
-        
-        0.5 * p_skew +
-        (1.0 / 6.0) * (th_skew * p_skew + p_skew * th_skew + th_skew * p_skew * th_skew) +
-        (1.0 / 24.0) * (th_skew * th_skew * p_skew + p_skew * th_skew * th_skew - 3.0 * th_skew * p_skew * th_skew) +
-        (1.0 / 120.0) * (th_skew * p_skew * th_skew * th_skew + th_skew * th_skew * p_skew * th_skew)
-
+        let pqtheta = if theta < 1e-5 {
+            0.5 * p_skew
         }
         else{
+            // Arg 1
+            0.5 * p_skew +
 
-        // Arg 1
-         0.5 * p_skew +
-
-        //Arg 2: scalar
-        ((theta - f64::sin(theta)) / theta.powi(3))
-        //Arg 2: matrices
-        * (th_skew * p_skew + p_skew * th_skew + th_skew * p_skew * th_skew)
-        
-        //Arg 3: scalar
-        - ((1.0 - theta.powi(2) / 2.0  - f64::cos(theta)) / theta.powi(4))
-        //Arg 3: matrices
-        * (th_skew * th_skew * p_skew + p_skew * th_skew * th_skew
-            - 3.0 * th_skew * p_skew * th_skew)
-        //Arg 4: scalar
-        -0.5
-            * ((1.0 - theta.powi(2) /2.0 - f64::cos(theta)) / theta.powi(4)
-                - 3.0 * (theta - f64::sin(theta) - theta.powi(3) / 6.0) / theta.powi(5))
-        //Arg 4: matrices
-                * (th_skew * p_skew * th_skew * th_skew + th_skew * th_skew * p_skew * th_skew)
+            //Arg 2: scalar
+            ((theta - f64::sin(theta)) / theta.powi(3))
+            //Arg 2: matrices
+            * (th_skew * p_skew + p_skew * th_skew + th_skew * p_skew * th_skew)
+            
+            //Arg 3: scalar
+            - ((1.0 - theta.powi(2) / 2.0  - f64::cos(theta)) / theta.powi(4))
+            //Arg 3: matrices
+            * (th_skew * th_skew * p_skew + p_skew * th_skew * th_skew
+                - 3.0 * th_skew * p_skew * th_skew)
+            //Arg 4: scalar
+            -0.5
+                * ((1.0 - theta.powi(2) /2.0 - f64::cos(theta)) / theta.powi(4)
+                    - 3.0 * (theta - f64::sin(theta) - theta.powi(3) / 6.0) / theta.powi(5))
+            //Arg 4: matrices
+                    * (th_skew * p_skew * th_skew * th_skew + th_skew * th_skew * p_skew * th_skew)
         };
 
         let mut ret = nalgebra::SMatrix::<f64, 6,6>::zeros();
         ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&Jlinv);
         ret.fixed_view_mut::<3, 3>(3, 3).copy_from(&Jlinv);
-        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&(Jlinv * pqtheta * Jlinv));
+        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&(-Jlinv * pqtheta * Jlinv));
 
         ret
     }
@@ -336,10 +337,12 @@ impl LieJacobianTrait for SE3 {
 
     fn right_jacobian_inv(&self) -> <Self as LieTypes>::Adjtype {
         SE3::left_jacobian_inner_inv(&-self.get_t())
+        // self.right_jacobian().try_inverse().unwrap()
     }
 
     fn left_jacobian_inv(&self) -> <Self as LieTypes>::Adjtype {
         SE3::left_jacobian_inner_inv(&self.get_t())
+        // self.left_jacobian().try_inverse().unwrap()
     }
 }
 
@@ -366,6 +369,84 @@ mod tests {
             SE3::inner_composition(&sinv.get_x(), &s2.get_x()),
             1e-6
         ));
+    }
+    #[test]
+    fn jacobian_fundamental() {
+        let X = SE3::from_xyzrpy(1.0, 1.0, 1.0, 1.0, 1.0, 1.0);
+
+        let lj = X.left_jacobian();
+        let lji = X.left_jacobian_inv();
+        let I = <SE3 as LieTypes>::Adjtype::identity();
+        println!("{:.4}", lj * lji);
+        assert_matrices_approx_eq!(lj * lji, I, 1e-5);
+
+    }
+    #[test]
+    fn left_compare() {
+        let X = SE3::from_xyzrpy(1.0, 1.0, 1.0, 1.0, 1.0, 1.0);
+
+        let lj = X.left_jacobian();
+        let lji = X.left_jacobian_inv();
+        let lji_sin = lj.try_inverse().unwrap();
+
+
+        println!("{lji:.4}");
+        println!("{lji_sin:.4}");
+        assert_matrices_approx_eq!(lji,lji_sin, 1e-5);
+    }
+    #[test]
+    fn right_compare() {
+        let X = SE3::from_xyzrpy(1.0, 1.0, 1.0, 1.0, 1.0, 1.0);
+
+        let rj = X.right_jacobian();
+        let rji = X.right_jacobian_inv();
+        let rji_sin = rj.try_inverse().unwrap();
+        assert_matrices_approx_eq!(rji,rji_sin, 1e-5);
+    }
+    #[test]
+    fn jacobian_properties() {
+        let X = SE3::from_xyzrpy(0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
+        let adj = X.adjoint_matrix();
+
+        let lj = X.left_jacobian();
+        let lji = X.left_jacobian_inv();
+        assert_matrices_approx_eq!(lj.try_inverse().unwrap(), lji, 1e-5);
+
+        let rj = X.right_jacobian();
+        let rji = X.right_jacobian_inv();
+
+        println!("{lj:.4}");
+        println!("{:.4}", adj *rj);
+
+
+
+        assert_matrices_approx_eq!(adj * rj, lj , 1e-5);
+        //assert_matrices_approx_eq!(lji * adj, rj, 1e-5);
+    }
+    #[test]
+    fn no_nans() {
+        let X = SE3::from_xyzrpy(1.0, 1.0, 1.0, 1.0, 1.0, 1.0);
+
+        assert_no_nan!(X.get_x());
+        assert_no_nan!(X.left_jacobian());
+        assert_no_nan!(X.left_jacobian_inv());
+        assert_no_nan!(X.right_jacobian());
+        assert_no_nan!(X.right_jacobian_inv());
+        assert_no_nan!(X.adjoint_matrix());
+
+        let X = SE3::from_xyzrpy(1.0, 1.0, 1.0, 0.0, 0.0, 0.0);
+
+        assert_no_nan!(X.get_x());
+        assert_no_nan!(X.left_jacobian());
+        assert_no_nan!(X.left_jacobian_inv());
+        assert_no_nan!(X.right_jacobian());
+        assert_no_nan!(X.right_jacobian_inv());
+        assert_no_nan!(X.adjoint_matrix());
+    }
+    #[test]
+    fn toy_rotation() {
+        let q = Rotation3::from_euler_angles(1.0, 1.0, 1.0);
+        println!("{q}");
     }
     // #[test]
     // fn infitite_loop() {

@@ -7,6 +7,36 @@ use rand_distr::{Distribution, Normal};
 use std::time::SystemTime;
 
 use std::any::Any;
+#[macro_export]
+macro_rules! assert_matrices_approx_eq {
+    ($matrix_a:expr, $matrix_b:expr, $threshold:expr) => {{
+        let a = &$matrix_a;
+        let b = &$matrix_b;
+        let threshold = $threshold;
+
+        if a.nrows() != b.nrows() || a.ncols() != b.ncols() {
+            panic!("Assertion failed: Matrices of different size \n\n",);
+        } else {
+            let mut are_equal = true;
+            for r in 0..a.nrows() {
+                for c in 0..a.ncols() {
+                    if (a[(r, c)] - b[(r, c)]).abs() > threshold {
+                        eprintln!("Matrices differ at ({}, {})", r, c,);
+                        are_equal = false;
+                        break; // Exit inner loop
+                    }
+                }
+                if !are_equal {
+                    break; // Exit outer loop
+                }
+            }
+            if !are_equal {
+                panic!("Assertion failed: Matrices are not equal  \n\n",);
+            }
+            are_equal
+        }
+    }};
+}
 
 #[macro_export]
 macro_rules! assert_no_nan {

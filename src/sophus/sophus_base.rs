@@ -157,14 +157,13 @@ where
     }
 
     // Eqn ??
-    fn adjoint_vee(&self, a: &Self::Ttype) -> Self::Ttype {
-        unimplemented!();
-        // let tau = Self::hat(a);
-        // let X = Self::exp(&self.get_that());
-        // // TODO
-        // // Unclear what composition is needed here
-        // Self::vee(&(X * tau * Self::inv(&X)).into())
-    }
+    // fn adjoint_vee(&self, a: &Self::Ttype) -> Self::Ttype {
+    //     let tau = Self::hat(a);
+    //     let X = self.get_x();
+    //     // TODO
+    //     // Unclear what composition is needed here
+    //     Self::vee(&(X * tau * Self::inv(&X)).into())
+    // }
 
     // fn adjoint_m_at_x(&self) -> Self::Thattype {
     //     let tau = self.get_that();
@@ -203,6 +202,10 @@ where
     fn print(&self) {
         println!("{}", self.get_x());
     }
+}
+
+pub trait LieAdjointTrait: LieTypes {
+    fn adjoint_matrix(&self) -> Self::Adjtype;
 }
 
 pub trait LieJacobianTrait: LieTypes {

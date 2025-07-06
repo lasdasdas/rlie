@@ -7,6 +7,38 @@ use nalgebra as na;
 use crate::nalgebra_lie::lie::{generic_exp, generic_log};
 use crate::sophus::sophus_base::*;
 
+// impl<T: LieTypes, const M: usize> LieAdjointTrait for T
+// where
+//     T: LieTypes<
+//             Xtype = na::SMatrix<f64, M, M>,
+//             Thattype = na::SMatrix<f64, M, M>,
+//             Ttype = na::SMatrix<f64, M, 1>,
+//             Adjtype = na::SMatrix<f64, M, M>,
+//         >,
+//     T: LieCommon,
+// {
+//     fn adjoint_matrix(&self) -> Self::Adjtype {
+//         unimplemented!();
+//         let mut adj_ret: Self::Adjtype = Self::Adjtype::zeros();
+//
+//         for i in 0..adj_ret.nrows() {
+//             let mut v = Self::Ttype::zeros();
+//             v[(i, 0)] = 1.0;
+//
+//             let vexp = <Self as LieCommon>::Exp(&v);
+//
+//             let x = self.get_x();
+//
+//             let tolog = x * vexp * x.try_inverse().unwrap();
+//             let v2 = <Self as LieCommon>::Log(&tolog);
+//
+//             for j in 0..adj_ret.nrows() {
+//                 adj_ret[(i, j)] = v2[(j, 0)];
+//             }
+//         }
+//         adj_ret
+//     }
+// }
 // First we will implement a blanket "numerical" implementation
 // for square Xtypes and Xhat types i.e SO and SE
 // that uses a numerical funciton for exp and log. This will offer:

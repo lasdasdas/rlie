@@ -59,4 +59,3 @@ mod tests {
         assert!(has_found_controls)
     }
 }
-

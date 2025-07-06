@@ -4,6 +4,8 @@ extern crate nalgebra;
 use nalgebra::geometry::*;
 use nalgebra::{self as na, SimdComplexField};
 
+use crate::assert_matrices_approx_eq;
+use crate::assert_no_nan;
 use crate::nalgebra_lie::lie::SSMatrix;
 use crate::sophus::sophus_base::*;
 use crate::sophus::sophus_base::{LieCommon, LieTypes};
@@ -25,28 +27,14 @@ impl LieTypes for SE2 {
     type Ptcompositiontype = PtCompostitionSOM;
     type Compositiontype = MultCompositionM;
     type SqMatrixtype = NumericSqNa;
-    // Note:
-    // This could also be 2x1 vector, but convention is 3 for pure matrix operation
-    // because additional dimension refers addition which inherits to matrix operation
-    // this is faster, but due to this dimension needs more memory
-    // in comparison to two dimensions, which occupies less memory but is slower
-    // due to more operations
-    // When 3x1: action would be M[3x3]xPt[3x1]
-    // When 2x1: action would be R[2x2]xPt[2x1] + t[2x1]
     type Pttype = na::SMatrix<f64, 3, 1>; // Point 2x1 x,y und 1.0 ex.: {2.1, -0.14, 1.0}
 
-    // Note:
-    // VecStorage is the only one that works with dynamic matrices
     type Ptarrtype =
         na::Matrix<f64, na::Dyn, na::Const<3>, na::VecStorage<f64, na::Dyn, na::Const<3>>>;
 
     type Adjtype = na::SMatrix<f64, 3, 3>; // tau x tau
 
     type Appjtype = na::SMatrix<f64, 2, 4>; // TODO: ??
-
-    // 1. M: square(size); number of rows of X
-    // 2: x, y, omega; size of tau
-    // <3, 3>
 
     fn get_x(&self) -> Self::Xtype {
         self.data.to_matrix()
@@ -99,21 +87,80 @@ impl LieCommon for SE2 {
     // fn Exp(in_: &Self::Ttype) -> Self::Xtype {
     //     let mut ret = <Self as LieTypes>::Xtype::zeros();
     //     let theta = in_[2];
-    //     let t = na::SMatrix::<f64, 2, 1>::new(in_[0], in_[1]);
+    //     let rho = na::SMatrix::<f64, 2, 1>::new(in_[0], in_[1]);
+    //
     //     ret[(0, 0)] = theta.cos();
     //     ret[(0, 1)] = -theta.sin();
     //     ret[(1, 0)] = theta.sin();
     //     ret[(1, 1)] = theta.cos();
     //
-    //     let I = na::SMatrix::<f64, 2, 2>::zeros();
+    //     let I = na::SMatrix::<f64, 2, 2>::identity();
     //     let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
     //
-    //     let V = i
+    //     let V = if theta.abs() < 1e-9 {
+    //         I
+    //     } else {
+    //         (theta.sin() / theta) * I + ((1.0 - theta.cos()) / theta) * one_skew
+    //     };
+    //
+    //     let V_rho = V * rho;
+    //     ret[(0, 2)] = V_rho[0];
+    //     ret[(1, 2)] = V_rho[1];
+    //
+    //     ret[(2, 0)] = 0.0;
+    //     ret[(2, 1)] = 0.0;
+    //     ret[(2, 2)] = 1.0;
     //
     //     ret
     // }
+    // fn Log(in_: &Self::Xtype) -> Self::Ttype {
+    //     let s = Self::from_x(in_);
+    //     let theta = in_[2];
+    //     let rho = na::SMatrix::<f64, 2, 1>::new(in_[0], in_[1]);
+    //
+    //     let I = na::SMatrix::<f64, 2, 2>::identity();
+    //     let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
+    //     let V = if theta.abs() < 1e-9 {
+    //         I
+    //     } else {
+    //         (theta.sin() / theta) * I + ((1.0 - theta.cos()) / theta) * one_skew
+    //     };
+    //     let Vinv = V.try_inverse().unwrap();
+    //
+    //     let mut ret = <Self as LieTypes>::Ttype::zeros();
+    //     let Vinvt = Vinv * rho;
+    //
+    //     ret[0] = Vinvt[0];
+    //     ret[1] = Vinvt[1];
+    //     ret[2] = s.data.rotation.angle();
+    //     ret
+    // }
+    // fn delta_update(&mut self, d: &Self::Ttype) {
+    //     println!("du");
+    //     let m = <Self as LieTypes>::hat(d);
+    //     let r = self.get_x() + m;
+    //     self.set(&r);
+    // }
 }
 
+impl LieAdjointTrait for SE2 {
+    fn adjoint_matrix(&self) -> <Self as LieTypes>::Adjtype {
+        let R = self.get_rotation();
+        let t = self.get_translation();
+        let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
+
+        // println!("{one_skew}");
+
+        let tone_skew = -one_skew * t;
+        let mut ret = <Self as LieTypes>::Adjtype::zeros();
+
+        ret.fixed_view_mut::<2, 2>(0, 0).copy_from(&R);
+        ret.fixed_view_mut::<2, 1>(0, 2).copy_from(&tone_skew);
+
+        ret[(2, 2)] = 1.0;
+        ret
+    }
+}
 impl SE2 {
     pub fn get_rotation(&self) -> na::SMatrix<f64, 2, 2> {
         self.get_x().fixed_view::<2, 2>(0, 0).into()
@@ -130,38 +177,6 @@ impl SE2 {
         SE2 {
             data: Isometry2::from_parts(t, q),
         }
-    }
-    pub fn adjoint_matrix(&self) -> <Self as LieTypes>::Adjtype {
-        // let p1 = self.data.translation.vector[0];
-        // let p2 = self.data.translation.vector[1];
-        // let theta = self.data.rotation.angle();
-        //
-        // let cos_theta = theta.cos();
-        // let sin_theta = theta.sin();
-        //
-        // <Self as LieTypes>::Adjtype::new(
-        //     cos_theta,
-        //     -sin_theta,
-        //     p2 * sin_theta - p1 * cos_theta,
-        //     sin_theta,
-        //     cos_theta,
-        //     -p2 * cos_theta - p1 * sin_theta,
-        //     0.0,
-        //     0.0,
-        //     1.0,
-        // )
-        let R = self.get_rotation();
-        let t = self.get_translation();
-        let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
-
-        let tone_skew = one_skew * t;
-        let mut ret = <Self as LieTypes>::Adjtype::zeros();
-
-        ret.fixed_view_mut::<2, 2>(0, 0).copy_from(&R);
-        ret.fixed_view_mut::<2, 1>(0, 2).copy_from(&tone_skew);
-
-        ret[(2, 2)] = 1.0;
-        ret
     }
     fn right_jacobian_internal(p1: f64, p2: f64, theta: f64) -> <Self as LieTypes>::Adjtype {
         // Implemented from eq 163 in "amicrolietheory"
@@ -206,19 +221,18 @@ impl SE2 {
         const EPSILON: f64 = 1e-9;
 
         if theta.abs() < EPSILON {
-            // Taylor series approximations for theta -> 0
-            // Self::Adjtype::new(
-            //     1.0 - theta * theta / 6.0,
-            //     theta / 2.0,
-            //     p1 / 2.0 + p2 * theta / 6.0,
-            //     -theta / 2.0,
-            //     1.0 - theta * theta / 6.0,
-            //     p2 / 2.0 - p1 * theta / 6.0,
-            //     0.0,
-            //     0.0,
-            //     1.0,
-            // )
-            <Self as LieTypes>::Adjtype::identity()
+            <Self as LieTypes>::Adjtype::new(
+                1.0 - theta * theta / 6.0,
+                theta / 2.0,
+                p1 / 2.0 + p2 * theta / 6.0,
+                -theta / 2.0,
+                1.0 - theta * theta / 6.0,
+                p2 / 2.0 - p1 * theta / 6.0,
+                0.0,
+                0.0,
+                1.0,
+            )
+            // <Self as LieTypes>::Adjtype::identity()
         } else {
             <Self as LieTypes>::Adjtype::new(
                 sin_theta / theta,
@@ -250,30 +264,30 @@ impl LieJacobianTrait for SE2 {
 
     fn left_jacobian(&self) -> <Self as LieTypes>::Adjtype {
         // Implemented from eq 164 in "amicrolietheory"
-        let p1 = self.data.translation.vector[0];
-        let p2 = self.data.translation.vector[1];
-        let theta = self.data.rotation.angle();
-        SE2::left_jacobian_internal(p1, p2, theta)
+        // let p1 = self.data.translation.vector[0];
+        // let p2 = self.data.translation.vector[1];
+        // let theta = self.data.rotation.angle();
+        // SE2::left_jacobian_internal(p1, p2, theta)
+        let x = self.get_t();
+        // let p1 = self.data.translation.vector[0];
+        // let p2 = self.data.translation.vector[1];
+        // let theta = self.data.rotation.angle();
+
+        SE2::left_jacobian_internal(x[0], x[1], x[2])
     }
 
     fn right_jacobian(&self) -> <Self as LieTypes>::Adjtype {
         // Implemented from eq 163 in "amicrolietheory"
-        let p1 = self.data.translation.vector[0];
-        let p2 = self.data.translation.vector[1];
-        let theta = self.data.rotation.angle();
+        let x = self.get_t();
+        // let p1 = self.data.translation.vector[0];
+        // let p2 = self.data.translation.vector[1];
+        // let theta = self.data.rotation.angle();
 
-        SE2::right_jacobian_internal(p1, p2, theta)
+        SE2::right_jacobian_internal(x[0], x[1], x[2])
     }
 
     fn right_jacobian_inv(&self) -> <Self as LieTypes>::Adjtype {
-        // TODO
-        // There is no closed option on AmicroLieTheory, this will do for now
-        let inverse = self.inverse();
-        let p1 = inverse.data.translation.vector[0];
-        let p2 = inverse.data.translation.vector[1];
-        let theta = inverse.data.rotation.angle();
-
-        SE2::right_jacobian_internal(p1, p2, theta)
+        self.right_jacobian()
             .try_inverse()
             .expect("inversion failed")
     }
@@ -298,6 +312,20 @@ mod tests {
 
         // Test structure of data array
         assert_eq!(X.get_t()[0], 1.0);
+    }
+
+    #[test]
+    fn se2adj() {
+        let X = SE2::from_x(&SE2::Exp(&<SE2 as LieTypes>::Ttype::new(1.0, 1.0, 1.0)));
+
+        println!("x{}", X.get_x());
+        println!("adj{}", X.adjoint_matrix());
+
+        println!("rj{}", X.right_jacobian());
+        println!("lj{}", X.left_jacobian());
+        println!("rji{}", X.right_jacobian_inv());
+        println!("lji{}", X.left_jacobian_inv());
+        // Test structure of data array
     }
 
     #[test]
@@ -341,5 +369,55 @@ mod tests {
         assert_eq!(x_vee[0], 1.0);
         assert_eq!(x_vee[1], 1.0);
         assert_eq!(x_vee[2], 0.0);
+    }
+
+    #[test]
+    fn se2_veehat_test2() {
+        let X = SE2::from_xytheta(1.0, 1.0, 2.0);
+        let tau1 = X.get_t();
+        let tau2 = SE2::vee(&SE2::hat(&tau1));
+        assert_matrices_approx_eq!(tau1, tau2, 1e-5);
+    }
+
+    #[test]
+    fn se2_exp_log() {
+        let X = SE2::from_xytheta(1.0, 1.0, 2.0);
+        let tau1 = X.get_t();
+        let tau2 = SE2::Log(&SE2::Exp(&tau1));
+        assert_matrices_approx_eq!(tau1, tau2, 1e-5);
+
+        let X = SE2::from_xytheta(2.0, 1.1, 3.0);
+        let tau1 = X.get_t();
+        let tau2 = SE2::Log(&SE2::Exp(&tau1));
+        assert_matrices_approx_eq!(tau1, tau2, 1e-5);
+
+        // let X = SE2::from_xytheta(2.0, 1.1, 3.0);
+        // let X2 = SE2::from_xytheta(3.0, 1.1, 3.0);
+        // assert_matrices_approx_eq!(X.get_x(), X2.get_x(), 1e-5);
+    }
+
+    #[test]
+    fn adjtest() {
+        let X = SE2::from_xytheta(1.0, 1.0, 0.0);
+        let adj1 = <SE2 as LieAdjointTrait>::adjoint_matrix(&X);
+    }
+    #[test]
+    fn jacobian_properties() {
+        let X = SE2::from_xytheta(1.0, 1.0, 1.0);
+        let adj = X.adjoint_matrix();
+
+        let lj = X.left_jacobian();
+        let lji = X.left_jacobian_inv();
+        assert_matrices_approx_eq!(lj.try_inverse().unwrap(), lji, 1e-5);
+
+        let rj = X.right_jacobian();
+        let rji = X.right_jacobian_inv();
+        println!("{rji}");
+        println!("{}", rj.try_inverse().unwrap());
+
+        assert_matrices_approx_eq!(rj.try_inverse().unwrap(), rji, 1e-5);
+
+        // assert_matrices_approx_eq!(adj, lj * rji, 1e-5);
+        //assert_matrices_approx_eq!(lji * adj, rj, 1e-5);
     }
 }

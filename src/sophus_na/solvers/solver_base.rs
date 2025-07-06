@@ -7,6 +7,7 @@ extern crate nalgebra;
 use nalgebra as na;
 use std::collections::BTreeMap;
 
+use crate::assert_no_nan;
 use crate::sophus_na::edges::sophus_edge::EdgeTrait;
 use crate::sophus_na::vertices::sophus_vertex::VertexTrait;
 
@@ -132,10 +133,14 @@ impl SolverTraitsInterface for SolverBase {
             // Actual vertices
             let vvec = self.query_vertices(&ii);
             let residual = edge.get_residual_i(vvec.as_slice());
+            assert_no_nan!(residual);
 
             let offset_edge = edge_map.get(_key).unwrap();
-            let mut v = ret.view_mut((*offset_edge, 0), residual.shape());
-            v += residual;
+            ret.view_mut((*offset_edge, 0), residual.shape())
+                .copy_from(&residual);
+
+            // let mut v = ret.view_mut((*offset_edge, 0), residual.shape());
+            // v += residual;
         }
         ret
     }

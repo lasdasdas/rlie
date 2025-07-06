@@ -37,19 +37,16 @@ impl<const M: usize, const N: usize> Functor<M, N> {
         let mut jacobian = na::SMatrix::<f64, N, M>::zeros();
 
         for j in 0..M {
-            // x = [1.00000001, 1, 1]
-            let mut x_plus_h = x;
-            let h = 1e-7; // Small perturbation
+            let h = 1e-6; // Small perturbation
 
+            let mut x_plus_h = x;
             x_plus_h[j] += h;
             let f_plus_h = (*self.fun)(&x_plus_h);
-            // f_mins_h  [22 , -3]
 
-            // x = [0.999999, 1, 1]
             let mut x_minus_h = x;
             x_minus_h[j] -= h;
             let f_minus_h = (*self.fun)(&x_minus_h);
-            // f_mins_h  [20 , -4]
+
             let j_column = (f_plus_h - f_minus_h) / (2.0 * h);
 
             for i in 0..N {
