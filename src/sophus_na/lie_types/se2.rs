@@ -13,11 +13,17 @@ use nalgebra::geometry::*;
 /// This is a 2D rigid motion element, which consists of a translation in 2D space
 /// and a rotation around the origin
 /// 
-/// Reference:
+/// # References
+///
 /// * [A micro Lie theory for state estimation in robotics](https://arxiv.org/pdf/1812.01537): 
-/// Table I, row 4, column 4
+/// p. 4, table I, row 4
+/// There, SE2 is as a set is together with group action $\cdot$ (multiplication)" (eq. 6, eq. 7)
+/// a Lie group
 #[derive(Default, PartialEq, Copy, Clone)]
 pub struct SE2 {
+    /// The data of the SE2 element, which spans a 2D plane
+    /// and consists of a translation and a rotation
+    /// therefore dim=3 and size is 3x3=9
     pub data: na::geometry::Isometry2<f64>,
 }
 
