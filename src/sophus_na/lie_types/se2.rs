@@ -2,13 +2,12 @@
 #![allow(non_snake_case)]
 
 extern crate nalgebra;
-use nalgebra as na;
-use nalgebra::geometry::*;
-
 use crate::nalgebra_lie::lie::SSMatrix;
 use crate::sophus::sophus_base::*;
 use crate::sophus::sophus_base::{LieCommon, LieTypes};
 use crate::sophus_na::lie_types::core::*;
+use nalgebra as na;
+use nalgebra::geometry::*;
 
 #[derive(Default, PartialEq, Copy, Clone)]
 pub struct SE2 {
@@ -32,7 +31,6 @@ impl LieTypes for SE2 {
         na::Matrix<f64, na::Dyn, na::Const<3>, na::VecStorage<f64, na::Dyn, na::Const<3>>>;
 
     type Adjtype = na::SMatrix<f64, 3, 3>; // tau x tau
-
     type Appjtype = na::SMatrix<f64, 2, 4>; // TODO: ??
 
     fn get_x(&self) -> Self::Xtype {
@@ -44,11 +42,7 @@ impl LieTypes for SE2 {
     }
 
     fn hat(a: &Self::Ttype) -> Self::Thattype {
-        Self::Thattype::new(
-            0.0, -a[2], a[0], //
-            a[2], 0.0, a[1], //
-            0.0, 0.0, 0.0,
-        )
+        Self::Thattype::new(0.0, -a[2], a[0], a[2], 0.0, a[1], 0.0, 0.0, 0.0)
     }
 
     fn vee(a: &Self::Thattype) -> Self::Ttype {
@@ -56,10 +50,14 @@ impl LieTypes for SE2 {
     }
 
     fn inverse(&self) -> Self {
+        // SE2 as a set element's inverse has to be part of set (eq. 3)
+        // TODO: What is Isometry2?
         Self {
             data: self.data.inverse(),
         }
     }
+
+    /// Creates a SE2 element from an Xtype (3x3 matrix) element
     fn from_x(a: &Self::Xtype) -> Self {
         let r = UnitComplex::from_matrix(&a.fixed_view::<2, 2>(0, 0).into());
         let t = Translation2::new(a[(0, 2)], a[(1, 2)]);
@@ -67,6 +65,7 @@ impl LieTypes for SE2 {
             data: Isometry2::from_parts(t, r),
         }
     }
+
     fn from_iterator(a: &[f64]) -> Self {
         let t = Translation2::new(a[0], a[1]);
         let r = UnitComplex::new(a[2]);
@@ -74,6 +73,7 @@ impl LieTypes for SE2 {
             data: Isometry2::from_parts(t, r),
         }
     }
+
     // impl Iterator< Item = f64>
     fn into_iterator(self) -> impl Iterator<Item = f64> {
         let theta = self.data.rotation.angle();
@@ -158,15 +158,19 @@ impl LieAdjointTrait for SE2 {
     }
 }
 impl SE2 {
+    /// Returns SE2 element's rotation theta
     pub fn get_rotation(&self) -> na::SMatrix<f64, 2, 2> {
         self.get_x().fixed_view::<2, 2>(0, 0).into()
     }
 
+    /// Returns SE2 element's translation x and y
     pub fn get_translation(&self) -> na::SVector<f64, 2> {
         // TODO inefficient
         self.get_x().fixed_view::<2, 1>(0, 2).into()
     }
 
+    /// Initializes a SE2 element with translation x and y
+    /// and rotation theta
     pub fn from_xytheta(x: f64, y: f64, theta: f64) -> SE2 {
         let q = UnitComplex::new(theta);
         let t = Translation2::new(x, y);
@@ -174,6 +178,7 @@ impl SE2 {
             data: Isometry2::from_parts(t, q),
         }
     }
+
     fn right_jacobian_internal(p1: f64, p2: f64, theta: f64) -> <Self as LieTypes>::Adjtype {
         // Implemented from eq 163 in "amicrolietheory"
 
@@ -292,36 +297,30 @@ mod tests {
     use crate::assert_no_nan;
 
     #[test]
-    fn no_nan() {
-        let X = SE2::from_xytheta(0.0, 0.0, 0.0);
-        assert_no_nan!(X.right_jacobian());
-        assert_no_nan!(X.left_jacobian());
-        assert_no_nan!(X.right_jacobian_inv());
-        assert_no_nan!(X.left_jacobian_inv());
-    }
-
-    #[test]
     fn se2structure() {
         // Create an instance of SE2; a point in manifold
         // x and y at 1.0; phi rotated by 0.0
         let X = SE2::from_xytheta(1.0, 1.0, 0.0);
 
-        // Test structure of data array
+        // Test structure of data array of type Thattype
         assert_eq!(X.get_t()[0], 1.0);
     }
 
     #[test]
-    fn se2adj() {
-        let X = SE2::from_x(&SE2::Exp(&<SE2 as LieTypes>::Ttype::new(1.0, 1.0, 1.0)));
+    fn test_inverse() {
+        // This test verifies the group with
+        // set element x and composition operation, here
+        // multiplication, on eq. 3
+        let x = SE2::from_xytheta(2.0, 3.0, 0.3);
+        let x_inverse = SE2::inverse(&x);
 
-        println!("x{}", X.get_x());
-        println!("adj{}", X.adjoint_matrix());
+        // Expected output is the SE2 identity element
+        let identity = SE2::from_xytheta(0.0, 0.0, 0.0);
 
-        println!("rj{}", X.right_jacobian());
-        println!("lj{}", X.left_jacobian());
-        println!("rji{}", X.right_jacobian_inv());
-        println!("lji{}", X.left_jacobian_inv());
-        // Test structure of data array
+        let test_identity: Isometry2<f64> = x.data * x_inverse.data;
+
+        // assert_eq!(identity.data, test_identity);
+        assert_matrices_approx_eq!(identity.data.to_matrix(), test_identity.to_matrix(), 1e-5);
     }
 
     #[test]
@@ -397,6 +396,30 @@ mod tests {
     //     let X = SE2::from_xytheta(1.0, 1.0, 0.0);
     //     let adj1 = <SE2 as LieAdjointTrait>::adjoint_matrix(&X);
     // }
+
+    #[test]
+    fn se2adj() {
+        let X = SE2::from_x(&SE2::Exp(&<SE2 as LieTypes>::Ttype::new(1.0, 1.0, 1.0)));
+
+        println!("x{}", X.get_x());
+        println!("adj{}", X.adjoint_matrix());
+
+        println!("rj{}", X.right_jacobian());
+        println!("lj{}", X.left_jacobian());
+        println!("rji{}", X.right_jacobian_inv());
+        println!("lji{}", X.left_jacobian_inv());
+        // Test structure of data array
+    }
+
+    #[test]
+    fn no_nan() {
+        // TODO: This test checks the implementation of the jacobians
+        let X = SE2::from_xytheta(0.0, 0.0, 0.0);
+        assert_no_nan!(X.right_jacobian());
+        assert_no_nan!(X.left_jacobian());
+        assert_no_nan!(X.right_jacobian_inv());
+        assert_no_nan!(X.left_jacobian_inv());
+    }
 
     #[test]
     fn jacobian_properties() {

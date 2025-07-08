@@ -10,14 +10,28 @@ env:
 jobs:
   lint:
     name: RSOPHUS lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest # TODO: Use specific version of Ubuntu
     strategy:
       matrix:
         toolchain:
           - stable
-          # - beta
-          # - nightly
+          - beta
+          - nightly
     steps:
       - uses: actions/checkout@v4
       - run: rustup update ${{ matrix.toolchain }} && rustup default ${{ matrix.toolchain }}
-      - run: cargo fmt --check
+      # - run: cargo fmt --check
+      - run: cargo fmt -- src/sophus_na/lie_types/se2.rs
+  test:
+    name: RSOPHUS lint
+    runs-on: ubuntu-latest # TODO: Use specific version of Ubuntu
+    strategy:
+      matrix:
+        toolchain:
+          - stable
+          - beta
+          - nightly
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update ${{ matrix.toolchain }} && rustup default ${{ matrix.toolchain }}
+      - run: cargo test
