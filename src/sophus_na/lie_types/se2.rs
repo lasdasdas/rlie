@@ -9,10 +9,15 @@ use crate::sophus_na::lie_types::core::*;
 use nalgebra as na;
 use nalgebra::geometry::*;
 
+/// A Special Euclidean element: SE2
+/// This is a 2D rigid motion element, which consists of a translation in 2D space
+/// and a rotation around the origin
+/// 
+/// Reference:
+/// * [A micro Lie theory for state estimation in robotics](https://arxiv.org/pdf/1812.01537): 
+/// Table I, row 4, column 4
 #[derive(Default, PartialEq, Copy, Clone)]
 pub struct SE2 {
-    // Rigid motion, tangent vector with dimension 3 (2 translation + 1 rotation)
-    // Reference: Table I, row 4, column 4
     pub data: na::geometry::Isometry2<f64>,
 }
 
