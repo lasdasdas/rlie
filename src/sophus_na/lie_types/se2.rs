@@ -10,28 +10,43 @@ use nalgebra as na;
 use nalgebra::geometry::*;
 
 /// A Special Euclidean element: SE2
+///
 /// This is a 2D rigid motion element, which consists of a translation in 2D space
-/// and a rotation around the origin
-/// 
+/// and a rotation around the origin.
+/// SE2 as a set, together with group action $\cdot$, here **multiplication** (eq. 6, eq. 7)
+/// forms a Lie group.
+///
 /// # References
 ///
-/// * [A micro Lie theory for state estimation in robotics](https://arxiv.org/pdf/1812.01537): 
+/// * [A micro Lie theory for state estimation in robotics](https://arxiv.org/pdf/1812.01537):
 /// p. 4, table I, row 4
-/// There, SE2 is as a set is together with group action $\cdot$ (multiplication)" (eq. 6, eq. 7)
-/// a Lie group
+///
+/// # Examples
+///
+/// ```
+/// use sophus_na::lie_types::se2::SE2;
+/// // Create an instance of SE2; a point in manifold with
+/// // x and y at 1.0 and 2.0; phi rotated by 3.0
+/// let point = SE2::from_xytheta(1.0, 2.0, 3.0);
+/// let operation = SE2::from_xytheta(1.0, 1.0, 0.0);
+/// ```
 #[derive(Default, PartialEq, Copy, Clone)]
 pub struct SE2 {
-    /// The data of the SE2 element, which spans a 2D plane
+    /// The data of the SE2 element, which spans out on a 2D plane
     /// and consists of a translation and a rotation
-    /// therefore dim=3 and size is 3x3=9
+    /// therefore $dim=3$ and size is 3x3=9
     pub data: na::geometry::Isometry2<f64>,
 }
 
+/// Implements Lie Algebra traits for SE2
 impl LieTypes for SE2 {
+    /// SE2 dimension is 3; p. 4, Table I, row 4, column 4 (dim)
     const USIZE: usize = 3;
-    type Xtype = SSMatrix<f64, 3>; // 3x3; Table I, row 4, column 4
-    type Thattype = SSMatrix<f64, 3>; // 3x3; Table I, row 4, column 6, matrix exponental, eq. 153 (left)
-    type Ttype = na::SMatrix<f64, 3, 1>; // Tangent 3x1: Table I, row 4, column 8, eq. 153 (right)
+    type Xtype = SSMatrix<f64, 3>;
+    /// p. 4, table I, row 4, column 7
+    type Thattype = SSMatrix<f64, 3>;
+    /// p. 4, table I, row 4, column 8
+    type Ttype = na::SMatrix<f64, 3, 1>;
 
     type Ptcompositiontype = PtCompostitionSOM;
     type Compositiontype = MultCompositionM;
@@ -44,6 +59,8 @@ impl LieTypes for SE2 {
     type Adjtype = na::SMatrix<f64, 3, 3>; // tau x tau
     type Appjtype = na::SMatrix<f64, 2, 4>; // TODO: ??
 
+    /// Returns an SE2 set's element as a 3x3 matrix
+    /// with R rotation matrix and t translation vector
     fn get_x(&self) -> Self::Xtype {
         self.data.to_matrix()
     }
@@ -52,6 +69,11 @@ impl LieTypes for SE2 {
         self.data = Self::from_x(a).data;
     }
 
+    /// Returns the 3x3 vector with 2x2 skew-symmetric matrix
+    /// and translation vector t
+    /// p. 4, table I, row 4, column 7; eq.10
+    /// The hat operator is a linear map from the
+    /// euclidean space $\mathbb{R}^3$ to the manifold space $\mathfrak{se}(2)$
     fn hat(a: &Self::Ttype) -> Self::Thattype {
         Self::Thattype::new(0.0, -a[2], a[0], a[2], 0.0, a[1], 0.0, 0.0, 0.0)
     }
@@ -60,15 +82,16 @@ impl LieTypes for SE2 {
         Self::Ttype::new(a[(0, 2)], a[(1, 2)], a[(1, 0)])
     }
 
+    // SE2 as a set element's inverse has to be part of set (eq. 3)
+    // TODO: What is Isometry2?
     fn inverse(&self) -> Self {
-        // SE2 as a set element's inverse has to be part of set (eq. 3)
-        // TODO: What is Isometry2?
         Self {
             data: self.data.inverse(),
         }
     }
 
     /// Creates a SE2 element from an Xtype (3x3 matrix) element
+    /// with R rotation matrix and t translation vector
     fn from_x(a: &Self::Xtype) -> Self {
         let r = UnitComplex::from_matrix(&a.fixed_view::<2, 2>(0, 0).into());
         let t = Translation2::new(a[(0, 2)], a[(1, 2)]);
@@ -77,7 +100,16 @@ impl LieTypes for SE2 {
         }
     }
 
+    /// Creates a SE2 element from a vector of 3 elements
+    /// with x, y translation and theta rotation
     fn from_iterator(a: &[f64]) -> Self {
+        if a.len() < Self::USIZE {
+            panic!(
+                "Not enough arguments. Expected {} but got {}",
+                Self::USIZE,
+                a.len()
+            );
+        }
         let t = Translation2::new(a[0], a[1]);
         let r = UnitComplex::new(a[2]);
         SE2 {
@@ -168,6 +200,7 @@ impl LieAdjointTrait for SE2 {
         ret
     }
 }
+
 impl SE2 {
     /// Returns SE2 element's rotation theta
     pub fn get_rotation(&self) -> na::SMatrix<f64, 2, 2> {
@@ -176,7 +209,6 @@ impl SE2 {
 
     /// Returns SE2 element's translation x and y
     pub fn get_translation(&self) -> na::SVector<f64, 2> {
-        // TODO inefficient
         self.get_x().fixed_view::<2, 1>(0, 2).into()
     }
 
@@ -327,10 +359,8 @@ mod tests {
 
         // Expected output is the SE2 identity element
         let identity = SE2::from_xytheta(0.0, 0.0, 0.0);
-
         let test_identity: Isometry2<f64> = x.data * x_inverse.data;
 
-        // assert_eq!(identity.data, test_identity);
         assert_matrices_approx_eq!(identity.data.to_matrix(), test_identity.to_matrix(), 1e-5);
     }
 

@@ -12,7 +12,7 @@ mod vertices {
     pub mod sophus_vertex;
 }
 
-mod lie_types {
+pub mod lie_types {
     pub mod core;
     pub mod quat;
     pub mod se2;

@@ -20,9 +20,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup update ${{ matrix.toolchain }} && rustup default ${{ matrix.toolchain }}
-      # - run: cargo fmt --check
-      - run: cargo fmt -- src/sophus_na/lie_types/se2.rs # TODO: Lint all files
+      - run: cargo fmt --check
       # - run: # TODO: Lint markdown files
+      # - run: cargo clippy -- -D warnings
+      # - run: # TODO: Lint toml files
   test:
     name: RSOPHUS testing
     runs-on: ubuntu-latest # TODO: Use specific version of Ubuntu
@@ -36,7 +37,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup update ${{ matrix.toolchain }} && rustup default ${{ matrix.toolchain }}
       # - run: cargo test
-      - run: cargo test se2rotation # TODO: Run all tests
+      - run: cargo test se2rotation
   docu:
     name: RSOPHUS documentation
     runs-on: ubuntu-latest # TODO: Use specific version of Ubuntu
@@ -47,7 +48,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup update ${{ matrix.toolchain }} && rustup default ${{ matrix.toolchain }}
-      - run: cargo doc
+      - run: RUSTDOCFLAGS="--html-in-header markdown.html" cargo doc --lib --no-deps
   build:
     name: RSOPHUS build
     runs-on: ubuntu-latest # TODO: Use specific version of Ubuntu
@@ -60,4 +61,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup update ${{ matrix.toolchain }} && rustup default ${{ matrix.toolchain }}
-      - run: cargo build --lib # TODO: Build executable as well
+      - run: cargo build --lib
+      - run: cargo build --bins
