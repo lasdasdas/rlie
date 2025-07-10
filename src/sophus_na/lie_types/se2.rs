@@ -8,6 +8,7 @@ use crate::sophus::sophus_base::{LieCommon, LieTypes};
 use crate::sophus_na::lie_types::core::*;
 use nalgebra as na;
 use nalgebra::geometry::*;
+use std::ops::Mul;
 
 /// A Special Euclidean element: SE2
 ///
@@ -26,24 +27,33 @@ use nalgebra::geometry::*;
 /// # Examples
 ///
 /// ```
-/// use sophus_na::lie_types::se2::SE2;
+/// use rophus::SE2;
 /// // Create an instance of SE2; a point in manifold with
 /// // x and y at 1.0 and 2.0; phi rotated by 3.0
 /// let point = SE2::from_xytheta(1.0, 2.0, 3.0);
-/// let operation = SE2::from_xytheta(1.0, 1.0, 0.0);
+/// let operation = SE2::from_xytheta(2.0, 2.0, 0.0);
+/// let operation2 = SE2::from_xytheta(1.0, 3.0, 4.0);
 /// let identity = SE2::from_xytheta(0.0, 0.0, 0.0);
+/// let inverse_operation = SE2::from_xytheta(-2.0, -2.0, 0.0);
 ///
 /// // Tests group axiom from eq.1: Closure
 /// // Two samples from set G, here point and operation
 /// // result in a new point that lies also in G
 /// let point2 = point * operation;
+/// assert!(point2.data.translation.x.abs() > point.data.translation.x.abs());
 ///
 /// // Tests group axiom from eq.2: Identity
-/// let identity_point = point * identity;
-/// assert_eq!(identity_point, point);
+/// let identity_point = point.data * identity.data;
+/// assert_eq!(identity_point, point.data);
 ///
 /// // Tests group axiom from eq.3: Inverse
+/// let inverse = operation * inverse_operation;
+/// assert_eq!(inverse.data, identity.data);
+///
 /// // Tests group axiom from eq.4: Associativity
+/// let point3 = (point * operation) * operation2;
+/// let point4 = point * (operation * operation2);
+/// assert!(point3.data.translation.x - point4.data.translation.x < 1e-5);
 /// ```
 #[derive(Default, PartialEq, Copy, Clone)]
 pub struct SE2 {
@@ -51,6 +61,16 @@ pub struct SE2 {
     /// and consists of a translation and a rotation
     /// therefore $dim=3$ and size is 3x3=9
     pub data: na::geometry::Isometry2<f64>,
+}
+
+impl Mul for SE2 {
+    // The multiplication for SE2 elements
+    type Output = Self;
+
+    fn mul(self, rhs: Self) -> Self {
+        let result = self.data * rhs.data;
+        Self::from_x(&result.to_matrix())
+    }
 }
 
 /// Implements Lie Algebra traits for SE2
