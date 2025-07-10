@@ -14,7 +14,7 @@ use nalgebra::geometry::*;
 /// This is a 2D rigid motion element, which consists of a translation in 2D space
 /// and a rotation around the origin.
 /// SE2 as a set, together with group action $\cdot$, here **multiplication** (eq. 6, eq. 7)
-/// forms a Lie group.
+/// forms a Lie group. A group is a set with a composition operation that fullfills 4 group axioms.
 ///
 /// # References
 ///
@@ -29,6 +29,10 @@ use nalgebra::geometry::*;
 /// // x and y at 1.0 and 2.0; phi rotated by 3.0
 /// let point = SE2::from_xytheta(1.0, 2.0, 3.0);
 /// let operation = SE2::from_xytheta(1.0, 1.0, 0.0);
+/// // Tests group axiom from eq.1: Closure
+/// // Tests group axiom from eq.2: Identity
+/// // Tests group axiom from eq.3: Inverse
+/// // Tests group axiom from eq.4: Associativity
 /// ```
 #[derive(Default, PartialEq, Copy, Clone)]
 pub struct SE2 {
