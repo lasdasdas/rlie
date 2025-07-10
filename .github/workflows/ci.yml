@@ -10,7 +10,7 @@ env:
 jobs:
   lint:
     name: RSOPHUS lint
-    runs-on: ubuntu-latest # TODO: Use specific version of Ubuntu
+    runs-on: ubuntu-24.04 
     strategy:
       matrix:
         toolchain:
@@ -19,6 +19,11 @@ jobs:
           # - nightly
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+      - name: Install CLI for markdownlint
+        run: npm install markdownlint-cli2@0.14.0 --global
+      - name: Lint Markdown files
+        run: markdownlint-cli2 "**/*.md"
       - run: rustup update ${{ matrix.toolchain }} && rustup default ${{ matrix.toolchain }}
       - run: cargo fmt --check
       # - run: # TODO: Lint markdown files
@@ -26,7 +31,7 @@ jobs:
       # - run: # TODO: Lint toml files
   test:
     name: RSOPHUS testing
-    runs-on: ubuntu-latest # TODO: Use specific version of Ubuntu
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         toolchain:
@@ -40,7 +45,7 @@ jobs:
       - run: cargo test se2rotation
   docu:
     name: RSOPHUS documentation
-    runs-on: ubuntu-latest # TODO: Use specific version of Ubuntu
+    runs-on: ubuntu-24.04 
     strategy:
       matrix:
         toolchain:
@@ -51,7 +56,7 @@ jobs:
       - run: RUSTDOCFLAGS="--html-in-header markdown.html" cargo doc --lib --no-deps
   build:
     name: RSOPHUS build
-    runs-on: ubuntu-latest # TODO: Use specific version of Ubuntu
+    runs-on: ubuntu-24.04 
     strategy:
       matrix:
         toolchain:
