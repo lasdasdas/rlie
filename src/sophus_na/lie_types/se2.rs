@@ -9,6 +9,7 @@ use crate::sophus_na::lie_types::core::*;
 use nalgebra as na;
 use nalgebra::geometry::*;
 use std::ops::Mul;
+use std::f64::consts::PI as pi;
 
 /// A Special Euclidean element: SE2
 ///
@@ -29,7 +30,7 @@ use std::ops::Mul;
 /// ```
 /// use rophus::SE2;
 /// // Create an instance of SE2; a point in manifold with
-/// // x and y at 1.0 and 2.0; phi rotated by 3.0
+/// // x and y at 1.0 and 2.0; theta rotated by 3.0
 /// let point = SE2::from_xytheta(1.0, 2.0, 3.0);
 /// let operation = SE2::from_xytheta(2.0, 2.0, 0.0);
 /// let operation2 = SE2::from_xytheta(1.0, 3.0, 4.0);
@@ -63,8 +64,8 @@ pub struct SE2 {
     pub data: na::geometry::Isometry2<f64>,
 }
 
+/// The multiplication for SE2 elements
 impl Mul for SE2 {
-    // The multiplication for SE2 elements
     type Output = Self;
 
     fn mul(self, rhs: Self) -> Self {
@@ -237,18 +238,17 @@ impl LieAdjointTrait for SE2 {
 }
 
 impl SE2 {
-    /// Returns SE2 element's rotation theta
+    /// Returns SE2 element's rotation $\theta$ in form of a 2x2 rotation matrix
     pub fn get_rotation(&self) -> na::SMatrix<f64, 2, 2> {
         self.get_x().fixed_view::<2, 2>(0, 0).into()
     }
 
-    /// Returns SE2 element's translation x and y
+    /// Returns SE2 element's translation $x$ and $y$ in form of a 2x1 vector
     pub fn get_translation(&self) -> na::SVector<f64, 2> {
         self.get_x().fixed_view::<2, 1>(0, 2).into()
     }
 
-    /// Initializes a SE2 element with translation x and y
-    /// and rotation theta
+    /// Initializes a SE2 element with translation $x$ and $y$ and rotation $\theta$
     pub fn from_xytheta(x: f64, y: f64, theta: f64) -> SE2 {
         let q = UnitComplex::new(theta);
         let t = Translation2::new(x, y);
@@ -257,8 +257,10 @@ impl SE2 {
         }
     }
 
+    /// Implemented $\mathbb{J_r}$ from eq.163 in 
+    /// [A micro Lie theory for state estimation in robotics](https://arxiv.org/pdf/1812.01537)
+    /// Returns a 3x3 matrix that represents the left Jacobian
     fn right_jacobian_internal(p1: f64, p2: f64, theta: f64) -> <Self as LieTypes>::Adjtype {
-        // Implemented from eq 163 in "amicrolietheory"
 
         let sin_theta = theta.sin();
         let cos_theta = theta.cos();
@@ -266,7 +268,7 @@ impl SE2 {
         const EPSILON: f64 = 1e-6;
 
         if theta.abs() < EPSILON {
-            // Tylor expansion
+            // Taylor expansion
             <Self as LieTypes>::Adjtype::new(
                 1.0,
                 0.0,
@@ -292,16 +294,22 @@ impl SE2 {
             )
         }
     }
+
+    /// Implemented $\mathbb{J_l}$ from eq.164 in 
+    /// [A micro Lie theory for state estimation in robotics](https://arxiv.org/pdf/1812.01537)
+    /// Returns a 3x3 matrix that represents the left Jacobian
     fn left_jacobian_internal(p1: f64, p2: f64, theta: f64) -> <Self as LieTypes>::Adjtype {
-        // Implemented from eq 163 in "amicrolietheory"
 
         let sin_theta = theta.sin();
         let cos_theta = theta.cos();
 
         const EPSILON: f64 = 1e-9;
 
+        // Differentiate between very small rotations theta and larger ones
+        // to avoid numerical instability.
+        // This refers to eq.40
         if theta.abs() < EPSILON {
-            // Tylor expansion
+            // Taylor expansion for very small rotations
             <Self as LieTypes>::Adjtype::new(
                 1.0 - theta * theta / 6.0,
                 theta / 2.0,
@@ -342,16 +350,16 @@ impl LieJacobianTrait for SE2 {
         unimplemented!();
     }
 
-    fn left_jacobian(&self) -> <Self as LieTypes>::Adjtype {
-        // Implemented from eq 164 in "amicrolietheory"
-        let x = self.get_t();
-        SE2::left_jacobian_internal(x[0], x[1], x[2])
-    }
-
     fn right_jacobian(&self) -> <Self as LieTypes>::Adjtype {
         // Implemented from eq 163 in "amicrolietheory"
         let x = self.get_t();
         SE2::right_jacobian_internal(x[0], x[1], x[2])
+    }
+
+    fn left_jacobian(&self) -> <Self as LieTypes>::Adjtype {
+        // Implemented from eq 164 in "amicrolietheory"
+        let x = self.get_t();
+        SE2::left_jacobian_internal(x[0], x[1], x[2])
     }
 
     fn right_jacobian_inv(&self) -> <Self as LieTypes>::Adjtype {
@@ -361,7 +369,6 @@ impl LieJacobianTrait for SE2 {
     }
 
     fn left_jacobian_inv(&self) -> <Self as LieTypes>::Adjtype {
-        // TODO check if - internal works
         // There is no closed option on AmicroLieTheory, this will do for now
         self.left_jacobian()
             .try_inverse()
@@ -377,7 +384,7 @@ mod tests {
     #[test]
     fn se2structure() {
         // Create an instance of SE2; a point in manifold
-        // x and y at 1.0; phi rotated by 0.0
+        // x and y at 1.0; theta rotated by 0.0
         let X = SE2::from_xytheta(1.0, 1.0, 0.0);
 
         // Test structure of data array of type Thattype
@@ -422,17 +429,57 @@ mod tests {
         let x_hat = SE2::hat(&X.get_t());
         assert_eq!(x_hat[(2, 2)], 0.0); // always 0
         assert_eq!(x_hat[(2, 1)], 0.0); // always 0
-        assert_eq!(x_hat[(0, 0)], 0.0); // angle phi is 0
-        assert_eq!(x_hat[(0, 1)], 0.0); // angle phi is 0
-        assert_eq!(x_hat[(1, 0)], 0.0); // angle phi is 0
-        assert_eq!(x_hat[(1, 1)], 0.0); // angle phi is 0
+        assert_eq!(x_hat[(0, 0)], 0.0); // angle theta is 0
+        assert_eq!(x_hat[(0, 1)], 0.0); // angle theta is 0
+        assert_eq!(x_hat[(1, 0)], 0.0); // angle theta is 0
+        assert_eq!(x_hat[(1, 1)], 0.0); // angle theta is 0
+    }
+
+    #[test]
+    fn left_jacobian_internal_test() {
+        let jacobian_l = SE2::left_jacobian_internal(1.0, 1.0, pi/2.0);
+
+        // This assertions refers to eq.164
+        assert_eq!(jacobian_l[(0, 0)], 2.0/pi); // sin(pi/2) = 1
+        assert!(jacobian_l[(0, 1)] - 0.0 < 1e-9); // cos(pi/2) = 0
+        assert_eq!(jacobian_l[(0, 2)], (2.0/pi)); // ((pi/2) + 1 - 1 - 0)/(pi/2)^2 = 2/pi
+
+        assert!(jacobian_l[(1, 0)] - 2.0/pi < 1e-9); // 1 - cos(pi/2) = 1
+        assert!(jacobian_l[(1, 1)] - 2.0/pi < 1e-9); // sin(pi/2) = 1
+        assert_eq!(jacobian_l[(1, 2)], (2.0/pi)-(8.0/(pi*pi))); // -1 + pi/2 + cos(pi/2) - sin(pi/2) = -2 + pi/2
+
+        // The last row vector is always [0, 0, 1]
+        assert_eq!(jacobian_l[(2, 0)], 0.0); // always 0
+        assert_eq!(jacobian_l[(2, 1)], 0.0); // always 0
+        assert_eq!(jacobian_l[(2, 2)], 1.0); // always 1
+    }
+
+    #[test]
+    fn right_jacobian_internal_test() {
+        let jacobian_r = SE2::right_jacobian_internal(1.0, 1.0, pi/2.0);
+
+        // This assertions refers to eq.163
+        assert_eq!(jacobian_r[(0, 0)], 2.0/pi); // sin(pi/2) = 1
+        assert!(jacobian_r[(0, 1)] - 2.0/pi < 1e-9); // 1 - cos(pi/2) = 1
+        assert_eq!(jacobian_r[(0, 2)], (2.0/pi)-(8.0/(pi*pi))); // ((pi/2) - 1 + 0 -1)/(pi/2)^2
+
+        assert!(jacobian_r[(1, 0)] - 0.0 < 1e-9); // cos(pi/2) = 0
+        assert!(jacobian_r[(1, 1)] - 2.0/pi < 1e-9); // sin(pi/2) = 1
+        assert_eq!(jacobian_r[(1, 2)], 2.0/pi); // 1 + pi/2 - 0 - 1 = pi/2
+
+        // The last row vector is always [0, 0, 1]
+        assert_eq!(jacobian_r[(2, 0)], 0.0); // always 0
+        assert_eq!(jacobian_r[(2, 1)], 0.0); // always 0
+        assert_eq!(jacobian_r[(2, 2)], 1.0); // always 1
     }
 
     #[test]
     fn se2_veehat_test() {
-        let X = SE2::from_xytheta(1.0, 1.0, 0.0);
+        let x = SE2::from_xytheta(1.0, 1.0, 0.0);
 
-        let x_hat = SE2::hat(&X.get_t());
+        // eq.10, linear mapping from euclidean space R^2 to manifold space m
+        let x_hat = SE2::hat(&x.get_t());
+        // eq.11, linear mapping from manifold space m to euclidean space R^2
         let x_vee = SE2::vee(&x_hat);
 
         // Expects the serial application of hat and vee
@@ -440,14 +487,30 @@ mod tests {
         assert_eq!(x_vee[0], 1.0);
         assert_eq!(x_vee[1], 1.0);
         assert_eq!(x_vee[2], 0.0);
+
+        let tau1 = x.get_t();
+        let tau2 = SE2::vee(&SE2::hat(&tau1));
+        assert_matrices_approx_eq!(tau1, tau2, 1e-5);
     }
 
     #[test]
-    fn se2_veehat_test2() {
-        let X = SE2::from_xytheta(1.0, 1.0, 2.0);
-        let tau1 = X.get_t();
-        let tau2 = SE2::vee(&SE2::hat(&tau1));
-        assert_matrices_approx_eq!(tau1, tau2, 1e-5);
+    fn right_jacobian_inv_test() {
+        let x = SE2::from_xytheta(1.0, 1.0, 0.0);
+        let jacobian_inv = x.right_jacobian_inv();
+        let jacobian = x.right_jacobian();
+
+        // The right jacobian inverse is the inverse of the right jacobian
+        assert_matrices_approx_eq!(jacobian_inv * jacobian, na::SMatrix::<f64, 3, 3>::identity(), 1e-5);
+    }
+
+    #[test]
+    fn left_jacobian_inv_test() {
+        let x = SE2::from_xytheta(1.0, 1.0, 0.0);
+        let jacobian_inv = x.left_jacobian_inv();
+        let jacobian = x.left_jacobian();
+
+        // The right jacobian inverse is the inverse of the right jacobian
+        assert_matrices_approx_eq!(jacobian_inv * jacobian, na::SMatrix::<f64, 3, 3>::identity(), 1e-5);
     }
 
     #[test]

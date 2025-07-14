@@ -18,6 +18,12 @@ Executes all tests in the crates.
 cargo test
 ```
 
+## Security
+
+```bash
+cargo geiger
+```
+
 ## Documentation
 
 The documentation uses
