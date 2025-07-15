@@ -8,8 +8,8 @@ use crate::sophus::sophus_base::{LieCommon, LieTypes};
 use crate::sophus_na::lie_types::core::*;
 use nalgebra as na;
 use nalgebra::geometry::*;
-use std::ops::Mul;
 use std::f64::consts::PI as pi;
+use std::ops::Mul;
 
 /// A Special Euclidean element: SE2
 ///
@@ -257,11 +257,9 @@ impl SE2 {
         }
     }
 
-    /// Implemented $\mathbb{J_r}$ from eq.163 in 
-    /// [A micro Lie theory for state estimation in robotics](https://arxiv.org/pdf/1812.01537)
+    /// Implemented $\mathbb{J_r}$ from eq.163 in [A micro Lie theory for state estimation in robotics](https://arxiv.org/pdf/1812.01537)
     /// Returns a 3x3 matrix that represents the left Jacobian
     fn right_jacobian_internal(p1: f64, p2: f64, theta: f64) -> <Self as LieTypes>::Adjtype {
-
         let sin_theta = theta.sin();
         let cos_theta = theta.cos();
 
@@ -295,11 +293,9 @@ impl SE2 {
         }
     }
 
-    /// Implemented $\mathbb{J_l}$ from eq.164 in 
-    /// [A micro Lie theory for state estimation in robotics](https://arxiv.org/pdf/1812.01537)
+    /// Implemented $\mathbb{J_l}$ from eq.164 in [A micro Lie theory for state estimation in robotics](https://arxiv.org/pdf/1812.01537)
     /// Returns a 3x3 matrix that represents the left Jacobian
     fn left_jacobian_internal(p1: f64, p2: f64, theta: f64) -> <Self as LieTypes>::Adjtype {
-
         let sin_theta = theta.sin();
         let cos_theta = theta.cos();
 
@@ -437,16 +433,16 @@ mod tests {
 
     #[test]
     fn left_jacobian_internal_test() {
-        let jacobian_l = SE2::left_jacobian_internal(1.0, 1.0, pi/2.0);
+        let jacobian_l = SE2::left_jacobian_internal(1.0, 1.0, pi / 2.0);
 
         // This assertions refers to eq.164
-        assert_eq!(jacobian_l[(0, 0)], 2.0/pi); // sin(pi/2) = 1
+        assert_eq!(jacobian_l[(0, 0)], 2.0 / pi); // sin(pi/2) = 1
         assert!(jacobian_l[(0, 1)] - 0.0 < 1e-9); // cos(pi/2) = 0
-        assert_eq!(jacobian_l[(0, 2)], (2.0/pi)); // ((pi/2) + 1 - 1 - 0)/(pi/2)^2 = 2/pi
+        assert_eq!(jacobian_l[(0, 2)], (2.0 / pi)); // ((pi/2) + 1 - 1 - 0)/(pi/2)^2 = 2/pi
 
-        assert!(jacobian_l[(1, 0)] - 2.0/pi < 1e-9); // 1 - cos(pi/2) = 1
-        assert!(jacobian_l[(1, 1)] - 2.0/pi < 1e-9); // sin(pi/2) = 1
-        assert_eq!(jacobian_l[(1, 2)], (2.0/pi)-(8.0/(pi*pi))); // -1 + pi/2 + cos(pi/2) - sin(pi/2) = -2 + pi/2
+        assert!(jacobian_l[(1, 0)] - 2.0 / pi < 1e-9); // 1 - cos(pi/2) = 1
+        assert!(jacobian_l[(1, 1)] - 2.0 / pi < 1e-9); // sin(pi/2) = 1
+        assert_eq!(jacobian_l[(1, 2)], (2.0 / pi) - (8.0 / (pi * pi))); // -1 + pi/2 + cos(pi/2) - sin(pi/2) = -2 + pi/2
 
         // The last row vector is always [0, 0, 1]
         assert_eq!(jacobian_l[(2, 0)], 0.0); // always 0
@@ -456,16 +452,16 @@ mod tests {
 
     #[test]
     fn right_jacobian_internal_test() {
-        let jacobian_r = SE2::right_jacobian_internal(1.0, 1.0, pi/2.0);
+        let jacobian_r = SE2::right_jacobian_internal(1.0, 1.0, pi / 2.0);
 
         // This assertions refers to eq.163
-        assert_eq!(jacobian_r[(0, 0)], 2.0/pi); // sin(pi/2) = 1
-        assert!(jacobian_r[(0, 1)] - 2.0/pi < 1e-9); // 1 - cos(pi/2) = 1
-        assert_eq!(jacobian_r[(0, 2)], (2.0/pi)-(8.0/(pi*pi))); // ((pi/2) - 1 + 0 -1)/(pi/2)^2
+        assert_eq!(jacobian_r[(0, 0)], 2.0 / pi); // sin(pi/2) = 1
+        assert!(jacobian_r[(0, 1)] - 2.0 / pi < 1e-9); // 1 - cos(pi/2) = 1
+        assert_eq!(jacobian_r[(0, 2)], (2.0 / pi) - (8.0 / (pi * pi))); // ((pi/2) - 1 + 0 -1)/(pi/2)^2
 
         assert!(jacobian_r[(1, 0)] - 0.0 < 1e-9); // cos(pi/2) = 0
-        assert!(jacobian_r[(1, 1)] - 2.0/pi < 1e-9); // sin(pi/2) = 1
-        assert_eq!(jacobian_r[(1, 2)], 2.0/pi); // 1 + pi/2 - 0 - 1 = pi/2
+        assert!(jacobian_r[(1, 1)] - 2.0 / pi < 1e-9); // sin(pi/2) = 1
+        assert_eq!(jacobian_r[(1, 2)], 2.0 / pi); // 1 + pi/2 - 0 - 1 = pi/2
 
         // The last row vector is always [0, 0, 1]
         assert_eq!(jacobian_r[(2, 0)], 0.0); // always 0
@@ -500,7 +496,11 @@ mod tests {
         let jacobian = x.right_jacobian();
 
         // The right jacobian inverse is the inverse of the right jacobian
-        assert_matrices_approx_eq!(jacobian_inv * jacobian, na::SMatrix::<f64, 3, 3>::identity(), 1e-5);
+        assert_matrices_approx_eq!(
+            jacobian_inv * jacobian,
+            na::SMatrix::<f64, 3, 3>::identity(),
+            1e-5
+        );
     }
 
     #[test]
@@ -510,7 +510,11 @@ mod tests {
         let jacobian = x.left_jacobian();
 
         // The right jacobian inverse is the inverse of the right jacobian
-        assert_matrices_approx_eq!(jacobian_inv * jacobian, na::SMatrix::<f64, 3, 3>::identity(), 1e-5);
+        assert_matrices_approx_eq!(
+            jacobian_inv * jacobian,
+            na::SMatrix::<f64, 3, 3>::identity(),
+            1e-5
+        );
     }
 
     #[test]
