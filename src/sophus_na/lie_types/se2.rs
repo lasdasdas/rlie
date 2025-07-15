@@ -63,13 +63,14 @@ impl LieTypes for SE2 {
     fn from_x(a: &Self::Xtype) -> Self {
         let r = UnitComplex::from_matrix(&a.fixed_view::<2, 2>(0, 0).into());
         let t = Translation2::new(a[(0, 2)], a[(1, 2)]);
+
         SE2 {
             data: Isometry2::from_parts(t, r),
         }
     }
     fn from_iterator(a: &[f64]) -> Self {
         let t = Translation2::new(a[0], a[1]);
-        let r = UnitComplex::new(a[2]);
+        let r = UnitComplex::from_angle(a[2]);
         SE2 {
             data: Isometry2::from_parts(t, r),
         }
@@ -313,6 +314,20 @@ mod tests {
     #[test]
     fn se2adj() {
         let X = SE2::from_x(&SE2::Exp(&<SE2 as LieTypes>::Ttype::new(1.0, 1.0, 1.0)));
+
+        println!("x{}", X.get_x());
+        println!("adj{}", X.adjoint_matrix());
+
+        println!("rj{}", X.right_jacobian());
+        println!("lj{}", X.left_jacobian());
+        println!("rji{}", X.right_jacobian_inv());
+        println!("lji{}", X.left_jacobian_inv());
+        // Test structure of data array
+    }
+
+    #[test]
+    fn se2adj2() {
+        let X = SE2::from_x(&SE2::Exp(&<SE2 as LieTypes>::Ttype::new(0.0, 0.0, 1e-7)));
 
         println!("x{}", X.get_x());
         println!("adj{}", X.adjoint_matrix());

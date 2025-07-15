@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
 extern crate nalgebra;
-use faer::linalg::solvers::{SolveCore, SolveLstsq};
+use faer::linalg::solvers::{Solve, SolveCore, SolveLstsq};
 use faer::mat::AsMatMut;
 use faer::sparse::*;
 use timed::timed;
@@ -56,7 +56,7 @@ impl SolverHessianTraitsFaer for SolverBase {
 
         h.sp_cholesky(faer::Side::Lower)
             .unwrap()
-            .solve_in_place_with_conj(faer::Conj::No, dm.as_mat_mut());
+            .solve_in_place(dm.as_mat_mut());
         let delta =
             na::DVector::<f64>::from_iterator(dm.nrows(), (0..dm.nrows()).map(|x| dm[(x, 0)]));
         self.update_delta(delta);
