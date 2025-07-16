@@ -64,12 +64,12 @@ pub struct SE2 {
     pub data: na::geometry::Isometry2<f64>,
 }
 
-/// The multiplication for SE2 elements
+/// Multiplication for SE2 elements
 impl Mul for SE2 {
     type Output = Self;
 
-    fn mul(self, rhs: Self) -> Self {
-        let result = self.data * rhs.data;
+    fn mul(self, right_hand_elem: Self) -> Self {
+        let result = self.data * right_hand_elem.data;
         Self::from_x(&result.to_matrix())
     }
 }
@@ -78,9 +78,16 @@ impl Mul for SE2 {
 impl LieTypes for SE2 {
     /// SE2 dimension is 3; p. 4, Table I, row 4, column 4 (dim)
     const USIZE: usize = 3;
+
+    /// SE2 set element is a quadratic 3x3 matrix
+    /// p. 4, table I, row 4, column 5
     type Xtype = SSMatrix<f64, 3>;
+
+    /// SE2 set element's Lie algebra is a 3x3 vector with skew-symmetric matrix element
     /// p. 4, table I, row 4, column 7
     type Thattype = SSMatrix<f64, 3>;
+
+    /// SE2 set element's Lie algebra abstraction as a vector is a 3x1 vector 
     /// p. 4, table I, row 4, column 8
     type Ttype = na::SMatrix<f64, 3, 1>;
 
@@ -371,6 +378,7 @@ impl LieJacobianTrait for SE2 {
             .expect("inversion failed")
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -378,7 +386,7 @@ mod tests {
     use crate::assert_no_nan;
 
     #[test]
-    fn se2structure() {
+    fn se2_structure_test() {
         // Create an instance of SE2; a point in manifold
         // x and y at 1.0; theta rotated by 0.0
         let X = SE2::from_xytheta(1.0, 1.0, 0.0);
@@ -388,7 +396,7 @@ mod tests {
     }
 
     #[test]
-    fn test_inverse() {
+    fn inverse_test() {
         // This test verifies the group with
         // set element x and composition operation, here
         // multiplication, on eq. 3
@@ -403,7 +411,7 @@ mod tests {
     }
 
     #[test]
-    fn se2rotation() {
+    fn se2_rotation_test() {
         let X = SE2::from_xytheta(1.0, 1.0, 0.0);
 
         let rot = X.get_rotation();
@@ -416,6 +424,26 @@ mod tests {
         assert_eq!(rot[(1, 1)], 1.0);
         assert_eq!(rot[(0, 1)], 0.0);
         assert_eq!(rot[(1, 0)], 0.0);
+    }
+
+    #[test]
+    fn se2_veehat_test() {
+        let x = SE2::from_xytheta(1.0, 1.0, 0.0);
+
+        // eq.10, linear mapping from euclidean space R^2 to manifold space m
+        let x_hat = SE2::hat(&x.get_t());
+        // eq.11, linear mapping from manifold space m to euclidean space R^2
+        let x_vee = SE2::vee(&x_hat);
+
+        // Expects the serial application of hat and vee
+        // to be equal to original input data
+        assert_eq!(x_vee[0], 1.0);
+        assert_eq!(x_vee[1], 1.0);
+        assert_eq!(x_vee[2], 0.0);
+
+        let tau1 = x.get_t();
+        let tau2 = SE2::vee(&SE2::hat(&tau1));
+        assert_matrices_approx_eq!(tau1, tau2, 1e-5);
     }
 
     #[test]
@@ -470,7 +498,7 @@ mod tests {
     }
 
     #[test]
-    fn right_jacobian_test(){
+    fn right_jacobian_test() {
         let x = SE2::from_xytheta(1.0, 1.0, pi / 2.0);
         let x_adj = x.right_jacobian();
 
@@ -480,33 +508,13 @@ mod tests {
     }
 
     #[test]
-    fn left_jacobian_test(){
+    fn left_jacobian_test() {
         let x = SE2::from_xytheta(1.0, 1.0, pi / 2.0);
         let x_adj = x.left_jacobian();
 
         assert_eq!(x_adj[(2, 0)], 0.0); // always 0
         assert_eq!(x_adj[(2, 1)], 0.0); // always 0
         assert_eq!(x_adj[(2, 2)], 1.0); // always 1
-    }
-
-    #[test]
-    fn se2_veehat_test() {
-        let x = SE2::from_xytheta(1.0, 1.0, 0.0);
-
-        // eq.10, linear mapping from euclidean space R^2 to manifold space m
-        let x_hat = SE2::hat(&x.get_t());
-        // eq.11, linear mapping from manifold space m to euclidean space R^2
-        let x_vee = SE2::vee(&x_hat);
-
-        // Expects the serial application of hat and vee
-        // to be equal to original input data
-        assert_eq!(x_vee[0], 1.0);
-        assert_eq!(x_vee[1], 1.0);
-        assert_eq!(x_vee[2], 0.0);
-
-        let tau1 = x.get_t();
-        let tau2 = SE2::vee(&SE2::hat(&tau1));
-        assert_matrices_approx_eq!(tau1, tau2, 1e-5);
     }
 
     #[test]
@@ -538,7 +546,7 @@ mod tests {
     }
 
     #[test]
-    fn se2_exp_log() {
+    fn se2_exp_log_test() {
         let X = SE2::from_xytheta(1.0, 1.0, 2.0);
         let tau1 = X.get_t();
         let tau2 = SE2::Log(&SE2::Exp(&tau1));
@@ -561,7 +569,7 @@ mod tests {
     // }
 
     #[test]
-    fn se2adj() {
+    fn se2_adj_test() {
         let X = SE2::from_x(&SE2::Exp(&<SE2 as LieTypes>::Ttype::new(1.0, 1.0, 1.0)));
 
         println!("x{}", X.get_x());
