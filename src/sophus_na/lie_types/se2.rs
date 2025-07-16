@@ -347,13 +347,13 @@ impl LieJacobianTrait for SE2 {
     }
 
     fn right_jacobian(&self) -> <Self as LieTypes>::Adjtype {
-        // Implemented from eq 163 in "amicrolietheory"
+        // Implemented from eq.163 in "amicrolietheory"
         let x = self.get_t();
         SE2::right_jacobian_internal(x[0], x[1], x[2])
     }
 
     fn left_jacobian(&self) -> <Self as LieTypes>::Adjtype {
-        // Implemented from eq 164 in "amicrolietheory"
+        // Implemented from eq.164 in "amicrolietheory"
         let x = self.get_t();
         SE2::left_jacobian_internal(x[0], x[1], x[2])
     }
@@ -470,6 +470,26 @@ mod tests {
     }
 
     #[test]
+    fn right_jacobian_test(){
+        let x = SE2::from_xytheta(1.0, 1.0, pi / 2.0);
+        let x_adj = x.right_jacobian();
+
+        assert_eq!(x_adj[(2, 0)], 0.0); // always 0
+        assert_eq!(x_adj[(2, 1)], 0.0); // always 0
+        assert_eq!(x_adj[(2, 2)], 1.0); // always 1
+    }
+
+    #[test]
+    fn left_jacobian_test(){
+        let x = SE2::from_xytheta(1.0, 1.0, pi / 2.0);
+        let x_adj = x.left_jacobian();
+
+        assert_eq!(x_adj[(2, 0)], 0.0); // always 0
+        assert_eq!(x_adj[(2, 1)], 0.0); // always 0
+        assert_eq!(x_adj[(2, 2)], 1.0); // always 1
+    }
+
+    #[test]
     fn se2_veehat_test() {
         let x = SE2::from_xytheta(1.0, 1.0, 0.0);
 
@@ -491,7 +511,7 @@ mod tests {
 
     #[test]
     fn right_jacobian_inv_test() {
-        let x = SE2::from_xytheta(1.0, 1.0, 0.0);
+        let x = SE2::from_xytheta(1.4, 1.2, 5.3);
         let jacobian_inv = x.right_jacobian_inv();
         let jacobian = x.right_jacobian();
 
@@ -505,7 +525,7 @@ mod tests {
 
     #[test]
     fn left_jacobian_inv_test() {
-        let x = SE2::from_xytheta(1.0, 1.0, 0.0);
+        let x = SE2::from_xytheta(67.0, 5.78, 78.9);
         let jacobian_inv = x.left_jacobian_inv();
         let jacobian = x.left_jacobian();
 

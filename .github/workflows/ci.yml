@@ -59,7 +59,8 @@ jobs:
       - run: RUSTDOCFLAGS="--html-in-header markdown.html" cargo doc --lib --no-deps
   security:
     name: RSOPHUS security
-    runs-on: ubuntu-24.04 
+    runs-on: ubuntu-24.04
+    if: github.ref == 'refs/heads/master'
     strategy:
       matrix:
         toolchain:
