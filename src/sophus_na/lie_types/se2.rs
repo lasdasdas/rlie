@@ -83,12 +83,10 @@ impl LieTypes for SE2 {
     /// p. 4, table I, row 4, column 5
     type Xtype = SSMatrix<f64, 3>;
 
-    /// SE2 set element's Lie algebra is a 3x3 vector with skew-symmetric matrix element
-    /// p. 4, table I, row 4, column 7
+    /// SE2 set element's Lie algebra is a 3x3 vector with skew-symmetric matrix element p. 4, table I, row 4, column 7
     type Thattype = SSMatrix<f64, 3>;
 
-    /// SE2 set element's Lie algebra abstraction as a vector is a 3x1 vector 
-    /// p. 4, table I, row 4, column 8
+    /// SE2 set element's Lie algebra abstraction as a vector is a 3x1 vector p. 4, table I, row 4, column 8
     type Ttype = na::SMatrix<f64, 3, 1>;
 
     type Ptcompositiontype = PtCompostitionSOM;
@@ -131,9 +129,21 @@ impl LieTypes for SE2 {
 
     /// Modifies SE2 set element with a quadratic 3x3 matrix
     fn set(&mut self, a: &Self::Xtype) {
-        assert!(a[(2, 0)] == 0.0, "Expected 0.0 for (2, 0) matrix element, got {}", a[(2, 0)]);
-        assert!(a[(2, 1)] == 0.0, "Expected 0.0 for (2, 1) matrix element, got {}", a[(2, 1)]);
-        assert!(a[(2, 2)] == 1.0, "Expected 1.0 for (2, 2) matrix element, got {}", a[(2, 2)]);
+        assert!(
+            a[(2, 0)] == 0.0,
+            "Expected 0.0 for (2, 0) matrix element, got {}",
+            a[(2, 0)]
+        );
+        assert!(
+            a[(2, 1)] == 0.0,
+            "Expected 0.0 for (2, 1) matrix element, got {}",
+            a[(2, 1)]
+        );
+        assert!(
+            a[(2, 2)] == 1.0,
+            "Expected 1.0 for (2, 2) matrix element, got {}",
+            a[(2, 2)]
+        );
 
         self.data = Self::from_x(a).data;
     }
