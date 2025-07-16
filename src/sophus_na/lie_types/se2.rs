@@ -102,38 +102,7 @@ impl LieTypes for SE2 {
     type Adjtype = na::SMatrix<f64, 3, 3>; // tau x tau
     type Appjtype = na::SMatrix<f64, 2, 4>; // TODO: ??
 
-    /// Returns an SE2 set's element as a 3x3 matrix
-    /// with R rotation matrix and t translation vector
-    fn get_x(&self) -> Self::Xtype {
-        self.data.to_matrix()
-    }
-
-    fn set(&mut self, a: &Self::Xtype) {
-        self.data = Self::from_x(a).data;
-    }
-
-    /// Returns the 3x3 vector with 2x2 skew-symmetric matrix
-    /// and translation vector t
-    /// p. 4, table I, row 4, column 7; eq.10
-    /// The hat operator is a linear map from the
-    /// euclidean space $\mathbb{R}^3$ to the manifold space $\mathfrak{se}(2)$
-    fn hat(a: &Self::Ttype) -> Self::Thattype {
-        Self::Thattype::new(0.0, -a[2], a[0], a[2], 0.0, a[1], 0.0, 0.0, 0.0)
-    }
-
-    fn vee(a: &Self::Thattype) -> Self::Ttype {
-        Self::Ttype::new(a[(0, 2)], a[(1, 2)], a[(1, 0)])
-    }
-
-    // SE2 as a set element's inverse has to be part of set (eq. 3)
-    // TODO: What is Isometry2?
-    fn inverse(&self) -> Self {
-        Self {
-            data: self.data.inverse(),
-        }
-    }
-
-    /// Creates a SE2 element from an Xtype (3x3 matrix) element
+    /// Initializes a SE2 element from an Xtype (3x3 matrix) element
     /// with R rotation matrix and t translation vector
     fn from_x(a: &Self::Xtype) -> Self {
         let r = UnitComplex::from_matrix(&a.fixed_view::<2, 2>(0, 0).into());
@@ -157,6 +126,42 @@ impl LieTypes for SE2 {
         let r = UnitComplex::new(a[2]);
         SE2 {
             data: Isometry2::from_parts(t, r),
+        }
+    }
+
+    /// Modifies SE2 set element with a quadratic 3x3 matrix
+    fn set(&mut self, a: &Self::Xtype) {
+        assert!(a[(2, 0)] == 0.0, "Expected 0.0 for (2, 0) matrix element, got {}", a[(2, 0)]);
+        assert!(a[(2, 1)] == 0.0, "Expected 0.0 for (2, 1) matrix element, got {}", a[(2, 1)]);
+        assert!(a[(2, 2)] == 1.0, "Expected 1.0 for (2, 2) matrix element, got {}", a[(2, 2)]);
+
+        self.data = Self::from_x(a).data;
+    }
+
+    /// Returns an SE2 set's element as a 3x3 matrix
+    /// with R rotation matrix and t translation vector
+    fn get_x(&self) -> Self::Xtype {
+        self.data.to_matrix()
+    }
+
+    /// Returns the 3x3 vector with 2x2 skew-symmetric matrix
+    /// and translation vector t
+    /// p. 4, table I, row 4, column 7; eq.10
+    /// The hat operator is a linear map from the
+    /// euclidean space $\mathbb{R}^3$ to the manifold space $\mathfrak{se}(2)$
+    fn hat(a: &Self::Ttype) -> Self::Thattype {
+        Self::Thattype::new(0.0, -a[2], a[0], a[2], 0.0, a[1], 0.0, 0.0, 0.0)
+    }
+
+    fn vee(a: &Self::Thattype) -> Self::Ttype {
+        Self::Ttype::new(a[(0, 2)], a[(1, 2)], a[(1, 0)])
+    }
+
+    // SE2 as a set element's inverse has to be part of set (eq. 3)
+    // TODO: What is Isometry2?
+    fn inverse(&self) -> Self {
+        Self {
+            data: self.data.inverse(),
         }
     }
 
@@ -389,10 +394,20 @@ mod tests {
     fn se2_structure_test() {
         // Create an instance of SE2; a point in manifold
         // x and y at 1.0; theta rotated by 0.0
-        let X = SE2::from_xytheta(1.0, 1.0, 0.0);
+        let x = SE2::from_xytheta(1.0, 1.0, 0.0);
 
         // Test structure of data array of type Thattype
-        assert_eq!(X.get_t()[0], 1.0);
+        assert_eq!(x.get_t()[0], 1.0);
+    }
+
+    #[test]
+    #[should_panic]
+    fn set_test() {
+        let mut init = SE2::from_iterator(&[1.0, 1.0, 1.0]);
+        let x = SSMatrix::<f64, 3>::new(1.0, 1.1, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9);
+
+        // Expects error when initializing SE2 element with such a matrix
+        init.set(&x);
     }
 
     #[test]
