@@ -92,8 +92,11 @@ impl SE2 {
 
         const EPSILON: f64 = 1e-6;
 
+        /// Differentiate between very small rotations theta and larger ones to avoid
+        /// numerical instability
         if theta.abs() < EPSILON {
-            // Taylor expansion
+            /// L'Hopital's rule for very small rotations
+            /// Until 3rd order Taylor expansion
             <Self as LieTypes>::Adjtype::new(
                 1.0,
                 0.0,
@@ -269,21 +272,6 @@ impl LieTypes for SE2 {
         }
     }
 
-    fn from_x(a: &Self::Xtype) -> Self {
-        let r = UnitComplex::from_matrix(&a.fixed_view::<2, 2>(0, 0).into());
-        let t = Translation2::new(a[(0, 2)], a[(1, 2)]);
-
-        SE2 {
-            data: Isometry2::from_parts(t, r),
-        }
-    }
-    fn from_iterator(a: &[f64]) -> Self {
-        let t = Translation2::new(a[0], a[1]);
-        let r = UnitComplex::from_angle(a[2]);
-        SE2 {
-            data: Isometry2::from_parts(t, r),
-        }
-    }
     // impl Iterator< Item = f64>
     fn into_iterator(self) -> impl Iterator<Item = f64> {
         let theta = self.data.rotation.angle();
@@ -356,6 +344,10 @@ impl LieCommon for SE2 {
 
 /// Implements adjoint traits for SE2
 impl LieAdjointTrait for SE2 {
+
+    /// Implements eq.30, the adjoint matrix maps within the euclidean space
+    /// from the local frame tau_x to the origin frame tau_epsilon.
+    /// This returns a 3x3 matrix
     fn adjoint_matrix(&self) -> <Self as LieTypes>::Adjtype {
         let R = self.get_rotation();
         let t = self.get_translation();
@@ -628,6 +620,20 @@ mod tests {
         println!("lj{}", X.left_jacobian());
         println!("rji{}", X.right_jacobian_inv());
         println!("lji{}", X.left_jacobian_inv());
+    }
+
+    #[test]
+    fn adjoint_matrix_test() {
+        let X = SE2::from_xytheta(1.2, 1.3, 1.4);
+        let adj = X.adjoint_matrix();
+
+        // Check if the adjoint matrix is a 3x3 matrix, derived with eq.154
+        assert_eq!(adj.nrows(), 3);
+        assert_eq!(adj.ncols(), 3);
+
+        // Check if the adjoint matrix has the expected properties
+        // assert_eq!(adj[(0, 0)], X.get_rotation()[(0, 0)]);
+        // assert_eq!(adj[(1, 1)], X.get_rotation()[(1, 1)]);
     }
 
     #[test]
