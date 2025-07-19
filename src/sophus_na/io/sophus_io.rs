@@ -104,10 +104,10 @@ fn parse_to_solver(path: String) -> Result<SolverBase, ParseError> {
             let (_i, e) = EdgeSE2SE2::read(line_v.as_str())?;
             s.add_edge(*e);
         } else {
-            println!("{}", line_v.as_str());
-            panic!(
-                "if you see this, probably there are types that are uncovered and your program will fail"
-            );
+            println!("In line:{} {}", count, line_v.as_str());
+            // panic!(
+            //     "if you see this, probably there are types that are uncovered and your program will fail"
+            // );
         }
     }
 
@@ -125,7 +125,7 @@ where
     }
 
     fn read(_s: &str) -> Result<(usize, Box<BaseVertex<T, RSIZE, USIZE, MarkerT>>), ParseError> {
-        let mut c = _s.split(" ");
+        let mut c = _s.split(" ").filter(|s| !s.is_empty());
         let _tag = c.next().unwrap().to_string();
 
         let id = c.next().unwrap().parse::<usize>().unwrap();
@@ -152,7 +152,7 @@ where
         unimplemented!()
     }
     fn read(_s: &str) -> Result<(usize, Box<Self>), ParseError> {
-        let mut c = _s.split(" ");
+        let mut c = _s.split(" ").filter(|s| !s.is_empty());
         let _tag = c.next().unwrap().to_string();
 
         let vertices: Vec<usize> = (0..V)
@@ -165,7 +165,7 @@ where
         let liemeas = T::from_iterator(&meas_f);
 
         let info_size = (RSIZE * (RSIZE + 1)) / 2;
-        let mut info_f = (0..info_size).map(|_| c.next().unwrap().parse::<f64>().unwrap());
+        let mut info_f = (0..info_size).map(|_| c.next().unwrap().parse::<f64>().expect(_s));
 
         let mut info = na::SMatrix::<f64, RSIZE, RSIZE>::zeros();
         for i in 0..RSIZE {
@@ -186,7 +186,6 @@ where
 mod test_io {
 
     use super::*;
-
     // #[test]
     // fn parse_test_grid() {
     //     let path = current_dir().unwrap();

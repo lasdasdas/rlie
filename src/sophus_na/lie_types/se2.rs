@@ -269,6 +269,22 @@ impl LieTypes for SE2 {
         }
     }
 
+    fn from_x(a: &Self::Xtype) -> Self {
+        let r = UnitComplex::from_matrix(&a.fixed_view::<2, 2>(0, 0).into());
+        let t = Translation2::new(a[(0, 2)], a[(1, 2)]);
+
+        SE2 {
+            data: Isometry2::from_parts(t, r),
+        }
+    }
+    fn from_iterator(a: &[f64]) -> Self {
+        let t = Translation2::new(a[0], a[1]);
+        let r = UnitComplex::from_angle(a[2]);
+        SE2 {
+            data: Isometry2::from_parts(t, r),
+        }
+    }
+    // impl Iterator< Item = f64>
     fn into_iterator(self) -> impl Iterator<Item = f64> {
         let theta = self.data.rotation.angle();
         let t = self.data.translation.vector;

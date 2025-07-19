@@ -29,13 +29,31 @@ impl EdgeTrait for EdgeSE2SE2 {
             .downcast_ref::<SE2Vertex>()
             .expect("SE3 vertex failed to cast");
 
-        let measinv = self.data.inverse();
-        let E = SE2::from_x(&(measinv.get_x() * v1.data.inverse().get_x() * v2.data.get_x()));
+        // let measinv = self.data.inverse();
+        // let E = SE2::from_x(&(measinv.get_x() * v1.data.inverse().get_x() * v2.data.get_x()));
+        //
+        // let J1 = -E.left_jacobian_inv() * measinv.adjoint_matrix();
+        // let J2 = E.right_jacobian_inv();
+        //
+        // vec![smatrix_to_dmatrix(&(J1)), smatrix_to_dmatrix(&(J2))]
 
-        let J1 = -E.left_jacobian_inv() * measinv.adjoint_matrix();
-        let J2 = E.right_jacobian_inv();
+        let E = SE2::from_x(
+            &(self.data.inverse().get_x() * (v1.data.inverse().get_x() * v2.data.get_x())),
+        );
 
-        vec![smatrix_to_dmatrix(&(J1)), smatrix_to_dmatrix(&(J2))]
+        let d = SE2::from_x(&(v2.data.inverse().get_x() * v1.data.get_x()));
+        let Erjinv = E.right_jacobian_inv();
+        assert_no_nan!(E.get_x());
+        assert_no_nan!(d.get_x());
+        assert_no_nan!(Erjinv);
+        assert_no_nan!(d.adjoint_matrix());
+
+        let j1 = -d.adjoint_matrix() * E.right_jacobian_inv();
+        let j2 = E.right_jacobian_inv();
+
+        assert_no_nan!(j1);
+        assert_no_nan!(j2);
+        vec![smatrix_to_dmatrix(&j1), smatrix_to_dmatrix(&j2)]
 
         // G2O implementation
 
