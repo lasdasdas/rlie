@@ -25,10 +25,8 @@ jobs:
       - name: Lint Markdown files
         run: markdownlint-cli2 "**/*.md"
       - run: rustup update ${{ matrix.toolchain }} && rustup default ${{ matrix.toolchain }}
-      - run: cargo fmt --check
-      # - run: # TODO: Lint markdown files
-      # - run: cargo clippy -- -D warnings
-      # - run: # TODO: Lint toml files
+      - name: Lint Rust code
+        run: cargo fmt --check
       - run: cargo clippy
   test:
     name: RSOPHUS testing
@@ -42,10 +40,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup update ${{ matrix.toolchain }} && rustup default ${{ matrix.toolchain }}
-      - name: Run specific unit tests
-        run: cargo test se2rotation
-      - name: Run doctests
-        run: cargo test --doc
+      - run: cargo install cargo-llvm-cov
+      # - run: rustup component add llvm-tools-preview --toolchain stable-x86_64-unknown-linux-gnu
+      # - name: Run all unit tests
+      #   run: cargo test
+      # - name: Run doctests
+      #   run: cargo test --doc
+      - name: Calculate code coverage
+        run: cargo llvm-cov --summary-only # --all-features --ignore-filename-regex 'tests|benches' --output-format html
   docu:
     name: RSOPHUS documentation
     runs-on: ubuntu-24.04 

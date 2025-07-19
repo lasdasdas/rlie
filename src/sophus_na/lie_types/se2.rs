@@ -64,201 +64,6 @@ pub struct SE2 {
     pub data: na::geometry::Isometry2<f64>,
 }
 
-/// Multiplication for SE2 elements
-impl Mul for SE2 {
-    type Output = Self;
-
-    fn mul(self, right_hand_elem: Self) -> Self {
-        let result = self.data * right_hand_elem.data;
-        Self::from_x(&result.to_matrix())
-    }
-}
-
-/// Implements Lie Algebra traits for SE2
-impl LieTypes for SE2 {
-    /// SE2 dimension is 3; p. 4, Table I, row 4, column 4 (dim)
-    const USIZE: usize = 3;
-
-    /// SE2 set element is a quadratic 3x3 matrix
-    /// p. 4, table I, row 4, column 5
-    type Xtype = SSMatrix<f64, 3>;
-
-    /// SE2 set element's Lie algebra is a 3x3 vector with skew-symmetric matrix element p. 4, table I, row 4, column 7
-    type Thattype = SSMatrix<f64, 3>;
-
-    /// SE2 set element's Lie algebra abstraction as a vector is a 3x1 vector p. 4, table I, row 4, column 8
-    type Ttype = na::SMatrix<f64, 3, 1>;
-
-    type Ptcompositiontype = PtCompostitionSOM;
-    type Compositiontype = MultCompositionM;
-    type SqMatrixtype = NumericSqNa;
-    type Pttype = na::SMatrix<f64, 3, 1>; // Point 2x1 x,y und 1.0 ex.: {2.1, -0.14, 1.0}
-
-    type Ptarrtype =
-        na::Matrix<f64, na::Dyn, na::Const<3>, na::VecStorage<f64, na::Dyn, na::Const<3>>>;
-
-    type Adjtype = na::SMatrix<f64, 3, 3>; // tau x tau
-    type Appjtype = na::SMatrix<f64, 2, 4>; // TODO: ??
-
-    /// Initializes a SE2 element from an Xtype (3x3 matrix) element
-    /// with R rotation matrix and t translation vector
-    fn from_x(a: &Self::Xtype) -> Self {
-        let r = UnitComplex::from_matrix(&a.fixed_view::<2, 2>(0, 0).into());
-        let t = Translation2::new(a[(0, 2)], a[(1, 2)]);
-        SE2 {
-            data: Isometry2::from_parts(t, r),
-        }
-    }
-
-    /// Creates a SE2 element from a vector of 3 elements
-    /// with x, y translation and theta rotation
-    fn from_iterator(a: &[f64]) -> Self {
-        if a.len() < Self::USIZE {
-            panic!(
-                "Not enough arguments. Expected {} but got {}",
-                Self::USIZE,
-                a.len()
-            );
-        }
-        let t = Translation2::new(a[0], a[1]);
-        let r = UnitComplex::new(a[2]);
-        SE2 {
-            data: Isometry2::from_parts(t, r),
-        }
-    }
-
-    /// Modifies SE2 set element with a quadratic 3x3 matrix
-    fn set(&mut self, a: &Self::Xtype) {
-        assert!(
-            a[(2, 0)] == 0.0,
-            "Expected 0.0 for (2, 0) matrix element, got {}",
-            a[(2, 0)]
-        );
-        assert!(
-            a[(2, 1)] == 0.0,
-            "Expected 0.0 for (2, 1) matrix element, got {}",
-            a[(2, 1)]
-        );
-        assert!(
-            a[(2, 2)] == 1.0,
-            "Expected 1.0 for (2, 2) matrix element, got {}",
-            a[(2, 2)]
-        );
-
-        self.data = Self::from_x(a).data;
-    }
-
-    /// Returns an SE2 set's element as a 3x3 matrix
-    /// with R rotation matrix and t translation vector
-    fn get_x(&self) -> Self::Xtype {
-        self.data.to_matrix()
-    }
-
-    /// Returns the 3x3 vector with 2x2 skew-symmetric matrix
-    /// and translation vector t
-    /// p. 4, table I, row 4, column 7; eq.10
-    /// The hat operator is a linear map from the
-    /// euclidean space $\mathbb{R}^3$ to the manifold space $\mathfrak{se}(2)$
-    fn hat(a: &Self::Ttype) -> Self::Thattype {
-        Self::Thattype::new(0.0, -a[2], a[0], a[2], 0.0, a[1], 0.0, 0.0, 0.0)
-    }
-
-    fn vee(a: &Self::Thattype) -> Self::Ttype {
-        Self::Ttype::new(a[(0, 2)], a[(1, 2)], a[(1, 0)])
-    }
-
-    // SE2 as a set element's inverse has to be part of set (eq. 3)
-    // TODO: What is Isometry2?
-    fn inverse(&self) -> Self {
-        Self {
-            data: self.data.inverse(),
-        }
-    }
-
-    // impl Iterator< Item = f64>
-    fn into_iterator(self) -> impl Iterator<Item = f64> {
-        let theta = self.data.rotation.angle();
-        let t = self.data.translation.vector;
-        [t[0], t[1], theta].into_iter()
-    }
-}
-
-impl LieCommon for SE2 {
-    // fn Exp(in_: &Self::Ttype) -> Self::Xtype {
-    //     let mut ret = <Self as LieTypes>::Xtype::zeros();
-    //     let theta = in_[2];
-    //     let rho = na::SMatrix::<f64, 2, 1>::new(in_[0], in_[1]);
-    //
-    //     ret[(0, 0)] = theta.cos();
-    //     ret[(0, 1)] = -theta.sin();
-    //     ret[(1, 0)] = theta.sin();
-    //     ret[(1, 1)] = theta.cos();
-    //
-    //     let I = na::SMatrix::<f64, 2, 2>::identity();
-    //     let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
-    //
-    //     let V = if theta.abs() < 1e-9 {
-    //         I
-    //     } else {
-    //         (theta.sin() / theta) * I + ((1.0 - theta.cos()) / theta) * one_skew
-    //     };
-    //
-    //     let V_rho = V * rho;
-    //     ret[(0, 2)] = V_rho[0];
-    //     ret[(1, 2)] = V_rho[1];
-    //
-    //     ret[(2, 0)] = 0.0;
-    //     ret[(2, 1)] = 0.0;
-    //     ret[(2, 2)] = 1.0;
-    //
-    //     ret
-    // }
-    // fn Log(in_: &Self::Xtype) -> Self::Ttype {
-    //     let s = Self::from_x(in_);
-    //     let theta = in_[2];
-    //     let rho = na::SMatrix::<f64, 2, 1>::new(in_[0], in_[1]);
-    //
-    //     let I = na::SMatrix::<f64, 2, 2>::identity();
-    //     let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
-    //     let V = if theta.abs() < 1e-9 {
-    //         I
-    //     } else {
-    //         (theta.sin() / theta) * I + ((1.0 - theta.cos()) / theta) * one_skew
-    //     };
-    //     let Vinv = V.try_inverse().unwrap();
-    //
-    //     let mut ret = <Self as LieTypes>::Ttype::zeros();
-    //     let Vinvt = Vinv * rho;
-    //
-    //     ret[0] = Vinvt[0];
-    //     ret[1] = Vinvt[1];
-    //     ret[2] = s.data.rotation.angle();
-    //     ret
-    // }
-    // fn delta_update(&mut self, d: &Self::Ttype) {
-    //     println!("du");
-    //     let m = <Self as LieTypes>::hat(d);
-    //     let r = self.get_x() + m;
-    //     self.set(&r);
-    // }
-}
-
-impl LieAdjointTrait for SE2 {
-    fn adjoint_matrix(&self) -> <Self as LieTypes>::Adjtype {
-        let R = self.get_rotation();
-        let t = self.get_translation();
-        let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
-
-        let mut ret = <Self as LieTypes>::Adjtype::zeros();
-
-        ret.fixed_view_mut::<2, 2>(0, 0).copy_from(&R);
-        ret.fixed_view_mut::<2, 1>(0, 2).copy_from(&(-one_skew * t));
-
-        ret[(2, 2)] = 1.0;
-        ret
-    }
-}
-
 impl SE2 {
     /// Returns SE2 element's rotation $\theta$ in form of a 2x2 rotation matrix
     pub fn get_rotation(&self) -> na::SMatrix<f64, 2, 2> {
@@ -355,6 +160,202 @@ impl SE2 {
     }
 }
 
+/// Multiplication for SE2 elements
+impl Mul for SE2 {
+    type Output = Self;
+
+    fn mul(self, right_hand_elem: Self) -> Self {
+        let result = self.data * right_hand_elem.data;
+        Self::from_x(&result.to_matrix())
+    }
+}
+
+/// Implements Lie Algebra traits for SE2
+impl LieTypes for SE2 {
+    /// SE2 dimension is 3; p. 4, Table I, row 4, column 4 (dim)
+    const USIZE: usize = 3;
+
+    /// SE2 set element is a quadratic 3x3 matrix from p. 4, table I, row 4, column 5
+    type Xtype = SSMatrix<f64, 3>;
+
+    /// SE2 set element's Lie algebra is a 3x3 vector with skew-symmetric matrix element from p.4, table I, row 4, column 7
+    type Thattype = SSMatrix<f64, 3>;
+
+    /// SE2 set element's Lie algebra abstraction as a vector is a 3x1 vector from p.4, table I, row 4, column 8
+    type Ttype = na::SMatrix<f64, 3, 1>;
+
+    // TODO: Describe those parameters
+    type Ptcompositiontype = PtCompostitionSOM;
+    type Compositiontype = MultCompositionM;
+    type SqMatrixtype = NumericSqNa;
+    type Pttype = na::SMatrix<f64, 3, 1>; // Point 2x1 x,y und 1.0 ex.: {2.1, -0.14, 1.0}
+    type Ptarrtype =
+        na::Matrix<f64, na::Dyn, na::Const<3>, na::VecStorage<f64, na::Dyn, na::Const<3>>>;
+    type Adjtype = na::SMatrix<f64, 3, 3>; // tau x tau
+    type Appjtype = na::SMatrix<f64, 2, 4>; // TODO: ??
+
+    /// Initializes a SE2 element from an Xtype (3x3 matrix) element
+    /// with R rotation matrix and t translation vector
+    fn from_x(a: &Self::Xtype) -> Self {
+        let r = UnitComplex::from_matrix(&a.fixed_view::<2, 2>(0, 0).into());
+        let t = Translation2::new(a[(0, 2)], a[(1, 2)]);
+        SE2 {
+            data: Isometry2::from_parts(t, r),
+        }
+    }
+
+    /// Creates a SE2 element from a vector of 3 elements
+    /// with x, y translation and theta rotation
+    fn from_iterator(a: &[f64]) -> Self {
+        if a.len() < Self::USIZE {
+            panic!(
+                "Not enough arguments. Expected {} but got {}",
+                Self::USIZE,
+                a.len()
+            );
+        }
+        let t = Translation2::new(a[0], a[1]);
+        let r = UnitComplex::new(a[2]);
+        SE2 {
+            data: Isometry2::from_parts(t, r),
+        }
+    }
+
+    /// Modifies SE2 set element with a quadratic 3x3 matrix
+    fn set(&mut self, a: &Self::Xtype) {
+        assert!(
+            a[(2, 0)] == 0.0,
+            "Expected 0.0 for (2, 0) matrix element, got {}",
+            a[(2, 0)]
+        );
+        assert!(
+            a[(2, 1)] == 0.0,
+            "Expected 0.0 for (2, 1) matrix element, got {}",
+            a[(2, 1)]
+        );
+        assert!(
+            a[(2, 2)] == 1.0,
+            "Expected 1.0 for (2, 2) matrix element, got {}",
+            a[(2, 2)]
+        );
+
+        self.data = Self::from_x(a).data;
+    }
+
+    /// Returns a SE2 set's element as a 3x3 matrix
+    /// with R rotation matrix and t translation vector
+    fn get_x(&self) -> Self::Xtype {
+        self.data.to_matrix()
+    }
+
+    /// Returns the 3x3 vector with 2x2 skew-symmetric matrix
+    /// and translation vector t from p. 4, table I, row 4, column 7; eq.10
+    /// The hat operator is a linear map from the
+    /// euclidean space $\mathbb{R}^3$ to the manifold space $\mathfrak{se}(2)$
+    fn hat(a: &Self::Ttype) -> Self::Thattype {
+        Self::Thattype::new(0.0, -a[2], a[0], a[2], 0.0, a[1], 0.0, 0.0, 0.0)
+    }
+
+    // Return a 3x1 vector with translation vector t and rotation angle theta
+    // as the euclidean tangent vector from p.4, table I, row 4, column 8; eq.11
+    fn vee(a: &Self::Thattype) -> Self::Ttype {
+        Self::Ttype::new(a[(0, 2)], a[(1, 2)], a[(1, 0)])
+    }
+
+    // SE2 as a set element's inverse has to be part of set (eq. 3)
+    fn inverse(&self) -> Self {
+        Self {
+            data: self.data.inverse(),
+        }
+    }
+
+    fn into_iterator(self) -> impl Iterator<Item = f64> {
+        let theta = self.data.rotation.angle();
+        let t = self.data.translation.vector;
+        [t[0], t[1], theta].into_iter()
+    }
+}
+
+/// Implements common traits for SE2
+// TODO: Implement Exp and Log functions
+impl LieCommon for SE2 {
+    // fn Exp(in_: &Self::Ttype) -> Self::Xtype {
+    //     let mut ret = <Self as LieTypes>::Xtype::zeros();
+    //     let theta = in_[2];
+    //     let rho = na::SMatrix::<f64, 2, 1>::new(in_[0], in_[1]);
+    //
+    //     ret[(0, 0)] = theta.cos();
+    //     ret[(0, 1)] = -theta.sin();
+    //     ret[(1, 0)] = theta.sin();
+    //     ret[(1, 1)] = theta.cos();
+    //
+    //     let I = na::SMatrix::<f64, 2, 2>::identity();
+    //     let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
+    //
+    //     let V = if theta.abs() < 1e-9 {
+    //         I
+    //     } else {
+    //         (theta.sin() / theta) * I + ((1.0 - theta.cos()) / theta) * one_skew
+    //     };
+    //
+    //     let V_rho = V * rho;
+    //     ret[(0, 2)] = V_rho[0];
+    //     ret[(1, 2)] = V_rho[1];
+    //
+    //     ret[(2, 0)] = 0.0;
+    //     ret[(2, 1)] = 0.0;
+    //     ret[(2, 2)] = 1.0;
+    //
+    //     ret
+    // }
+    // fn Log(in_: &Self::Xtype) -> Self::Ttype {
+    //     let s = Self::from_x(in_);
+    //     let theta = in_[2];
+    //     let rho = na::SMatrix::<f64, 2, 1>::new(in_[0], in_[1]);
+    //
+    //     let I = na::SMatrix::<f64, 2, 2>::identity();
+    //     let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
+    //     let V = if theta.abs() < 1e-9 {
+    //         I
+    //     } else {
+    //         (theta.sin() / theta) * I + ((1.0 - theta.cos()) / theta) * one_skew
+    //     };
+    //     let Vinv = V.try_inverse().unwrap();
+    //
+    //     let mut ret = <Self as LieTypes>::Ttype::zeros();
+    //     let Vinvt = Vinv * rho;
+    //
+    //     ret[0] = Vinvt[0];
+    //     ret[1] = Vinvt[1];
+    //     ret[2] = s.data.rotation.angle();
+    //     ret
+    // }
+    // fn delta_update(&mut self, d: &Self::Ttype) {
+    //     println!("du");
+    //     let m = <Self as LieTypes>::hat(d);
+    //     let r = self.get_x() + m;
+    //     self.set(&r);
+    // }
+}
+
+/// Implements adjoint traits for SE2
+impl LieAdjointTrait for SE2 {
+    fn adjoint_matrix(&self) -> <Self as LieTypes>::Adjtype {
+        let R = self.get_rotation();
+        let t = self.get_translation();
+        let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
+
+        let mut ret = <Self as LieTypes>::Adjtype::zeros();
+
+        ret.fixed_view_mut::<2, 2>(0, 0).copy_from(&R);
+        ret.fixed_view_mut::<2, 1>(0, 2).copy_from(&(-one_skew * t));
+
+        ret[(2, 2)] = 1.0;
+        ret
+    }
+}
+
+/// Implements Jacobian traits for SE2
 impl LieJacobianTrait for SE2 {
     fn inv_jacobian(&self) -> <Self as LieTypes>::Adjtype {
         unimplemented!()
@@ -381,13 +382,14 @@ impl LieJacobianTrait for SE2 {
     }
 
     fn right_jacobian_inv(&self) -> <Self as LieTypes>::Adjtype {
+        // TODO: There is no closed option on AmicroLieTheory, this will do for now
         self.right_jacobian()
             .try_inverse()
             .expect("inversion failed")
     }
 
     fn left_jacobian_inv(&self) -> <Self as LieTypes>::Adjtype {
-        // There is no closed option on AmicroLieTheory, this will do for now
+        // TODO: There is no closed option on AmicroLieTheory, this will do for now
         self.left_jacobian()
             .try_inverse()
             .expect("inversion failed")
@@ -581,18 +583,24 @@ mod tests {
         let tau1 = X.get_t();
         let tau2 = SE2::Log(&SE2::Exp(&tau1));
         assert_matrices_approx_eq!(tau1, tau2, 1e-5);
+    }
 
-        // let X = SE2::from_xytheta(2.0, 1.1, 3.0);
-        // let X2 = SE2::from_xytheta(3.0, 1.1, 3.0);
-        // assert_matrices_approx_eq!(X.get_x(), X2.get_x(), 1e-5);
+    #[test]
+    fn jacobians_nan_test() {
+        let X = SE2::from_xytheta(0.0, 0.0, 0.0);
+        assert_no_nan!(X.right_jacobian());
+        assert_no_nan!(X.left_jacobian());
+        assert_no_nan!(X.right_jacobian_inv());
+        assert_no_nan!(X.left_jacobian_inv());
     }
 
     // #[test]
-    // fn adjtest() {
+    // fn adj_test() {
     //     let X = SE2::from_xytheta(1.0, 1.0, 0.0);
     //     let adj1 = <SE2 as LieAdjointTrait>::adjoint_matrix(&X);
     // }
 
+    // TODO: Check this test
     #[test]
     fn se2_adj_test() {
         let X = SE2::from_x(&SE2::Exp(&<SE2 as LieTypes>::Ttype::new(1.0, 1.0, 1.0)));
@@ -604,17 +612,6 @@ mod tests {
         println!("lj{}", X.left_jacobian());
         println!("rji{}", X.right_jacobian_inv());
         println!("lji{}", X.left_jacobian_inv());
-        // Test structure of data array
-    }
-
-    #[test]
-    fn no_nan() {
-        // TODO: This test checks the implementation of the jacobians
-        let X = SE2::from_xytheta(0.0, 0.0, 0.0);
-        assert_no_nan!(X.right_jacobian());
-        assert_no_nan!(X.left_jacobian());
-        assert_no_nan!(X.right_jacobian_inv());
-        assert_no_nan!(X.left_jacobian_inv());
     }
 
     #[test]
