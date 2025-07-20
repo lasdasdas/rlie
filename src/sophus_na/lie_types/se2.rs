@@ -344,7 +344,6 @@ impl LieCommon for SE2 {
 
 /// Implements adjoint traits for SE2
 impl LieAdjointTrait for SE2 {
-
     /// Implements eq.30, the adjoint matrix maps within the euclidean space
     /// from the local frame tau_x to the origin frame tau_epsilon.
     /// This returns a 3x3 matrix
@@ -362,7 +361,6 @@ impl LieAdjointTrait for SE2 {
         ret
     }
 }
-
 /// Implements Jacobian traits for SE2
 impl LieJacobianTrait for SE2 {
     fn inv_jacobian(&self) -> <Self as LieTypes>::Adjtype {

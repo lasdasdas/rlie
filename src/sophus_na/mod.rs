@@ -27,6 +27,7 @@ mod solvers {
     pub mod solver_base;
     pub mod solver_examples;
     pub mod sparse_traits;
+    pub mod test;
 }
 
 mod io {

@@ -27,10 +27,7 @@ use crate::sophus_na::edges::sophus_edge::BaseEdge;
 use crate::sophus_na::lie_types::se2::SE2;
 use crate::sophus_na::lie_types::se3::SE3;
 
-use crate::sophus_na::solvers::dense_traits::*;
 use crate::sophus_na::solvers::solver_base::*;
-use crate::sophus_na::solvers::sparse_traits::*;
-
 use crate::sophus_na::utils::SillyTimer;
 
 #[derive(Debug, PartialEq)]
@@ -55,7 +52,7 @@ pub trait IO {
     fn read(s: &str) -> Result<(usize, Box<Self>), ParseError>;
 }
 
-fn parse_to_solver(path: String) -> Result<SolverBase, ParseError> {
+pub fn parse_to_solver(path: String) -> Result<SolverBase, ParseError> {
     let mut s = SolverBase::default();
     let lines = match read_lines(path) {
         Ok(lines) => lines,
@@ -180,111 +177,4 @@ where
         assert_no_nan!(info);
         Ok((1, Box::<Self>::new(Self::new(liemeas, vertices, info))))
     }
-}
-
-#[cfg(test)]
-mod test_io {
-
-    use super::*;
-    // #[test]
-    // fn parse_test_grid() {
-    //     let path = current_dir().unwrap();
-    //     println!("The current directory is {}", path.display());
-
-    //     let mut s = parse_to_solver("./src/sophus_na/io/data/tinyGrid3D.g2o".to_string()).unwrap();
-    //     let v = s.vertices.get_mut(&0).unwrap();
-    //     v.optimizable(false);
-
-    //     for i in 0..12 {
-    //         println!("--------------------------na{i}--------------------------");
-    //         let noise = SolverTraitsNa::solvestep(&mut s);
-    //         println!("noise {noise:.10}");
-    //         if noise < 1e-3 {
-    //             break;
-    //         }
-    //     }
-    // }
-
-    // #[test]
-    // fn parse_test_sphere() {
-    //     let path = current_dir().unwrap();
-    //     println!("The current directory is {}", path.display());
-
-    //     let mut s = parse_to_solver("./src/sophus_na/io/data/sphere.g2o".to_string()).unwrap();
-    //     let v = s.vertices.get_mut(&0).unwrap();
-    //     v.optimizable(false);
-
-    //     for i in 0..12 {
-    //         println!("--------------------------na{i}--------------------------");
-    //         let noise = SolverHessianTraitsFaer::solvestep(&mut s);
-    //         println!("noise {noise:.10}");
-    //         if noise < 1e-3 {
-    //             break;
-    //         }
-    //     }
-    // }
-
-    // #[test]
-    // fn parse_test_ais2() {
-    //     let path = current_dir().unwrap();
-    //     println!("The current directory is {}", path.display());
-
-    //     let mut s = parse_to_solver("./src/sophus_na/io/data/ais2klinik.g2o".to_string()).unwrap();
-    //     let v = s.vertices.get_mut(&0).unwrap();
-    //     v.optimizable(false);
-
-    //     for i in 0..12 {
-    //         println!("--------------------------na{i}--------------------------");
-    //         let noise = SolverHessianTraitsFaer::solvestep(&mut s);
-    //         println!("noise {noise:.10}");
-    //         let v = s
-    //             .vertices
-    //             .get_mut(&5)
-    //             .unwrap()
-    //             .as_any()
-    //             .downcast_ref::<SE2Vertex>()
-    //             .expect("SE3 vertex failed to cast");
-    //         println!("{}", v.data.data);
-    //         if noise < 1e-3 {
-    //             break;
-    //         }
-    //     }
-    // }
-
-    // #[test]
-    // fn parse_test_mit() {
-    //     let path = current_dir().unwrap();
-    //     println!("The current directory is {}", path.display());
-
-    //     let mut s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
-    //     let v = s.vertices.get_mut(&0).unwrap();
-    //     v.optimizable(false);
-
-    //     for i in 0..25 {
-    //         println!("--------------------------na{i}--------------------------");
-    //         let noise = SolverHessianTraitsFaer::solvestep(&mut s);
-    //         println!("noise {noise:.10}");
-    //         if noise < 1e-3 {
-    //             break;
-    //         }
-    //     }
-    // }
-    // #[test]
-    // fn parse_test_city() {
-    //     let path = current_dir().unwrap();
-    //     println!("The current directory is {}", path.display());
-
-    //     let mut s = parse_to_solver("./src/sophus_na/io/data/city10000.g2o".to_string()).unwrap();
-    //     let v = s.vertices.get_mut(&0).unwrap();
-    //     v.optimizable(false);
-
-    //     for i in 0..12 {
-    //         println!("--------------------------na{i}--------------------------");
-    //         let noise = SolverHessianTraitsFaer::solvestep(&mut s);
-    //         println!("noise {noise:.10}");
-    //         if noise < 1e-3 {
-    //             break;
-    //         }
-    //     }
-    // }
 }
