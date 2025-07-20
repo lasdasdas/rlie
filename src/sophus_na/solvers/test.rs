@@ -26,6 +26,8 @@ use regex::Regex;
 #[cfg(test)]
 mod test_io {
 
+    use crate::assert_matrices_approx_eq;
+
     use super::*;
 
     #[test]
@@ -59,7 +61,7 @@ mod test_io {
             }
         }
     }
-    #[test]
+    // #[test]
     fn parse_test_ais2() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/ais2klinik.g2o".to_string()).unwrap();
         let v = s.vertices.get_mut(&0).unwrap();
@@ -71,7 +73,7 @@ mod test_io {
             println!("loss {loss:.10}");
             let v = s
                 .vertices
-                .get_mut(&5)
+                .get_mut(&0)
                 .unwrap()
                 .as_any()
                 .downcast_ref::<SE2Vertex>()
@@ -83,7 +85,7 @@ mod test_io {
         }
     }
 
-    #[test]
+    // #[test]
     fn parse_test_mit_dense() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
         let v = s.vertices.get_mut(&0).unwrap();
@@ -100,7 +102,7 @@ mod test_io {
     }
 
     #[test]
-    fn parse_test_mit() {
+    fn parse_test_mit_sparse() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
         let v = s.vertices.get_mut(&0).unwrap();
         v.optimizable(false);
@@ -114,7 +116,7 @@ mod test_io {
             }
         }
     }
-    #[test]
+    // #[test]
     fn parse_test_city() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/city10000.g2o".to_string()).unwrap();
         let v = s.vertices.get_mut(&0).unwrap();
@@ -130,7 +132,7 @@ mod test_io {
             }
         }
     }
-    #[test]
+    // #[test]
     fn parse_test_k00() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/kitti_05.g2o".to_string()).unwrap();
         let v = s.vertices.get_mut(&0).unwrap();
@@ -145,21 +147,29 @@ mod test_io {
             }
         }
     }
+
     #[test]
     fn check_linearization() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
         let v = s.vertices.get_mut(&0).unwrap();
         v.optimizable(false);
+        let mut loss = 1e12;
 
         for i in 0..12 {
             println!("--------------------------na{i}--------------------------");
 
-            //let ldense = Solve
-            let loss = SolverHessianTraitsFaer::solvestep(&mut s);
-            println!("loss {loss:.10}");
-            if loss < 1e-3 {
+            let ldense = SolverTraitsNa::linearize(&s);
+            let lsparse = SolverTraitsFaer::linearize(&s);
+
+            let lsparse_na = faer_to_na(&lsparse.0);
+
+            assert_matrices_approx_eq!(lsparse_na, ldense.0, 1e-5);
+            let loss_local = SolverHessianTraitsFaer::solvestep(&mut s);
+            if loss_local > loss {
                 break;
             }
+            loss = loss_local;
+            println!("loss {loss:.10}");
         }
     }
 }

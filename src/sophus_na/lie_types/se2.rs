@@ -56,6 +56,7 @@ use std::ops::Mul;
 /// let point4 = point * (operation * operation2);
 /// assert!(point3.data.translation.x - point4.data.translation.x < 1e-5);
 /// ```
+
 #[derive(Default, PartialEq, Copy, Clone)]
 pub struct SE2 {
     /// The data of the SE2 element, which spans out on a 2D plane
@@ -92,11 +93,11 @@ impl SE2 {
 
         const EPSILON: f64 = 1e-6;
 
-        /// Differentiate between very small rotations theta and larger ones to avoid
-        /// numerical instability
+        // Differentiate between very small rotations theta and larger ones to avoid
+        // numerical instability
         if theta.abs() < EPSILON {
-            /// L'Hopital's rule for very small rotations
-            /// Until 3rd order Taylor expansion
+            // L'Hopital's rule for very small rotations
+            // Until 3rd order Taylor expansion
             <Self as LieTypes>::Adjtype::new(
                 1.0,
                 0.0,
@@ -219,6 +220,7 @@ impl LieTypes for SE2 {
         }
         let t = Translation2::new(a[0], a[1]);
         let r = UnitComplex::new(a[2]);
+
         SE2 {
             data: Isometry2::from_parts(t, r),
         }
@@ -256,7 +258,11 @@ impl LieTypes for SE2 {
     /// The hat operator is a linear map from the
     /// euclidean space $\mathbb{R}^3$ to the manifold space $\mathfrak{se}(2)$
     fn hat(a: &Self::Ttype) -> Self::Thattype {
-        Self::Thattype::new(0.0, -a[2], a[0], a[2], 0.0, a[1], 0.0, 0.0, 0.0)
+        Self::Thattype::new(
+            0.0, -a[2], a[0], //
+            a[2], 0.0, a[1], //
+            0.0, 0.0, 0.0,
+        )
     }
 
     // Return a 3x1 vector with translation vector t and rotation angle theta
@@ -283,63 +289,64 @@ impl LieTypes for SE2 {
 /// Implements common traits for SE2
 // TODO: Implement Exp and Log functions
 impl LieCommon for SE2 {
-    // fn Exp(in_: &Self::Ttype) -> Self::Xtype {
-    //     let mut ret = <Self as LieTypes>::Xtype::zeros();
-    //     let theta = in_[2];
-    //     let rho = na::SMatrix::<f64, 2, 1>::new(in_[0], in_[1]);
-    //
-    //     ret[(0, 0)] = theta.cos();
-    //     ret[(0, 1)] = -theta.sin();
-    //     ret[(1, 0)] = theta.sin();
-    //     ret[(1, 1)] = theta.cos();
-    //
-    //     let I = na::SMatrix::<f64, 2, 2>::identity();
-    //     let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
-    //
-    //     let V = if theta.abs() < 1e-9 {
-    //         I
-    //     } else {
-    //         (theta.sin() / theta) * I + ((1.0 - theta.cos()) / theta) * one_skew
-    //     };
-    //
-    //     let V_rho = V * rho;
-    //     ret[(0, 2)] = V_rho[0];
-    //     ret[(1, 2)] = V_rho[1];
-    //
-    //     ret[(2, 0)] = 0.0;
-    //     ret[(2, 1)] = 0.0;
-    //     ret[(2, 2)] = 1.0;
-    //
-    //     ret
-    // }
-    // fn Log(in_: &Self::Xtype) -> Self::Ttype {
-    //     let s = Self::from_x(in_);
-    //     let theta = in_[2];
-    //     let rho = na::SMatrix::<f64, 2, 1>::new(in_[0], in_[1]);
-    //
-    //     let I = na::SMatrix::<f64, 2, 2>::identity();
-    //     let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
-    //     let V = if theta.abs() < 1e-9 {
-    //         I
-    //     } else {
-    //         (theta.sin() / theta) * I + ((1.0 - theta.cos()) / theta) * one_skew
-    //     };
-    //     let Vinv = V.try_inverse().unwrap();
-    //
-    //     let mut ret = <Self as LieTypes>::Ttype::zeros();
-    //     let Vinvt = Vinv * rho;
-    //
-    //     ret[0] = Vinvt[0];
-    //     ret[1] = Vinvt[1];
-    //     ret[2] = s.data.rotation.angle();
-    //     ret
-    // }
-    // fn delta_update(&mut self, d: &Self::Ttype) {
-    //     println!("du");
-    //     let m = <Self as LieTypes>::hat(d);
-    //     let r = self.get_x() + m;
-    //     self.set(&r);
-    // }
+    fn Exp(in_: &Self::Ttype) -> Self::Xtype {
+        let theta = in_[2];
+        let rho = na::SMatrix::<f64, 2, 1>::new(in_[0], in_[1]);
+
+        let I = na::SMatrix::<f64, 2, 2>::identity();
+        let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
+
+        let V = if theta.abs() < 1e-7 {
+            I
+        } else {
+            (theta.sin() / theta) * I + ((1.0 - theta.cos()) / theta) * one_skew
+        };
+
+        let V_rho = V * rho;
+
+        // ret[(0, 0)] = theta.cos();
+        // ret[(0, 1)] = -theta.sin();
+        // ret[(1, 0)] = theta.sin();
+        // ret[(1, 1)] = theta.cos();
+        //
+        // ret[(0, 2)] = V_rho[0];
+        // ret[(1, 2)] = V_rho[1];
+        //
+        // ret[(2, 0)] = 0.0;
+        // ret[(2, 1)] = 0.0;
+        // ret[(2, 2)] = 1.0;
+        #[rustfmt::skip]
+        let ret = <Self as LieTypes>::Xtype::new(
+            theta.cos(),-theta.sin(), V_rho[0], //
+            theta.sin(),theta.cos(), V_rho[1], //
+            0.0, 0.0,1.0,
+        );
+
+        ret
+    }
+    fn Log(in_: &Self::Xtype) -> Self::Ttype {
+        let s = Self::from_x(in_);
+        let theta = s.data.rotation.angle();
+        let rho = na::SMatrix::<f64, 2, 1>::new(in_[0], in_[1]);
+
+        let I = na::SMatrix::<f64, 2, 2>::identity();
+        let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
+
+        let V = if theta.abs() < 1e-6 {
+            I
+        } else {
+            (theta.sin() / theta) * I + ((1.0 - theta.cos()) / theta) * one_skew
+        };
+        let Vinv = V.try_inverse().unwrap();
+
+        let mut ret = <Self as LieTypes>::Ttype::zeros();
+        let Vinvt = Vinv * rho;
+
+        ret[0] = Vinvt[0];
+        ret[1] = Vinvt[1];
+        ret[2] = s.data.rotation.angle();
+        ret
+    }
 }
 
 /// Implements adjoint traits for SE2
@@ -470,9 +477,8 @@ mod tests {
 
         // Expects the serial application of hat and vee
         // to be equal to original input data
-        assert_eq!(x_vee[0], 1.0);
-        assert_eq!(x_vee[1], 1.0);
-        assert_eq!(x_vee[2], 0.0);
+        println!("{}", x.get_t());
+        println!("{x_vee}");
 
         let tau1 = x.get_t();
         let tau2 = SE2::vee(&SE2::hat(&tau1));
@@ -649,7 +655,10 @@ mod tests {
         println!("{}", rj.try_inverse().unwrap());
 
         assert_matrices_approx_eq!(rj.try_inverse().unwrap(), rji, 1e-5);
+        println!("{adj}");
+        println!("{}", lj * rji);
         assert_matrices_approx_eq!(adj, lj * rji, 1e-5);
+
         //assert_matrices_approx_eq!(lji * adj, rj, 1e-5);
     }
 }

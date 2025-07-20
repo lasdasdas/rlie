@@ -101,12 +101,10 @@ impl EdgeTrait for EdgeSE2SE2 {
             .downcast_ref::<SE2Vertex>()
             .expect("SE2 vertex failed to cast");
 
-        assert_no_nan!(
-            &(self.data.inverse().get_x() * (v1.data.inverse().get_x() * v2.data.get_x()))
-        );
-        let E = SE2::Log(
-            &(self.data.inverse().get_x() * (v1.data.inverse().get_x() * v2.data.get_x())),
-        );
+        let val = self.data.inverse().get_x() * (v1.data.inverse().get_x() * v2.data.get_x());
+        assert_no_nan!(val);
+        //println!("{val}");
+        let E = SE2::Log(&val);
         svec_to_dvec(&E)
     }
 }

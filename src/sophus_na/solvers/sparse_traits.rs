@@ -11,6 +11,13 @@ use nalgebra as na;
 
 use crate::sophus_na::solvers::solver_base::*;
 
+pub fn faer_to_na(a0: &SparseColMat<usize, f64>) -> na::DMatrix<f64> {
+    let a = a0.to_dense();
+    let cols = a.ncols();
+    let rows = a.nrows();
+    na::DMatrix::from_fn(rows, cols, |r, c| a[(r, c)])
+}
+
 type TripElement = faer::sparse::Triplet<usize, usize, f64>;
 trait TripletInsert {
     fn insert_matrix(&mut self, offset: (usize, usize), size: (usize, usize), m: &na::DMatrix<f64>);
