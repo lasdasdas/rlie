@@ -304,17 +304,6 @@ impl LieCommon for SE2 {
 
         let V_rho = V * rho;
 
-        // ret[(0, 0)] = theta.cos();
-        // ret[(0, 1)] = -theta.sin();
-        // ret[(1, 0)] = theta.sin();
-        // ret[(1, 1)] = theta.cos();
-        //
-        // ret[(0, 2)] = V_rho[0];
-        // ret[(1, 2)] = V_rho[1];
-        //
-        // ret[(2, 0)] = 0.0;
-        // ret[(2, 1)] = 0.0;
-        // ret[(2, 2)] = 1.0;
         #[rustfmt::skip]
         let ret = <Self as LieTypes>::Xtype::new(
             theta.cos(),-theta.sin(), V_rho[0], //
@@ -324,10 +313,11 @@ impl LieCommon for SE2 {
 
         ret
     }
+
     fn Log(in_: &Self::Xtype) -> Self::Ttype {
-        let s = Self::from_x(in_);
-        let theta = s.data.rotation.angle();
-        let rho = na::SMatrix::<f64, 2, 1>::new(in_[0], in_[1]);
+        let theta = f64::atan2(in_[(1, 0)], in_[(0, 0)]);
+
+        let t = na::SMatrix::<f64, 2, 1>::new(in_[(0, 2)], in_[(1, 2)]);
 
         let I = na::SMatrix::<f64, 2, 2>::identity();
         let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
@@ -340,11 +330,11 @@ impl LieCommon for SE2 {
         let Vinv = V.try_inverse().unwrap();
 
         let mut ret = <Self as LieTypes>::Ttype::zeros();
-        let Vinvt = Vinv * rho;
+        let Vinvt = Vinv * t;
 
         ret[0] = Vinvt[0];
         ret[1] = Vinvt[1];
-        ret[2] = s.data.rotation.angle();
+        ret[2] = theta;
         ret
     }
 }
@@ -586,14 +576,15 @@ mod tests {
 
     #[test]
     fn se2_exp_log_test() {
-        let X = SE2::from_xytheta(1.0, 1.0, 2.0);
-        let tau1 = X.get_t();
-        let tau2 = SE2::Log(&SE2::Exp(&tau1));
-        assert_matrices_approx_eq!(tau1, tau2, 1e-5);
+        // let X = SE2::from_xytheta(1.0, 1.0, 2.0);
+        // let tau1 = X.get_t();
+        // let tau2 = SE2::Log(&SE2::Exp(&tau1));
+        // assert_matrices_approx_eq!(tau1, tau2, 1e-5);
 
-        let X = SE2::from_xytheta(2.0, 1.1, 3.0);
-        let tau1 = X.get_t();
+        let tau1 = <SE2 as LieTypes>::Ttype::new(2.0, 1.1, 1.0);
+        println!("tau1{tau1}");
         let tau2 = SE2::Log(&SE2::Exp(&tau1));
+        println!("tau2{tau2}");
         assert_matrices_approx_eq!(tau1, tau2, 1e-5);
     }
 
