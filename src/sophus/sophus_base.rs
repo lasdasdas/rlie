@@ -43,6 +43,7 @@ where
     type Appjtype;
 
     fn get_x(&self) -> Self::Xtype;
+    // TODO: Rename to set_x
     fn set(&mut self, a: &Self::Xtype);
     fn hat(a: &Self::Ttype) -> Self::Thattype;
     fn vee(a: &Self::Thattype) -> Self::Ttype;

@@ -192,7 +192,7 @@ mod test2 {
     #[test]
     fn solversample_na() {
         let mut s = get_solver();
-        for i in 0..30 {
+        for _ in 0..30 {
             let noise = SolverHessianTraitsFaer::solvestep(&mut s);
             println!("{noise}");
         }

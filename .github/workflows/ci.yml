@@ -1,0 +1,90 @@
+name: RSOPHUS CI
+
+on:
+  push:
+  pull_request:
+
+env: 
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    name: RSOPHUS lint
+    runs-on: ubuntu-24.04 
+    strategy:
+      matrix:
+        toolchain:
+          - stable
+          # - beta
+          # - nightly
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+      - name: Install CLI for markdownlint
+        run: npm install markdownlint-cli2@0.14.0 --global
+      - name: Lint Markdown files
+        run: markdownlint-cli2 "**/*.md"
+      - run: rustup update ${{ matrix.toolchain }} && rustup default ${{ matrix.toolchain }}
+      - name: Lint Rust code
+        run: cargo fmt --check
+      - run: cargo clippy
+  test:
+    name: RSOPHUS testing
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        toolchain:
+          - stable
+          # - beta
+          # - nightly
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update ${{ matrix.toolchain }} && rustup default ${{ matrix.toolchain }}
+      - run: cargo install cargo-llvm-cov
+      # - run: rustup component add llvm-tools-preview --toolchain stable-x86_64-unknown-linux-gnu
+      # - name: Run all unit tests
+      #   run: cargo test
+      # - name: Run doctests
+      #   run: cargo test --doc
+      - name: Calculate code coverage
+        run: cargo llvm-cov --summary-only # --all-features --ignore-filename-regex 'tests|benches' --output-format html
+  docu:
+    name: RSOPHUS documentation
+    runs-on: ubuntu-24.04 
+    strategy:
+      matrix:
+        toolchain:
+          - stable
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update ${{ matrix.toolchain }} && rustup default ${{ matrix.toolchain }}
+      - run: RUSTDOCFLAGS="--html-in-header markdown.html" cargo doc --lib --no-deps
+  security:
+    name: RSOPHUS security
+    runs-on: ubuntu-24.04
+    if: github.ref == 'refs/heads/master'
+    strategy:
+      matrix:
+        toolchain:
+          - stable
+          # - beta
+          # - nightly
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update ${{ matrix.toolchain }} && rustup default ${{ matrix.toolchain }}
+      - run: cargo install --locked cargo-geiger
+      - run: cargo geiger
+  build:
+    name: RSOPHUS build
+    runs-on: ubuntu-24.04 
+    strategy:
+      matrix:
+        toolchain:
+          - stable
+          - beta
+          - nightly
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update ${{ matrix.toolchain }} && rustup default ${{ matrix.toolchain }}
+      - run: cargo build --lib
+      - run: cargo build --bins
