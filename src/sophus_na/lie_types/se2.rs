@@ -405,6 +405,24 @@ mod tests {
     use crate::assert_matrices_approx_eq;
     use crate::assert_no_nan;
 
+    use regex::Regex;
+    use std::str::FromStr;
+
+    pub fn np_to_na<const R: usize, const C: usize>(input: &str) -> na::SMatrix<f64, R, C> {
+        let clean_re = Regex::new(r"[\[\],]").unwrap();
+        let number_re = Regex::new(r"[-+]?[0-9]*\.?[0-9]+([eE][-+]?[0-9]+)?").unwrap();
+
+        let joined_input = input.replace(['\n', '\r'], " ");
+        let cleaned_joined_input = clean_re.replace_all(&joined_input, "").to_string();
+
+        let iter = number_re
+            .find_iter(&cleaned_joined_input)
+            .map(|m| f64::from_str(m.as_str()).unwrap());
+
+        na::SMatrix::<f64, C, R>::from_iterator_generic(na::Const::<C>, na::Const::<R>, iter)
+            .transpose()
+    }
+
     #[test]
     fn se2_structure_test() {
         // Create an instance of SE2; a point in manifold
@@ -651,5 +669,180 @@ mod tests {
         assert_matrices_approx_eq!(adj, lj * rji, 1e-5);
 
         //assert_matrices_approx_eq!(lji * adj, rj, 1e-5);
+    }
+
+    #[test]
+    fn cmp_pymlg1() {
+        // This test verifies the group with
+        // set element x and composition operation, here
+        // multiplication, on eq. 3
+        let t = <SE2 as LieTypes>::Ttype::new(1.0, 2.0, 0.1);
+        let x = SE2::from_x(&SE2::Exp(&t));
+        //exp
+        let exp_test = np_to_na::<3, 3>(
+            " 
+            [[ 0.995004165278 -0.099833416647  0.898417472029]
+            [ 0.099833416647  0.995004165278  2.046626680156]
+            [ 0.              0.              1.            ]] ",
+        );
+        //ljac
+        let test_lj = np_to_na::<3, 3>(
+            " 
+            [[ 0.998334166468 -0.04995834722   1.015825279712]
+            [ 0.04995834722   0.998334166468 -0.466266801563]
+            [ 0.              0.              1.            ]] ",
+        );
+        //rjac
+        let test_rj = np_to_na::<3, 3>(
+            " 
+            [[ 0.998334166468  0.04995834722  -0.982508609078]
+            [-0.04995834722   0.998334166468  0.532900142832]
+            [ 0.              0.              1.            ]] ",
+        );
+        //lji
+        let test_lji = np_to_na::<3, 3>(
+            " 
+            [[ 9.991665277447e-01  5.000000000000e-02 -9.916652774470e-01]
+            [-5.000000000000e-02  9.991665277447e-01  5.166694451060e-01]
+            [ 1.092927146822e-16  0.000000000000e+00  1.000000000000e+00]] ",
+        );
+        //rji
+        let test_rji = np_to_na::<3, 3>(
+            " 
+            [[ 0.999166527745 -0.05            1.008334722553]
+            [ 0.05            0.999166527745 -0.483330554894]
+            [ 0.              0.              1.            ]] ",
+        );
+        //adj
+        let test_adj = np_to_na::<3, 3>(
+            " 
+                [[ 0.995004165278 -0.099833416647  2.046626680156]
+                [ 0.099833416647  0.995004165278 -0.898417472029]
+                [ 0.              0.              1.            ]] ",
+        );
+
+        assert_matrices_approx_eq!(x.get_t(), t, 1e-5);
+        assert_matrices_approx_eq!(x.get_x(), exp_test, 1e-5);
+        assert_matrices_approx_eq!(x.left_jacobian(), test_lj, 1e-5);
+        assert_matrices_approx_eq!(x.right_jacobian(), test_rj, 1e-5);
+        assert_matrices_approx_eq!(x.left_jacobian_inv(), test_lji, 1e-5);
+        assert_matrices_approx_eq!(x.right_jacobian_inv(), test_rji, 1e-5);
+        assert_matrices_approx_eq!(x.adjoint_matrix(), test_adj, 1e-5);
+    }
+
+    #[test]
+    fn cmp_pymlg2() {
+        // This test verifies the group with
+        // set element x and composition operation, here
+        // multiplication, on eq. 3
+        let t = <SE2 as LieTypes>::Ttype::new(0.0, 0.0, 0.0);
+        let x = SE2::from_x(&SE2::Exp(&t));
+        //exp
+        let exp_test = np_to_na::<3, 3>(
+            " 
+            [[ 1. -0.  0.]
+            [ 0.  1.  0.]
+            [ 0.  0.  1.]] ",
+        );
+        //ljac
+        let test_lj = np_to_na::<3, 3>(
+            " 
+            [[ 1. -0.  0.]
+            [ 0.  1.  0.]
+            [ 0.  0.  1.]] ",
+        );
+        //rjac
+        let test_rj = np_to_na::<3, 3>(
+            " 
+            [[ 1. -0.  0.]
+            [ 0.  1.  0.]
+            [ 0.  0.  1.]] ",
+        );
+        //lji
+        let test_lji = np_to_na::<3, 3>(
+            " 
+            [[1. 0. 0.]
+            [0. 1. 0.]
+            [0. 0. 1.]] ",
+        );
+        //rji
+        let test_rji = np_to_na::<3, 3>(
+            " 
+            [[1. 0. 0.]
+            [0. 1. 0.]
+            [0. 0. 1.]] ",
+        );
+        //adj
+        let test_adj = np_to_na::<3, 3>(
+            " 
+            [[ 1. -0. -0.]
+            [ 0.  1. -0.]
+            [ 0.  0.  1.]] ",
+        );
+        assert_matrices_approx_eq!(x.get_t(), t, 1e-5);
+        assert_matrices_approx_eq!(x.get_x(), exp_test, 1e-5);
+        assert_matrices_approx_eq!(x.left_jacobian(), test_lj, 1e-5);
+        assert_matrices_approx_eq!(x.right_jacobian(), test_rj, 1e-5);
+        assert_matrices_approx_eq!(x.left_jacobian_inv(), test_lji, 1e-5);
+        assert_matrices_approx_eq!(x.right_jacobian_inv(), test_rji, 1e-5);
+        assert_matrices_approx_eq!(x.adjoint_matrix(), test_adj, 1e-5);
+    }
+
+    #[test]
+    fn cmp_pymlg3() {
+        // This test verifies the group with
+        // set element x and composition operation, here
+        // multiplication, on eq. 3
+        let t = <SE2 as LieTypes>::Ttype::new(-1.0, -3.0, -1.1);
+        let x = SE2::from_x(&SE2::Exp(&t));
+        //exp
+        let exp_test = np_to_na::<3, 3>(
+            " 
+                [[ 0.453596121426  0.891207360061 -2.300380905259]
+                [-0.891207360061  0.453596121426 -1.933834728736]
+                [ 0.              0.              1.            ]] ",
+        );
+        //ljac
+        let test_lj = np_to_na::<3, 3>(
+            " 
+                [[ 0.810188509147  0.496730798704 -1.182164459326]
+                [-0.496730798704  0.810188509147  0.969241155694]
+                [ 0.              0.              1.            ]] ",
+        );
+        //rjac
+        let test_rj = np_to_na::<3, 3>(
+            " 
+                [[ 0.810188509147 -0.496730798704  1.527276260878]
+                [ 0.496730798704  0.810188509147  0.06609424896 ]
+                [ 0.              0.              1.            ]] ",
+        );
+        //lji
+        let test_lji = np_to_na::<3, 3>(
+            " 
+                [[ 0.897072783071 -0.55            1.593570197208]
+                [ 0.55            0.897072783071 -0.219289408377]
+                [-0.             -0.              1.            ]] ",
+        );
+        //rji
+        let test_rji = np_to_na::<3, 3>(
+            " 
+                [[ 8.970727830714e-01  5.500000000000e-01 -1.406429802792e+00]
+                [-5.500000000000e-01  8.970727830714e-01  7.807105916233e-01]
+                [-7.269300604379e-17 -3.634650302190e-17  1.000000000000e+00]] ",
+        );
+        //adj
+        let test_adj = np_to_na::<3, 3>(
+            " 
+                [[ 0.453596121426  0.891207360061 -1.933834728736]
+                [-0.891207360061  0.453596121426  2.300380905259]
+                [ 0.              0.              1.            ]] ",
+        );
+        assert_matrices_approx_eq!(x.get_t(), t, 1e-5);
+        assert_matrices_approx_eq!(x.get_x(), exp_test, 1e-5);
+        assert_matrices_approx_eq!(x.left_jacobian(), test_lj, 1e-5);
+        assert_matrices_approx_eq!(x.right_jacobian(), test_rj, 1e-5);
+        assert_matrices_approx_eq!(x.left_jacobian_inv(), test_lji, 1e-5);
+        assert_matrices_approx_eq!(x.right_jacobian_inv(), test_rji, 1e-5);
+        assert_matrices_approx_eq!(x.adjoint_matrix(), test_adj, 1e-5);
     }
 }

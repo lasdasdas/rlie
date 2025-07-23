@@ -100,6 +100,21 @@ mod test_io {
             }
         }
     }
+    #[test]
+    fn parse_test_mit_simple() {
+        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT_simple.g2o".to_string()).unwrap();
+        let v = s.vertices.get_mut(&0).unwrap();
+        v.optimizable(false);
+
+        for i in 0..25 {
+            println!("--------------------------na{i}--------------------------");
+            let loss = SolverTraitsNa::solvestep(&mut s);
+            println!("loss {loss:.10}");
+            if loss < 1e-20 {
+                break;
+            }
+        }
+    }
 
     #[test]
     fn parse_test_mit_sparse() {
