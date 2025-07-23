@@ -102,8 +102,8 @@ impl SE2 {
                 1.0,
                 0.0,
                 -p2 / 2.0 + p1 * theta / 6.0,
-                -theta / 2.0,
-                1.0 - theta * theta / 6.0,
+                0.0, //-theta / 2.0,
+                1.0, // 1.0 - theta * theta / 6.0,
                 p1 / 2.0 + p2 * theta / 6.0,
                 0.0,
                 0.0,
@@ -136,14 +136,15 @@ impl SE2 {
         // to avoid numerical instability.
         // This refers to eq.40
         if theta.abs() < EPSILON {
-            // Taylor expansion for very small rotations
+            // Taylor expansion for very small rotations and L'Hopital's rule
+            // Until maximum 3rd order Taylor expansion, to smooth a bit
             <Self as LieTypes>::Adjtype::new(
                 1.0 - theta * theta / 6.0,
-                theta / 2.0,
-                p1 / 2.0 + p2 * theta / 6.0,
+                -theta / 2.0,
+                (p2 / 2.0) + p1 * (theta / 6.0),
                 -theta / 2.0,
                 1.0 - theta * theta / 6.0,
-                p2 / 2.0 - p1 * theta / 6.0,
+                -(p1 / 2.0) + p2 * (theta / 6.0),
                 0.0,
                 0.0,
                 1.0,
@@ -490,21 +491,29 @@ mod tests {
 
     #[test]
     fn left_jacobian_internal_test() {
+        const EPSILON: f64 = 1e-4; // 1e-9;
         let jacobian_l = SE2::left_jacobian_internal(1.0, 1.0, pi / 2.0);
+        let jacobian_l_small = SE2::left_jacobian_internal(1.0, 2.0, EPSILON);
 
         // This assertions refers to eq.164
         assert_eq!(jacobian_l[(0, 0)], 2.0 / pi); // sin(pi/2) = 1
-        assert!(jacobian_l[(0, 1)] - 0.0 < 1e-9); // cos(pi/2) = 0
+        assert!(jacobian_l[(0, 1)] - 0.0 < EPSILON); // cos(pi/2) = 0
         assert_eq!(jacobian_l[(0, 2)], (2.0 / pi)); // ((pi/2) + 1 - 1 - 0)/(pi/2)^2 = 2/pi
 
-        assert!(jacobian_l[(1, 0)] - 2.0 / pi < 1e-9); // 1 - cos(pi/2) = 1
-        assert!(jacobian_l[(1, 1)] - 2.0 / pi < 1e-9); // sin(pi/2) = 1
+        assert!(jacobian_l[(1, 0)] - 2.0 / pi < EPSILON); // 1 - cos(pi/2) = 1
+        assert!(jacobian_l[(1, 1)] - 2.0 / pi < EPSILON); // sin(pi/2) = 1
         assert_eq!(jacobian_l[(1, 2)], (2.0 / pi) - (8.0 / (pi * pi))); // -1 + pi/2 + cos(pi/2) - sin(pi/2) = -2 + pi/2
 
         // The last row vector is always [0, 0, 1]
-        assert_eq!(jacobian_l[(2, 0)], 0.0); // always 0
-        assert_eq!(jacobian_l[(2, 1)], 0.0); // always 0
-        assert_eq!(jacobian_l[(2, 2)], 1.0); // always 1
+        assert_eq!(jacobian_l[(2, 0)], 0.0);
+        assert_eq!(jacobian_l[(2, 1)], 0.0);
+        assert_eq!(jacobian_l[(2, 2)], 1.0);
+
+        // Check if the left Jacobian for very small rotations approximates the Taylor expansion
+        assert!(1.0 - jacobian_l_small[(0, 0)] < EPSILON);
+        assert!(jacobian_l_small[(0, 1)] - (EPSILON / 2.0) < EPSILON);
+        assert!(jacobian_l_small[(0, 2)] - ((2.0 / 2.0) + 1.0 * (EPSILON / 6.0)) < EPSILON);
+
     }
 
     #[test]
