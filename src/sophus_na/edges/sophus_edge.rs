@@ -84,8 +84,8 @@ pub trait EdgeTrait: EdgeTraitBase + BoxCopyE {
     fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>>;
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64>;
     fn get_residual_i(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        //self.get_info_sqrt().transpose() * self.get_residual(v)
-        self.get_info_sqrt() * self.get_residual(v)
+        self.get_info_sqrt().transpose() * self.get_residual(v)
+        //self.get_info_sqrt() * self.get_residual(v)
     }
     // Equation 23 in g2o paper
     fn get_hessian_i(&self, _v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {

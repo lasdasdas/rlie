@@ -22,6 +22,10 @@ macro_rules! assert_matrices_approx_eq {
                 for c in 0..a.ncols() {
                     if (a[(r, c)] - b[(r, c)]).abs() > threshold {
                         eprintln!("Matrices differ at ({}, {})", r, c,);
+                        if (a.nrows() < 10 && a.ncols() < 10) {
+                            eprintln!("Matrix 1 is:  {}", a);
+                            eprintln!("Matrix 2 is:  {}", b);
+                        }
                         are_equal = false;
                         break; // Exit inner loop
                     }

@@ -20,22 +20,21 @@ pub struct EdgeSE3SE3Marker;
 pub type EdgeSE3SE3 = BaseEdge<SE3, 6, 7, 2, EdgeSE3SE3Marker>;
 impl EdgeTrait for EdgeSE3SE3 {
     fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
-        let se3_vertex1 = v[0]
+        let v1 = v[0]
             .as_any()
             .downcast_ref::<SE3Vertex>()
-            .expect("SE3 vertex failed to cast");
+            .expect("Vertex failed to cast");
 
-        let se3_vertex2 = v[1]
+        let v2 = v[1]
             .as_any()
             .downcast_ref::<SE3Vertex>()
-            .expect("SE3 vertex failed to cast");
+            .expect("Vertex failed to cast");
 
         let E = SE3::from_x(
-            &(self.data.inverse().get_x()
-                * (se3_vertex1.data.inverse().get_x() * se3_vertex2.data.get_x())),
+            &(self.data.inverse().get_x() * (v1.data.inverse().get_x() * v2.data.get_x())),
         );
 
-        let d = SE3::from_x(&(se3_vertex2.data.inverse().get_x() * se3_vertex1.data.get_x()));
+        let d = SE3::from_x(&(v2.data.inverse().get_x() * v1.data.get_x()));
         let Erjinv = E.right_jacobian_inv();
         assert_no_nan!(E.get_x());
         assert_no_nan!(d.get_x());

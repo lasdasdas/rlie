@@ -196,7 +196,7 @@ impl SE3 {
 
         let Jl = so3.left_jacobian();
 
-        let pqtheta = if theta < 1e-6 {
+        let pqtheta = if theta < <Self as LieTypes>::EPS {
             0.5 * p_skew
         } else {
             // Arg 1
@@ -239,7 +239,7 @@ impl SE3 {
 
         let Jlinv = so3.left_jacobian_inv();
 
-        let pqtheta = if theta < 1e-5 {
+        let pqtheta = if theta < <Self as LieTypes>::EPS {
             0.5 * p_skew
         } else {
             // Arg 1
