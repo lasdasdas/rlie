@@ -29,14 +29,6 @@ impl EdgeTrait for EdgeSE2SE2 {
             .downcast_ref::<SE2Vertex>()
             .expect("SE3 vertex failed to cast");
 
-        // let measinv = self.data.inverse();
-        // let E = SE2::from_x(&(measinv.get_x() * v1.data.inverse().get_x() * v2.data.get_x()));
-        //
-        // let J1 = -E.left_jacobian_inv() * measinv.adjoint_matrix();
-        // let J2 = E.right_jacobian_inv();
-        //
-        // vec![smatrix_to_dmatrix(&(J1)), smatrix_to_dmatrix(&(J2))]
-
         let E = SE2::from_x(
             &(self.data.inverse().get_x() * (v1.data.inverse().get_x() * v2.data.get_x())),
         );
@@ -55,6 +47,13 @@ impl EdgeTrait for EdgeSE2SE2 {
         assert_no_nan!(j2);
         vec![smatrix_to_dmatrix(&j1), smatrix_to_dmatrix(&j2)]
 
+        // let measinv = self.data.inverse();
+        // let E = SE2::from_x(&(measinv.get_x() * v1.data.inverse().get_x() * v2.data.get_x()));
+        //
+        // let J1 = -E.left_jacobian_inv() * measinv.adjoint_matrix();
+        // let J2 = E.right_jacobian_inv();
+        //
+        // vec![smatrix_to_dmatrix(&(J1)), smatrix_to_dmatrix(&(J2))]
         // G2O implementation
 
         // let thetai = v1.data.data.rotation.angle();
