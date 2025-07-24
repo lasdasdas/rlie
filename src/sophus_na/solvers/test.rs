@@ -38,7 +38,7 @@ mod test_io {
 
         for i in 0..12 {
             println!("--------------------------na{i}--------------------------");
-            let loss = SolverTraitsNa::solvestep(&mut s);
+            let loss = SolverHessianTraitsFaer::solvestep(&mut s);
             println!("loss {loss:.10}");
             if loss < 1e-3 {
                 break;
@@ -106,10 +106,11 @@ mod test_io {
         let v = s.vertices.get_mut(&0).unwrap();
         v.optimizable(false);
 
-        for i in 0..25 {
+        for i in 0..20 {
             println!("--------------------------na{i}--------------------------");
             let loss = SolverTraitsNa::solvestep(&mut s);
             println!("loss {loss:.10}");
+            // s.print_info_extra();
             if loss < 1e-20 {
                 break;
             }

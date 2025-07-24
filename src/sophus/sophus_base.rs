@@ -105,6 +105,7 @@ pub trait LieCommon
 where
     Self: LieTypes,
     Self::Xtype: std::fmt::Display,
+    Self::Ttype: std::fmt::Display,
 {
     fn apply(&self, pt: &Self::Pttype) -> Self::Pttype {
         // <Self::Compositiontype>::compose(&Self::Exp(&self.get()), &_in_)
@@ -203,7 +204,7 @@ where
         self.set(&a);
     }
     fn print(&self) {
-        println!("{}", self.get_x());
+        println!("{}", self.get_t());
     }
 }
 

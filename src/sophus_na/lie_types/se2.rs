@@ -319,7 +319,7 @@ impl LieCommon for SE2 {
         let I = na::SMatrix::<f64, 2, 2>::identity();
         let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
 
-        let V = if theta.abs() < 1e-6 {
+        let V = if theta.abs() < <SE2 as LieTypes>::EPS {
             I
         } else {
             (theta.sin() / theta) * I + ((1.0 - theta.cos()) / theta) * one_skew
@@ -333,6 +333,11 @@ impl LieCommon for SE2 {
         ret[1] = Vinvt[1];
         ret[2] = theta;
         ret
+    }
+    fn delta_update(&mut self, d: &Self::Ttype) {
+        let approx_delta = Self::Thattype::identity() + Self::hat(d);
+        let a = (self.get_x() * approx_delta);
+        self.set(&a);
     }
 }
 

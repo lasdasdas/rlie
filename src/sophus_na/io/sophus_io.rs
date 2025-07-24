@@ -115,6 +115,7 @@ impl<T, const RSIZE: usize, const USIZE: usize, MarkerT> IO for BaseVertex<T, RS
 where
     T: LieCommon + Clone + 'static,
     T::Xtype: std::fmt::Display,
+    T::Ttype: std::fmt::Display,
     MarkerT: 'static + Clone,
 {
     fn write(&self, _index: &usize) -> String {
@@ -143,6 +144,7 @@ impl<T, const RSIZE: usize, const N: usize, const V: usize, MarkerT> IO
 where
     T: LieCommon + Clone + 'static,
     T::Xtype: std::fmt::Display,
+    T::Ttype: std::fmt::Display,
     MarkerT: 'static + Clone,
 {
     fn write(&self, _index: &usize) -> String {
