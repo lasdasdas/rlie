@@ -17,6 +17,8 @@ where
     Self: PtCompositionTrait<Self::Ptcompositiontype, Self::Xtype, Self::Pttype>,
 {
     const USIZE: usize;
+
+    const EPS: f64 = 1e-5;
     // X belongs in the manifold space
     type Xtype;
 

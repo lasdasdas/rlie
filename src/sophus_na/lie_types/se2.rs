@@ -91,11 +91,9 @@ impl SE2 {
         let sin_theta = theta.sin();
         let cos_theta = theta.cos();
 
-        const EPSILON: f64 = 1e-6;
-
         // Differentiate between very small rotations theta and larger ones to avoid
         // numerical instability
-        if theta.abs() < EPSILON {
+        if theta.abs() < <SE2 as LieTypes>::EPS {
             // L'Hopital's rule for very small rotations
             // Until 3rd order Taylor expansion
             <Self as LieTypes>::Adjtype::new(
@@ -130,12 +128,10 @@ impl SE2 {
         let sin_theta = theta.sin();
         let cos_theta = theta.cos();
 
-        const EPSILON: f64 = 1e-9;
-
         // Differentiate between very small rotations theta and larger ones
         // to avoid numerical instability.
         // This refers to eq.40
-        if theta.abs() < EPSILON {
+        if theta.abs() < <SE2 as LieTypes>::EPS {
             // Taylor expansion for very small rotations and L'Hopital's rule
             // Until maximum 3rd order Taylor expansion, to smooth a bit
             <Self as LieTypes>::Adjtype::new(
@@ -297,7 +293,7 @@ impl LieCommon for SE2 {
         let I = na::SMatrix::<f64, 2, 2>::identity();
         let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
 
-        let V = if theta.abs() < 1e-7 {
+        let V = if theta.abs() < <SE2 as LieTypes>::EPS {
             I
         } else {
             (theta.sin() / theta) * I + ((1.0 - theta.cos()) / theta) * one_skew
@@ -531,7 +527,6 @@ mod tests {
         assert!(1.0 - jacobian_l_small[(0, 0)] < EPSILON);
         assert!(jacobian_l_small[(0, 1)] - (EPSILON / 2.0) < EPSILON);
         assert!(jacobian_l_small[(0, 2)] - ((2.0 / 2.0) + 1.0 * (EPSILON / 6.0)) < EPSILON);
-
     }
 
     #[test]
@@ -680,6 +675,48 @@ mod tests {
         //assert_matrices_approx_eq!(lji * adj, rj, 1e-5);
     }
 
+    #[test]
+    fn jacobian_boundaries() {
+        let local_eps = 1e-3;
+        let t_out = <SE2 as LieTypes>::Ttype::new(1.0, 2.0, <SE2 as LieTypes>::EPS * 1.01);
+        let se2_out = SE2::from_x(&SE2::Exp(&t_out));
+
+        let t_in = <SE2 as LieTypes>::Ttype::new(1.0, 2.0, <SE2 as LieTypes>::EPS * 0.99);
+        let se2_in = SE2::from_x(&SE2::Exp(&t_in));
+
+        assert_matrices_approx_eq!(se2_out.left_jacobian(), se2_in.left_jacobian(), local_eps);
+        assert_matrices_approx_eq!(se2_out.right_jacobian(), se2_in.right_jacobian(), local_eps);
+        assert_matrices_approx_eq!(
+            se2_out.left_jacobian_inv(),
+            se2_in.left_jacobian_inv(),
+            local_eps
+        );
+        assert_matrices_approx_eq!(
+            se2_out.right_jacobian_inv(),
+            se2_in.right_jacobian_inv(),
+            local_eps
+        );
+
+        let local_eps = 1e-3;
+        let t_out = <SE2 as LieTypes>::Ttype::new(1.0, 2.0, -<SE2 as LieTypes>::EPS * 1.01);
+        let se2_out = SE2::from_x(&SE2::Exp(&t_out));
+
+        let t_in = <SE2 as LieTypes>::Ttype::new(1.0, 2.0, -<SE2 as LieTypes>::EPS * 0.99);
+        let se2_in = SE2::from_x(&SE2::Exp(&t_in));
+
+        assert_matrices_approx_eq!(se2_out.left_jacobian(), se2_in.left_jacobian(), local_eps);
+        assert_matrices_approx_eq!(se2_out.right_jacobian(), se2_in.right_jacobian(), local_eps);
+        assert_matrices_approx_eq!(
+            se2_out.left_jacobian_inv(),
+            se2_in.left_jacobian_inv(),
+            local_eps
+        );
+        assert_matrices_approx_eq!(
+            se2_out.right_jacobian_inv(),
+            se2_in.right_jacobian_inv(),
+            local_eps
+        );
+    }
     #[test]
     fn cmp_pymlg1() {
         // This test verifies the group with
