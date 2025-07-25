@@ -10,6 +10,7 @@ use nalgebra as na;
 
 use super::super::utils::{CastAsAny, smatrix_to_dmatrix};
 use crate::nalgebra_lie::lie::matrixsqroot;
+use crate::sophus_na::utils::svec_to_dvec;
 use crate::sophus_na::vertices::sophus_vertex::*;
 
 // Rsize -> Size of residual
@@ -84,8 +85,11 @@ pub trait EdgeTrait: EdgeTraitBase + BoxCopyE {
     fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>>;
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64>;
     fn get_residual_i(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
+        // This works
         self.get_info().transpose() * self.get_residual(v)
-        //self.get_info_sqrt() * self.get_residual(v)
+
+        // let m = self.get_residual(v).transpose() * self.get_info_sqrt();
+        // m.transpose()
     }
     // Equation 23 in g2o paper
     fn get_hessian_i(&self, _v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {

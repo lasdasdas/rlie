@@ -22,11 +22,15 @@ use crate::sophus_na::edges::se2_se2::EdgeSE2SE2;
 use crate::sophus_na::edges::se3_se3::EdgeSE3SE3;
 use crate::sophus_na::edges::sophus_edge::BaseEdge;
 
+use crate::assert_no_nan;
 use regex::Regex;
 #[cfg(test)]
 mod test_io {
 
-    use crate::assert_matrices_approx_eq;
+    use crate::{
+        assert_matrices_approx_eq,
+        sophus_na::utils::{is_symetric, is_symetric_d},
+    };
 
     use super::*;
 
@@ -105,14 +109,16 @@ mod test_io {
         let mut s = parse_to_solver("./src/sophus_na/io/data/MIT_simple.g2o".to_string()).unwrap();
         let v = s.vertices.get_mut(&0).unwrap();
         v.optimizable(false);
-
+        let mut loss = 1e12;
         for i in 0..20 {
             println!("--------------------------na{i}--------------------------");
-            let loss = SolverTraitsNa::solvestep(&mut s);
-            println!("loss {loss:.10}");
+            let local_loss = SolverHessianTraitsFaer::solvestep(&mut s);
+            println!("local_loss {local_loss:.10}");
             // s.print_info_extra();
-            if loss < 1e-20 {
+            if loss < 1e-20 || local_loss > loss {
                 break;
+            } else {
+                loss = local_loss;
             }
         }
     }
@@ -122,13 +128,16 @@ mod test_io {
         let mut s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
         let v = s.vertices.get_mut(&0).unwrap();
         v.optimizable(false);
-
-        for i in 0..25 {
+        let mut loss = 1e12;
+        for i in 0..20 {
             println!("--------------------------na{i}--------------------------");
-            let loss = SolverHessianTraitsFaer::solvestep(&mut s);
-            println!("loss {loss:.10}");
-            if loss < 1e-3 {
+            let local_loss = SolverHessianTraitsFaer::solvestep(&mut s);
+            println!("local_loss {local_loss:.10}");
+            // s.print_info_extra();
+            if loss < 1e-20 || local_loss > loss {
                 break;
+            } else {
+                loss = local_loss;
             }
         }
     }
@@ -186,6 +195,32 @@ mod test_io {
             }
             loss = loss_local;
             println!("loss {loss:.10}");
+        }
+    }
+
+    #[test]
+    fn check_info_matrix() {
+        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT_simple.g2o".to_string()).unwrap();
+        let v = s.vertices.get_mut(&0).unwrap();
+        v.optimizable(false);
+        let mut loss = 1e12;
+        for (_key, edge) in s.edges.iter() {
+            // Indices of the vertices reported by edge
+            let ii = (edge).get_vertices();
+
+            // Actual vertices
+            let vvec = s.query_vertices(&ii);
+            let info_i = edge.get_info();
+            let info = edge.get_info_sqrt();
+
+            assert_no_nan!(info);
+            assert_matrices_approx_eq!(info, &info_i * &info_i, 1e-4);
+            assert!(is_symetric_d(&info));
+
+            println!("info{info}");
+
+            // let mut v = ret.view_mut((*offset_edge, 0), residual.shape());
+            // v += residual;
         }
     }
 }

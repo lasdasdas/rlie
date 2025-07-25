@@ -134,6 +134,15 @@ pub fn svec_to_dvec<T: na::Scalar, const R: usize>(svec: &na::SVector<T, R>) -> 
 }
 
 #[inline(always)]
+pub fn is_symetric<const R: usize>(m: &na::SMatrix<f64, R, R>) -> bool {
+    (m - m.transpose()).norm() < 1e-4
+}
+#[inline(always)]
+pub fn is_symetric_d(m: &na::DMatrix<f64>) -> bool {
+    (m - m.transpose()).norm() < 1e-4
+}
+
+#[inline(always)]
 pub fn c3to4(v: &na::SMatrix<f64, 3, 1>) -> na::SMatrix<f64, 4, 1> {
     let mut r = na::SMatrix::<f64, 4, 1>::zeros();
     r[(3, 0)] = 1.0;
