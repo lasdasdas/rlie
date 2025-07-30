@@ -11,6 +11,12 @@ use nalgebra as na;
 
 use crate::sophus_na::solvers::solver_base::*;
 
+fn print_sparse_mat(matrix: &SparseColMat<usize, f64>) {
+    for t in matrix.triplet_iter() {
+        println!("r:{} c:{} -> {}", t.row, t.col, t.val);
+    }
+}
+
 pub fn faer_to_na(a0: &SparseColMat<usize, f64>) -> na::DMatrix<f64> {
     let a = a0.to_dense();
     let cols = a.ncols();
@@ -60,6 +66,10 @@ impl SolverHessianTraitsFaer for SolverBase {
 
         let mut dm = (-&jacobian_transpose * residual).to_dense();
         let h = &jacobian_transpose * &jacobian;
+
+        // println!("asdf");
+        //
+        // print_sparse_mat(&h);
 
         h.sp_cholesky(faer::Side::Lower)
             .unwrap()

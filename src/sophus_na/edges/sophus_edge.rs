@@ -93,10 +93,9 @@ pub trait EdgeTrait: EdgeTraitBase + BoxCopyE {
     }
     // Equation 23 in g2o paper
     fn get_hessian_i(&self, _v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
-        unimplemented!("I am not sure about this:");
-        // let js = self.get_jacobians(v);
-        // let i = self.get_info_sqrt();
-        // js.iter().map(|x| x.transpose() * &i * x).collect()
+        let js = self.get_jacobians(_v);
+        let i = self.get_info();
+        js.iter().map(|x| x.transpose() * &i * x).collect()
     }
 
     // Equation 23 in g2o paper

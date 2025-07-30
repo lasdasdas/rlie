@@ -89,7 +89,7 @@ mod test_io {
         }
     }
 
-    // #[test]
+    #[test]
     fn parse_test_mit_dense() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
         let v = s.vertices.get_mut(&0).unwrap();
@@ -105,14 +105,17 @@ mod test_io {
         }
     }
     #[test]
-    fn parse_test_mit_simple() {
+    fn parse_test_mit_s() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/MIT_simple.g2o".to_string()).unwrap();
         let v = s.vertices.get_mut(&0).unwrap();
         v.optimizable(false);
+        assert!(!v.is_optimizable());
+        let init_loss = s.get_residual().norm();
+        println!("init loss {init_loss}");
         let mut loss = 1e12;
         for i in 0..20 {
             println!("--------------------------na{i}--------------------------");
-            let local_loss = SolverHessianTraitsFaer::solvestep(&mut s);
+            let local_loss = SolverHessianTraitsNa::solvestep(&mut s);
             println!("local_loss {local_loss:.10}");
             // s.print_info_extra();
             if loss < 1e-20 || local_loss > loss {
@@ -121,6 +124,39 @@ mod test_io {
                 loss = local_loss;
             }
         }
+    }
+    #[test]
+    fn parse_test_mit_ss() {
+        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT_simple.g2o".to_string()).unwrap();
+        let v = s.vertices.get_mut(&0).unwrap();
+        v.optimizable(false);
+        assert!(!v.is_optimizable());
+        let init_loss = s.get_residual().norm();
+        println!("init loss {init_loss}");
+        let mut loss = 1e12;
+        for i in 0..20 {
+            println!("--------------------------na{i}--------------------------");
+            let local_loss = SolverHessianTraitsNa::solvestep(&mut s);
+            println!("local_loss {local_loss:.10}");
+            // s.print_info_extra();
+            if loss < 1e-20 || local_loss > loss {
+                break;
+            } else {
+                loss = local_loss;
+            }
+        }
+    }
+
+    #[test]
+    fn mit_edge0() {
+        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT_simple.g2o".to_string()).unwrap();
+        let v = s.vertices.get_mut(&0).unwrap();
+        v.optimizable(false);
+        assert!(!v.is_optimizable());
+        let ii = s.edges[&0].get_vertices();
+        let vss = s.query_vertices(&ii);
+        let m = s.edges[&0].get_hessian_i(&&vss);
+        println!("{}", m[0]);
     }
 
     #[test]
@@ -200,27 +236,19 @@ mod test_io {
 
     #[test]
     fn check_info_matrix() {
-        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT_simple.g2o".to_string()).unwrap();
+        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
         let v = s.vertices.get_mut(&0).unwrap();
         v.optimizable(false);
-        let mut loss = 1e12;
         for (_key, edge) in s.edges.iter() {
             // Indices of the vertices reported by edge
-            let ii = (edge).get_vertices();
 
-            // Actual vertices
-            let vvec = s.query_vertices(&ii);
-            let info_i = edge.get_info();
-            let info = edge.get_info_sqrt();
+            let info_i = edge.get_info_sqrt();
+            let info = edge.get_info();
 
             assert_no_nan!(info);
             assert_matrices_approx_eq!(info, &info_i * &info_i, 1e-4);
             assert!(is_symetric_d(&info));
-
             println!("info{info}");
-
-            // let mut v = ret.view_mut((*offset_edge, 0), residual.shape());
-            // v += residual;
         }
     }
 }

@@ -5,7 +5,7 @@ use timed::timed;
 use itertools::izip;
 use nalgebra as na;
 
-use crate::sophus_na::solvers::solver_base::*;
+use crate::sophus_na::{solvers::solver_base::*, utils::is_symetric_d};
 
 pub trait SolverTraitsNa: SolverTraitsInterface {
     fn solvestep(&mut self) -> f64;
@@ -33,8 +33,21 @@ impl SolverTraitsNa for SolverBase {
             // Actual vertices
             let vvec = self.query_vertices(&ii);
 
+            println!(
+                "For edge {}: with vertices{} {} and optim {} {}",
+                _key,
+                ii[0],
+                ii[1],
+                vvec[0].is_optimizable(),
+                vvec[1].is_optimizable()
+            );
             // Edge contains optimizable edges?
             if !vvec.iter().cloned().any(|x| x.is_optimizable()) {
+                println!(
+                    "For edge {}: skipped with vertices{} {}",
+                    _key, ii[0], ii[1]
+                );
+                panic!();
                 continue;
             }
 
@@ -64,27 +77,31 @@ impl SolverTraitsNa for SolverBase {
     #[timed(duration(printer = "println!"))]
     fn solvestep(&mut self) -> f64 {
         // SVD implementation also possible:
-        // let (gj, gr) = <Self as SolverTraitsNa>::linearize(self);
-        // let (_vertex_map, _vertex_acc) = self.get_vertex_map();
-        // // Solve for delta equation
-        // let svd = na::linalg::SVD::new(gj.transpose() * gj.clone(), true, true);
-        // let delta = svd
-        //     .solve(&(-gj.transpose() * gr.clone()), 1e-5)
-        //     .expect("SVD failed to find any valid solution");
-        // let d2 = delta.column(0);
-        // self.update_delta(d2.into());
-        // self.get_x()
-
-        // Solve dense matrices
         let (gj, gr) = <Self as SolverTraitsNa>::linearize(self);
-        assert!(!gj.iter().any(|&x| x.is_nan()));
-        let qr_solve = na::linalg::QR::new(gj.transpose() * &gj);
-        let delta = qr_solve
-            .solve(&(-&(gj.transpose() * gr)))
-            .expect("SVD failed to find any valid solution");
 
+        // println!("{gj:.4}");
+        let (_vertex_map, _vertex_acc) = self.get_vertex_map();
+        // Solve for delta equation
+        let svd = na::linalg::SVD::new(gj.transpose() * gj.clone(), true, true);
+        let m = gj.transpose() * gj.clone();
+        // println!("asdf");
+        // println!("{m:.2}");
+        let delta = svd
+            .solve(&(-gj.transpose() * gr.clone()), 1e-5)
+            .expect("SVD failed to find any valid solution");
         self.update_delta(delta.column(0).into());
         self.get_residual().norm()
+
+        // Solve dense matrices
+        // let (gj, gr) = <Self as SolverTraitsNa>::linearize(self);
+        // assert!(!gj.iter().any(|&x| x.is_nan()));
+        // let qr_solve = na::linalg::QR::new(gj.transpose() * &gj);
+        // let delta = qr_solve
+        //     .solve(&(-&(gj.transpose() * gr)))
+        //     .expect("SVD failed to find any valid solution");
+        //
+        // self.update_delta(delta.column(0).into());
+        // self.get_residual().norm()
     }
 }
 
@@ -138,12 +155,16 @@ impl SolverHessianTraitsNa for SolverBase {
                     let mut v = gh.view_mut((*offset_i, *offset_j), h.shape());
                     v += &h;
 
+                    // gh.view_mut((*offset_i, *offset_j), h.shape()).copy_from(&h);
+
                     if offset_i == offset_j {
                         continue;
                     }
 
                     let mut v = gh.view_mut((*offset_j, *offset_i), h.transpose().shape());
                     v += &h.transpose();
+                    // gh.view_mut((*offset_j, *offset_i), h.transpose().shape())
+                    //     .copy_from(&h.transpose());
                 }
             }
         }
@@ -161,6 +182,12 @@ impl SolverHessianTraitsNa for SolverBase {
         // let gjtgj = gj.transpose() * &gj;
 
         let (gj, gr) = <Self as SolverHessianTraitsNa>::linearize(self);
+
+        println!("asdfaa");
+        println!("{gj:.2}");
+
+        assert!(is_symetric_d(&gj));
+        println!("sim");
 
         // assert!((&gr - &bnormal).norm() < 0.1);
         // assert!((&gj - &gjtgj).norm() < 0.1);

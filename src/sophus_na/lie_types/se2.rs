@@ -349,12 +349,13 @@ impl LieAdjointTrait for SE2 {
     fn adjoint_matrix(&self) -> <Self as LieTypes>::Adjtype {
         let R = self.get_rotation();
         let t = self.get_translation();
-        let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
 
         let mut ret = <Self as LieTypes>::Adjtype::zeros();
 
         ret.fixed_view_mut::<2, 2>(0, 0).copy_from(&R);
-        ret.fixed_view_mut::<2, 1>(0, 2).copy_from(&(-one_skew * t));
+
+        ret[(0, 2)] = t[1];
+        ret[(1, 2)] = -t[0];
 
         ret[(2, 2)] = 1.0;
         ret
