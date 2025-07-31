@@ -11,6 +11,8 @@ use nalgebra as na;
 
 use crate::sophus_na::solvers::solver_base::*;
 
+use std::collections::HashMap;
+
 fn print_sparse_mat(matrix: &SparseColMat<usize, f64>) {
     for t in matrix.triplet_iter() {
         println!("r:{} c:{} -> {}", t.row, t.col, t.val);
@@ -28,6 +30,39 @@ type TripElement = faer::sparse::Triplet<usize, usize, f64>;
 trait TripletInsert {
     fn insert_matrix(&mut self, offset: (usize, usize), size: (usize, usize), m: &na::DMatrix<f64>);
     fn insert_vector(&mut self, offset: usize, size: usize, m: &na::DVector<f64>);
+    fn to_sparse_col_map(&self, edge_acc: usize, vertex_acc: usize) -> SparseColMat<usize, f64>;
+}
+
+impl TripletInsert for HashMap<(usize, usize), f64> {
+    fn insert_matrix(
+        &mut self,
+        offset: (usize, usize),
+        size: (usize, usize),
+        m: &na::DMatrix<f64>,
+    ) {
+        let new_elements = (0..size.0)
+            .flat_map(|i| (0..size.1).map(move |j| (i, j)))
+            .map(|(i, j)| TripElement::new(offset.0 + i, offset.1 + j, m[(i, j)]));
+
+        for e in new_elements {
+            *self.entry((e.row, e.col)).or_insert(0.0) += e.val;
+        }
+    }
+    fn insert_vector(&mut self, offset: usize, size: usize, m: &na::DVector<f64>) {
+        let new_elements = (0..size).map(|i| TripElement::new(offset + i, 0, m[(i, 0)]));
+        for e in new_elements {
+            *self.entry((e.row, e.col)).or_insert(0.0) += e.val;
+        }
+    }
+    fn to_sparse_col_map(&self, edge_acc: usize, vertex_acc: usize) -> SparseColMat<usize, f64> {
+        let v = self
+            .iter()
+            .map(|e| faer::sparse::Triplet::<usize, usize, f64>::new(e.0.0, e.0.1, *e.1));
+
+        let mut vv = Vec::<TripElement>::default();
+        vv.extend(v);
+        SparseColMat::<usize, f64>::try_new_from_triplets(edge_acc, vertex_acc, &vv).unwrap()
+    }
 }
 
 impl TripletInsert for Vec<TripElement> {
@@ -46,6 +81,9 @@ impl TripletInsert for Vec<TripElement> {
     fn insert_vector(&mut self, offset: usize, size: usize, m: &na::DVector<f64>) {
         let new_elements = (0..size).map(|i| TripElement::new(offset + i, 0, m[(i, 0)]));
         self.extend(new_elements);
+    }
+    fn to_sparse_col_map(&self, edge_acc: usize, vertex_acc: usize) -> SparseColMat<usize, f64> {
+        SparseColMat::<usize, f64>::try_new_from_triplets(edge_acc, vertex_acc, &self).unwrap()
     }
 }
 pub trait SolverTraitsFaer: SolverTraitsInterface {
@@ -106,8 +144,11 @@ impl SolverTraitsFaer for SolverBase {
         // let mut gj = na::DMatrix::<f64>::zeros(edge_acc, vertex_acc);
         // let mut gr = na::DMatrix::<f64>::zeros(edge_acc, 1);
 
-        let mut gj_v = Vec::<TripElement>::default();
-        let mut gr_v = Vec::<TripElement>::default();
+        // let mut gj_v = Vec::<TripElement>::default();
+        // let mut gr_v = Vec::<TripElement>::default();
+
+        let mut gj_v = HashMap::<(usize, usize), f64>::new();
+        let mut gr_v = HashMap::<(usize, usize), f64>::new();
 
         for (_key, edge) in self.edges.iter() {
             // Indices of the vertices reported by edge
@@ -139,9 +180,8 @@ impl SolverTraitsFaer for SolverBase {
             gr_v.insert_vector(*offset_edge, residual.nrows(), &residual);
         }
 
-        let gr = SparseColMat::<usize, f64>::try_new_from_triplets(edge_acc, 1, &gr_v).unwrap();
-        let gj =
-            SparseColMat::<usize, f64>::try_new_from_triplets(edge_acc, vertex_acc, &gj_v).unwrap();
+        let gr = gr_v.to_sparse_col_map(edge_acc, 1);
+        let gj = gr_v.to_sparse_col_map(edge_acc, vertex_acc);
 
         (gj, gr)
     }

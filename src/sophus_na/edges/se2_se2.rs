@@ -14,6 +14,41 @@ use crate::sophus::sophus_functor::*;
 use crate::sophus_na::lie_types::se2::SE2;
 use std::rc::Rc;
 
+pub fn right_multiply_jacobian(A: &SE2) -> <SE2 as LieTypes>::Xtype {
+    let theta = A.get_t()[2];
+
+    let ret = <SE2 as LieTypes>::Xtype::new(
+        theta.cos(),
+        -theta.sin(),
+        0.0, //
+        theta.sin(),
+        theta.cos(),
+        0.0, //
+        0.0,
+        0.0,
+        1.0,
+    );
+    ret
+}
+
+pub fn pose_composition_jacobian(A: &SE2, B: &SE2) -> <SE2 as LieTypes>::Xtype {
+    let theta_a = A.get_t()[2];
+    let x_b = B.get_t()[0];
+    let y_b = B.get_t()[1];
+
+    let theta_a = A.get_t()[2];
+    let x_b = B.get_translation()[0];
+    let y_b = B.get_translation()[1];
+
+    assert!((theta_a - A.data.rotation.angle()).abs() < 1e-3);
+    assert!((x_b - B.get_translation()[0]).abs() < 1e-3);
+    assert!((y_b - B.get_translation()[1]).abs() < 1e-3);
+
+    let mut ret = <SE2 as LieTypes>::Xtype::identity();
+    ret[(0, 2)] = -x_b * theta_a.sin() - y_b * theta_a.cos();
+    ret[(1, 2)] = x_b * theta_a.cos() - y_b * theta_a.sin();
+    ret
+}
 #[derive(Clone)]
 pub struct EdgeSE2SE2Marker;
 pub type EdgeSE2SE2 = BaseEdge<SE2, 3, 3, 2, EdgeSE2SE2Marker>;
@@ -28,26 +63,18 @@ impl EdgeTrait for EdgeSE2SE2 {
             .as_any()
             .downcast_ref::<SE2Vertex>()
             .expect("SE3 vertex failed to cast");
-        //
-        let E = SE2::from_x(
-            &(self.data.inverse().get_x() * (v1.data.inverse().get_x() * v2.data.get_x())),
+
+        let A = self.data.inverse();
+        let B = SE2::from_x(&(v1.data.inverse().get_x() * v2.data.get_x()));
+        let j1 = pose_composition_jacobian(&A, &B) * (-right_multiply_jacobian(&A));
+
+        let A = SE2::from_x(
+            &(self.data.inverse().get_x() * v1.data.inverse().get_x() * v2.data.get_x()),
         );
-
-        let d = SE2::from_x(&(v2.data.inverse().get_x() * v1.data.get_x()));
-        let Erjinv = E.right_jacobian_inv();
-        assert_no_nan!(E.get_x());
-        assert_no_nan!(d.get_x());
-        assert_no_nan!(Erjinv);
-        assert_no_nan!(d.adjoint_matrix());
-
-        let j1 = -d.adjoint_matrix() * E.right_jacobian_inv();
-        let j2 = E.right_jacobian_inv();
+        let j2 = right_multiply_jacobian(&A);
 
         assert_no_nan!(j1);
         assert_no_nan!(j2);
-
-        let v1t = v1.data.get_t();
-        let v2t = v2.data.get_t();
 
         vec![smatrix_to_dmatrix(&j1), smatrix_to_dmatrix(&j2)]
 

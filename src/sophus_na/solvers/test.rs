@@ -51,10 +51,10 @@ mod test_io {
     }
 
     #[test]
-    fn parse_test_sphere() {
+    fn parse_test_sphere_f() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/sphere.g2o".to_string()).unwrap();
-        let v = s.vertices.get_mut(&0).unwrap();
-        v.optimizable(false);
+        // let v = s.vertices.get_mut(&0).unwrap();
+        // v.optimizable(false);
 
         for i in 0..12 {
             println!("--------------------------na{i}--------------------------");
@@ -118,7 +118,9 @@ mod test_io {
             let local_loss = SolverHessianTraitsNa::solvestep(&mut s);
             println!("local_loss {local_loss:.10}");
             // s.print_info_extra();
-            if loss < 1e-20 || local_loss > loss {
+            if loss < 1e-20
+            /*|| local_loss > loss*/
+            {
                 break;
             } else {
                 loss = local_loss;
@@ -127,10 +129,35 @@ mod test_io {
     }
     #[test]
     fn parse_test_mit_ss() {
-        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT_simple.g2o".to_string()).unwrap();
-        let v = s.vertices.get_mut(&0).unwrap();
-        v.optimizable(false);
-        assert!(!v.is_optimizable());
+        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT_simple2.g2o".to_string()).unwrap();
+        // let v = s.vertices.get_mut(&0).unwrap();
+        // v.optimizable(false);
+        // assert!(!v.is_optimizable());
+        let init_loss = s.get_residual().norm();
+        println!("init loss {init_loss}");
+        let mut loss = 1e12;
+        for i in 0..7 {
+            println!("--------------------------na{i}--------------------------");
+            let local_loss = SolverHessianTraitsNa::solvestep(&mut s);
+            println!("local_loss {local_loss:.10}");
+            // s.print_info_extra();
+            if loss < 1e-20
+            /*|| local_loss > loss*/
+            {
+                break;
+            } else {
+                loss = local_loss;
+            }
+        }
+    }
+
+    #[test]
+    fn parse_test_sphere_s() {
+        let mut s =
+            parse_to_solver("./src/sophus_na/io/data/sphere_simple.g2o".to_string()).unwrap();
+        // let v = s.vertices.get_mut(&0).unwrap();
+        // v.optimizable(false);
+        // assert!(!v.is_optimizable());
         let init_loss = s.get_residual().norm();
         println!("init loss {init_loss}");
         let mut loss = 1e12;
@@ -139,7 +166,9 @@ mod test_io {
             let local_loss = SolverHessianTraitsNa::solvestep(&mut s);
             println!("local_loss {local_loss:.10}");
             // s.print_info_extra();
-            if loss < 1e-20 || local_loss > loss {
+            if loss < 1e-20
+            /*|| local_loss > loss*/
+            {
                 break;
             } else {
                 loss = local_loss;

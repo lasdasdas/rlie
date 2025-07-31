@@ -179,5 +179,12 @@ impl SolverBase {
             println!("-------vxid: {_key}");
             vertex.print();
         }
+        for (_key, vertex) in self.edges.iter() {
+            println!(
+                "-------edge: {_key} from: {} to {}",
+                vertex.get_vertices()[0],
+                vertex.get_vertices()[1]
+            );
+        }
     }
 }
