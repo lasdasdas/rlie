@@ -131,9 +131,9 @@ impl SolverHessianTraitsNa for SolverBase {
             //Map to global H and R
             let info = edge.get_info();
             for i in 0..ii.len() {
-                if !vvec[i].is_optimizable() {
-                    continue;
-                }
+                // if !vvec[i].is_optimizable() {
+                //     continue;
+                // }
                 let r = &j_vec[i].transpose() * &info * &residual;
                 let offset_i = vertex_map.get(&ii[i]).unwrap();
                 let mut v = gr.view_mut((*offset_i, 0), r.shape());
@@ -141,9 +141,9 @@ impl SolverHessianTraitsNa for SolverBase {
             }
 
             for i in 0..ii.len() {
-                if !vvec[i].is_optimizable() {
-                    continue;
-                }
+                // if !vvec[i].is_optimizable() {
+                //     continue;
+                // }
                 let j_at_i = &j_vec[i];
                 let offset_i = vertex_map.get(&ii[i]).unwrap();
 
@@ -170,7 +170,7 @@ impl SolverHessianTraitsNa for SolverBase {
         let h = na::DMatrix::<f64>::identity(3, 3);
         let mut v = gh.view_mut((0, 0), h.shape());
         v += &h;
-        // println!("{gr}");
+        println!("{:.4}", gr.transpose());
 
         (gh, gr)
     }

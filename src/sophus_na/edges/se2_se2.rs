@@ -28,13 +28,14 @@ pub fn right_multiply_jacobian(A: &SE2) -> <SE2 as LieTypes>::Xtype {
         0.0,
         1.0,
     );
+    // println!("{ret}");
     ret
 }
 
 pub fn pose_composition_jacobian(A: &SE2, B: &SE2) -> <SE2 as LieTypes>::Xtype {
-    let theta_a = A.get_t()[2];
     let x_b = B.get_t()[0];
     let y_b = B.get_t()[1];
+    let theta_a = A.get_t()[2];
 
     let theta_a = A.get_t()[2];
     let x_b = B.get_translation()[0];
@@ -57,21 +58,26 @@ impl EdgeTrait for EdgeSE2SE2 {
         let v1 = v[0]
             .as_any()
             .downcast_ref::<SE2Vertex>()
-            .expect("SE3 vertex failed to cast");
+            .expect("SE2 vertex failed to cast");
 
         let v2 = v[1]
             .as_any()
             .downcast_ref::<SE2Vertex>()
-            .expect("SE3 vertex failed to cast");
+            .expect("SE2 vertex failed to cast");
+
+        let measinv = self.data.inverse();
+        let E = SE2::from_x(&(measinv.get_x() * v1.data.inverse().get_x() * v2.data.get_x()));
 
         let A = self.data.inverse();
         let B = SE2::from_x(&(v1.data.inverse().get_x() * v2.data.get_x()));
-        let j1 = pose_composition_jacobian(&A, &B) * (-right_multiply_jacobian(&A));
+        let j1 = -E.adjoint_matrix()
+            * pose_composition_jacobian(&A, &B)
+            * (-right_multiply_jacobian(&A));
 
         let A = SE2::from_x(
             &(self.data.inverse().get_x() * v1.data.inverse().get_x() * v2.data.get_x()),
         );
-        let j2 = right_multiply_jacobian(&A);
+        let j2 = -E.adjoint_matrix() * right_multiply_jacobian(&A);
 
         assert_no_nan!(j1);
         assert_no_nan!(j2);
@@ -134,7 +140,8 @@ impl EdgeTrait for EdgeSE2SE2 {
             .downcast_ref::<SE2Vertex>()
             .expect("SE2 vertex failed to cast");
 
-        let val = self.data.inverse().get_x() * (v1.data.inverse().get_x() * v2.data.get_x());
+        let val = self.data.get_x().try_inverse().unwrap()
+            * (v1.data.get_x().try_inverse().unwrap() * v2.data.get_x());
         assert_no_nan!(val);
         //println!("{val}");
         let E = SE2::Log(&val);

@@ -277,6 +277,7 @@ impl LieTypes for SE2 {
 
     // impl Iterator< Item = f64>
     fn into_iterator(self) -> impl Iterator<Item = f64> {
+        unimplemented!();
         let theta = self.data.rotation.angle();
         let t = self.data.translation.vector;
         [t[0], t[1], theta].into_iter()
@@ -286,54 +287,59 @@ impl LieTypes for SE2 {
 /// Implements common traits for SE2
 // TODO: Implement Exp and Log functions
 impl LieCommon for SE2 {
-    fn Exp(in_: &Self::Ttype) -> Self::Xtype {
-        let theta = in_[2];
-        let rho = na::SMatrix::<f64, 2, 1>::new(in_[0], in_[1]);
-
-        let I = na::SMatrix::<f64, 2, 2>::identity();
-        let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
-
-        let V = if theta.abs() < <SE2 as LieTypes>::EPS {
-            I
-        } else {
-            (theta.sin() / theta) * I + ((1.0 - theta.cos()) / theta) * one_skew
-        };
-
-        let V_rho = V * rho;
-
-        #[rustfmt::skip]
-        let ret = <Self as LieTypes>::Xtype::new(
-            theta.cos(),-theta.sin(), V_rho[0], //
-            theta.sin(),theta.cos(), V_rho[1], //
-            0.0, 0.0,1.0,
-        );
-
-        ret
-    }
-
-    fn Log(in_: &Self::Xtype) -> Self::Ttype {
-        let theta = f64::atan2(in_[(1, 0)], in_[(0, 0)]);
-
-        let t = na::SMatrix::<f64, 2, 1>::new(in_[(0, 2)], in_[(1, 2)]);
-
-        let I = na::SMatrix::<f64, 2, 2>::identity();
-        let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
-
-        let V = if theta.abs() < <SE2 as LieTypes>::EPS {
-            I
-        } else {
-            (theta.sin() / theta) * I + ((1.0 - theta.cos()) / theta) * one_skew
-        };
-        let Vinv = V.try_inverse().unwrap();
-
-        let mut ret = <Self as LieTypes>::Ttype::zeros();
-        let Vinvt = Vinv * t;
-
-        ret[0] = Vinvt[0];
-        ret[1] = Vinvt[1];
-        ret[2] = theta;
-        ret
-    }
+    // fn Exp(in_: &Self::Ttype) -> Self::Xtype {
+    //     let theta = in_[2];
+    //     let rho = na::SMatrix::<f64, 2, 1>::new(in_[0], in_[1]);
+    //
+    //     // let I = na::SMatrix::<f64, 2, 2>::identity();
+    //     // let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
+    //     //
+    //     // let V = if theta.abs() < <SE2 as LieTypes>::EPS {
+    //     //     I
+    //     // } else {
+    //     //     (theta.sin() / theta) * I + ((1.0 - theta.cos()) / theta) * one_skew
+    //     // };
+    //     //
+    //     // let V_rho = V * rho;
+    //     //
+    //     // #[rustfmt::skip]
+    //     // let ret = <Self as LieTypes>::Xtype::new(
+    //     //     theta.cos(),-theta.sin(), V_rho[0], //
+    //     //     theta.sin(),theta.cos(), V_rho[1], //
+    //     //     0.0, 0.0,1.0,
+    //     // );
+    //     #[rustfmt::skip]
+    //     let ret = <Self as LieTypes>::Xtype::new(
+    //         theta.cos(),-theta.sin(), in_[0], //
+    //         theta.sin(),theta.cos(), in_[1], //
+    //         0.0, 0.0,1.0,
+    //     );
+    //     ret
+    // }
+    //
+    // fn Log(in_: &Self::Xtype) -> Self::Ttype {
+    //     let theta = f64::atan2(in_[(1, 0)], in_[(0, 0)]);
+    //
+    //     <Self as LieTypes>::Ttype::new(in_[(0, 2)], in_[(1, 2)], theta)
+    //     // let t = na::SMatrix::<f64, 2, 1>::new(in_[(0, 2)], in_[(1, 2)]);
+    //     // let I = na::SMatrix::<f64, 2, 2>::identity();
+    //     // let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
+    //     //
+    //     // let V = if theta.abs() < <SE2 as LieTypes>::EPS {
+    //     //     I
+    //     // } else {
+    //     //     (theta.sin() / theta) * I + ((1.0 - theta.cos()) / theta) * one_skew
+    //     // };
+    //     // let Vinv = V.try_inverse().unwrap();
+    //     //
+    //     // let mut ret = <Self as LieTypes>::Ttype::zeros();
+    //     // let Vinvt = Vinv * t;
+    //
+    //     // ret[0] = Vinvt[0];
+    //     // ret[1] = Vinvt[1];
+    //     // ret[2] = theta;
+    //     // ret
+    // }
     fn delta_update(&mut self, d: &Self::Ttype) {
         let approx_delta = Self::Thattype::identity() + Self::hat(d);
         let a = (self.get_x() * approx_delta);

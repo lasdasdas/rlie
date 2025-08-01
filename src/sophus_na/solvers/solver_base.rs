@@ -132,7 +132,7 @@ impl SolverTraitsInterface for SolverBase {
 
             // Actual vertices
             let vvec = self.query_vertices(&ii);
-            let residual = edge.get_residual_i(vvec.as_slice());
+            let residual = edge.get_residual(vvec.as_slice());
             assert_no_nan!(residual);
 
             let offset_edge = edge_map.get(_key).unwrap();

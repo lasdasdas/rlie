@@ -103,14 +103,23 @@ mod test_io {
     #[test]
     fn parse_test_mit_0() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
-        // let v = s.vertices.get_mut(&0).unwrap();
-        // v.optimizable(false);
-        // assert!(!v.is_optimizable());
+
+        // {
+        //     let v = s.vertices.get_mut(&0).unwrap();
+        //     v.optimizable(false);
+        //     assert!(!v.is_optimizable());
+        // }
+        let num_vertices = 10;
+        s.vertices.retain(|&key, _value| key < num_vertices);
+        s.edges.retain(|&key, _value| {
+            let ii = _value.get_vertices();
+            ii[0] < num_vertices && ii[1] < num_vertices
+        });
 
         let init_loss = s.get_residual().norm();
         println!("init loss {init_loss}");
         let mut loss = 1e12;
-        for i in 0..20 {
+        for i in 0..2000 {
             println!("--------------------------na{i}--------------------------");
             let local_loss = SolverHessianTraitsNa::solvestep(&mut s);
             println!("local_loss {local_loss:.10}");
@@ -123,13 +132,14 @@ mod test_io {
                 loss = local_loss;
             }
         }
+        println!("residual {:.4}", s.get_residual())
     }
     #[test]
     fn parse_test_mit_1() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/MIT_simple.g2o".to_string()).unwrap();
-        // let v = s.vertices.get_mut(&0).unwrap();
-        // v.optimizable(false);
-        // assert!(!v.is_optimizable());
+        let v = s.vertices.get_mut(&0).unwrap();
+        v.optimizable(false);
+        assert!(!v.is_optimizable());
         let init_loss = s.get_residual().norm();
         println!("init loss {init_loss}");
         let mut loss = 1e12;
@@ -249,7 +259,7 @@ mod test_io {
             }
         }
     }
-    // #[test]
+    #[test]
     fn parse_test_city() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/city10000.g2o".to_string()).unwrap();
         let v = s.vertices.get_mut(&0).unwrap();
@@ -265,11 +275,11 @@ mod test_io {
             }
         }
     }
-    // #[test]
+    #[test]
     fn parse_test_k00() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/kitti_05.g2o".to_string()).unwrap();
-        let v = s.vertices.get_mut(&0).unwrap();
-        v.optimizable(false);
+        // let v = s.vertices.get_mut(&0).unwrap();
+        // v.optimizable(false);
 
         for i in 0..12 {
             println!("--------------------------na{i}--------------------------");
@@ -309,8 +319,9 @@ mod test_io {
     #[test]
     fn check_info_matrix() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
-        let v = s.vertices.get_mut(&0).unwrap();
-        v.optimizable(false);
+        // let v = s.vertices.get_mut(&0).unwrap();
+
+        // v.optimizable(false);
         for (_key, edge) in s.edges.iter() {
             // Indices of the vertices reported by edge
 
