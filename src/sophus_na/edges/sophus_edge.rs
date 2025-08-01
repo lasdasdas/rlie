@@ -77,6 +77,7 @@ impl<T: 'static + Clone, const RSIZE: usize, const N: usize, const V: usize, Mar
         smatrix_to_dmatrix(&self.info_m)
     }
     fn get_info_sqrt(&self) -> na::DMatrix<f64> {
+        panic!("do not use");
         smatrix_to_dmatrix(&matrixsqroot(self.info_m))
     }
 }

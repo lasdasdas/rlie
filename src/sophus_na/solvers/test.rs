@@ -53,8 +53,8 @@ mod test_io {
     #[test]
     fn parse_test_sphere_f() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/sphere.g2o".to_string()).unwrap();
-        // let v = s.vertices.get_mut(&0).unwrap();
-        // v.optimizable(false);
+        let v = s.vertices.get_mut(&0).unwrap();
+        v.optimizable(false);
 
         for i in 0..12 {
             println!("--------------------------na{i}--------------------------");
@@ -64,6 +64,17 @@ mod test_io {
                 break;
             }
         }
+    }
+
+    #[test]
+    fn lin_cmp() {
+        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT_simple.g2o".to_string()).unwrap();
+
+        let (h_sp, r_sp) = SolverTraitsFaer::linearize(&mut s);
+        let (h_na, r_na) = SolverHessianTraitsNa::linearize(&mut s);
+
+        print_sparse_mat(&h_sp);
+        assert_matrices_approx_eq!(faer_to_na(&h_sp), h_na, 1e-2);
     }
     // #[test]
     fn parse_test_ais2() {
@@ -90,26 +101,12 @@ mod test_io {
     }
 
     #[test]
-    fn parse_test_mit_dense() {
+    fn parse_test_mit_0() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
-        let v = s.vertices.get_mut(&0).unwrap();
-        v.optimizable(false);
+        // let v = s.vertices.get_mut(&0).unwrap();
+        // v.optimizable(false);
+        // assert!(!v.is_optimizable());
 
-        for i in 0..25 {
-            println!("--------------------------na{i}--------------------------");
-            let loss = SolverTraitsNa::solvestep(&mut s);
-            println!("loss {loss:.10}");
-            if loss < 1e-3 {
-                break;
-            }
-        }
-    }
-    #[test]
-    fn parse_test_mit_s() {
-        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT_simple.g2o".to_string()).unwrap();
-        let v = s.vertices.get_mut(&0).unwrap();
-        v.optimizable(false);
-        assert!(!v.is_optimizable());
         let init_loss = s.get_residual().norm();
         println!("init loss {init_loss}");
         let mut loss = 1e12;
@@ -128,11 +125,57 @@ mod test_io {
         }
     }
     #[test]
-    fn parse_test_mit_ss() {
+    fn parse_test_mit_1() {
+        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT_simple.g2o".to_string()).unwrap();
+        // let v = s.vertices.get_mut(&0).unwrap();
+        // v.optimizable(false);
+        // assert!(!v.is_optimizable());
+        let init_loss = s.get_residual().norm();
+        println!("init loss {init_loss}");
+        let mut loss = 1e12;
+        for i in 0..20 {
+            println!("--------------------------na{i}--------------------------");
+            let local_loss = SolverHessianTraitsNa::solvestep(&mut s);
+            println!("local_loss {local_loss:.10}");
+            // s.print_info_extra();
+            if loss < 1e-20
+            /*|| local_loss > loss*/
+            {
+                break;
+            } else {
+                loss = local_loss;
+            }
+        }
+    }
+    #[test]
+    fn parse_test_mit_2() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/MIT_simple2.g2o".to_string()).unwrap();
         // let v = s.vertices.get_mut(&0).unwrap();
         // v.optimizable(false);
         // assert!(!v.is_optimizable());
+        let init_loss = s.get_residual().norm();
+        println!("init loss {init_loss}");
+        let mut loss = 1e12;
+        for i in 0..7 {
+            println!("--------------------------na{i}--------------------------");
+            let local_loss = SolverHessianTraitsNa::solvestep(&mut s);
+            println!("local_loss {local_loss:.10}");
+            // s.print_info_extra();
+            if loss < 1e-20
+            /*|| local_loss > loss*/
+            {
+                break;
+            } else {
+                loss = local_loss;
+            }
+        }
+    }
+    #[test]
+    fn parse_test_mit_4() {
+        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT4.g2o".to_string()).unwrap();
+        let v = s.vertices.get_mut(&0).unwrap();
+        v.optimizable(false);
+        assert!(!v.is_optimizable());
         let init_loss = s.get_residual().norm();
         println!("init loss {init_loss}");
         let mut loss = 1e12;
@@ -191,8 +234,8 @@ mod test_io {
     #[test]
     fn parse_test_mit_sparse() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
-        let v = s.vertices.get_mut(&0).unwrap();
-        v.optimizable(false);
+        // let v = s.vertices.get_mut(&0).unwrap();
+        // v.optimizable(false);
         let mut loss = 1e12;
         for i in 0..20 {
             println!("--------------------------na{i}--------------------------");

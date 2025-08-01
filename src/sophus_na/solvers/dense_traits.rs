@@ -89,7 +89,7 @@ impl SolverTraitsNa for SolverBase {
             .solve(&(-gj.transpose() * gr.clone()), 1e-5)
             .expect("SVD failed to find any valid solution");
         self.update_delta(delta.column(0).into());
-        println!("delta{delta}");
+        //println!("delta{delta}");
         self.get_residual().norm()
 
         // Solve dense matrices
@@ -115,9 +115,9 @@ impl SolverHessianTraitsNa for SolverBase {
         let mut gr = na::DMatrix::<f64>::zeros(vertex_acc, 1);
 
         for (_key, edge) in self.edges.iter() {
-            println!("---------------edge: {_key}");
-            println!("---------------vertices: {_key}");
-            println!("resiudal{}", self.get_residual());
+            // println!("---------------edge: {_key}");
+            // println!("---------------vertices: {_key}");
+            // println!("resiudal{}", self.get_residual());
             // Indices of the vertices reported by edge
             let ii = (edge).get_vertices();
 
@@ -141,16 +141,16 @@ impl SolverHessianTraitsNa for SolverBase {
             }
 
             for i in 0..ii.len() {
-                // if !vvec[i].is_optimizable() {
-                //     continue;
-                // }
+                if !vvec[i].is_optimizable() {
+                    continue;
+                }
                 let j_at_i = &j_vec[i];
                 let offset_i = vertex_map.get(&ii[i]).unwrap();
 
                 for j in 0..ii.len() {
-                    // if !vvec[j].is_optimizable() {
-                    //     continue;
-                    // }
+                    if !vvec[j].is_optimizable() {
+                        continue;
+                    }
                     // Copy into global hessian
                     let j_at_j = &j_vec[j];
                     let h = j_at_i.transpose() * &info * j_at_j;
@@ -170,7 +170,7 @@ impl SolverHessianTraitsNa for SolverBase {
         let h = na::DMatrix::<f64>::identity(3, 3);
         let mut v = gh.view_mut((0, 0), h.shape());
         v += &h;
-        println!("{gr}");
+        // println!("{gr}");
 
         (gh, gr)
     }
