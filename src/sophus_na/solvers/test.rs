@@ -102,9 +102,10 @@ mod test_io {
 
     #[test]
     fn sparse_test_mit_0() {
-        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
+        let mut s =
+            parse_to_solver("./src/sophus_na/io/data/manhattanOlson3500.g2o".to_string()).unwrap();
 
-        let num_vertices = 50;
+        let num_vertices = 150000;
         s.vertices.retain(|&key, _value| key < num_vertices);
         s.edges.retain(|&_key, value| {
             let ii = value.get_vertices();
@@ -120,6 +121,7 @@ mod test_io {
             println!("--------------------------na{i}--------------------------");
             let local_loss = SolverHessianTraitsFaer::solvestep(&mut s);
             println!("local_loss {local_loss:.10}");
+            println!("residual {:.4}", s.get_residual().norm());
             // s.print_info_extra();
             if loss < 1e-2
             /*|| local_loss > loss*/
@@ -129,7 +131,7 @@ mod test_io {
                 loss = local_loss;
             }
         }
-        println!("residual {:.4}", s.get_residual())
+        println!("residual {:.4}", s.get_residual().norm());
     }
 
     #[test]

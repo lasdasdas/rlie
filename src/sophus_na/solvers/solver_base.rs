@@ -161,10 +161,9 @@ impl SolverTraitsInterface for SolverBase {
             assert_no_nan!(residual);
 
             let offset_edge = edge_map.get(_key).unwrap();
-            // ret.view_mut((*offset_edge, 0), residual.shape())
-            //     .copy_from(&residual);
 
             let mut v = ret.view_mut((*offset_edge, 0), residual.shape());
+            assert!(v.norm() < 1e-2);
             v += residual;
         }
         ret

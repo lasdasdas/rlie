@@ -30,41 +30,28 @@ impl EdgeTrait for EdgeSE2SE2 {
             .downcast_ref::<SE2Vertex>()
             .expect("SE2 vertex failed to cast");
 
-        let Z = self.data; // 3x3
-        let Xi = v1.data; // 3x3
-        let Xj = v2.data; // 3x3
+        let Z = self.data;
+        let Zinv = self.data.inverse();
+        let Xi = v1.data; // Pose i
+        let Xj = v2.data; // Pose j
+        let mut e = SE2::default();
+        e.data = Z.data.inverse() * Xi.data.inverse() * Xj.data;
 
-        let Ri = Xi.get_rotation();
-        let Rij = Z.get_rotation();
+        let A = -Zinv.adjoint_matrix();
+        let B = e.adjoint_matrix();
 
-        let ti = Xi.get_translation();
-        let tj = Xj.get_translation();
+        let Xi = v1.data; // Pose i
+        let Xj = v2.data; // Pose j
+        //
+        // Jacobian with respect to Xi is -Ad(Z^-1)
+        let T_intermediate_A = Z.inverse();
+        let A = -T_intermediate_A.adjoint_matrix();
 
-        let Rij_t = Rij.transpose();
-        let Ri_t = Ri.transpose();
+        // Jacobian with respect to Xj is Ad(Z^-1 * Xi^-1 * Xj)
+        let T_intermediate_B = T_intermediate_A * Xi.inverse() * Xj;
+        let B = T_intermediate_B.adjoint_matrix();
 
-        let top_left = Rij_t * Ri_t;
-
-        // Is this correct?
-        let S = na::Matrix2::<f64>::new(0.0, -1.0, 1.0, 0.0);
-        let dRiT_dtheta = -S * Ri_t;
-
-        let dt = tj - ti;
-
-        let top_right_A = Rij_t * (dRiT_dtheta * dt);
-
-        let mut A = na::DMatrix::<f64>::zeros(3, 3);
-
-        A.fixed_view_mut::<2, 2>(0, 0).copy_from(&-top_left);
-        A.fixed_view_mut::<2, 1>(0, 2).copy_from(&top_right_A);
-        A[(2, 2)] = -1.0;
-
-        let mut B = na::DMatrix::<f64>::zeros(3, 3);
-
-        B.fixed_view_mut::<2, 2>(0, 0).copy_from(&top_left);
-        B[(2, 2)] = 1.0;
-
-        vec![A, B]
+        vec![smatrix_to_dmatrix(&A), smatrix_to_dmatrix(&B)]
     }
 
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
@@ -82,7 +69,6 @@ impl EdgeTrait for EdgeSE2SE2 {
         let Xj = v2.data;
 
         let mut e = SE2::default();
-
         e.data = Z.data.inverse() * Xi.data.inverse() * Xj.data;
 
         svec_to_dvec(&e.get_t())

@@ -215,7 +215,7 @@ impl LieTypes for SE2 {
                 a.len()
             );
         }
-        let theta = a[2] % (2.0 * std::f64::consts::PI);
+        let theta = wrap_to_pi(a[2]);
         let t = Translation2::new(a[0], a[1]);
         let r = UnitComplex::from_angle(theta);
 
@@ -235,9 +235,10 @@ impl LieTypes for SE2 {
     /// The hat operator is a linear map from the
     /// euclidean space $\mathbb{R}^3$ to the manifold space $\mathfrak{se}(2)$
     fn hat(a: &Self::Ttype) -> Self::Thattype {
+        let ang = wrap_to_pi(a[2]);
         Self::Thattype::new(
-            0.0, -a[2], a[0], //
-            a[2], 0.0, a[1], //
+            0.0, -ang, a[0], //
+            ang, 0.0, a[1], //
             0.0, 0.0, 0.0,
         )
     }
@@ -264,20 +265,26 @@ impl LieTypes for SE2 {
     }
 }
 
+fn wrap_to_pi(angle: f64) -> f64 {
+    const TWO_PI: f64 = 2.0 * std::f64::consts::PI;
+    const PI: f64 = std::f64::consts::PI;
+    let mut result = angle.rem_euclid(TWO_PI);
+    if result > PI {
+        result -= TWO_PI;
+    }
+    result
+}
+
 /// Implements common traits for SE2
 // TODO: Implement Exp and Log functions
 impl LieCommon for SE2 {
-    // fn delta_update(&mut self, d: &Self::Ttype) {
-    //     //assert!(d[2].abs() < 2.0 * std::f64::consts::PI);
+    fn delta_update(&mut self, d: &Self::Ttype) {
+        let mut dc = d.clone();
+        dc[2] = wrap_to_pi(d[2]);
+        let a = self.get_x() * Self::Exp(&dc);
+        *self = Self::from_x(&a);
+    }
     //
-    //     let newt = self.data.translation.vector + Translation2::new(d[0], d[1]).vector;
-    //     let mut newtheta = self.data.rotation.angle() + d[2];
-    //
-    //     newtheta %= std::f64::consts::PI;
-    //
-    //     let val = vec![newt[0], newt[1], newtheta];
-    //     *self = Self::from_iterator(&val);
-    // }
     // fn Exp(in_: &Self::Ttype) -> Self::Xtype {
     //     let vx = in_[0];
     //     let vy = in_[1];
@@ -302,7 +309,7 @@ impl LieCommon for SE2 {
     //         let t = V * na::Vector2::new(vx, vy);
     //         (R, t)
     //     };
-    //
+    //     //
     //     // Assemble 3x3 homogeneous matrix
     //     na::SMatrix::<f64, 3, 3>::from_row_slice(&[
     //         R[(0, 0)],
@@ -317,31 +324,31 @@ impl LieCommon for SE2 {
     //     ])
     // }
     //
-    fn Log(in_: &Self::Xtype) -> Self::Ttype {
-        let R = in_.fixed_view::<2, 2>(0, 0);
-        let t = in_.fixed_view::<2, 1>(0, 2);
-
-        let w = R[(1, 0)].atan2(R[(0, 0)]);
-
-        let v = if w.abs() < 1e-9 {
-            na::Vector2::new(t[0], t[1])
-        } else {
-            let half_theta = 0.5 * w;
-            let cot_half_theta = (half_theta).cos() / (half_theta).sin();
-
-            let Vinv = (1.0 / w)
-                * na::Matrix2::<f64>::new(
-                    half_theta * cot_half_theta,
-                    half_theta,
-                    -half_theta,
-                    half_theta * cot_half_theta,
-                );
-
-            Vinv * t
-        };
-
-        na::Vector3::new(v[0], v[1], w)
-    }
+    // fn Log(in_: &Self::Xtype) -> Self::Ttype {
+    //     let R = in_.fixed_view::<2, 2>(0, 0);
+    //     let t = in_.fixed_view::<2, 1>(0, 2);
+    //
+    //     let w = R[(1, 0)].atan2(R[(0, 0)]);
+    //
+    //     let v = if w.abs() < 1e-9 {
+    //         na::Vector2::new(t[0], t[1])
+    //     } else {
+    //         let half_theta = 0.5 * w;
+    //         let cot_half_theta = (half_theta).cos() / (half_theta).sin();
+    //
+    //         let Vinv = (1.0 / w)
+    //             * na::Matrix2::<f64>::new(
+    //                 half_theta * cot_half_theta,
+    //                 half_theta,
+    //                 -half_theta,
+    //                 half_theta * cot_half_theta,
+    //             );
+    //
+    //         Vinv * t
+    //     };
+    //
+    //     na::Vector3::new(v[0], v[1], w)
+    // }
 }
 /// Implements adjoint traits for SE2
 impl LieAdjointTrait for SE2 {

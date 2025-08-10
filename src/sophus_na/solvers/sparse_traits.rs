@@ -133,7 +133,7 @@ impl SolverHessianTraitsFaer for SolverBase {
 
         println!("delta norm {}", delta.norm());
         self.update_delta(delta);
-        self.get_residual_i().norm()
+        self.get_residual().norm()
     }
 }
 
@@ -164,8 +164,6 @@ impl SolverTraitsFaer for SolverBase {
 
             // Actual vertices
             let vvec = self.query_vertices(&ii);
-            let mut residual = edge.get_residual(vvec.as_slice());
-            let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
             //
             // let delta = 1e-1;
             //
@@ -183,6 +181,9 @@ impl SolverTraitsFaer for SolverBase {
 
             //Map to global H and R
             let info = edge.get_info();
+            let info = edge.get_info_sqrt();
+            let mut residual = edge.get_residual(vvec.as_slice());
+            let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
             for i in 0..ii.len() {
                 if !vvec[i].is_optimizable() {
                     continue;
