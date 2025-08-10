@@ -31,6 +31,7 @@ pub trait SolverTraitsInterface {
     fn update_delta(&mut self, delta: na::DVector<f64>);
     // fn get_x(&self) -> na::DVector<f64>;
     fn get_residual(&self) -> na::DVector<f64>;
+    fn get_residual_i(&self) -> na::DVector<f64>;
 }
 
 impl SolverTraitsInterface for SolverBase {
@@ -110,6 +111,7 @@ impl SolverTraitsInterface for SolverBase {
 
         // Remap delta to vertices with
         // delta update
+        // println!("delta update val: {}", delta);
         for (_key, vertex) in self.vertices.iter_mut() {
             if !vertex.is_optimizable() {
                 continue;
@@ -120,6 +122,29 @@ impl SolverTraitsInterface for SolverBase {
             curr.copy_from(&delta.view((*offset, 0), (vtx_size, 1)));
             vertex.delta_update(&curr);
         }
+    }
+
+    fn get_residual_i(&self) -> na::DVector<f64> {
+        let (edge_map, edge_acc) = self.get_edge_map();
+        let mut ret = na::DVector::<f64>::zeros(edge_acc);
+
+        for (_key, edge) in self.edges.iter() {
+            // Indices of the vertices reported by edge
+            let ii = (edge).get_vertices();
+
+            // Actual vertices
+            let vvec = self.query_vertices(&ii);
+            let residual = edge.get_residual_i(vvec.as_slice());
+            assert_no_nan!(residual);
+
+            let offset_edge = edge_map.get(_key).unwrap();
+            // ret.view_mut((*offset_edge, 0), residual.shape())
+            //     .copy_from(&residual);
+
+            let mut v = ret.view_mut((*offset_edge, 0), residual.shape());
+            v += residual;
+        }
+        ret
     }
 
     fn get_residual(&self) -> na::DVector<f64> {
@@ -136,11 +161,11 @@ impl SolverTraitsInterface for SolverBase {
             assert_no_nan!(residual);
 
             let offset_edge = edge_map.get(_key).unwrap();
-            ret.view_mut((*offset_edge, 0), residual.shape())
-                .copy_from(&residual);
+            // ret.view_mut((*offset_edge, 0), residual.shape())
+            //     .copy_from(&residual);
 
-            // let mut v = ret.view_mut((*offset_edge, 0), residual.shape());
-            // v += residual;
+            let mut v = ret.view_mut((*offset_edge, 0), residual.shape());
+            v += residual;
         }
         ret
     }

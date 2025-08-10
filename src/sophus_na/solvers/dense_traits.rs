@@ -20,6 +20,7 @@ pub trait SolverHessianTraitsNa: SolverTraitsInterface {
 impl SolverTraitsNa for SolverBase {
     #[timed(duration(printer = "println!"))]
     fn linearize(&self) -> (na::DMatrix<f64>, na::DMatrix<f64>) {
+        panic!();
         let (edge_map, edge_acc) = self.get_edge_map();
         let (vertex_map, vertex_acc) = self.get_vertex_map();
 
@@ -159,9 +160,10 @@ impl SolverHessianTraitsNa for SolverBase {
                     let mut v = gh.view_mut((*offset_i, *offset_j), h.shape());
                     // let mut v = gh.view_mut((*offset_j, *offset_i), h.shape());
                     v += &h;
-                    // println!("{i}   {j}");
-                    // println!("{}   {}", ii[i], ii[j]);
-                    // println!("{offset_i}   {offset_j}");
+                    println!("key----------- {_key}");
+                    println!("{i}   {j}");
+                    println!("{}   {}", ii[i], ii[j]);
+                    println!("{offset_i}   {offset_j}");
                     // println!("update!{gh:.4}")
                 }
             }
@@ -171,7 +173,7 @@ impl SolverHessianTraitsNa for SolverBase {
         let mut v = gh.view_mut((0, 0), h.shape());
         v += &h;
         println!("{:.4}", gr.transpose());
-
+        self.print_info_extra();
         (gh, gr)
     }
 

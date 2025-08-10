@@ -215,33 +215,13 @@ impl LieTypes for SE2 {
                 a.len()
             );
         }
+        let theta = a[2] % (2.0 * std::f64::consts::PI);
         let t = Translation2::new(a[0], a[1]);
-        let r = UnitComplex::new(a[2]);
+        let r = UnitComplex::from_angle(theta);
 
         SE2 {
             data: Isometry2::from_parts(t, r),
         }
-    }
-
-    /// Modifies SE2 set element with a quadratic 3x3 matrix
-    fn set(&mut self, a: &Self::Xtype) {
-        assert!(
-            a[(2, 0)] == 0.0,
-            "Expected 0.0 for (2, 0) matrix element, got {}",
-            a[(2, 0)]
-        );
-        assert!(
-            a[(2, 1)] == 0.0,
-            "Expected 0.0 for (2, 1) matrix element, got {}",
-            a[(2, 1)]
-        );
-        assert!(
-            a[(2, 2)] == 1.0,
-            "Expected 1.0 for (2, 2) matrix element, got {}",
-            a[(2, 2)]
-        );
-
-        self.data = Self::from_x(a).data;
     }
 
     /// Returns a SE2 set's element as a 3x3 matrix
@@ -287,66 +267,82 @@ impl LieTypes for SE2 {
 /// Implements common traits for SE2
 // TODO: Implement Exp and Log functions
 impl LieCommon for SE2 {
+    // fn delta_update(&mut self, d: &Self::Ttype) {
+    //     //assert!(d[2].abs() < 2.0 * std::f64::consts::PI);
+    //
+    //     let newt = self.data.translation.vector + Translation2::new(d[0], d[1]).vector;
+    //     let mut newtheta = self.data.rotation.angle() + d[2];
+    //
+    //     newtheta %= std::f64::consts::PI;
+    //
+    //     let val = vec![newt[0], newt[1], newtheta];
+    //     *self = Self::from_iterator(&val);
+    // }
     // fn Exp(in_: &Self::Ttype) -> Self::Xtype {
-    //     let theta = in_[2];
-    //     let rho = na::SMatrix::<f64, 2, 1>::new(in_[0], in_[1]);
+    //     let vx = in_[0];
+    //     let vy = in_[1];
+    //     let w = in_[2];
     //
-    //     // let I = na::SMatrix::<f64, 2, 2>::identity();
-    //     // let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
-    //     //
-    //     // let V = if theta.abs() < <SE2 as LieTypes>::EPS {
-    //     //     I
-    //     // } else {
-    //     //     (theta.sin() / theta) * I + ((1.0 - theta.cos()) / theta) * one_skew
-    //     // };
-    //     //
-    //     // let V_rho = V * rho;
-    //     //
-    //     // #[rustfmt::skip]
-    //     // let ret = <Self as LieTypes>::Xtype::new(
-    //     //     theta.cos(),-theta.sin(), V_rho[0], //
-    //     //     theta.sin(),theta.cos(), V_rho[1], //
-    //     //     0.0, 0.0,1.0,
-    //     // );
-    //     #[rustfmt::skip]
-    //     let ret = <Self as LieTypes>::Xtype::new(
-    //         theta.cos(),-theta.sin(), in_[0], //
-    //         theta.sin(),theta.cos(), in_[1], //
-    //         0.0, 0.0,1.0,
-    //     );
-    //     ret
+    //     let (R, t) = if w.abs() < 1e-9 {
+    //         // Pure translation case
+    //         let R = na::Matrix2::<f64>::identity();
+    //         let t = na::Vector2::new(vx, vy);
+    //         (R, t)
+    //     } else {
+    //         let sin_w = w.sin();
+    //         let cos_w = w.cos();
+    //         let R = na::Matrix2::<f64>::new(cos_w, -sin_w, sin_w, cos_w);
+    //
+    //         let V = na::Matrix2::<f64>::new(
+    //             sin_w / w,
+    //             -(1.0 - cos_w) / w,
+    //             (1.0 - cos_w) / w,
+    //             sin_w / w,
+    //         );
+    //         let t = V * na::Vector2::new(vx, vy);
+    //         (R, t)
+    //     };
+    //
+    //     // Assemble 3x3 homogeneous matrix
+    //     na::SMatrix::<f64, 3, 3>::from_row_slice(&[
+    //         R[(0, 0)],
+    //         R[(0, 1)],
+    //         t[0],
+    //         R[(1, 0)],
+    //         R[(1, 1)],
+    //         t[1],
+    //         0.0,
+    //         0.0,
+    //         1.0,
+    //     ])
     // }
     //
-    // fn Log(in_: &Self::Xtype) -> Self::Ttype {
-    //     let theta = f64::atan2(in_[(1, 0)], in_[(0, 0)]);
-    //
-    //     <Self as LieTypes>::Ttype::new(in_[(0, 2)], in_[(1, 2)], theta)
-    //     // let t = na::SMatrix::<f64, 2, 1>::new(in_[(0, 2)], in_[(1, 2)]);
-    //     // let I = na::SMatrix::<f64, 2, 2>::identity();
-    //     // let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
-    //     //
-    //     // let V = if theta.abs() < <SE2 as LieTypes>::EPS {
-    //     //     I
-    //     // } else {
-    //     //     (theta.sin() / theta) * I + ((1.0 - theta.cos()) / theta) * one_skew
-    //     // };
-    //     // let Vinv = V.try_inverse().unwrap();
-    //     //
-    //     // let mut ret = <Self as LieTypes>::Ttype::zeros();
-    //     // let Vinvt = Vinv * t;
-    //
-    //     // ret[0] = Vinvt[0];
-    //     // ret[1] = Vinvt[1];
-    //     // ret[2] = theta;
-    //     // ret
-    // }
-    fn delta_update(&mut self, d: &Self::Ttype) {
-        let approx_delta = Self::Thattype::identity() + Self::hat(d);
-        let a = (self.get_x() * approx_delta);
-        self.set(&a);
+    fn Log(in_: &Self::Xtype) -> Self::Ttype {
+        let R = in_.fixed_view::<2, 2>(0, 0);
+        let t = in_.fixed_view::<2, 1>(0, 2);
+
+        let w = R[(1, 0)].atan2(R[(0, 0)]);
+
+        let v = if w.abs() < 1e-9 {
+            na::Vector2::new(t[0], t[1])
+        } else {
+            let half_theta = 0.5 * w;
+            let cot_half_theta = (half_theta).cos() / (half_theta).sin();
+
+            let Vinv = (1.0 / w)
+                * na::Matrix2::<f64>::new(
+                    half_theta * cot_half_theta,
+                    half_theta,
+                    -half_theta,
+                    half_theta * cot_half_theta,
+                );
+
+            Vinv * t
+        };
+
+        na::Vector3::new(v[0], v[1], w)
     }
 }
-
 /// Implements adjoint traits for SE2
 impl LieAdjointTrait for SE2 {
     /// Implements eq.30, the adjoint matrix maps within the euclidean space
@@ -449,7 +445,7 @@ mod tests {
         let x = SSMatrix::<f64, 3>::new(1.0, 1.1, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9);
 
         // Expects error when initializing SE2 element with such a matrix
-        init.set(&x);
+        init = SE2::from_x(&x);
     }
 
     #[test]

@@ -114,13 +114,13 @@ impl LieTypes for SE3 {
         )
     }
 
-    fn set(&mut self, a: &Self::Xtype) {
-        assert_no_nan!(a);
-
-        let q = qtn::from_matrix(&a.fixed_view::<3, 3>(0, 0).into());
-        let t = Translation3::new(a[(0, 3)], a[(1, 3)], a[(2, 3)]);
-        self.data = Isometry3::from_parts(t, q);
-    }
+    // fn set(&mut self, a: &Self::Xtype) {
+    //     assert_no_nan!(a);
+    //
+    //     let q = qtn::from_matrix(&a.fixed_view::<3, 3>(0, 0).into());
+    //     let t = Translation3::new(a[(0, 3)], a[(1, 3)], a[(2, 3)]);
+    //     self.data = Isometry3::from_parts(t, q);
+    // }
 
     fn inverse(&self) -> Self {
         Self {

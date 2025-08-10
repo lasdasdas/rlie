@@ -24,7 +24,7 @@ pub fn faer_to_na(a0: &SparseColMat<usize, f64>) -> na::DMatrix<f64> {
     let cols = a.ncols();
     let rows = a.nrows();
 
-    na::DMatrix::from_fn(rows, cols, |c, r| a[(r, c)])
+    na::DMatrix::from_fn(rows, cols, |c, r| a[(c, r)])
 }
 
 type TripElement = faer::sparse::Triplet<usize, usize, f64>;
@@ -41,51 +41,46 @@ impl TripletInsert for HashMap<(usize, usize), f64> {
         size: (usize, usize),
         m: &na::DMatrix<f64>,
     ) {
-        let new_elements = (0..size.0)
-            .flat_map(|i| (0..size.1).map(move |j| (i, j)))
-            .map(|(i, j)| TripElement::new(offset.0 + i, offset.1 + j, m[(i, j)]));
+        for i in 0..size.0 {
+            for j in 0..size.1 {
+                // println!("{} {} {} ", i + offset.0, j + offset.1, m[(i, j)]);
+                self.entry((i + offset.0, j + offset.1))
+                    .and_modify(|k| *k += m[(i, j)])
+                    .or_insert(m[(i, j)]);
+                // println!(
+                //     "Map[({}, {})] after insert: {}",
+                //     i + offset.0,
+                //     j + offset.1,
+                //     self[&(i + offset.0, j + offset.1)]
+                // );
+            }
+        }
+    }
 
-        for e in new_elements {
-            println!("vvvv{}", e.val);
-            self.entry((e.row, e.col))
-                .and_modify(|v| *v += e.val)
-                .or_insert(e.val);
-        }
-        for e in self.clone() {
-            println!("sdfasdf{}", e.1);
-        }
-    }
     fn insert_vector(&mut self, offset: usize, size: usize, m: &na::DVector<f64>) {
-        let new_elements = (0..size).map(|i| TripElement::new(offset + i, 0, m[(i, 0)]));
-        for e in new_elements {
-            *self.entry((e.row, e.col)).or_insert(0.0) += e.val;
+        for i in 0..size {
+            self.entry((i + offset, 0))
+                .and_modify(|k| *k += m[(i, 0)])
+                .or_insert(m[(i, 0)]);
         }
     }
+
     fn to_sparse_col_map(&self, edge_acc: usize, vertex_acc: usize) -> SparseColMat<usize, f64> {
         let mut vv = Vec::<TripElement>::default();
-
-        for e in self.clone() {
-            dbg!(e);
-            //println!("sdfasdf2 {}", e);
-        }
-
-        for e in self.clone() {
+        // for e in self {
+        // println!("--{} {} {} ", e.0.0, e.0.1, e.1);
+        // vv.push(faer::sparse::Triplet::<usize, usize, f64>::new(
+        //     e.0.0, e.0.1, *e.1,
+        // ));
+        for (key, value) in self.iter() {
+            // println!("--{} {} {}", key.0, key.1, value);
             vv.push(faer::sparse::Triplet::<usize, usize, f64>::new(
-                e.0.0,
-                e.0.1,
-                e.1.clone(),
+                key.0, key.1, *value,
             ));
-            println!("e1clone {}", e.1);
         }
-        println!("vvlen{}", vv.len());
-        for m in vv.clone() {
-            println!("elem{}", m.val);
-        }
-        let ret =
-            SparseColMat::<usize, f64>::try_new_from_triplets(edge_acc, vertex_acc, &vv).unwrap();
-        println!("print sparse");
-        print_sparse_mat(&ret);
-        ret
+        // }
+
+        SparseColMat::<usize, f64>::try_new_from_triplets(edge_acc, vertex_acc, &vv).unwrap()
     }
 }
 
@@ -130,14 +125,15 @@ impl SolverHessianTraitsFaer for SolverBase {
         hessian
             .sp_cholesky(faer::Side::Lower)
             .unwrap()
-            .solve_in_place_with_conj(faer::Conj::No, dm.as_mat_mut());
+            // .solve_in_place_with_conj(faer::Conj::No, dm.as_mat_mut());
+            .solve_in_place(dm.as_mat_mut());
 
-        //.solve_in_place(dm.as_mat_mut());
         let delta =
             na::DVector::<f64>::from_iterator(dm.nrows(), (0..dm.nrows()).map(|x| dm[(x, 0)]));
-        //println!("{delta}");
+
+        println!("delta norm {}", delta.norm());
         self.update_delta(delta);
-        self.get_residual().norm()
+        self.get_residual_i().norm()
     }
 }
 
@@ -168,10 +164,22 @@ impl SolverTraitsFaer for SolverBase {
 
             // Actual vertices
             let vvec = self.query_vertices(&ii);
-
-            //Get jacobian data
-            let residual = edge.get_residual(vvec.as_slice());
-            let j_vec = edge.get_jacobians(&vvec);
+            let mut residual = edge.get_residual(vvec.as_slice());
+            let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
+            //
+            // let delta = 1e-1;
+            //
+            // let r_norm = residual.norm();
+            // let w = if r_norm <= delta { 1.0 } else { delta / r_norm };
+            // let wsqrt = w.sqrt();
+            //
+            // residual *= wsqrt;
+            //
+            // let j_vec: Vec<na::DMatrix<f64>> = edge
+            //     .get_jacobians(&vvec)
+            //     .into_iter()
+            //     .map(|j| wsqrt * j)
+            //     .collect();
 
             //Map to global H and R
             let info = edge.get_info();
@@ -206,12 +214,16 @@ impl SolverTraitsFaer for SolverBase {
             }
         }
 
-        // let h = na::DMatrix::<f64>::identity(3, 3);
-        // gj_v.insert_matrix((0, 0), h.shape(), &h);
+        let h = na::DMatrix::<f64>::identity(3, 3);
+        gj_v.insert_matrix((0, 0), h.shape(), &h);
 
         let gr = gr_v.to_sparse_col_map(vertex_acc, 1);
-        let gj = gr_v.to_sparse_col_map(vertex_acc, vertex_acc);
+        let gj = gj_v.to_sparse_col_map(vertex_acc, vertex_acc);
 
+        // print_sparse_mat(&gr);
+        //
+        let gr_na = faer_to_na(&gr);
+        println!("norm is {}", gr_na.norm());
         (gj, gr)
     }
     // for (_key, edge) in self.edges.iter() {

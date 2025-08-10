@@ -101,6 +101,38 @@ mod test_io {
     }
 
     #[test]
+    fn sparse_test_mit_0() {
+        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
+
+        let num_vertices = 50;
+        s.vertices.retain(|&key, _value| key < num_vertices);
+        s.edges.retain(|&_key, value| {
+            let ii = value.get_vertices();
+            ii[0] < num_vertices && ii[1] < num_vertices
+        });
+
+        // s.edges.retain(|&key, _value| key < 100);
+
+        let init_loss = s.get_residual().norm();
+        println!("init loss {init_loss}");
+        let mut loss = 1e12;
+        for i in 0..2000 {
+            println!("--------------------------na{i}--------------------------");
+            let local_loss = SolverHessianTraitsFaer::solvestep(&mut s);
+            println!("local_loss {local_loss:.10}");
+            // s.print_info_extra();
+            if loss < 1e-2
+            /*|| local_loss > loss*/
+            {
+                break;
+            } else {
+                loss = local_loss;
+            }
+        }
+        println!("residual {:.4}", s.get_residual())
+    }
+
+    #[test]
     fn parse_test_mit_0() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
 
@@ -111,10 +143,12 @@ mod test_io {
         // }
         let num_vertices = 10;
         s.vertices.retain(|&key, _value| key < num_vertices);
-        s.edges.retain(|&key, _value| {
-            let ii = _value.get_vertices();
+        s.edges.retain(|&_key, value| {
+            let ii = value.get_vertices();
             ii[0] < num_vertices && ii[1] < num_vertices
         });
+
+        // s.edges.retain(|&key, _value| key < 100);
 
         let init_loss = s.get_residual().norm();
         println!("init loss {init_loss}");
@@ -124,7 +158,7 @@ mod test_io {
             let local_loss = SolverHessianTraitsNa::solvestep(&mut s);
             println!("local_loss {local_loss:.10}");
             // s.print_info_extra();
-            if loss < 1e-20
+            if loss < 1e-2
             /*|| local_loss > loss*/
             {
                 break;
