@@ -32,9 +32,22 @@ pub trait SolverTraitsInterface {
     // fn get_x(&self) -> na::DVector<f64>;
     fn get_residual(&self) -> na::DVector<f64>;
     fn get_residual_i(&self) -> na::DVector<f64>;
+    fn get_chi2(&self) -> f64;
 }
 
 impl SolverTraitsInterface for SolverBase {
+    fn get_chi2(&self) -> f64 {
+        let mut acc = 0.0;
+        for (_key, edge) in self.edges.iter() {
+            let ii = (edge).get_vertices();
+            let vvec = self.query_vertices(&ii);
+            let r = edge.get_residual(vvec.as_slice());
+            let i = edge.get_info();
+
+            acc += (r.transpose() * i * r)[(0, 0)];
+        }
+        acc
+    }
     fn add_vertex_i(&mut self, i: usize, in_: Box<dyn VertexTrait>) -> usize {
         self.vertices.insert(i, in_);
         i
@@ -109,9 +122,6 @@ impl SolverTraitsInterface for SolverBase {
     fn update_delta(&mut self, delta: na::DVector<f64>) {
         let (vertex_map, _vertex_acc) = self.get_vertex_map();
 
-        // Remap delta to vertices with
-        // delta update
-        // println!("delta update val: {}", delta);
         for (_key, vertex) in self.vertices.iter_mut() {
             if !vertex.is_optimizable() {
                 continue;
@@ -199,15 +209,20 @@ impl SolverBase {
         // println!("State vector is: {:.2}", self.get_x().transpose());
         println!("Residual is: {}", self.get_residual().norm());
         println!("------------");
-        for (_key, vertex) in self.vertices.iter() {
-            println!("-------vxid: {_key}");
-            vertex.print();
-        }
-        for (_key, vertex) in self.edges.iter() {
+        // for (_key, vertex) in self.vertices.iter() {
+        //     println!("-------vxid: {_key}");
+        //     vertex.print();
+        // }
+        for (_key, edge) in self.edges.iter() {
+            let ii = (edge).get_vertices();
+
+            // Actual vertices
+            let vvec = self.query_vertices(&ii);
             println!(
-                "-------edge: {_key} from: {} to {}",
-                vertex.get_vertices()[0],
-                vertex.get_vertices()[1]
+                "-------edge: {_key} from: {} to {} {}",
+                edge.get_vertices()[0],
+                edge.get_vertices()[1],
+                edge.get_residual(&vvec).norm()
             );
         }
     }

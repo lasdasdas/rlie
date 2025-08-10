@@ -118,12 +118,12 @@ impl SolverHessianTraitsFaer for SolverBase {
     #[timed(duration(printer = "println!"))]
     fn solvestep(&mut self) -> f64 {
         // Solve for delta equation
-        let (hessian, residual) = Self::linearize(self);
+        let (hessian, gradient) = Self::linearize(self);
 
-        let mut dm = (-&residual).to_dense();
+        let mut dm = (-&gradient).to_dense();
 
         hessian
-            .sp_cholesky(faer::Side::Lower)
+            .sp_cholesky(faer::Side::Upper)
             .unwrap()
             // .solve_in_place_with_conj(faer::Conj::No, dm.as_mat_mut());
             .solve_in_place(dm.as_mat_mut());
@@ -137,6 +137,14 @@ impl SolverHessianTraitsFaer for SolverBase {
     }
 }
 
+fn hub(e: f64, v: f64) -> f64 {
+    let v = 1.0;
+    if e < v {
+        0.5 * v * v
+    } else {
+        v * (e.abs() - 0.5 * v)
+    }
+}
 impl SolverTraitsFaer for SolverBase {
     fn solvestep(&mut self) -> f64 {
         // Solve for delta equation
@@ -151,12 +159,13 @@ impl SolverTraitsFaer for SolverBase {
         self.update_delta(delta);
         self.get_residual().norm()
     }
+
     fn linearize(&self) -> (SparseColMat<usize, f64>, SparseColMat<usize, f64>) {
-        let (edge_map, edge_acc) = self.get_edge_map();
+        let (_edge_map, _edge_acc) = self.get_edge_map();
         let (vertex_map, vertex_acc) = self.get_vertex_map();
 
         let mut gj_v = HashMap::<(usize, usize), f64>::new();
-        let mut gr_v = HashMap::<(usize, usize), f64>::new();
+        let mut gg_v = HashMap::<(usize, usize), f64>::new();
 
         for (_key, edge) in self.edges.iter() {
             // Indices of the vertices reported by edge
@@ -164,47 +173,41 @@ impl SolverTraitsFaer for SolverBase {
 
             // Actual vertices
             let vvec = self.query_vertices(&ii);
-            //
-            // let delta = 1e-1;
-            //
-            // let r_norm = residual.norm();
-            // let w = if r_norm <= delta { 1.0 } else { delta / r_norm };
-            // let wsqrt = w.sqrt();
-            //
-            // residual *= wsqrt;
-            //
-            // let j_vec: Vec<na::DMatrix<f64>> = edge
-            //     .get_jacobians(&vvec)
-            //     .into_iter()
-            //     .map(|j| wsqrt * j)
-            //     .collect();
+            let mut residual = edge.get_residual(vvec.as_slice());
+            let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
+
+            let w = hub(residual.norm(), 0.1);
+            let j_vec: Vec<na::DMatrix<f64>> = edge
+                .get_jacobians(&vvec)
+                .into_iter()
+                .map(|j| w * j)
+                .collect();
+            residual *= w;
 
             //Map to global H and R
             let info = edge.get_info();
-            let info = edge.get_info_sqrt();
-            let mut residual = edge.get_residual(vvec.as_slice());
-            let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
             for i in 0..ii.len() {
-                if !vvec[i].is_optimizable() {
-                    continue;
-                }
-                let r = &j_vec[i].transpose() * &info * &residual;
+                // if !vvec[i].is_optimizable() {
+                //     continue;
+                // }
+                let j_at_i = &j_vec[i];
+                let r = j_at_i.transpose() * &info * &residual;
                 let offset_i = vertex_map.get(&ii[i]).unwrap();
 
-                gr_v.insert_vector(*offset_i, r.nrows(), &r);
+                gg_v.insert_vector(*offset_i, r.nrows(), &r);
             }
 
             for i in 0..ii.len() {
-                if !vvec[i].is_optimizable() {
-                    continue;
-                }
+                // if !vvec[i].is_optimizable() {
+                //     continue;
+                // }
                 let j_at_i = &j_vec[i];
                 let offset_i = vertex_map.get(&ii[i]).unwrap();
 
                 for j in 0..ii.len() {
-                    if !vvec[j].is_optimizable() {
-                        continue;
-                    }
+                    // if !vvec[j].is_optimizable() {
+                    //     continue;
+                    // }
                     // Copy into global hessian
                     let j_at_j = &j_vec[j];
                     let h = j_at_i.transpose() * &info * j_at_j;
@@ -218,47 +221,11 @@ impl SolverTraitsFaer for SolverBase {
         let h = na::DMatrix::<f64>::identity(3, 3);
         gj_v.insert_matrix((0, 0), h.shape(), &h);
 
-        let gr = gr_v.to_sparse_col_map(vertex_acc, 1);
+        let gg = gg_v.to_sparse_col_map(vertex_acc, 1);
         let gj = gj_v.to_sparse_col_map(vertex_acc, vertex_acc);
 
-        // print_sparse_mat(&gr);
-        //
-        let gr_na = faer_to_na(&gr);
-        println!("norm is {}", gr_na.norm());
-        (gj, gr)
+        let gg_na = faer_to_na(&gg);
+        println!("norm is {}", gg_na.norm());
+        (gj, gg)
     }
-    // for (_key, edge) in self.edges.iter() {
-    //     // Indices of the vertices reported by edge
-    //     let ii = (edge).get_vertices();
-    //
-    //     // Actual vertices
-    //     let vvec = self.query_vertices(&ii);
-    //
-    //     // Edge contains optimizable edges?
-    //     if !vvec.iter().cloned().any(|x| x.is_optimizable()) {
-    //         continue;
-    //     }
-    //
-    //     //Get jacobian data
-    //     let residual = edge.get_residual_i(vvec.as_slice());
-    //     let j_vec = edge.get_jacobians(&vvec);
-    //
-    //     //Map to global J and R
-    //     let offset_edge = edge_map.get(_key).unwrap();
-    //
-    //     for (i, v, j) in izip!(ii, vvec, j_vec) {
-    //         if !v.is_optimizable() {
-    //             continue;
-    //         }
-    //
-    //         let offset_vertex = vertex_map.get(&i.clone()).unwrap();
-    //         gj_v.insert_matrix((*offset_edge, *offset_vertex), j.shape(), &j);
-    //     }
-    //     gr_v.insert_vector(*offset_edge, residual.nrows(), &residual);
-    // }
-    //
-    // let gr = gr_v.to_sparse_col_map(edge_acc, 1);
-    // let gj = gr_v.to_sparse_col_map(edge_acc, vertex_acc);
-    //
-    // (gj, gr)
 }

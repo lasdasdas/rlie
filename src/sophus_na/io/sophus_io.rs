@@ -176,7 +176,7 @@ where
                 }
             }
         }
-        //let mut info = na::SMatrix::<f64, RSIZE, RSIZE>::identity();
+        // let mut info = na::SMatrix::<f64, RSIZE, RSIZE>::identity();
         assert_no_nan!(info);
         Ok((1, Box::<Self>::new(Self::new(liemeas, vertices, info))))
     }

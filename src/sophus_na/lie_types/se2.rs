@@ -68,7 +68,8 @@ pub struct SE2 {
 impl SE2 {
     /// Returns SE2 element's rotation $\theta$ in form of a 2x2 rotation matrix
     pub fn get_rotation(&self) -> na::SMatrix<f64, 2, 2> {
-        self.get_x().fixed_view::<2, 2>(0, 0).into()
+        // self.get_x().fixed_view::<2, 2>(0, 0).into()
+        self.data.rotation.to_rotation_matrix().matrix().clone()
     }
 
     /// Returns SE2 element's translation $x$ and $y$ in form of a 2x1 vector
@@ -96,6 +97,7 @@ impl SE2 {
         if theta.abs() < <SE2 as LieTypes>::EPS {
             // L'Hopital's rule for very small rotations
             // Until 3rd order Taylor expansion
+            panic!();
             <Self as LieTypes>::Adjtype::new(
                 1.0,
                 0.0,
@@ -308,20 +310,20 @@ impl LieCommon for SE2 {
     //         );
     //         let t = V * na::Vector2::new(vx, vy);
     //         (R, t)
-    //     };
-    //     //
-    //     // Assemble 3x3 homogeneous matrix
-    //     na::SMatrix::<f64, 3, 3>::from_row_slice(&[
-    //         R[(0, 0)],
-    //         R[(0, 1)],
-    //         t[0],
-    //         R[(1, 0)],
-    //         R[(1, 1)],
-    //         t[1],
-    //         0.0,
-    //         0.0,
-    //         1.0,
-    //     ])
+    // // };
+    // //
+    // // Assemble 3x3 homogeneous matrix
+    // na::SMatrix::<f64, 3, 3>::from_row_slice(&[
+    //     R[(0, 0)],
+    //     R[(0, 1)],
+    //     t[0],
+    //     R[(1, 0)],
+    //     R[(1, 1)],
+    //     t[1],
+    //     0.0,
+    //     0.0,
+    //     1.0,
+    // ])
     // }
     //
     // fn Log(in_: &Self::Xtype) -> Self::Ttype {

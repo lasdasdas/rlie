@@ -172,8 +172,8 @@ impl SolverHessianTraitsNa for SolverBase {
         let h = na::DMatrix::<f64>::identity(3, 3);
         let mut v = gh.view_mut((0, 0), h.shape());
         v += &h;
-        println!("{:.4}", gr.transpose());
-        self.print_info_extra();
+        // println!("{:.4}", gr.transpose());
+        // self.print_info_extra();
         (gh, gr)
     }
 

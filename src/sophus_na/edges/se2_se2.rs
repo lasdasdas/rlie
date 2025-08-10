@@ -34,14 +34,10 @@ impl EdgeTrait for EdgeSE2SE2 {
         let Zinv = self.data.inverse();
         let Xi = v1.data; // Pose i
         let Xj = v2.data; // Pose j
+
         let mut e = SE2::default();
         e.data = Z.data.inverse() * Xi.data.inverse() * Xj.data;
 
-        let A = -Zinv.adjoint_matrix();
-        let B = e.adjoint_matrix();
-
-        let Xi = v1.data; // Pose i
-        let Xj = v2.data; // Pose j
         //
         // Jacobian with respect to Xi is -Ad(Z^-1)
         let T_intermediate_A = Z.inverse();
@@ -68,8 +64,9 @@ impl EdgeTrait for EdgeSE2SE2 {
         let Xi = v1.data;
         let Xj = v2.data;
 
-        let mut e = SE2::default();
-        e.data = Z.data.inverse() * Xi.data.inverse() * Xj.data;
+        let e = SE2 {
+            data: Z.data.inverse() * Xi.data.inverse() * Xj.data,
+        };
 
         svec_to_dvec(&e.get_t())
     }

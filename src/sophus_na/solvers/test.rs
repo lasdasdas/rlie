@@ -101,11 +101,10 @@ mod test_io {
     }
 
     #[test]
-    fn sparse_test_mit_0() {
-        let mut s =
-            parse_to_solver("./src/sophus_na/io/data/manhattanOlson3500.g2o".to_string()).unwrap();
+    fn sparse_test_intel() {
+        let mut s = parse_to_solver("./src/sophus_na/io/data/intel_h.g2o".to_string()).unwrap();
 
-        let num_vertices = 150000;
+        let num_vertices = 400;
         s.vertices.retain(|&key, _value| key < num_vertices);
         s.edges.retain(|&_key, value| {
             let ii = value.get_vertices();
@@ -117,11 +116,13 @@ mod test_io {
         let init_loss = s.get_residual().norm();
         println!("init loss {init_loss}");
         let mut loss = 1e12;
-        for i in 0..2000 {
+        for i in 0..20 {
             println!("--------------------------na{i}--------------------------");
             let local_loss = SolverHessianTraitsFaer::solvestep(&mut s);
             println!("local_loss {local_loss:.10}");
             println!("residual {:.4}", s.get_residual().norm());
+
+            println!("chi {:.4}", s.get_chi2());
             // s.print_info_extra();
             if loss < 1e-2
             /*|| local_loss > loss*/
@@ -242,19 +243,24 @@ mod test_io {
 
     #[test]
     fn parse_test_sphere_s() {
-        let mut s =
-            parse_to_solver("./src/sophus_na/io/data/sphere_simple.g2o".to_string()).unwrap();
+        let mut s = parse_to_solver("./src/sophus_na/io/data/sphere.g2o".to_string()).unwrap();
         // let v = s.vertices.get_mut(&0).unwrap();
         // v.optimizable(false);
         // assert!(!v.is_optimizable());
+        let num_vertices = 300;
+        s.vertices.retain(|&key, _value| key < num_vertices);
+        s.edges.retain(|&_key, value| {
+            let ii = value.get_vertices();
+            ii[0] < num_vertices && ii[1] < num_vertices
+        });
         let init_loss = s.get_residual().norm();
         println!("init loss {init_loss}");
         let mut loss = 1e12;
         for i in 0..20 {
             println!("--------------------------na{i}--------------------------");
-            let local_loss = SolverHessianTraitsNa::solvestep(&mut s);
+            let local_loss = SolverHessianTraitsFaer::solvestep(&mut s);
             println!("local_loss {local_loss:.10}");
-            // s.print_info_extra();
+            s.print_info_extra();
             if loss < 1e-20
             /*|| local_loss > loss*/
             {
