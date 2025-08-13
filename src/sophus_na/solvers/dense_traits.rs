@@ -3,7 +3,7 @@ extern crate nalgebra;
 use timed::timed;
 
 use itertools::izip;
-use nalgebra::{self as na, DMatrix};
+use nalgebra as na;
 
 use crate::sophus_na::{solvers::solver_base::*, utils::is_symetric_d};
 
@@ -20,7 +20,6 @@ pub trait SolverHessianTraitsNa: SolverTraitsInterface {
 impl SolverTraitsNa for SolverBase {
     #[timed(duration(printer = "println!"))]
     fn linearize(&self) -> (na::DMatrix<f64>, na::DMatrix<f64>) {
-        panic!();
         let (edge_map, edge_acc) = self.get_edge_map();
         let (vertex_map, vertex_acc) = self.get_vertex_map();
 
@@ -48,7 +47,6 @@ impl SolverTraitsNa for SolverBase {
                     "For edge {}: skipped with vertices{} {}",
                     _key, ii[0], ii[1]
                 );
-                panic!();
                 continue;
             }
 
@@ -85,7 +83,6 @@ impl SolverTraitsNa for SolverBase {
         let (_vertex_map, _vertex_acc) = self.get_vertex_map();
         // Solve for delta equation
         let svd = na::linalg::SVD::new(gj.transpose() * gj.clone(), true, true);
-        let m = gj.transpose() * gj.clone();
         let delta = svd
             .solve(&(-gj.transpose() * gr.clone()), 1e-5)
             .expect("SVD failed to find any valid solution");
@@ -116,10 +113,6 @@ impl SolverHessianTraitsNa for SolverBase {
         let mut gr = na::DMatrix::<f64>::zeros(vertex_acc, 1);
 
         for (_key, edge) in self.edges.iter() {
-            // println!("---------------edge: {_key}");
-            // println!("---------------vertices: {_key}");
-            // println!("resiudal{}", self.get_residual());
-            // Indices of the vertices reported by edge
             let ii = (edge).get_vertices();
 
             // Actual vertices
@@ -158,13 +151,7 @@ impl SolverHessianTraitsNa for SolverBase {
                     let offset_j = vertex_map.get(&ii[j]).unwrap();
 
                     let mut v = gh.view_mut((*offset_i, *offset_j), h.shape());
-                    // let mut v = gh.view_mut((*offset_j, *offset_i), h.shape());
                     v += &h;
-                    println!("key----------- {_key}");
-                    println!("{i}   {j}");
-                    println!("{}   {}", ii[i], ii[j]);
-                    println!("{offset_i}   {offset_j}");
-                    // println!("update!{gh:.4}")
                 }
             }
         }

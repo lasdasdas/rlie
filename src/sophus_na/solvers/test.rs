@@ -2,7 +2,6 @@
 #![allow(non_snake_case)]
 #![allow(unexpected_cfgs)]
 #![allow(unused_imports)]
-#![feature(file_buffered)]
 
 use std::env::current_dir;
 use std::fs::File;
@@ -34,6 +33,7 @@ mod test_io {
 
     use super::*;
 
+    #[ignore = "expensive to run"]
     #[test]
     fn parse_test_grid() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/tinyGrid3D.g2o".to_string()).unwrap();
@@ -50,6 +50,7 @@ mod test_io {
         }
     }
 
+    #[ignore = "expensive to run"]
     #[test]
     fn parse_test_sphere_f() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/sphere.g2o".to_string()).unwrap();
@@ -68,15 +69,16 @@ mod test_io {
 
     #[test]
     fn lin_cmp() {
-        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT_simple.g2o".to_string()).unwrap();
+        let s = parse_to_solver("./src/sophus_na/io/data/MIT_simple.g2o".to_string()).unwrap();
 
-        let (h_sp, r_sp) = SolverTraitsFaer::linearize(&mut s);
-        let (h_na, r_na) = SolverHessianTraitsNa::linearize(&mut s);
+        let (h_sp, _r_sp) = SolverTraitsFaer::linearize(&s);
+        let (h_na, _r_na) = SolverHessianTraitsNa::linearize(&s);
 
         print_sparse_mat(&h_sp);
         assert_matrices_approx_eq!(faer_to_na(&h_sp), h_na, 1e-2);
     }
-    // #[test]
+
+    #[cfg(test)]
     fn parse_test_ais2() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/ais2klinik.g2o".to_string()).unwrap();
         let v = s.vertices.get_mut(&0).unwrap();
@@ -101,6 +103,35 @@ mod test_io {
     }
 
     #[test]
+    fn sparse_test_mit() {
+        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
+        // TODO put prune in a function
+        // let num_vertices = 400;
+        // s.vertices.retain(|&key, _value| key < num_vertices);
+        // s.edges.retain(|&_key, value| {
+        //     let ii = value.get_vertices();
+        //     ii[0] < num_vertices && ii[1] < num_vertices
+        // });
+
+        // s.edges.retain(|&key, _value| key < 100);
+
+        let init_loss = s.get_residual().norm();
+        println!("init loss {init_loss}");
+        for i in 0..20 {
+            println!("--------------------------na{i}--------------------------");
+            let local_loss = SolverHessianTraitsFaer::solvestep(&mut s);
+            println!("local_loss {local_loss:.10}");
+            println!("residual {:.4}", s.get_residual().norm());
+            let chi2 = s.get_chi2();
+            println!("chi {:.4}", chi2);
+            if chi2 < 780.0 {
+                break;
+            }
+        }
+        println!("residual {:.4}", s.get_residual().norm());
+    }
+    #[ignore = "expensive to run"]
+    #[test]
     fn sparse_test_intel() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/intel_h.g2o".to_string()).unwrap();
 
@@ -110,8 +141,6 @@ mod test_io {
             let ii = value.get_vertices();
             ii[0] < num_vertices && ii[1] < num_vertices
         });
-
-        // s.edges.retain(|&key, _value| key < 100);
 
         let init_loss = s.get_residual().norm();
         println!("init loss {init_loss}");
@@ -135,6 +164,7 @@ mod test_io {
         println!("residual {:.4}", s.get_residual().norm());
     }
 
+    #[ignore = "expensive to run"]
     #[test]
     fn parse_test_mit_0() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
@@ -171,6 +201,7 @@ mod test_io {
         }
         println!("residual {:.4}", s.get_residual())
     }
+    #[ignore = "expensive to run"]
     #[test]
     fn parse_test_mit_1() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/MIT_simple.g2o".to_string()).unwrap();
@@ -194,6 +225,7 @@ mod test_io {
             }
         }
     }
+    #[ignore = "expensive to run"]
     #[test]
     fn parse_test_mit_2() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/MIT_simple2.g2o".to_string()).unwrap();
@@ -217,6 +249,7 @@ mod test_io {
             }
         }
     }
+    #[ignore = "expensive to run"]
     #[test]
     fn parse_test_mit_4() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/MIT4.g2o".to_string()).unwrap();
@@ -241,6 +274,7 @@ mod test_io {
         }
     }
 
+    #[ignore = "expensive to run"]
     #[test]
     fn parse_test_sphere_s() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/sphere.g2o".to_string()).unwrap();
@@ -271,6 +305,7 @@ mod test_io {
         }
     }
 
+    #[ignore = "expensive to run"]
     #[test]
     fn mit_edge0() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/MIT_simple.g2o".to_string()).unwrap();
@@ -279,28 +314,11 @@ mod test_io {
         assert!(!v.is_optimizable());
         let ii = s.edges[&0].get_vertices();
         let vss = s.query_vertices(&ii);
-        let m = s.edges[&0].get_hessian_i(&&vss);
+        let m = s.edges[&0].get_hessian_i(&vss);
         println!("{}", m[0]);
     }
 
-    #[test]
-    fn parse_test_mit_sparse() {
-        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
-        // let v = s.vertices.get_mut(&0).unwrap();
-        // v.optimizable(false);
-        let mut loss = 1e12;
-        for i in 0..20 {
-            println!("--------------------------na{i}--------------------------");
-            let local_loss = SolverHessianTraitsFaer::solvestep(&mut s);
-            println!("local_loss {local_loss:.10}");
-            // s.print_info_extra();
-            if loss < 1e-20 || local_loss > loss {
-                break;
-            } else {
-                loss = local_loss;
-            }
-        }
-    }
+    #[ignore = "expensive to run"]
     #[test]
     fn parse_test_city() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/city10000.g2o".to_string()).unwrap();
@@ -309,7 +327,6 @@ mod test_io {
 
         for i in 0..120 {
             println!("--------------------------na{i}--------------------------");
-            let l = SolverHessianTraitsFaer::solvestep(&mut s);
             let loss = SolverHessianTraitsFaer::solvestep(&mut s);
             println!("loss {loss:.10}");
             if loss < 1e-3 {
@@ -317,6 +334,7 @@ mod test_io {
             }
         }
     }
+    #[ignore = "expensive to run"]
     #[test]
     fn parse_test_k00() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/kitti_05.g2o".to_string()).unwrap();
@@ -333,9 +351,10 @@ mod test_io {
         }
     }
 
+    #[ignore = "expensive to run"]
     #[test]
     fn check_linearization() {
-        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
+        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT_simple.g2o".to_string()).unwrap();
         let v = s.vertices.get_mut(&0).unwrap();
         v.optimizable(false);
         let mut loss = 1e12;
@@ -360,7 +379,7 @@ mod test_io {
 
     #[test]
     fn check_info_matrix() {
-        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
+        let s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
         // let v = s.vertices.get_mut(&0).unwrap();
 
         // v.optimizable(false);

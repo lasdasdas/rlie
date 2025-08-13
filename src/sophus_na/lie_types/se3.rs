@@ -1,6 +1,5 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
-use crate::assert_no_nan;
 // #![warn(
 //     clippy::all,
 //     clippy::pedantic,
@@ -336,6 +335,7 @@ mod tests {
 
     use super::*;
     use crate::assert_matrices_approx_eq;
+    use crate::assert_no_nan;
     use crate::sophus_na::utils::eq;
 
     #[test]

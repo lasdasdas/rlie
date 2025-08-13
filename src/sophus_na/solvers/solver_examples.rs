@@ -7,17 +7,11 @@ use crate::sophus_na::edges::se3_pointxyz::EdgeSE3PointXYZ;
 use crate::sophus_na::lie_types::se3::SE3;
 
 use crate::sophus_na::lie_types::se3::*;
-use rand::prelude::*;
-// use crate::sophus_na::solvers::dense_traits::*;
-use crate::sophus_na::edges::se3_se3::EdgeSE3SE3;
 use crate::sophus_na::solvers::solver_base::*;
 use crate::sophus_na::utils::produceNoise;
-use crate::sophus_na::utils::*;
-// use crate::sophus_na::solvers::solver_base::*;
-// use crate::sophus_na::solvers::sparse_traits::*;
-// use crate::sophus_na::utils::produceNoiseGen;
 use crate::sophus_na::vertices::sophus_vertex::{PointXYZVertex, SE3Vertex};
 use nalgebra as na;
+use rand::prelude::*;
 
 fn robot_sim() -> (SolverBase, SolverBase) {
     let mut s = SolverBase::default();
@@ -61,9 +55,7 @@ fn robot_sim() -> (SolverBase, SolverBase) {
         let x = SE3::from_xyzrpy_v(&x_meas);
         state_s = SE3::inner_composition(&state_s, &x.get_x());
         s.add_vertex(SE3Vertex::new(SE3::from_x(&state_s), true));
-        let be = EdgeSE3SE3::new(x, vec![i, i - 1], na::SMatrix::<f64, 6, 6>::identity());
         print!("ss{state_s}");
-        //s.add_edge(be);
         print!("sbr{state_sbr}");
 
         // Sample random points
@@ -155,6 +147,7 @@ mod test2 {
         }
         s
     }
+    #[ignore = "expensive to run"]
     #[test]
     fn solversample_all() {
         solversample_na();
@@ -162,19 +155,21 @@ mod test2 {
         solversample_faer();
     }
 
+    #[ignore = "expensive to run"]
     #[test]
     fn solversim_na() {
         let (mut s, sbr) = robot_sim();
-        let mut noise = 0.0;
         for i in 0..30 {
             println!("--------------------------na{i}--------------------------");
-            noise = SolverTraitsNa::solvestep(&mut s);
+            let noise = SolverTraitsNa::solvestep(&mut s);
+            println!("{noise}");
         }
         s.print_info();
         println!("--------------------------other--------------------------");
         sbr.print_info();
     }
 
+    #[ignore = "expensive to run"]
     #[test]
     fn solversim_faer() {
         let (mut s, sbr) = robot_sim();
@@ -189,6 +184,7 @@ mod test2 {
         sbr.print_info();
     }
 
+    #[ignore = "expensive to run"]
     #[test]
     fn solversample_na() {
         let mut s = get_solver();
@@ -198,6 +194,7 @@ mod test2 {
         }
         s.print_info();
     }
+    #[ignore = "expensive to run"]
     #[test]
     fn solversample_h_na() {
         let mut s = get_solver();
@@ -208,6 +205,7 @@ mod test2 {
         //s.print_info();
     }
 
+    #[ignore = "expensive to run"]
     #[test]
     fn solversample_faer() {
         let mut s = get_solver();

@@ -10,10 +10,9 @@ use nalgebra as na;
 
 use super::super::utils::{CastAsAny, smatrix_to_dmatrix};
 use crate::nalgebra_lie::lie::matrixsqroot;
-use crate::sophus_na::utils::svec_to_dvec;
-use crate::sophus_na::vertices::sophus_vertex::*;
+use crate::sophus_na::vertices::sophus_vertex::VertexTrait;
 
-use crate::sophus_na::utils::{is_symetric, is_symetric_d};
+use crate::sophus_na::utils::is_symetric_d;
 
 // Rsize -> Size of residual
 // N -> Size of underlying mapping

@@ -1,12 +1,11 @@
 #![allow(dead_code)]
 
 extern crate nalgebra;
-use faer::linalg::solvers::{Solve, SolveCore, SolveLstsq};
+use faer::linalg::solvers::{Solve, SolveLstsq};
 use faer::mat::AsMatMut;
 use faer::sparse::*;
 use timed::timed;
 
-use itertools::izip;
 use nalgebra as na;
 
 use crate::sophus_na::solvers::solver_base::*;
@@ -102,7 +101,7 @@ impl TripletInsert for Vec<TripElement> {
         self.extend(new_elements);
     }
     fn to_sparse_col_map(&self, edge_acc: usize, vertex_acc: usize) -> SparseColMat<usize, f64> {
-        SparseColMat::<usize, f64>::try_new_from_triplets(edge_acc, vertex_acc, &self).unwrap()
+        SparseColMat::<usize, f64>::try_new_from_triplets(edge_acc, vertex_acc, self).unwrap()
     }
 }
 pub trait SolverTraitsFaer: SolverTraitsInterface {
@@ -138,7 +137,6 @@ impl SolverHessianTraitsFaer for SolverBase {
 }
 
 fn hub(e: f64, v: f64) -> f64 {
-    let v = 1.0;
     if e < v {
         0.5 * v * v
     } else {
@@ -173,16 +171,8 @@ impl SolverTraitsFaer for SolverBase {
 
             // Actual vertices
             let vvec = self.query_vertices(&ii);
-            let mut residual = edge.get_residual(vvec.as_slice());
+            let residual = edge.get_residual(vvec.as_slice());
             let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
-
-            let w = hub(residual.norm(), 0.1);
-            let j_vec: Vec<na::DMatrix<f64>> = edge
-                .get_jacobians(&vvec)
-                .into_iter()
-                .map(|j| w * j)
-                .collect();
-            residual *= w;
 
             //Map to global H and R
             let info = edge.get_info();
@@ -224,8 +214,6 @@ impl SolverTraitsFaer for SolverBase {
         let gg = gg_v.to_sparse_col_map(vertex_acc, 1);
         let gj = gj_v.to_sparse_col_map(vertex_acc, vertex_acc);
 
-        let gg_na = faer_to_na(&gg);
-        println!("norm is {}", gg_na.norm());
         (gj, gg)
     }
 }
