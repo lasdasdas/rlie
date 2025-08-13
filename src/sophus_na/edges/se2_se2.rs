@@ -5,14 +5,12 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use super::super::utils::{smatrix_to_dmatrix, svec_to_dvec};
-use crate::assert_no_nan;
+// use crate::assert_no_nan;
 use crate::sophus_na::edges::sophus_edge::{BaseEdge, EdgeTrait};
 use crate::sophus_na::vertices::sophus_vertex::{SE2Vertex, VertexTrait};
 
-use crate::sophus::sophus_base::{LieAdjointTrait, LieCommon, LieJacobianTrait, LieTypes};
-use crate::sophus::sophus_functor::*;
+use crate::sophus::sophus_base::{LieAdjointTrait, LieCommon, LieTypes};
 use crate::sophus_na::lie_types::se2::SE2;
-use std::rc::Rc;
 
 #[derive(Clone)]
 pub struct EdgeSE2SE2Marker;
@@ -22,71 +20,22 @@ impl EdgeTrait for EdgeSE2SE2 {
         let v1 = v[0]
             .as_any()
             .downcast_ref::<SE2Vertex>()
-            .expect("SE3 vertex failed to cast");
+            .expect("SE2 vertex failed to cast");
 
         let v2 = v[1]
             .as_any()
             .downcast_ref::<SE2Vertex>()
-            .expect("SE3 vertex failed to cast");
+            .expect("SE2 vertex failed to cast");
 
-        let E = SE2::from_x(
-            &(self.data.inverse().get_x() * (v1.data.inverse().get_x() * v2.data.get_x())),
-        );
+        let Z = self.data;
+        let z_inv = Z.inverse();
+        let Xi = v1.data;
+        let Xj = v2.data;
 
-        let d = SE2::from_x(&(v2.data.inverse().get_x() * v1.data.get_x()));
-        let Erjinv = E.right_jacobian_inv();
-        assert_no_nan!(E.get_x());
-        assert_no_nan!(d.get_x());
-        assert_no_nan!(Erjinv);
-        assert_no_nan!(d.adjoint_matrix());
+        let A = -z_inv.adjoint_matrix();
+        let B = (z_inv * Xi.inverse() * Xj).adjoint_matrix();
 
-        let j1 = -d.adjoint_matrix() * E.right_jacobian_inv();
-        let j2 = E.right_jacobian_inv();
-
-        assert_no_nan!(j1);
-        assert_no_nan!(j2);
-        vec![smatrix_to_dmatrix(&j1), smatrix_to_dmatrix(&j2)]
-
-        // let measinv = self.data.inverse();
-        // let E = SE2::from_x(&(measinv.get_x() * v1.data.inverse().get_x() * v2.data.get_x()));
-        //
-        // let J1 = -E.left_jacobian_inv() * measinv.adjoint_matrix();
-        // let J2 = E.right_jacobian_inv();
-        //
-        // vec![smatrix_to_dmatrix(&(J1)), smatrix_to_dmatrix(&(J2))]
-        // G2O implementation
-
-        // let thetai = v1.data.data.rotation.angle();
-        // let dt = v2.data.data.translation.vector - v1.data.data.translation.vector;
-        //
-        // let si = thetai.sin();
-        // let ci = thetai.cos();
-        //
-        // let Xi = <SE2 as LieTypes>::Adjtype::new(
-        //     -ci,
-        //     -si,
-        //     -si * dt[0] + ci * dt[1],
-        //     si,
-        //     -ci,
-        //     -ci * dt[0] - si * dt[1],
-        //     0.0,
-        //     0.0,
-        //     -1.0,
-        // );
-        // let Xj = <SE2 as LieTypes>::Adjtype::new(
-        //     ci, si, 0.0, //
-        //     -si, ci, 0.0, //
-        //     0.0, 0.0, 1.0,
-        // );
-        //
-        // let rmean = self.data.inverse();
-        // let rot = rmean.data.rotation.to_rotation_matrix().into_inner();
-        //
-        // let mut z = <SE2 as LieTypes>::Adjtype::zeros();
-        // z.fixed_view_mut::<2, 2>(0, 0).copy_from(&rot);
-        // z[(2, 2)] = 1.0;
-        //
-        // vec![smatrix_to_dmatrix(&(z * Xi)), smatrix_to_dmatrix(&(z * Xj))]
+        vec![smatrix_to_dmatrix(&A), smatrix_to_dmatrix(&B)]
     }
 
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
@@ -94,61 +43,18 @@ impl EdgeTrait for EdgeSE2SE2 {
             .as_any()
             .downcast_ref::<SE2Vertex>()
             .expect("SE2 vertex failed to cast");
-
         let v2 = v[1]
             .as_any()
             .downcast_ref::<SE2Vertex>()
             .expect("SE2 vertex failed to cast");
 
-        let val = self.data.inverse().get_x() * (v1.data.inverse().get_x() * v2.data.get_x());
-        assert_no_nan!(val);
-        //println!("{val}");
-        let E = SE2::Log(&val);
-        svec_to_dvec(&E)
-    }
-}
+        let Z = self.data;
+        let Xi = v1.data;
+        let Xj = v2.data;
 
-// A silly autodiff implementation:
-//
-//
-impl EdgeSE2SE2 {
-    fn get_jacobians_auto(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
-        let v1 = v[0]
-            .as_any()
-            .downcast_ref::<SE2Vertex>()
-            .expect("SE2 vertex failed to cast");
-
-        let v2 = v[1]
-            .as_any()
-            .downcast_ref::<SE2Vertex>()
-            .expect("SE2 vertex failed to cast");
-
-        let e_inv = self.data.inverse().get_x();
-        let v1x_inv = v1.data.get_x().try_inverse().unwrap();
-        let v2x = v2.data.get_x();
-
-        let fv1: Functor<3, 3> = Functor {
-            fun: Rc::new(move |input: &na::SVector<f64, 3>| {
-                let x1_inv = SE2::Exp(input).try_inverse().unwrap();
-                SE2::Log(&(e_inv * x1_inv * v2x))
-            }),
-            fun_j: None,
+        let e = SE2 {
+            data: Z.data.inverse() * Xi.data.inverse() * Xj.data,
         };
-
-        let fv2: Functor<3, 3> = Functor {
-            fun: Rc::new(move |input: &na::SVector<f64, 3>| {
-                let x2 = SE2::Exp(input);
-                SE2::Log(&(e_inv * v1x_inv * x2))
-            }),
-            fun_j: None,
-        };
-
-        let v1t = v1.data.get_t();
-        let v2t = v2.data.get_t();
-
-        vec![
-            smatrix_to_dmatrix(&fv1.jacobian_at_auto(v1t)),
-            smatrix_to_dmatrix(&fv2.jacobian_at_auto(v2t)),
-        ]
+        svec_to_dvec(&e.get_t())
     }
 }

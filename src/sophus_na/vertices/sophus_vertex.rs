@@ -6,12 +6,12 @@ use std::marker::PhantomData;
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::sophus::sophus_base::{LieCommon, LieJacobianTrait, LieTypes};
+use crate::sophus::sophus_base::{LieCommon, LieTypes};
 use crate::sophus_na::lie_types::quat::Quaternion;
 use crate::sophus_na::lie_types::se2::SE2;
 use crate::sophus_na::lie_types::se3::SE3;
 
-use super::super::utils::{CastAsAny, svec_to_dvec};
+use super::super::utils::CastAsAny;
 
 #[derive(Default, PartialEq, Clone)]
 pub struct BaseVertex<T, const OSIZE: usize, const USIZE: usize, MarkerT: Clone> {
@@ -38,8 +38,6 @@ pub trait VertexTrait: CastAsAny + BoxCopy {
     fn optimizable(&mut self, optimizable: bool);
     fn delta_update(&mut self, d: &na::DVector<f64>);
     fn print(&self);
-    //fn T_from_float([f64]);
-    // fn set(&mut self, d: &na::DVector<f64>);
 }
 
 pub trait BoxCopy {
@@ -81,12 +79,6 @@ impl<const OSIZE: usize, const USIZE: usize, MarkerT: 'static + Clone> VertexTra
     fn print(&self) {
         println!("{}", self.data);
     }
-    // fn set(&mut self, d: &na::DVector<f64>) {
-    //     self.data.copy_from(d);
-    // }
-    // fn get(&self) -> na::DVector<f64> {
-    //     svec_to_dvec(&self.data)
-    // }
 }
 
 // Implemntation where storage type is of LieTypes generic
@@ -120,15 +112,6 @@ where
     fn optimizable(&mut self, optimizable: bool) {
         self.optimizable = optimizable;
     }
-    // fn set(&mut self, d: &na::DVector<f64>) {
-    //     // Copy into a static matrix of know size
-    //     let a = na::SMatrix::<f64, OSIZE, 1>::from_iterator_generic(
-    //         na::Const::<OSIZE>,
-    //         na::Const::<1>,
-    //         d.iter().copied(),
-    //     );
-    //     self.data.set(a);
-    // }
     fn delta_update(&mut self, delta: &na::DVector<f64>) {
         let deltastatic = delta.fixed_view::<OSIZE, 1>(0, 0);
         self.data.delta_update(&deltastatic.into());
@@ -136,9 +119,6 @@ where
     fn print(&self) {
         self.data.print();
     }
-    // fn get(&self) -> na::DVector<f64> {
-    //     svec_to_dvec(&self.data.get())
-    // }
 }
 
 //

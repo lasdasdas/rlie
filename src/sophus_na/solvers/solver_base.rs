@@ -31,9 +31,23 @@ pub trait SolverTraitsInterface {
     fn update_delta(&mut self, delta: na::DVector<f64>);
     // fn get_x(&self) -> na::DVector<f64>;
     fn get_residual(&self) -> na::DVector<f64>;
+    fn get_residual_i(&self) -> na::DVector<f64>;
+    fn get_chi2(&self) -> f64;
 }
 
 impl SolverTraitsInterface for SolverBase {
+    fn get_chi2(&self) -> f64 {
+        let mut acc = 0.0;
+        for (_key, edge) in self.edges.iter() {
+            let ii = (edge).get_vertices();
+            let vvec = self.query_vertices(&ii);
+            let r = edge.get_residual(vvec.as_slice());
+            let i = edge.get_info();
+
+            acc += (r.transpose() * i * r)[(0, 0)];
+        }
+        acc
+    }
     fn add_vertex_i(&mut self, i: usize, in_: Box<dyn VertexTrait>) -> usize {
         self.vertices.insert(i, in_);
         i
@@ -108,8 +122,6 @@ impl SolverTraitsInterface for SolverBase {
     fn update_delta(&mut self, delta: na::DVector<f64>) {
         let (vertex_map, _vertex_acc) = self.get_vertex_map();
 
-        // Remap delta to vertices with
-        // delta update
         for (_key, vertex) in self.vertices.iter_mut() {
             if !vertex.is_optimizable() {
                 continue;
@@ -122,7 +134,7 @@ impl SolverTraitsInterface for SolverBase {
         }
     }
 
-    fn get_residual(&self) -> na::DVector<f64> {
+    fn get_residual_i(&self) -> na::DVector<f64> {
         let (edge_map, edge_acc) = self.get_edge_map();
         let mut ret = na::DVector::<f64>::zeros(edge_acc);
 
@@ -136,11 +148,33 @@ impl SolverTraitsInterface for SolverBase {
             assert_no_nan!(residual);
 
             let offset_edge = edge_map.get(_key).unwrap();
-            ret.view_mut((*offset_edge, 0), residual.shape())
-                .copy_from(&residual);
+            // ret.view_mut((*offset_edge, 0), residual.shape())
+            //     .copy_from(&residual);
 
-            // let mut v = ret.view_mut((*offset_edge, 0), residual.shape());
-            // v += residual;
+            let mut v = ret.view_mut((*offset_edge, 0), residual.shape());
+            v += residual;
+        }
+        ret
+    }
+
+    fn get_residual(&self) -> na::DVector<f64> {
+        let (edge_map, edge_acc) = self.get_edge_map();
+        let mut ret = na::DVector::<f64>::zeros(edge_acc);
+
+        for (_key, edge) in self.edges.iter() {
+            // Indices of the vertices reported by edge
+            let ii = (edge).get_vertices();
+
+            // Actual vertices
+            let vvec = self.query_vertices(&ii);
+            let residual = edge.get_residual(vvec.as_slice());
+            assert_no_nan!(residual);
+
+            let offset_edge = edge_map.get(_key).unwrap();
+
+            let mut v = ret.view_mut((*offset_edge, 0), residual.shape());
+            assert!(v.norm() < 1e-2);
+            v += residual;
         }
         ret
     }
@@ -175,9 +209,21 @@ impl SolverBase {
         // println!("State vector is: {:.2}", self.get_x().transpose());
         println!("Residual is: {}", self.get_residual().norm());
         println!("------------");
-        for (_key, vertex) in self.vertices.iter() {
-            println!("-------vxid: {_key}");
-            vertex.print();
+        // for (_key, vertex) in self.vertices.iter() {
+        //     println!("-------vxid: {_key}");
+        //     vertex.print();
+        // }
+        for (_key, edge) in self.edges.iter() {
+            let ii = (edge).get_vertices();
+
+            // Actual vertices
+            let vvec = self.query_vertices(&ii);
+            println!(
+                "-------edge: {_key} from: {} to {} {}",
+                edge.get_vertices()[0],
+                edge.get_vertices()[1],
+                edge.get_residual(&vvec).norm()
+            );
         }
     }
 }

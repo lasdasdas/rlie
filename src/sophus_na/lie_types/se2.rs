@@ -8,7 +8,6 @@ use crate::sophus::sophus_base::{LieCommon, LieTypes};
 use crate::sophus_na::lie_types::core::*;
 use nalgebra as na;
 use nalgebra::geometry::*;
-use std::f64::consts::PI as pi;
 use std::ops::Mul;
 
 /// A Special Euclidean element: SE2
@@ -23,6 +22,7 @@ use std::ops::Mul;
 /// # References
 ///
 /// * [A micro Lie theory for state estimation in robotics](https://arxiv.org/pdf/1812.01537):
+///
 /// p. 4, table I, row 4
 ///
 /// # Examples
@@ -68,7 +68,8 @@ pub struct SE2 {
 impl SE2 {
     /// Returns SE2 element's rotation $\theta$ in form of a 2x2 rotation matrix
     pub fn get_rotation(&self) -> na::SMatrix<f64, 2, 2> {
-        self.get_x().fixed_view::<2, 2>(0, 0).into()
+        // self.get_x().fixed_view::<2, 2>(0, 0).into()
+        *self.data.rotation.to_rotation_matrix().matrix()
     }
 
     /// Returns SE2 element's translation $x$ and $y$ in form of a 2x1 vector
@@ -94,14 +95,13 @@ impl SE2 {
         // Differentiate between very small rotations theta and larger ones to avoid
         // numerical instability
         if theta.abs() < <SE2 as LieTypes>::EPS {
-            // L'Hopital's rule for very small rotations
-            // Until 3rd order Taylor expansion
+            // Tylor expansion
             <Self as LieTypes>::Adjtype::new(
                 1.0,
                 0.0,
                 -p2 / 2.0 + p1 * theta / 6.0,
-                0.0, //-theta / 2.0,
-                1.0, // 1.0 - theta * theta / 6.0,
+                0.0 - theta / 2.0,
+                1.0,
                 p1 / 2.0 + p2 * theta / 6.0,
                 0.0,
                 0.0,
@@ -215,33 +215,13 @@ impl LieTypes for SE2 {
                 a.len()
             );
         }
+        let theta = wrap_to_pi(a[2]);
         let t = Translation2::new(a[0], a[1]);
-        let r = UnitComplex::new(a[2]);
+        let r = UnitComplex::from_angle(theta);
 
         SE2 {
             data: Isometry2::from_parts(t, r),
         }
-    }
-
-    /// Modifies SE2 set element with a quadratic 3x3 matrix
-    fn set(&mut self, a: &Self::Xtype) {
-        assert!(
-            a[(2, 0)] == 0.0,
-            "Expected 0.0 for (2, 0) matrix element, got {}",
-            a[(2, 0)]
-        );
-        assert!(
-            a[(2, 1)] == 0.0,
-            "Expected 0.0 for (2, 1) matrix element, got {}",
-            a[(2, 1)]
-        );
-        assert!(
-            a[(2, 2)] == 1.0,
-            "Expected 1.0 for (2, 2) matrix element, got {}",
-            a[(2, 2)]
-        );
-
-        self.data = Self::from_x(a).data;
     }
 
     /// Returns a SE2 set's element as a 3x3 matrix
@@ -255,9 +235,10 @@ impl LieTypes for SE2 {
     /// The hat operator is a linear map from the
     /// euclidean space $\mathbb{R}^3$ to the manifold space $\mathfrak{se}(2)$
     fn hat(a: &Self::Ttype) -> Self::Thattype {
+        let ang = wrap_to_pi(a[2]);
         Self::Thattype::new(
-            0.0, -a[2], a[0], //
-            a[2], 0.0, a[1], //
+            0.0, -ang, a[0], //
+            ang, 0.0, a[1], //
             0.0, 0.0, 0.0,
         )
     }
@@ -277,62 +258,29 @@ impl LieTypes for SE2 {
 
     // impl Iterator< Item = f64>
     fn into_iterator(self) -> impl Iterator<Item = f64> {
-        let theta = self.data.rotation.angle();
         let t = self.data.translation.vector;
-        [t[0], t[1], theta].into_iter()
+        [t[0], t[1], self.data.rotation.angle()].into_iter()
     }
+}
+
+fn wrap_to_pi(angle: f64) -> f64 {
+    const TWO_PI: f64 = 2.0 * std::f64::consts::PI;
+    const PI: f64 = std::f64::consts::PI;
+    let mut result = angle.rem_euclid(TWO_PI);
+    if result > PI {
+        result -= TWO_PI;
+    }
+    result
 }
 
 /// Implements common traits for SE2
 // TODO: Implement Exp and Log functions
 impl LieCommon for SE2 {
-    fn Exp(in_: &Self::Ttype) -> Self::Xtype {
-        let theta = in_[2];
-        let rho = na::SMatrix::<f64, 2, 1>::new(in_[0], in_[1]);
-
-        let I = na::SMatrix::<f64, 2, 2>::identity();
-        let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
-
-        let V = if theta.abs() < <SE2 as LieTypes>::EPS {
-            I
-        } else {
-            (theta.sin() / theta) * I + ((1.0 - theta.cos()) / theta) * one_skew
-        };
-
-        let V_rho = V * rho;
-
-        #[rustfmt::skip]
-        let ret = <Self as LieTypes>::Xtype::new(
-            theta.cos(),-theta.sin(), V_rho[0], //
-            theta.sin(),theta.cos(), V_rho[1], //
-            0.0, 0.0,1.0,
-        );
-
-        ret
-    }
-
-    fn Log(in_: &Self::Xtype) -> Self::Ttype {
-        let theta = f64::atan2(in_[(1, 0)], in_[(0, 0)]);
-
-        let t = na::SMatrix::<f64, 2, 1>::new(in_[(0, 2)], in_[(1, 2)]);
-
-        let I = na::SMatrix::<f64, 2, 2>::identity();
-        let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
-
-        let V = if theta.abs() < 1e-6 {
-            I
-        } else {
-            (theta.sin() / theta) * I + ((1.0 - theta.cos()) / theta) * one_skew
-        };
-        let Vinv = V.try_inverse().unwrap();
-
-        let mut ret = <Self as LieTypes>::Ttype::zeros();
-        let Vinvt = Vinv * t;
-
-        ret[0] = Vinvt[0];
-        ret[1] = Vinvt[1];
-        ret[2] = theta;
-        ret
+    fn delta_update(&mut self, d: &Self::Ttype) {
+        let mut dc = *d;
+        dc[2] = wrap_to_pi(d[2]);
+        let a = self.get_x() * Self::Exp(&dc);
+        *self = Self::from_x(&a);
     }
 }
 
@@ -344,12 +292,13 @@ impl LieAdjointTrait for SE2 {
     fn adjoint_matrix(&self) -> <Self as LieTypes>::Adjtype {
         let R = self.get_rotation();
         let t = self.get_translation();
-        let one_skew = na::SMatrix::<f64, 2, 2>::new(0.0, -1.0, 1.0, 0.0);
 
         let mut ret = <Self as LieTypes>::Adjtype::zeros();
 
         ret.fixed_view_mut::<2, 2>(0, 0).copy_from(&R);
-        ret.fixed_view_mut::<2, 1>(0, 2).copy_from(&(-one_skew * t));
+
+        ret[(0, 2)] = t[1];
+        ret[(1, 2)] = -t[0];
 
         ret[(2, 2)] = 1.0;
         ret
@@ -403,6 +352,7 @@ mod tests {
     use crate::assert_no_nan;
 
     use regex::Regex;
+    use std::f64::consts::PI as pi;
     use std::str::FromStr;
 
     pub fn np_to_na<const R: usize, const C: usize>(input: &str) -> na::SMatrix<f64, R, C> {
@@ -430,15 +380,15 @@ mod tests {
         assert_eq!(x.get_t()[0], 1.0);
     }
 
-    #[test]
-    #[should_panic]
-    fn set_test() {
-        let mut init = SE2::from_iterator(&[1.0, 1.0, 1.0]);
-        let x = SSMatrix::<f64, 3>::new(1.0, 1.1, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9);
-
-        // Expects error when initializing SE2 element with such a matrix
-        init.set(&x);
-    }
+    // #[test]
+    // #[should_panic]
+    // fn set_test() {
+    // let mut init = SE2::from_iterator(&[1.0, 1.0, 1.0]);
+    // let x = SSMatrix::<f64, 3>::new(1.0, 1.1, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9);
+    //
+    // // Expects error when initializing SE2 element with such a matrix
+    // init = SE2::from_x(&x);
+    // }
 
     #[test]
     fn inverse_test() {

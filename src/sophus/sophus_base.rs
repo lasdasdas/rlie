@@ -46,7 +46,6 @@ where
 
     fn get_x(&self) -> Self::Xtype;
     // TODO: Rename to set_x
-    fn set(&mut self, a: &Self::Xtype);
     fn hat(a: &Self::Ttype) -> Self::Thattype;
     fn vee(a: &Self::Thattype) -> Self::Ttype;
     fn inverse(&self) -> Self;
@@ -105,6 +104,7 @@ pub trait LieCommon
 where
     Self: LieTypes,
     Self::Xtype: std::fmt::Display,
+    Self::Ttype: std::fmt::Display,
 {
     fn apply(&self, pt: &Self::Pttype) -> Self::Pttype {
         // <Self::Compositiontype>::compose(&Self::Exp(&self.get()), &_in_)
@@ -158,7 +158,6 @@ where
     fn left_minus(y: &Self::Xtype, x: &Self::Xtype) -> Self::Ttype {
         Self::Log(&Self::compose(x, &Self::inv(y)))
     }
-
     // Eqn ??
     // fn adjoint_vee(&self, a: &Self::Ttype) -> Self::Ttype {
     //     let tau = Self::hat(a);
@@ -188,7 +187,10 @@ where
     //     }
     //     adj_ret
     // }
-    fn delta_update(&mut self, d: &Self::Ttype) {
+    fn delta_update(&mut self, d: &Self::Ttype)
+    where
+        Self: Sized,
+    {
         // TODO
         // TODO
         // TODO
@@ -200,10 +202,10 @@ where
         //let a = Self::Log(&(self.get_x() * approx_delta));
 
         let a = Self::compose(&self.get_x(), &Self::Exp(d));
-        self.set(&a);
+        *self = Self::from_x(&a);
     }
     fn print(&self) {
-        println!("{}", self.get_x());
+        println!("{}", self.get_t());
     }
 }
 

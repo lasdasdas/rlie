@@ -2,7 +2,6 @@
 #![allow(non_snake_case)]
 #![allow(unexpected_cfgs)]
 #![allow(unused_imports)]
-#![feature(file_buffered)]
 
 use std::env::current_dir;
 use std::fs::File;
@@ -80,31 +79,23 @@ pub fn parse_to_solver(path: String) -> Result<SolverBase, ParseError> {
             }
         };
 
-        // let _t = SillyTimer::new("matching and inserting");
-
         if se3_re.is_match(&line_v) {
             let (i, v) = SE3Vertex::read(line_v.as_str())?;
             s.add_vertex_i(i, v);
-        }
-        //
-        else if se2_re.is_match(&line_v) {
+        } else if se2_re.is_match(&line_v) {
             let (i, v) = SE2Vertex::read(line_v.as_str())?;
             s.add_vertex_i(i, v);
-        }
-        //
-        else if se3se3edge_re.is_match(&line_v) {
+        } else if se3se3edge_re.is_match(&line_v) {
             let (_i, e) = EdgeSE3SE3::read(line_v.as_str())?;
             s.add_edge(*e);
-        }
-        //
-        else if se2se2edge_re.is_match(&line_v) {
+        } else if se2se2edge_re.is_match(&line_v) {
             let (_i, e) = EdgeSE2SE2::read(line_v.as_str())?;
             s.add_edge(*e);
         } else {
             println!("In line:{} {}", count, line_v.as_str());
-            // panic!(
-            //     "if you see this, probably there are types that are uncovered and your program will fail"
-            // );
+            panic!(
+                "if you see this, probably there are types that are uncovered and your program will fail"
+            );
         }
     }
 
@@ -115,6 +106,7 @@ impl<T, const RSIZE: usize, const USIZE: usize, MarkerT> IO for BaseVertex<T, RS
 where
     T: LieCommon + Clone + 'static,
     T::Xtype: std::fmt::Display,
+    T::Ttype: std::fmt::Display,
     MarkerT: 'static + Clone,
 {
     fn write(&self, _index: &usize) -> String {
@@ -143,6 +135,7 @@ impl<T, const RSIZE: usize, const N: usize, const V: usize, MarkerT> IO
 where
     T: LieCommon + Clone + 'static,
     T::Xtype: std::fmt::Display,
+    T::Ttype: std::fmt::Display,
     MarkerT: 'static + Clone,
 {
     fn write(&self, _index: &usize) -> String {

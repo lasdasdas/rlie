@@ -46,9 +46,9 @@ impl LieTypes for Quaternion {
         2.0 * a
     }
 
-    fn set(&mut self, a: &Self::Xtype) {
-        self.data = qtn::<f64>::new(na::SMatrix::<f64, 3, 1>::new(a[1], a[2], a[3]));
-    }
+    // fn set(&mut self, a: &Self::Xtype) {
+    //     self.data = qtn::<f64>::new(na::SMatrix::<f64, 3, 1>::new(a[1], a[2], a[3]));
+    // }
     fn from_x(a: &Self::Xtype) -> Self {
         Self {
             data: qtn::<f64>::new(na::SMatrix::<f64, 3, 1>::new(a[1], a[2], a[3])),

@@ -1,6 +1,5 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
-use crate::assert_no_nan;
 // #![warn(
 //     clippy::all,
 //     clippy::pedantic,
@@ -114,13 +113,13 @@ impl LieTypes for SE3 {
         )
     }
 
-    fn set(&mut self, a: &Self::Xtype) {
-        assert_no_nan!(a);
-
-        let q = qtn::from_matrix(&a.fixed_view::<3, 3>(0, 0).into());
-        let t = Translation3::new(a[(0, 3)], a[(1, 3)], a[(2, 3)]);
-        self.data = Isometry3::from_parts(t, q);
-    }
+    // fn set(&mut self, a: &Self::Xtype) {
+    //     assert_no_nan!(a);
+    //
+    //     let q = qtn::from_matrix(&a.fixed_view::<3, 3>(0, 0).into());
+    //     let t = Translation3::new(a[(0, 3)], a[(1, 3)], a[(2, 3)]);
+    //     self.data = Isometry3::from_parts(t, q);
+    // }
 
     fn inverse(&self) -> Self {
         Self {
@@ -336,6 +335,7 @@ mod tests {
 
     use super::*;
     use crate::assert_matrices_approx_eq;
+    use crate::assert_no_nan;
     use crate::sophus_na::utils::eq;
 
     #[test]

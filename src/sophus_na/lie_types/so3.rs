@@ -50,9 +50,9 @@ impl LieTypes for SO3 {
         Self::Ttype::new(a[(2, 1)], a[(0, 2)], a[(1, 0)])
     }
 
-    fn set(&mut self, a: &Self::Xtype) {
-        self.data = na::geometry::Rotation3::<f64>::from_matrix(a);
-    }
+    // fn set(&mut self, a: &Self::Xtype) {
+    //     self.data = na::geometry::Rotation3::<f64>::from_matrix(a);
+    // }
     fn inverse(&self) -> Self {
         Self {
             data: self.data.inverse(),
@@ -68,7 +68,7 @@ impl LieTypes for SO3 {
     }
 
     fn into_iterator(self) -> impl Iterator<Item = f64> {
-        [1.0].into_iter()
+        self.get_t().as_slice().to_vec().into_iter()
         //TODO
     }
 }
