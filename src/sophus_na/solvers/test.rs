@@ -33,18 +33,46 @@ mod test_io {
 
     use super::*;
 
-    #[ignore = "expensive to run"]
     #[test]
-    fn parse_test_grid() {
-        let mut s = parse_to_solver("./src/sophus_na/io/data/tinyGrid3D.g2o".to_string()).unwrap();
+    fn sparse_test_mit() {
+        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
+        let v = s.vertices.get_mut(&0).unwrap();
+        v.optimizable(false);
+
+        let init_loss = s.get_residual().norm();
+        println!("init loss {init_loss}");
+        for i in 0..20 {
+            println!("--------------------------na{i}--------------------------");
+            let local_loss = SolverHessianTraitsFaer::solvestep(&mut s);
+            let chi2 = s.get_chi2();
+
+            println!("local_loss {local_loss:.10}");
+            println!("residual {:.4}", s.get_residual().norm());
+            println!("chi {:.4}", chi2);
+
+            if chi2 < 772.5 {
+                break;
+            }
+        }
+        println!("residual {:.4}", s.get_residual().norm());
+    }
+
+    #[test]
+    fn sparse_test_sphere() {
+        let mut s = parse_to_solver("./src/sophus_na/io/data/sphere.g2o".to_string()).unwrap();
         let v = s.vertices.get_mut(&0).unwrap();
         v.optimizable(false);
 
         for i in 0..12 {
             println!("--------------------------na{i}--------------------------");
-            let loss = SolverHessianTraitsFaer::solvestep(&mut s);
-            println!("loss {loss:.10}");
-            if loss < 1e-3 {
+            let local_loss = SolverHessianTraitsFaer::solvestep(&mut s);
+            let chi2 = s.get_chi2();
+
+            println!("local_loss {local_loss:.10}");
+            println!("residual {:.4}", s.get_residual().norm());
+            println!("chi {:.4}", chi2);
+
+            if chi2 < 772.5 {
                 break;
             }
         }
@@ -52,8 +80,8 @@ mod test_io {
 
     #[ignore = "expensive to run"]
     #[test]
-    fn parse_test_sphere_f() {
-        let mut s = parse_to_solver("./src/sophus_na/io/data/sphere.g2o".to_string()).unwrap();
+    fn parse_test_grid() {
+        let mut s = parse_to_solver("./src/sophus_na/io/data/tinyGrid3D.g2o".to_string()).unwrap();
         let v = s.vertices.get_mut(&0).unwrap();
         v.optimizable(false);
 
@@ -102,34 +130,6 @@ mod test_io {
         }
     }
 
-    #[test]
-    fn sparse_test_mit() {
-        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
-        // TODO put prune in a function
-        // let num_vertices = 400;
-        // s.vertices.retain(|&key, _value| key < num_vertices);
-        // s.edges.retain(|&_key, value| {
-        //     let ii = value.get_vertices();
-        //     ii[0] < num_vertices && ii[1] < num_vertices
-        // });
-
-        // s.edges.retain(|&key, _value| key < 100);
-
-        let init_loss = s.get_residual().norm();
-        println!("init loss {init_loss}");
-        for i in 0..20 {
-            println!("--------------------------na{i}--------------------------");
-            let local_loss = SolverHessianTraitsFaer::solvestep(&mut s);
-            println!("local_loss {local_loss:.10}");
-            println!("residual {:.4}", s.get_residual().norm());
-            let chi2 = s.get_chi2();
-            println!("chi {:.4}", chi2);
-            if chi2 < 780.0 {
-                break;
-            }
-        }
-        println!("residual {:.4}", s.get_residual().norm());
-    }
     #[ignore = "expensive to run"]
     #[test]
     fn sparse_test_intel() {

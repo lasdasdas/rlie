@@ -138,7 +138,7 @@ impl LieTypes for SE3 {
     fn from_iterator(a: &[f64]) -> Self {
         let t = Translation3::new(a[0], a[1], a[2]);
         let q = na::geometry::UnitQuaternion::new_normalize(na::geometry::Quaternion::new(
-            a[6], a[3], a[4], a[5],
+            a[3], a[4], a[5], a[6],
         ));
         SE3 {
             data: Isometry3::from_parts(t, q),
