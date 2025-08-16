@@ -29,7 +29,6 @@ impl EdgeTrait for EdgeSE3SE3 {
             .as_any()
             .downcast_ref::<SE3Vertex>()
             .expect("Vertex failed to cast");
-
         let E = SE3::from_x(
             &(self.data.inverse().get_x() * (v1.data.inverse().get_x() * v2.data.get_x())),
         );
@@ -65,91 +64,5 @@ impl EdgeTrait for EdgeSE3SE3 {
                 * (se3_vertex1.data.inverse().get_x() * se3_vertex2.data.get_x())),
         );
         svec_to_dvec(&E)
-    }
-}
-impl EdgeSE3SE3 {
-    fn get_jacobians_auto(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
-        let v1 = v[0]
-            .as_any()
-            .downcast_ref::<SE3Vertex>()
-            .expect("SE2 vertex failed to cast");
-
-        let v2 = v[1]
-            .as_any()
-            .downcast_ref::<SE3Vertex>()
-            .expect("SE2 vertex failed to cast");
-
-        let e_inv = self.data.inverse().get_x();
-        let v1x_inv = v1.data.get_x().try_inverse().unwrap();
-        let v2x = v2.data.get_x();
-
-        let fv1: Functor<6, 6> = Functor {
-            fun: Rc::new(move |input: &na::SVector<f64, 6>| {
-                let x1_inv = SE3::Exp(input).try_inverse().unwrap();
-                SE3::Log(&(e_inv * x1_inv * v2x))
-            }),
-            fun_j: None,
-        };
-
-        let fv2: Functor<6, 6> = Functor {
-            fun: Rc::new(move |input: &na::SVector<f64, 6>| {
-                let x2 = SE3::Exp(input);
-                SE3::Log(&(e_inv * v1x_inv * x2))
-            }),
-            fun_j: None,
-        };
-
-        let v1t = v1.data.get_t();
-        let v2t = v2.data.get_t();
-
-        vec![
-            smatrix_to_dmatrix(&fv1.jacobian_at_auto(v1t)),
-            smatrix_to_dmatrix(&fv2.jacobian_at_auto(v2t)),
-        ]
-    }
-}
-impl EdgeSE3SE3 {
-    fn get_jacobians_auto2(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
-        let v1 = v[0]
-            .as_any()
-            .downcast_ref::<SE3Vertex>()
-            .expect("SE2 vertex failed to cast");
-
-        let v2 = v[1]
-            .as_any()
-            .downcast_ref::<SE3Vertex>()
-            .expect("SE2 vertex failed to cast");
-
-        let e_inv = self.data.inverse().get_x();
-        let v1x_inv = v1.data.get_x().try_inverse().unwrap();
-        let v1x = v1.data.get_x();
-        let v2x = v2.data.get_x();
-
-        let fv1: Functor<6, 6> = Functor {
-            fun: Rc::new(move |input: &na::SVector<f64, 6>| {
-                let x1_inv = (v1x * SE3::Exp(input)).try_inverse().unwrap();
-                SE3::Log(&(e_inv * x1_inv * v2x))
-            }),
-            fun_j: None,
-        };
-
-        let fv2: Functor<6, 6> = Functor {
-            fun: Rc::new(move |input: &na::SVector<f64, 6>| {
-                let x2 = v2x * SE3::Exp(input);
-                SE3::Log(&(e_inv * v1x_inv * x2))
-            }),
-            fun_j: None,
-        };
-
-        let mut v1t = v1.data.get_t();
-        let mut v2t = v2.data.get_t();
-
-        v1t.fill(0.0);
-        v2t.fill(0.0);
-
-        vec![
-            smatrix_to_dmatrix(&fv1.jacobian_at_auto(v1t)),
-            smatrix_to_dmatrix(&fv2.jacobian_at_auto(v2t)),
-        ]
     }
 }

@@ -177,9 +177,6 @@ impl SolverTraitsFaer for SolverBase {
             //Map to global H and R
             let info = edge.get_info();
             for i in 0..ii.len() {
-                // if !vvec[i].is_optimizable() {
-                //     continue;
-                // }
                 let j_at_i = &j_vec[i];
                 let r = j_at_i.transpose() * &info * &residual;
                 let offset_i = vertex_map.get(&ii[i]).unwrap();
@@ -188,16 +185,10 @@ impl SolverTraitsFaer for SolverBase {
             }
 
             for i in 0..ii.len() {
-                // if !vvec[i].is_optimizable() {
-                //     continue;
-                // }
                 let j_at_i = &j_vec[i];
                 let offset_i = vertex_map.get(&ii[i]).unwrap();
 
                 for j in 0..ii.len() {
-                    // if !vvec[j].is_optimizable() {
-                    //     continue;
-                    // }
                     // Copy into global hessian
                     let j_at_j = &j_vec[j];
                     let h = j_at_i.transpose() * &info * j_at_j;
@@ -208,8 +199,15 @@ impl SolverTraitsFaer for SolverBase {
             }
         }
 
-        let h = na::DMatrix::<f64>::identity(3, 3);
-        gj_v.insert_matrix((0, 0), h.shape(), &h);
+        // set fixtures
+        for (key, vertex) in self.vertices.iter() {
+            if !vertex.is_optimizable() {
+                let s = vertex.get_optim_size();
+                let offset_v = *vertex_map.get(key).unwrap();
+                let h = na::DMatrix::<f64>::identity(s, s);
+                gj_v.insert_matrix((offset_v, offset_v), h.shape(), &h);
+            }
+        }
 
         let gg = gg_v.to_sparse_col_map(vertex_acc, 1);
         let gj = gj_v.to_sparse_col_map(vertex_acc, vertex_acc);

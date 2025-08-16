@@ -33,6 +33,7 @@ pub trait SolverTraitsInterface {
     fn get_residual(&self) -> na::DVector<f64>;
     fn get_residual_i(&self) -> na::DVector<f64>;
     fn get_chi2(&self) -> f64;
+    fn prune_graph_less_than(&mut self, max_vertex: usize);
 }
 
 impl SolverTraitsInterface for SolverBase {
@@ -111,9 +112,9 @@ impl SolverTraitsInterface for SolverBase {
         let mut vertex_map = BTreeMap::<usize, usize>::new();
         let mut vertex_acc = 0;
         for (_key, vertex) in self.vertices.iter() {
-            if !vertex.is_optimizable() {
-                continue;
-            }
+            // if !vertex.is_optimizable() {
+            //     continue;
+            // }
             vertex_map.insert(*_key, vertex_acc);
             vertex_acc += vertex.get_optim_size();
         }
@@ -177,6 +178,17 @@ impl SolverTraitsInterface for SolverBase {
             v += residual;
         }
         ret
+    }
+    fn prune_graph_less_than(&mut self, max_vertex: usize) {
+        // TODO put prune in a function
+        let num_vertices = 400;
+        self.vertices.retain(|&key, _value| key < max_vertex);
+        self.edges.retain(|&_key, value| {
+            let ii = value.get_vertices();
+            ii[0] < num_vertices && ii[1] < max_vertex
+        });
+
+        self.edges.retain(|&key, _value| key < max_vertex);
     }
 }
 
