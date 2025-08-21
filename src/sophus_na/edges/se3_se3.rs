@@ -23,46 +23,43 @@ impl EdgeTrait for EdgeSE3SE3 {
         let v1 = v[0]
             .as_any()
             .downcast_ref::<SE3Vertex>()
-            .expect("Vertex failed to cast");
+            .expect("SE3 vertex failed to cast");
 
         let v2 = v[1]
             .as_any()
             .downcast_ref::<SE3Vertex>()
-            .expect("Vertex failed to cast");
-        let E = SE3::from_x(
-            &(self.data.inverse().get_x() * (v1.data.inverse().get_x() * v2.data.get_x())),
-        );
+            .expect("SE3 vertex failed to cast");
 
-        let d = SE3::from_x(&(v2.data.inverse().get_x() * v1.data.get_x()));
-        let Erjinv = E.right_jacobian_inv();
-        assert_no_nan!(E.get_x());
-        assert_no_nan!(d.get_x());
-        assert_no_nan!(Erjinv);
-        assert_no_nan!(d.adjoint_matrix());
+        let Z = self.data;
+        let z_inv = Z.inverse();
+        let Xi = v1.data;
+        let Xj = v2.data;
 
-        let j1 = -d.adjoint_matrix() * E.right_jacobian_inv();
-        let j2 = E.right_jacobian_inv();
+        let E = self.data.inverse() * v1.data.inverse() * v2.data;
+        let Jr_inv = E.right_jacobian_inv(); // maps perturbation in SE3 to linearized residual
 
-        assert_no_nan!(j1);
-        assert_no_nan!(j2);
-        vec![smatrix_to_dmatrix(&j1), smatrix_to_dmatrix(&j2)]
+        // Jacobians w.r.t. vertex i and j
+        let A = -Jr_inv * (Xj.inverse() * Xi.inverse()).adjoint_matrix();
+        let B = Jr_inv * (Xj.inverse()).adjoint_matrix();
+
+        let A = -z_inv.adjoint_matrix();
+        let B = (z_inv * Xi.inverse() * Xj).adjoint_matrix();
+        vec![smatrix_to_dmatrix(&A), smatrix_to_dmatrix(&B)]
     }
 
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        let se3_vertex1 = v[0]
+        let v1 = v[0]
             .as_any()
             .downcast_ref::<SE3Vertex>()
             .expect("SE3 vertex failed to cast");
 
-        let se3_vertex2 = v[1]
+        let v2 = v[1]
             .as_any()
             .downcast_ref::<SE3Vertex>()
             .expect("PointVertex failed to cast");
 
-        let E = SE3::Log(
-            &(self.data.inverse().get_x()
-                * (se3_vertex1.data.inverse().get_x() * se3_vertex2.data.get_x())),
-        );
-        svec_to_dvec(&E)
+        let E = self.data.inverse() * v1.data.inverse() * v2.data;
+
+        svec_to_dvec(&E.get_t())
     }
 }

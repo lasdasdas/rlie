@@ -20,10 +20,20 @@ use crate::sophus_na::lie_types::so3::*;
 use crate::sophus_na::utils::{c4to3, skew};
 use nalgebra::geometry::UnitQuaternion as qtn;
 use nalgebra::geometry::*;
+use std::ops::Mul;
 
 #[derive(Default, PartialEq, Copy, Clone)]
 pub struct SE3 {
     pub data: na::geometry::Isometry3<f64>,
+}
+impl Mul for SE3 {
+    type Output = Self;
+
+    fn mul(self, rhs: Self) -> Self::Output {
+        SE3 {
+            data: self.data * rhs.data,
+        }
+    }
 }
 
 pub fn getsamplepointcloud(
@@ -129,9 +139,10 @@ impl LieTypes for SE3 {
 
     fn from_x(a: &Self::Xtype) -> Self {
         let q = qtn::from_matrix(&a.fixed_view::<3, 3>(0, 0).into());
+        let q1 = qtn::new_normalize(q.normalize());
         let t = Translation3::new(a[(0, 3)], a[(1, 3)], a[(2, 3)]);
         SE3 {
-            data: Isometry3::from_parts(t, q),
+            data: Isometry3::from_parts(t, q1),
         }
     }
 
@@ -272,10 +283,44 @@ impl SE3 {
     }
 }
 
+fn hat(v: &na::Vector3<f64>) -> na::Matrix3<f64> {
+    na::Matrix3::new(0.0, -v[2], v[1], v[2], 0.0, -v[0], -v[1], v[0], 0.0)
+}
+
 impl LieCommon for SE3 {
     fn print(&self) {
         let (r, p, y) = self.data.rotation.euler_angles();
         println!("t{} r{} {} {}", self.get_translation(), r, p, y);
+    }
+
+    fn Log(in_: &Self::Xtype) -> Self::Ttype {
+        let R = in_.fixed_view::<3, 3>(0, 0).into_owned();
+        let t = in_.fixed_view::<3, 1>(0, 3).into_owned();
+
+        let cos_theta = ((R.trace() - 1.0) * 0.5).clamp(-1.0, 1.0);
+        let theta = cos_theta.acos();
+
+        let w = if theta.abs() < 1e-9 {
+            na::Vector3::zeros()
+        } else {
+            let skew = (R - R.transpose()) * (0.5 / theta.sin());
+            na::Vector3::new(skew[(2, 1)], skew[(0, 2)], skew[(1, 0)]) * theta
+        };
+
+        let w_norm = w.norm();
+        let w_hat = hat(&w);
+
+        let Vinv = if w_norm < SE3::EPS {
+            na::Matrix3::identity() - 0.5 * w_hat
+        } else {
+            let half_theta = 0.5 * w_norm;
+            let cot_half = (half_theta.cos()) / (half_theta.sin());
+            na::Matrix3::identity() - 0.5 * w_hat
+                + (1.0 / (w_norm * w_norm)) * (1.0 - 0.5 * w_norm * cot_half) * (w_hat * w_hat)
+        };
+
+        let v = Vinv * t;
+        na::Vector6::new(v[0], v[1], v[2], w[0], w[1], w[2])
     }
 }
 
@@ -320,8 +365,8 @@ impl LieJacobianTrait for SE3 {
     }
 
     fn right_jacobian_inv(&self) -> <Self as LieTypes>::Adjtype {
-        SE3::left_jacobian_inner_inv(&-self.get_t())
-        // self.right_jacobian().try_inverse().unwrap()
+        // SE3::left_jacobian_inner_inv(&-self.get_t())
+        self.right_jacobian().try_inverse().unwrap()
     }
 
     fn left_jacobian_inv(&self) -> <Self as LieTypes>::Adjtype {
@@ -428,12 +473,13 @@ mod tests {
         let q = Rotation3::from_euler_angles(1.0, 1.0, 1.0);
         println!("{q}");
     }
-    // #[test]
-    // fn infitite_loop() {
-    //     let mut rot = na::SMatrix::<f64, 3,3>::zeros();
-    //     rot.fill(f64::NAN);
-    //     let _q = UnitQuaternion::from_matrix(&rot);
-    // }
+
+    #[test]
+    fn infinite_loop() {
+        let A = SE3::from_x(&na::Matrix4::<f64>::identity());
+        dbg!(A.data);
+        SE3::log(&A.get_x());
+    }
 }
 //     #[test]
 //     fn pmlr() {

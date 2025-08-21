@@ -131,6 +131,7 @@ impl SolverTraitsInterface for SolverBase {
             let vtx_size = vertex.get_optim_size();
             let mut curr = na::DVector::<f64>::zeros(vtx_size);
             curr.copy_from(&delta.view((*offset, 0), (vtx_size, 1)));
+            assert_no_nan!(curr);
             vertex.delta_update(&curr);
         }
     }

@@ -11,18 +11,155 @@ use std::path::Path;
 use crate::sophus_na::solvers::dense_traits::*;
 use crate::sophus_na::solvers::solver_base::*;
 use crate::sophus_na::solvers::sparse_traits::*;
+use nalgebra as na;
 
 use crate::sophus::sophus_base::{LieCommon, LieTypes};
 use crate::sophus_na::io::sophus_io::*;
 
+use crate::sophus_na::utils::{produceNoise, produceNoiseB};
 use crate::sophus_na::vertices::sophus_vertex::{BaseVertex, SE2Vertex, SE3Vertex};
 
 use crate::sophus_na::edges::se2_se2::EdgeSE2SE2;
-use crate::sophus_na::edges::se3_se3::EdgeSE3SE3;
+use crate::sophus_na::edges::se3_se3::{EdgeSE3SE3, EdgeSE3SE3Marker};
 use crate::sophus_na::edges::sophus_edge::BaseEdge;
+
+use crate::sophus_na::lie_types::se3::SE3;
 
 use crate::assert_no_nan;
 use regex::Regex;
+
+fn get_robot_solver() -> (SolverBase, SolverBase) {
+    let mut s_gt = SolverBase::default();
+    let mut s = SolverBase::default();
+
+    // First pose is "reference" and is:
+    // 1. not optimizable
+    // 2. The 0 position
+    let mut xt0 = SE3::from_xyzrpy(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+
+    // Xt0 belief is the pose that the robot thinks iter
+    // is, basically doing dead reckoning
+    let mut xt0_belief = SE3::from_xyzrpy(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    s_gt.add_vertex_i(0, Box::new(SE3Vertex::new(xt0, false)));
+    s.add_vertex_i(0, Box::new(SE3Vertex::new(xt0, false)));
+
+    let n_vertices = 400;
+
+    for i in 1..n_vertices {
+        // -----------------------------------------------------------
+        // ---------------------  Step 1: the robot moves.
+        // -----------------------------------------------------------
+        // Sample a random step:
+        // with 0.5 with deviation of 0.1 in the translation component
+        // with 0.1 with deviation of 0.1 in the rotational component.
+        // The noise function is simply used for generating a random pose
+        let x_true_arr = produceNoiseB(0.5, 0.1, 0.01, 0.01).transpose();
+        let x_true = SE3::from_x(&SE3::Exp(&x_true_arr));
+
+        //My position in t+1 will be:
+        let xt1 = xt0 * x_true;
+
+        // -----------------------------------------------------------
+        // ---------------------  Step 2: record the "ideal" data.
+        // -----------------------------------------------------------
+        // Lets add it to the rerefence graph
+        s_gt.add_vertex_i(i, Box::new(SE3Vertex::new(xt1, true)));
+
+        // Also as a vertex:
+        let xt0inv_xt1 = xt0.inverse() * xt1;
+        // let xt0inv_xt1 = x_true; <- this also holds
+        let meas = EdgeSE3SE3::new(xt0inv_xt1, vec![i - 1, i], na::Matrix6::<f64>::identity());
+        s_gt.add_edge(meas);
+
+        // -----------------------------------------------------------
+        // ---------------------  Step 3: generate and recor "measurement" data.
+        // -----------------------------------------------------------
+        // No "real" data is used here. Only "robot" except for the simulation of
+        // the measurement, in which we add noise to the real measurement, just like a sensor
+
+        // x_noise is mean 0 sample with 0.2 noise on the transform and 1e-2 on the
+        // rotation
+        let x_noise = produceNoiseB(0.0, 0.2, 0.0, 0.1).transpose();
+
+        // The "odometry" sensor reads the true pose + noise
+        let x_meas = SE3::from_x(&SE3::Exp(&(x_true_arr + x_noise)));
+        // The robot
+        let xt1_belief = xt0_belief * x_meas;
+        //also: xt
+        // Lets add it to the rerefence graph
+        s.add_vertex_i(i, Box::new(SE3Vertex::new(xt1_belief, true)));
+
+        // Also as a vertex:
+        let xt0inv_xt1 = xt0_belief.inverse() * xt1_belief;
+        // let xt0inv_xt1 = x_meas; <- this also holds
+        let meas_noise = EdgeSE3SE3::new(
+            xt0inv_xt1,
+            vec![i - 1, i],
+            0.1 * na::Matrix6::<f64>::identity(),
+        );
+        s.add_edge(meas_noise);
+
+        // -----------------------------------------------------------
+        // ---------------------  Step 4: update for next cycle
+        // -----------------------------------------------------------
+        xt0 = xt1;
+        xt0_belief = xt1_belief;
+    }
+
+    // -----------------------------------------------------------
+    // ---------------------  Step 5: Generate a loop closures
+    // -----------------------------------------------------------
+
+    let m_loop_closures = 15;
+    let mut rng = rand::rng();
+    // Collect a unique set of size m_loop_closures of indices in range of the
+    // vertices (twice of them because we need a from_vertex and a to_vertex)
+    let indices = rand::seq::index::sample(&mut rng, n_vertices, 2 * m_loop_closures);
+
+    // converts the unique indices into pairs of indices (new length is lenght/2)
+    let index_pairs = indices.iter().zip(indices.iter().skip(1));
+
+    // -----------------------------------------------------------
+    // ---------------------  Step 6: Generate data for loop closure
+    // -----------------------------------------------------------
+    //
+    for (i, j) in index_pairs {
+        // first we get the real measurement between the two vertices
+
+        let vi = s_gt
+            .vertices
+            .get(&i)
+            .unwrap()
+            .as_any()
+            .downcast_ref::<SE3Vertex>()
+            .expect("SE3 vertex failed to cast");
+
+        let vj = s_gt
+            .vertices
+            .get(&j)
+            .unwrap()
+            .as_any()
+            .downcast_ref::<SE3Vertex>()
+            .expect("SE3 vertex failed to cast");
+
+        // Generate a true measurement, also i am putting
+        // it in the tangent space just like step 1.
+        let x_true_arr = (vi.data.inverse() * vj.data).get_t();
+
+        // Again, some sensor noise
+        let x_noise = produceNoiseB(0.0, 0.1, 0.0, 0.1).transpose();
+        // Put back from tangent into manifold
+        let x_meas = SE3::from_x(&SE3::Exp(&(x_true_arr + x_noise)));
+
+        // Create an edge from the optimization, notice the indices
+        // are different.
+        let meas_noise = EdgeSE3SE3::new(x_meas, vec![i, j], na::Matrix6::<f64>::identity());
+        s.add_edge(meas_noise);
+    }
+
+    (s, s_gt)
+}
+
 #[cfg(test)]
 mod test_io {
 
@@ -32,6 +169,22 @@ mod test_io {
     };
 
     use super::*;
+
+    #[test]
+    fn sparse_test_sim() {
+        let s_v = get_robot_solver();
+        let mut s = s_v.0;
+
+        let chi2 = s.get_chi2();
+        println!("chi {:.4}", chi2);
+        for i in 0..20 {
+            println!("--------------------------na{i}--------------------------");
+            SolverHessianTraitsFaer::solvestep(&mut s);
+            let chi2 = s.get_chi2();
+            println!("chi {:.4}", chi2);
+        }
+        println!("residual {:.4}", s.get_residual().norm());
+    }
 
     #[test]
     fn sparse_test_mit() {
@@ -62,8 +215,9 @@ mod test_io {
         let mut s = parse_to_solver("./src/sophus_na/io/data/sphere.g2o".to_string()).unwrap();
         let v = s.vertices.get_mut(&0).unwrap();
         v.optimizable(false);
+        println!("innitial loss {}", s.get_chi2());
 
-        for i in 0..12 {
+        for i in 0..120 {
             println!("--------------------------na{i}--------------------------");
             let local_loss = SolverHessianTraitsFaer::solvestep(&mut s);
             let chi2 = s.get_chi2();

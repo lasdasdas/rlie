@@ -221,10 +221,24 @@ pub fn produceNoiseGen<const M: usize, const N: usize>(nt: f64) -> na::SMatrix<f
     na::SMatrix::<f64, M, N>::from_iterator((0..M * N).map(|_x| normal_t.sample(&mut rng)))
 }
 
-pub fn produceNoise(nt: f64, rn: f64) -> na::SMatrix<f64, 1, 6> {
+pub fn produceNoise(nt: f64, nr: f64) -> na::SMatrix<f64, 1, 6> {
     let mut rng = rand::rng();
     let normal_t = Normal::new(0.0, nt).unwrap();
-    let normal_r = Normal::new(0.0, rn).unwrap();
+    let normal_r = Normal::new(0.0, nr).unwrap();
+
+    na::SMatrix::<f64, 1, 6>::new(
+        normal_t.sample(&mut rng),
+        normal_t.sample(&mut rng),
+        normal_t.sample(&mut rng),
+        normal_r.sample(&mut rng),
+        normal_r.sample(&mut rng),
+        normal_r.sample(&mut rng),
+    )
+}
+pub fn produceNoiseB(bt: f64, nt: f64, br: f64, nr: f64) -> na::SMatrix<f64, 1, 6> {
+    let mut rng = rand::rng();
+    let normal_t = Normal::new(bt, nt).unwrap();
+    let normal_r = Normal::new(br, nr).unwrap();
 
     na::SMatrix::<f64, 1, 6>::new(
         normal_t.sample(&mut rng),
