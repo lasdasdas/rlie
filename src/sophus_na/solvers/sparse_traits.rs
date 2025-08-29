@@ -130,9 +130,11 @@ impl SolverHessianTraitsFaer for SolverBase {
         let delta =
             na::DVector::<f64>::from_iterator(dm.nrows(), (0..dm.nrows()).map(|x| dm[(x, 0)]));
 
-        println!("delta norm {}", delta.norm());
         self.update_delta(delta);
-        self.get_residual().norm()
+
+        let r = self.get_residual().norm();
+
+        r
     }
 }
 

@@ -37,7 +37,7 @@ impl<const M: usize, const N: usize> Functor<M, N> {
         let mut jacobian = na::SMatrix::<f64, N, M>::zeros();
 
         for j in 0..M {
-            let h = 1e-6; // Small perturbation
+            let h = 1e-10; // Small perturbation
 
             let mut x_plus_h = x;
             x_plus_h[j] += h;

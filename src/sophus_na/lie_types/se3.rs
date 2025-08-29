@@ -30,8 +30,12 @@ impl Mul for SE3 {
     type Output = Self;
 
     fn mul(self, rhs: Self) -> Self::Output {
+        let prov = self.data * rhs.data;
+
+        let q1 = qtn::new_normalize(prov.rotation.into_inner().normalize());
+
         SE3 {
-            data: self.data * rhs.data,
+            data: Isometry3::from_parts(prov.translation, q1),
         }
     }
 }
@@ -138,11 +142,11 @@ impl LieTypes for SE3 {
     }
 
     fn from_x(a: &Self::Xtype) -> Self {
-        let q = qtn::from_matrix(&a.fixed_view::<3, 3>(0, 0).into());
-        let q1 = qtn::new_normalize(q.normalize());
+        let r = a.fixed_view::<3, 3>(0, 0) + a.fixed_view::<3, 3>(0, 0).transpose() / 2.0;
+        let q = qtn::from_matrix(&r);
         let t = Translation3::new(a[(0, 3)], a[(1, 3)], a[(2, 3)]);
         SE3 {
-            data: Isometry3::from_parts(t, q1),
+            data: Isometry3::from_parts(t, q),
         }
     }
 
@@ -165,6 +169,38 @@ impl LieTypes for SE3 {
 }
 
 impl SE3 {
+    pub fn LogD(&self) -> <Self as LieTypes>::Ttype {
+        let q = self.data.rotation.into_inner().normalize();
+        let q1 = qtn::new_normalize(q.normalize());
+        let R: na::SMatrix<f64, 3, 3> = q1.to_homogeneous().fixed_view::<3, 3>(0, 0).into();
+
+        let t = self.data.translation.vector;
+
+        let cos_theta = ((R.trace() - 1.0) * 0.5).clamp(-1.0, 1.0);
+        let theta = cos_theta.acos();
+
+        let w = if theta.abs() < 1e-9 {
+            na::Vector3::zeros()
+        } else {
+            let skew = (R - R.transpose()) * (0.5 / theta.sin());
+            na::Vector3::new(skew[(2, 1)], skew[(0, 2)], skew[(1, 0)]) * theta
+        };
+
+        let w_norm = w.norm();
+        let w_hat = hat(&w);
+
+        let Vinv = if w_norm < SE3::EPS {
+            na::Matrix3::identity() - 0.5 * w_hat
+        } else {
+            let half_theta = 0.5 * w_norm;
+            let cot_half = (half_theta.cos()) / (half_theta.sin());
+            na::Matrix3::identity() - 0.5 * w_hat
+                + (1.0 / (w_norm * w_norm)) * (1.0 - 0.5 * w_norm * cot_half) * (w_hat * w_hat)
+        };
+
+        let v = Vinv * t;
+        na::Vector6::new(v[0], v[1], v[2], w[0], w[1], w[2])
+    }
     pub fn get_so3(&self) -> SO3 {
         SO3 {
             data: self.data.rotation.to_rotation_matrix(),
@@ -288,14 +324,9 @@ fn hat(v: &na::Vector3<f64>) -> na::Matrix3<f64> {
 }
 
 impl LieCommon for SE3 {
-    fn print(&self) {
-        let (r, p, y) = self.data.rotation.euler_angles();
-        println!("t{} r{} {} {}", self.get_translation(), r, p, y);
-    }
-
     fn Log(in_: &Self::Xtype) -> Self::Ttype {
-        let R = in_.fixed_view::<3, 3>(0, 0).into_owned();
-        let t = in_.fixed_view::<3, 1>(0, 3).into_owned();
+        let R: na::SMatrix<f64, 3, 3> = in_.fixed_view::<3, 3>(0, 0).into();
+        let t: na::SMatrix<f64, 3, 1> = in_.fixed_view::<3, 1>(0, 3).into();
 
         let cos_theta = ((R.trace() - 1.0) * 0.5).clamp(-1.0, 1.0);
         let theta = cos_theta.acos();
@@ -322,6 +353,71 @@ impl LieCommon for SE3 {
         let v = Vinv * t;
         na::Vector6::new(v[0], v[1], v[2], w[0], w[1], w[2])
     }
+    fn Exp(xi: &na::Vector6<f64>) -> na::SMatrix<f64, 4, 4> {
+        let v = xi.fixed_rows::<3>(0).into_owned();
+        let w = xi.fixed_rows::<3>(3).into_owned();
+
+        let theta = w.norm();
+        let w_hat = hat(&w);
+
+        let R = if theta < 1e-9 {
+            na::Matrix3::identity() + w_hat
+        } else {
+            na::Matrix3::identity()
+                + (theta.sin() / theta) * w_hat
+                + ((1.0 - theta.cos()) / (theta * theta)) * (w_hat * w_hat)
+        };
+
+        let V = if theta < 1e-9 {
+            na::Matrix3::identity() + 0.5 * w_hat
+        } else {
+            na::Matrix3::identity()
+                + ((1.0 - theta.cos()) / (theta * theta)) * w_hat
+                + ((theta - theta.sin()) / (theta * theta * theta)) * (w_hat * w_hat)
+        };
+
+        let t = V * v;
+
+        na::SMatrix::<f64, 4, 4>::from_row_slice(&[
+            R[(0, 0)],
+            R[(0, 1)],
+            R[(0, 2)],
+            t[0],
+            R[(1, 0)],
+            R[(1, 1)],
+            R[(1, 2)],
+            t[1],
+            R[(2, 0)],
+            R[(2, 1)],
+            R[(2, 2)],
+            t[2],
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+        ])
+    }
+    fn print(&self) {
+        let (r, p, y) = self.data.rotation.euler_angles();
+        println!("t{} r{} {} {}", self.get_translation(), r, p, y);
+    }
+
+    // fn delta_update(&mut self, d: &Self::Ttype) {
+    //     let a = Self::Exp(d) * self.get_x();
+    //
+    //     *self = Self::from_x(&a);
+    // }
+    // fn Exp(in_: &Self::Ttype) -> Self::Xtype {
+    //     let mut in_2 = in_.clone();
+    //     let q = in_.fixed_view::<4, 1>(3, 0);
+    //     let q2 = q.normalize();
+    //     in_2.fixed_view_mut::<4, 1>(0, 0).copy_from(&q2);
+    //
+    //     println!(" before{} ", in_);
+    //     println!(" after{} ", in_2);
+    //
+    //     Self::Exp_inner(&in_2)
+    // }
 }
 
 impl LieJacobianTrait for SE3 {
@@ -480,7 +576,93 @@ mod tests {
         dbg!(A.data);
         SE3::log(&A.get_x());
     }
+    use nalgebra as na;
+    use std::fs::File;
+    use std::io::{BufRead, BufReader};
+
+    fn read_csv_to_matrices(
+        filename: &str,
+    ) -> Vec<(na::SMatrix<f64, 6, 1>, na::SMatrix<f64, 6, 6>)> {
+        let file = File::open(filename).unwrap();
+        let reader = BufReader::new(file);
+        let mut lines = reader.lines();
+
+        let mut result = Vec::new();
+
+        while let Some(Ok(tau_line)) = lines.next() {
+            if tau_line.trim_start().starts_with("//") {
+                continue;
+            }
+            let tau_values: Vec<f64> = tau_line
+                .split(',')
+                .map(|s| s.parse::<f64>().unwrap())
+                .collect();
+            assert_eq!(tau_values.len(), 6);
+            let tau = na::SMatrix::<f64, 6, 1>::from_row_slice(&tau_values);
+
+            let mat_line = lines.next().unwrap().unwrap();
+            let mat_values: Vec<f64> = mat_line
+                .split(',')
+                .map(|s| s.parse::<f64>().unwrap())
+                .collect();
+            assert_eq!(mat_values.len(), 36);
+            let mat = na::SMatrix::<f64, 6, 6>::from_row_slice(&mat_values);
+
+            result.push((tau, mat));
+        }
+
+        result
+    }
+
+    #[test]
+    fn test_right_jacobians() {
+        let matrices =
+            read_csv_to_matrices("./src/sophus_na/lie_types/data_se3/right_jacobians.csv");
+        println!("right_jacobians.csv: {} tau-matrix pairs", matrices.len());
+    }
+
+    #[test]
+    fn test_right_jacobians_inv() {
+        let data =
+            read_csv_to_matrices("./src/sophus_na/lie_types/data_se3/right_jacobians_inv.csv");
+
+        for e in data {
+            let m = SE3::from_x(&SE3::Exp(&e.0)).right_jacobian_inv();
+            assert_matrices_approx_eq!(m, e.1, 1e-6);
+        }
+    }
+
+    #[test]
+    fn test_left_jacobians_reg() {
+        let data = read_csv_to_matrices("./src/sophus_na/lie_types/data_se3/left_jacobians.csv");
+        for e in data {
+            let m = SE3::from_x(&SE3::Exp(&e.0)).left_jacobian();
+            let rt = SE3::from_x(&SE3::Exp(&e.0)).get_t();
+            // assert_matrices_approx_eq!(rt, e.0, 1e-6);
+            assert_matrices_approx_eq!(m, e.1, 1e-6);
+        }
+    }
+
+    #[test]
+    fn test_left_jacobians_inv() {
+        let data =
+            read_csv_to_matrices("./src/sophus_na/lie_types/data_se3/left_jacobians_inv.csv");
+        for e in data {
+            let m = SE3::from_x(&SE3::Exp(&e.0)).left_jacobian_inv();
+            assert_matrices_approx_eq!(m, e.1, 1e-6);
+        }
+    }
+
+    #[test]
+    fn test_adjoints() {
+        let data = read_csv_to_matrices("./src/sophus_na/lie_types/data_se3/adjoints.csv");
+        for e in data {
+            let m = SE3::from_x(&SE3::Exp(&e.0)).adjoint_matrix();
+            assert_matrices_approx_eq!(m, e.1, 1e-6);
+        }
+    }
 }
+
 //     #[test]
 //     fn pmlr() {
 //         let X = SE3 {

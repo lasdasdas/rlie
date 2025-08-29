@@ -6,6 +6,7 @@ mod edges {
     pub mod se3_pointxyz;
     pub mod se3_prior;
     pub mod se3_se3;
+    pub mod se3_se3_expmap;
     pub mod sophus_edge;
 }
 mod vertices {

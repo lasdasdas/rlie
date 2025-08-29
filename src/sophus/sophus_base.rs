@@ -116,8 +116,16 @@ where
         // would be the "right" way to call log and exp. But I will not do that, thats insane
         Self::exp(&Self::hat(in_))
     }
+    // fn Exp_inner(in_: &Self::Ttype) -> Self::Xtype {
+    //     // <Self as SqMatrixTrait<Self::SqMatrixtype, Self::Xtype, Self::Thattype>>::exp(_in_)
+    //     // would be the "right" way to call log and exp. But I will not do that, thats insane
+    // }
 
     fn Log(_in_: &Self::Xtype) -> Self::Ttype {
+        Self::Log_inner(_in_)
+    }
+
+    fn Log_inner(_in_: &Self::Xtype) -> Self::Ttype {
         Self::vee(&Self::log(_in_))
     }
 

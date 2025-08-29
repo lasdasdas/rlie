@@ -142,10 +142,11 @@ impl LieJacobianTrait for SO3 {
         let th_skew = skew(&thetas);
 
         if theta < 1e-6 {
-            I + 0.5 * th_skew + (1.0 / 6.0) * th_skew * th_skew
+            I + 0.5 * th_skew
         } else {
-            I + (1.0 - f64::cos(theta) / theta.powi(2)) * th_skew
-                + ((theta - f64::sin(theta)) / theta.powi(3)) * th_skew * th_skew
+            I //  Arg1
+            + (1.0 - f64::cos(theta)) / theta.powi(2) * th_skew // arg2
+            + ((theta - f64::sin(theta)) / theta.powi(3)) * th_skew * th_skew
         }
     }
 
@@ -191,6 +192,94 @@ mod tests {
         assert_no_nan!(X.right_jacobian());
         assert_no_nan!(X.right_jacobian_inv());
         assert_no_nan!(X.adjoint_matrix());
+    }
+    use nalgebra as na;
+    use std::fs::File;
+    use std::io::{self, BufRead, BufReader};
+
+    fn read_csv_to_matrices(
+        filename: &str,
+    ) -> Vec<(na::SMatrix<f64, 3, 1>, na::SMatrix<f64, 3, 3>)> {
+        let file = File::open(filename).unwrap();
+        let reader = BufReader::new(file);
+        let mut lines = reader.lines();
+
+        let mut result = Vec::new();
+
+        while let Some(Ok(vec_line)) = lines.next() {
+            if vec_line.trim_start().starts_with("//") {
+                continue;
+            }
+            let vec_values: Vec<f64> = vec_line
+                .split(',')
+                .map(|s| s.parse::<f64>().unwrap())
+                .collect();
+            assert_eq!(vec_values.len(), 3);
+            let vec = na::SMatrix::<f64, 3, 1>::from_row_slice(&vec_values);
+
+            let mat_line = lines.next().unwrap().unwrap();
+            let mat_values: Vec<f64> = mat_line
+                .split(',')
+                .map(|s| s.parse::<f64>().unwrap())
+                .collect();
+            assert_eq!(mat_values.len(), 9);
+            let mat = na::SMatrix::<f64, 3, 3>::from_row_slice(&mat_values);
+
+            result.push((vec, mat));
+        }
+
+        result
+    }
+
+    use crate::assert_matrices_approx_eq;
+    #[test]
+    fn test_right_jacobians() {
+        let matrices =
+            read_csv_to_matrices("./src/sophus_na/lie_types/data_so3/right_jacobians.csv");
+        println!("right_jacobians.csv: {} tau-matrix pairs", matrices.len());
+    }
+
+    #[test]
+    fn test_right_jacobians_inv() {
+        let data =
+            read_csv_to_matrices("./src/sophus_na/lie_types/data_so3/right_jacobians_inv.csv");
+
+        for e in data {
+            let m = SO3::from_x(&SO3::Exp(&e.0)).right_jacobian_inv();
+            assert_matrices_approx_eq!(m, e.1, 1e-6);
+        }
+    }
+
+    #[test]
+    fn test_left_jacobians_reg() {
+        let data = read_csv_to_matrices("./src/sophus_na/lie_types/data_so3/left_jacobians.csv");
+        for e in data {
+            println!("{}", e.0);
+            let m = SO3::from_x(&SO3::Exp(&e.0)).left_jacobian();
+            let rt = SO3::from_x(&SO3::Exp(&e.0)).get_t();
+            println!("{}", rt);
+            // assert_matrices_approx_eq!(rt, e.0, 1e-6);
+            assert_matrices_approx_eq!(m, e.1, 1e-6);
+        }
+    }
+
+    #[test]
+    fn test_left_jacobians_inv() {
+        let data =
+            read_csv_to_matrices("./src/sophus_na/lie_types/data_so3/left_jacobians_inv.csv");
+        for e in data {
+            let m = SO3::from_x(&SO3::Exp(&e.0)).left_jacobian_inv();
+            assert_matrices_approx_eq!(m, e.1, 1e-6);
+        }
+    }
+
+    #[test]
+    fn test_adjoints() {
+        let data = read_csv_to_matrices("./src/sophus_na/lie_types/data_so3/adjoints.csv");
+        for e in data {
+            let m = SO3::from_x(&SO3::Exp(&e.0)).adjoint_matrix();
+            assert_matrices_approx_eq!(m, e.1, 1e-6);
+        }
     }
     // #[test]
     // fn veehat() {

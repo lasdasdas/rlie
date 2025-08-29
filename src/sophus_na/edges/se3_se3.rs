@@ -31,19 +31,21 @@ impl EdgeTrait for EdgeSE3SE3 {
             .expect("SE3 vertex failed to cast");
 
         let Z = self.data;
-        let z_inv = Z.inverse();
         let Xi = v1.data;
         let Xj = v2.data;
 
-        let E = self.data.inverse() * v1.data.inverse() * v2.data;
-        let Jr_inv = E.right_jacobian_inv(); // maps perturbation in SE3 to linearized residual
+        let E = Z.inverse() * Xi.inverse() * Xj;
+        let Jr_inv = E.right_jacobian_inv();
 
-        // Jacobians w.r.t. vertex i and j
-        let A = -Jr_inv * (Xj.inverse() * Xi.inverse()).adjoint_matrix();
-        let B = Jr_inv * (Xj.inverse()).adjoint_matrix();
+        // Adjoint of Xj^{-1} Xi  (note: Xj^{-1} Xi = (Xi^{-1} Xj)^{-1})
+        let Adj_jinv_i = (Xj.inverse() * Xi).adjoint_matrix();
 
-        let A = -z_inv.adjoint_matrix();
-        let B = (z_inv * Xi.inverse() * Xj).adjoint_matrix();
+        // Correct Jacobians:
+        let A = -Jr_inv * Adj_jinv_i;
+        let B = Jr_inv; // (i.e., Jr_inv * I)
+        //
+        assert_no_nan!(A);
+        assert_no_nan!(B);
         vec![smatrix_to_dmatrix(&A), smatrix_to_dmatrix(&B)]
     }
 
@@ -59,7 +61,7 @@ impl EdgeTrait for EdgeSE3SE3 {
             .expect("PointVertex failed to cast");
 
         let E = self.data.inverse() * v1.data.inverse() * v2.data;
-
-        svec_to_dvec(&E.get_t())
+        let e = E.LogD();
+        svec_to_dvec(&e)
     }
 }

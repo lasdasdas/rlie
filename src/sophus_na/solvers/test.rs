@@ -3,6 +3,7 @@
 #![allow(unexpected_cfgs)]
 #![allow(unused_imports)]
 
+use core::f64;
 use std::env::current_dir;
 use std::fs::File;
 use std::io::{self, BufRead};
@@ -16,7 +17,7 @@ use nalgebra as na;
 use crate::sophus::sophus_base::{LieCommon, LieTypes};
 use crate::sophus_na::io::sophus_io::*;
 
-use crate::sophus_na::utils::{produceNoise, produceNoiseB};
+use crate::sophus_na::utils::{is_symetric, produceNoise, produceNoiseB};
 use crate::sophus_na::vertices::sophus_vertex::{BaseVertex, SE2Vertex, SE3Vertex};
 
 use crate::sophus_na::edges::se2_se2::EdgeSE2SE2;
@@ -27,6 +28,25 @@ use crate::sophus_na::lie_types::se3::SE3;
 
 use crate::assert_no_nan;
 use regex::Regex;
+/// A 6x6 `SMatrix` representing the covariance matrix.
+pub fn c_cov(sigma_t: f64, sigma_r: f64) -> na::SMatrix<f64, 6, 6> {
+    // The translational covariance block is a 3x3 diagonal matrix.
+    let cov_t = na::SMatrix::<f64, 3, 3>::from_diagonal_element(sigma_t.powi(2));
+
+    // The rotational covariance block is a 3x3 diagonal matrix.
+    let cov_r = na::SMatrix::<f64, 3, 3>::from_diagonal_element(sigma_r.powi(2));
+
+    // Create the full 6x6 block-diagonal matrix.
+    let mut covariance_matrix = na::SMatrix::<f64, 6, 6>::zeros();
+
+    // Insert the translational covariance block.
+    covariance_matrix.view_mut((0, 0), (3, 3)).copy_from(&cov_t);
+
+    // Insert the rotational covariance block.
+    covariance_matrix.view_mut((3, 3), (3, 3)).copy_from(&cov_r);
+
+    covariance_matrix
+}
 
 fn get_robot_solver() -> (SolverBase, SolverBase) {
     let mut s_gt = SolverBase::default();
@@ -35,15 +55,15 @@ fn get_robot_solver() -> (SolverBase, SolverBase) {
     // First pose is "reference" and is:
     // 1. not optimizable
     // 2. The 0 position
-    let mut xt0 = SE3::from_xyzrpy(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    let mut xt0 = SE3::from_xyzrpy(0.0, 0.0, 0.0, f64::consts::PI, 0.0, 0.0);
 
     // Xt0 belief is the pose that the robot thinks iter
     // is, basically doing dead reckoning
-    let mut xt0_belief = SE3::from_xyzrpy(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    let mut xt0_belief = SE3::from_xyzrpy(0.0, 0.0, 0.0, f64::consts::PI, 0.0, 0.0);
     s_gt.add_vertex_i(0, Box::new(SE3Vertex::new(xt0, false)));
     s.add_vertex_i(0, Box::new(SE3Vertex::new(xt0, false)));
 
-    let n_vertices = 400;
+    let n_vertices = 50000;
 
     for i in 1..n_vertices {
         // -----------------------------------------------------------
@@ -53,7 +73,7 @@ fn get_robot_solver() -> (SolverBase, SolverBase) {
         // with 0.5 with deviation of 0.1 in the translation component
         // with 0.1 with deviation of 0.1 in the rotational component.
         // The noise function is simply used for generating a random pose
-        let x_true_arr = produceNoiseB(0.5, 0.1, 0.01, 0.01).transpose();
+        let x_true_arr = produceNoiseB(0.4, 0.01, 0.01, 0.01).transpose();
         let x_true = SE3::from_x(&SE3::Exp(&x_true_arr));
 
         //My position in t+1 will be:
@@ -79,7 +99,9 @@ fn get_robot_solver() -> (SolverBase, SolverBase) {
 
         // x_noise is mean 0 sample with 0.2 noise on the transform and 1e-2 on the
         // rotation
-        let x_noise = produceNoiseB(0.0, 0.2, 0.0, 0.1).transpose();
+        let sigma_t = 0.1;
+        let sigma_r = 0.1;
+        let x_noise = produceNoiseB(0.0, sigma_t, 0.0, sigma_r).transpose();
 
         // The "odometry" sensor reads the true pose + noise
         let x_meas = SE3::from_x(&SE3::Exp(&(x_true_arr + x_noise)));
@@ -92,11 +114,10 @@ fn get_robot_solver() -> (SolverBase, SolverBase) {
         // Also as a vertex:
         let xt0inv_xt1 = xt0_belief.inverse() * xt1_belief;
         // let xt0inv_xt1 = x_meas; <- this also holds
-        let meas_noise = EdgeSE3SE3::new(
-            xt0inv_xt1,
-            vec![i - 1, i],
-            0.1 * na::Matrix6::<f64>::identity(),
-        );
+
+        let info = c_cov(sigma_t, sigma_r).try_inverse().unwrap();
+
+        let meas_noise = EdgeSE3SE3::new(xt0inv_xt1, vec![i - 1, i], info);
         s.add_edge(meas_noise);
 
         // -----------------------------------------------------------
@@ -147,13 +168,17 @@ fn get_robot_solver() -> (SolverBase, SolverBase) {
         let x_true_arr = (vi.data.inverse() * vj.data).get_t();
 
         // Again, some sensor noise
-        let x_noise = produceNoiseB(0.0, 0.1, 0.0, 0.1).transpose();
+        let sigma_t = 0.1;
+        let sigma_r = 0.1;
+        let x_noise = produceNoiseB(0.0, sigma_t, sigma_r, 0.1).transpose();
         // Put back from tangent into manifold
         let x_meas = SE3::from_x(&SE3::Exp(&(x_true_arr + x_noise)));
 
+        let info = c_cov(sigma_t, sigma_r).try_inverse().unwrap();
+        assert!(is_symetric(&info));
         // Create an edge from the optimization, notice the indices
         // are different.
-        let meas_noise = EdgeSE3SE3::new(x_meas, vec![i, j], na::Matrix6::<f64>::identity());
+        let meas_noise = EdgeSE3SE3::new(x_meas, vec![i, j], info);
         s.add_edge(meas_noise);
     }
 
@@ -176,12 +201,12 @@ mod test_io {
         let mut s = s_v.0;
 
         let chi2 = s.get_chi2();
-        println!("chi {:.4}", chi2);
+        println!("init chi {:.4e}", chi2);
         for i in 0..20 {
             println!("--------------------------na{i}--------------------------");
             SolverHessianTraitsFaer::solvestep(&mut s);
             let chi2 = s.get_chi2();
-            println!("chi {:.4}", chi2);
+            println!("chi {:.4e}", chi2);
         }
         println!("residual {:.4}", s.get_residual().norm());
     }
@@ -215,7 +240,7 @@ mod test_io {
         let mut s = parse_to_solver("./src/sophus_na/io/data/sphere.g2o".to_string()).unwrap();
         let v = s.vertices.get_mut(&0).unwrap();
         v.optimizable(false);
-        println!("innitial loss {}", s.get_chi2());
+        println!("innitial chi2 {}", s.get_chi2());
 
         for i in 0..120 {
             println!("--------------------------na{i}--------------------------");
