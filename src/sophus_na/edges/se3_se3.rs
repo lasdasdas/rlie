@@ -43,7 +43,7 @@ impl EdgeTrait for EdgeSE3SE3 {
         // Correct Jacobians:
         let A = -Jr_inv * Adj_jinv_i;
         let B = Jr_inv; // (i.e., Jr_inv * I)
-        //
+
         assert_no_nan!(A);
         assert_no_nan!(B);
         vec![smatrix_to_dmatrix(&A), smatrix_to_dmatrix(&B)]

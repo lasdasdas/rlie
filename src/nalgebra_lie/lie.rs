@@ -10,6 +10,7 @@ pub type SSCMatrix<T, const D: usize> = na::SMatrix<na::Complex<T>, D, D>;
 pub fn generic_exp<T: na::ComplexField + Copy, const D: usize>(
     A: &na::SMatrix<T, D, D>,
 ) -> na::SMatrix<T, D, D> {
+    panic!();
     let Ad = na::DMatrix::<T>::from_iterator(D, D, A.iter().copied());
 
     let exp = Ad.exp();
@@ -199,6 +200,7 @@ pub fn generic_log<const D: usize>(A: &na::SMatrix<f64, D, D>) -> na::SMatrix<f6
     // Inverse Scaling and Squaring Method 11.5 on Higham's book
     //
 
+    panic!();
     let m: usize;
     let mut k = 0;
     let mut p = 0;

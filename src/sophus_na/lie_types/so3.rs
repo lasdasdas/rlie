@@ -90,7 +90,85 @@ impl LieAdjointTrait for SO3 {
     }
 }
 
-impl LieCommon for SO3 {}
+impl LieCommon for SO3 {
+    fn Exp(xi: &na::Vector3<f64>) -> na::SMatrix<f64, 3, 3> {
+        const EPS: f64 = 1e-6;
+        let theta = xi.norm();
+
+        let hat_xi = na::SMatrix::<f64, 3, 3>::new(
+            0.0, -xi[2], xi[1], xi[2], 0.0, -xi[0], -xi[1], xi[0], 0.0,
+        );
+
+        let hat_xi_squared = hat_xi * hat_xi;
+
+        // Threshold for near-zero rotation
+
+        if theta < EPS {
+            let term1 = 1.0 - theta.powi(2) / 6.0;
+            let term2 = 0.5 - theta.powi(2) / 24.0;
+            na::SMatrix::<f64, 3, 3>::identity() + hat_xi * term1 + hat_xi_squared * term2
+        } else {
+            let sin_theta = theta.sin();
+            let cos_theta = theta.cos();
+            na::SMatrix::<f64, 3, 3>::identity()
+                + hat_xi * (sin_theta / theta)
+                + hat_xi_squared * ((1.0 - cos_theta) / theta.powi(2))
+        }
+    }
+
+    fn Log(R: &na::SMatrix<f64, 3, 3>) -> na::Vector3<f64> {
+        let trace = R.trace();
+
+        // Thresholds for special cases
+        const EPS_ZERO: f64 = 1e-6;
+        const EPS_PI: f64 = 1e-6;
+
+        // Case 1: Angle is close to zero
+        if (trace - 3.0).abs() < EPS_ZERO {
+            // Use Taylor expansion approximation
+            let r_minus_rt = R - R.transpose();
+            let xi_hat = 0.5 * r_minus_rt;
+            na::Vector3::new(xi_hat[(2, 1)], xi_hat[(0, 2)], xi_hat[(1, 0)])
+        }
+        // Case 2: Angle is close to pi
+        else if (trace + 1.0).abs() < EPS_PI {
+            let theta = std::f64::consts::PI;
+
+            // Find the component of the axis with the largest magnitude for numerical stability
+            let mut u_vec = na::Vector3::zeros();
+            let mut max_diag_idx = 0;
+            let var_name = R[(1, 1)];
+            if var_name > R[(0, 0)] {
+                max_diag_idx = 1;
+            }
+            if R[(2, 2)] > R[(max_diag_idx, max_diag_idx)] {
+                max_diag_idx = 2;
+            }
+
+            u_vec[max_diag_idx] = ((R[(max_diag_idx, max_diag_idx)] + 1.0) / 2.0).sqrt();
+
+            // Determine the signs of the other components
+            let i = max_diag_idx;
+            let j = (max_diag_idx + 1) % 3;
+            let k = (max_diag_idx + 2) % 3;
+
+            let u_i_u_j = (R[(i, j)] + R[(j, i)]) / 2.0;
+            let u_i_u_k = (R[(i, k)] + R[(k, i)]) / 2.0;
+
+            u_vec[j] = u_i_u_j / u_vec[i];
+            u_vec[k] = u_i_u_k / u_vec[i];
+
+            theta * u_vec
+        }
+        // Case 3: General case
+        else {
+            let theta = ((trace - 1.0) / 2.0).acos();
+            let r_minus_rt = R - R.transpose();
+            let xi_hat = theta / (2.0 * theta.sin()) * r_minus_rt;
+            na::Vector3::new(xi_hat[(2, 1)], xi_hat[(0, 2)], xi_hat[(1, 0)])
+        }
+    }
+}
 
 impl LieJacobianTrait for SO3 {
     fn inv_jacobian(&self) -> <Self as LieTypes>::Adjtype {

@@ -353,6 +353,7 @@ impl LieCommon for SE3 {
         let v = Vinv * t;
         na::Vector6::new(v[0], v[1], v[2], w[0], w[1], w[2])
     }
+
     fn Exp(xi: &na::Vector6<f64>) -> na::SMatrix<f64, 4, 4> {
         let v = xi.fixed_rows::<3>(0).into_owned();
         let w = xi.fixed_rows::<3>(3).into_owned();

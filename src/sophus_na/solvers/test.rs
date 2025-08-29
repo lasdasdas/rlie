@@ -117,7 +117,7 @@ fn get_robot_solver() -> (SolverBase, SolverBase) {
 
         let info = c_cov(sigma_t, sigma_r).try_inverse().unwrap();
 
-        let meas_noise = EdgeSE3SE3::new(xt0inv_xt1, vec![i - 1, i], info);
+        let meas_noise = EdgeSE3SE3Exp::new(xt0inv_xt1, vec![i - 1, i], info);
         s.add_edge(meas_noise);
 
         // -----------------------------------------------------------
