@@ -1,141 +1,315 @@
-#![allow(dead_code)]
 #![allow(non_snake_case)]
+#![allow(dead_code)]
+#![allow(unused_variables)]
+
+use std::convert::From;
 
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::nalgebra_lie::lie::{generic_exp, generic_log};
-use crate::sophus::sophus_base::*;
+// Prelude: Matrix properties that we will need boilerplate
+//
+//
+// Square matrix properties
+// M: Matrix type itself
+pub trait SqMatrixTrait {
+    fn identity() -> Self;
+    fn inverse(&self) -> Self;
+}
 
-// impl<T: LieTypes, const M: usize> LieAdjointTrait for T
-// where
-//     T: LieTypes<
-//             Xtype = na::SMatrix<f64, M, M>,
-//             Thattype = na::SMatrix<f64, M, M>,
-//             Ttype = na::SMatrix<f64, M, 1>,
-//             Adjtype = na::SMatrix<f64, M, M>,
-//         >,
-//     T: LieCommon,
-// {
-//     fn adjoint_matrix(&self) -> Self::Adjtype {
-//         unimplemented!();
-//         let mut adj_ret: Self::Adjtype = Self::Adjtype::zeros();
-//
-//         for i in 0..adj_ret.nrows() {
-//             let mut v = Self::Ttype::zeros();
-//             v[(i, 0)] = 1.0;
-//
-//             let vexp = <Self as LieCommon>::Exp(&v);
-//
-//             let x = self.get_x();
-//
-//             let tolog = x * vexp * x.try_inverse().unwrap();
-//             let v2 = <Self as LieCommon>::Log(&tolog);
-//
-//             for j in 0..adj_ret.nrows() {
-//                 adj_ret[(i, j)] = v2[(j, 0)];
-//             }
-//         }
-//         adj_ret
-//     }
-// }
-// First we will implement a blanket "numerical" implementation
-// for square Xtypes and Xhat types i.e SO and SE
-// that uses a numerical funciton for exp and log. This will offer:
-// 1. A blanket implementation to bootstrap nex types
-// 2. Reference for other implementations
-pub struct NumericSqNa {}
-impl<T: LieTypes, const M: usize> SqMatrixTrait<NumericSqNa, T::Xtype, T::Thattype> for T
-where
-    T: LieTypes<Xtype = na::SMatrix<f64, M, M>, Thattype = na::SMatrix<f64, M, M>>,
-{
-    fn log(a: &T::Xtype) -> T::Thattype {
-        generic_log(a)
-    }
-    fn exp(a: &T::Thattype) -> T::Xtype {
-        generic_exp(a)
-    }
-    fn inv(a: &T::Xtype) -> T::Xtype {
-        a.try_inverse().unwrap()
-    }
+// Square matrix properties
+// M: Matrix type itself
+pub trait MatrixTrait {
+    fn zeros() -> Self;
+}
 
-    fn identity() -> T::Xtype {
-        na::SMatrix::<f64, M, M>::identity()
+impl<T: na::ComplexField, const M: usize> SqMatrixTrait for na::SMatrix<T, M, M> {
+    fn identity() -> Self {
+        Self::identity()
+    }
+    fn inverse(&self) -> Self {
+        self.clone().try_inverse().unwrap()
     }
 }
 
-// Implementation for quaternion composition:
-pub struct QtnCompositionNa {}
-impl<T: LieTypes> CompositionTrait<QtnCompositionNa, T::Xtype> for T
-where
-    T: LieTypes<Xtype = na::SMatrix<f64, 4, 1>, Thattype = na::SMatrix<f64, 3, 1>>,
-{
-    fn compose(a: &T::Xtype, b: &T::Xtype) -> T::Xtype {
-        na::SMatrix::<f64, 4, 1>::new(
-            a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3], // w3
-            a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2], // x3
-            a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1], // y3
-            a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0], // z3
-        )
+impl<T: na::ComplexField, const M: usize, const N: usize> MatrixTrait for na::SMatrix<T, M, N> {
+    fn zeros() -> Self {
+        Self::zeros()
     }
 }
 
-// Quaternion works very differently so, a brand new
-// implementation is needed
-pub struct QuaterionSqNa {}
-impl<T: LieTypes> SqMatrixTrait<QuaterionSqNa, T::Xtype, T::Thattype> for T
-where
-    T: LieTypes<Xtype = na::SMatrix<f64, 4, 1>, Thattype = na::SMatrix<f64, 3, 1>>,
-{
-    // TODO: Is double cover needed here??
-    //
-    // TODO  Note from:
-    // For small-angle quaternions, (105b) diverges. We then use the a truncated Taylor series
-    // for the arctan() function, getting, (106)
-    // implement maybe?
-    //
-    // This function is implemented on 105b of Quaternion
-    // kinematics for the error-state Kalman filter
-    // by Joan Sola
-    fn log(a: &T::Xtype) -> T::Thattype {
-        let a_doublecover = a * 1.0_f64.copysign(a[0]);
-        let v = a_doublecover.fixed_view::<3, 1>(1, 0);
-        let norm_v = v.norm();
-
-        if norm_v < 1e-8 {
-            na::SMatrix::<f64, 3, 1>::new(0.0, 0.0, 0.0)
-        } else {
-            let scale = norm_v.atan2(a_doublecover[0]);
-            scale * v / norm_v
+macro_rules! wrappertype_na {
+    ($wrapper_name:ident, $wrapped_type:ident) => {
+        /*
+            Implements all square matrix traits for all wrappers methods
+            underlying type implements SqMatrixTrait
+        */
+        impl<LieType: LieTrait> SqMatrixTrait for $wrapper_name<LieType>
+        where
+            Self: Clone,
+            LieType::$wrapped_type: Clone + SqMatrixTrait,
+        {
+            fn identity() -> Self {
+                $wrapper_name::<LieType>::new(LieType::$wrapped_type::identity())
+            }
+            fn inverse(&self) -> Self {
+                $wrapper_name::<LieType>::new(self.as_inner().inverse())
+            }
         }
-    }
-    fn exp(a: &T::Thattype) -> T::Xtype {
-        let norm_v = a.norm();
-        //TODO, what is a reasonable EPSILON?
-        if norm_v < 1e-8 {
-            Self::identity()
-        } else {
-            let scale = norm_v.sin() / norm_v;
 
-            na::SMatrix::<f64, 4, 1>::new(norm_v.cos(), scale * a[0], scale * a[1], scale * a[2])
+        /*
+            Implements all matrix traits for all wrappers that use
+            SMatrix
+        */
+        impl<LieType: LieTrait> MatrixTrait for $wrapper_name<LieType>
+        where
+            LieType::$wrapped_type: Clone + MatrixTrait,
+        {
+            fn zeros() -> Self {
+                $wrapper_name::<LieType>::new(LieType::$wrapped_type::zeros())
+            }
         }
-    }
-    fn inv(a: &T::Xtype) -> T::Xtype {
-        na::SMatrix::<f64, 4, 1>::new(a[0], -a[1], -a[2], -a[3])
+
+        impl<LieType: LieTrait, T: na::ComplexField, const M: usize, const N: usize>
+            From<na::SMatrix<T, M, N>> for $wrapper_name<LieType>
+        where
+            LieType: LieTrait<$wrapped_type = na::SMatrix<T, M, N>>,
+        {
+            fn from(inner: LieType::$wrapped_type) -> Self {
+                $wrapper_name::new(inner)
+            }
+        }
+    };
+}
+// This marcro will implement the fundamental methods
+// for a LieWrapper.
+// in the wrapper types:
+// The structure itself.
+// The strucutre itself
+// new()
+// into_inner()
+macro_rules! wrappertype {
+    ($wrapper_name:ident, $wrapped_type:ident) => {
+        /*
+            Lie Wrapper: a structure that has name $wrapper_name, e.g.
+            ManifoldW, AlgebraW, TangentW, that wrapps a type that belongs
+            to a LieGroup $wrapped_type, e.g. ManifoldT, AlgebraT, TangentT
+        */
+        pub struct $wrapper_name<LieType: LieTrait> {
+            pub inner: LieType::$wrapped_type,
+        }
+
+        impl<LieType: LieTrait + Sized> $wrapper_name<LieType> {
+            pub fn new(inner: LieType::$wrapped_type) -> Self {
+                $wrapper_name { inner }
+            }
+
+            pub fn into_inner(self) -> LieType::$wrapped_type {
+                self.inner
+            }
+
+            pub fn as_inner(&self) -> LieType::$wrapped_type
+            where
+                LieType::$wrapped_type: Clone,
+            {
+                self.inner.clone()
+            }
+        }
+    };
+}
+
+wrappertype!(ManifoldW, ManifoldT);
+wrappertype!(AlgebraW, AlgebraT);
+wrappertype!(TangentW, TangentT);
+
+wrappertype_na!(ManifoldW, ManifoldT);
+wrappertype_na!(AlgebraW, AlgebraT);
+wrappertype_na!(TangentW, TangentT);
+
+//
+// Defines the fundamental types of a LieGroup, you are meant to
+// define the types as underlying.
+
+// These are the actual functions to convert across types.
+// They are all defined on the same trait, this will help with boilerplate
+// once we start implmementing Groups
+pub trait LieTrait
+where
+    Self: Sized,
+    Self::ManifoldT: SqMatrixTrait,
+    Self::AlgebraT: MatrixTrait,
+    Self::TangentT: MatrixTrait,
+{
+    type ManifoldT;
+    type TangentT;
+    type AlgebraT;
+    const EPS: f64 = 1e-8;
+    fn log(a: &ManifoldW<Self>) -> AlgebraW<Self>;
+    fn exp(a: &AlgebraW<Self>) -> ManifoldW<Self>;
+    fn vee(a: &AlgebraW<Self>) -> TangentW<Self>;
+    fn hat(a: &TangentW<Self>) -> AlgebraW<Self>;
+
+    fn new_m(a: Self::ManifoldT) -> ManifoldW<Self> {
+        ManifoldW::<Self>::new(a)
     }
 
-    fn identity() -> T::Xtype {
-        na::SMatrix::<f64, 4, 1>::new(1.0, 0.0, 0.0, 0.0)
+    fn new_t(a: Self::TangentT) -> TangentW<Self> {
+        TangentW::<Self>::new(a)
+    }
+
+    fn new_a(a: Self::AlgebraT) -> AlgebraW<Self> {
+        AlgebraW::<Self>::new(a)
     }
 }
 
-pub struct PtCompostitionQTM {}
-impl<T: LieTypes> PtCompositionTrait<PtCompostitionQTM, T::Xtype, T::Pttype> for T
+trait FromTraitT {
+    fn to_manifold<LieType>(&self) -> ManifoldW<LieType>
+    where
+        LieType: LieTrait<ManifoldT = Self>,
+        Self: Sized + Copy,
+    {
+        ManifoldW::<LieType>::new(*self)
+    }
+
+    fn to_algebra<LieType>(&self) -> AlgebraW<LieType>
+    where
+        LieType: LieTrait<AlgebraT = Self>,
+        Self: Sized + Copy,
+    {
+        AlgebraW::<LieType>::new(*self)
+    }
+
+    fn to_tangent<LieType>(&self) -> TangentW<LieType>
+    where
+        LieType: LieTrait<TangentT = Self>,
+        Self: Sized + Copy,
+    {
+        TangentW::<LieType>::new(*self)
+    }
+}
+
+impl<T> FromTraitT for T {}
+
+// Because I dont want to use the trait functions of the Lie Group to
+// convert, I am implementing methods for the wrappers to call them.
+// instead of LieGroup::log(manifold_wrapper) i want to be able to
+// call manifold_wrapper.log()
+//
+// The Exp and Log conversions are implemented as log().vee() and hat().exp()
+// there is no intended direct conversion.
+//
+// ManifoldU -> Underlying type of Manifold
+// TangentU -> Underlying type of Tangent.
+// AlgebraU -> Underlying type of Algebra.
+
+impl<LieType: LieTrait> ManifoldW<LieType> {
+    pub fn log(&self) -> AlgebraW<LieType> {
+        LieType::log(self)
+    }
+
+    pub fn Log(&self) -> TangentW<LieType> {
+        LieType::vee(&LieType::log(self))
+    }
+}
+
+impl<LieType: LieTrait> AlgebraW<LieType> {
+    pub fn exp(&self) -> ManifoldW<LieType> {
+        LieType::exp(self)
+    }
+
+    pub fn vee(&self) -> TangentW<LieType> {
+        LieType::vee(self)
+    }
+}
+
+impl<LieType: LieTrait> TangentW<LieType> {
+    pub fn Exp(&self) -> ManifoldW<LieType> {
+        LieType::exp(&self.hat())
+    }
+
+    pub fn hat(&self) -> AlgebraW<LieType> {
+        LieType::hat(self)
+    }
+}
+
+// This is only to showcase transformations, should be deleted.
+// or belong on testing
+impl LieTrait for usize {
+    type ManifoldT = usize;
+    type TangentT = usize;
+    type AlgebraT = usize;
+
+    fn log(a: &ManifoldW<Self>) -> AlgebraW<Self> {
+        unimplemented!()
+    }
+    fn exp(a: &AlgebraW<Self>) -> ManifoldW<Self> {
+        unimplemented!()
+    }
+
+    fn vee(a: &AlgebraW<Self>) -> TangentW<Self> {
+        unimplemented!()
+    }
+
+    fn hat(a: &TangentW<Self>) -> AlgebraW<Self> {
+        unimplemented!()
+    }
+}
+
+impl<LieType: LieTrait> From<usize> for ManifoldW<LieType>
 where
-    T: LieTypes<Xtype = na::SMatrix<f64, 4, 1>, Pttype = na::SMatrix<f64, 4, 1>>,
+    LieType: LieTrait<ManifoldT = usize>,
 {
-    fn pt_compose(q: &T::Xtype, pt: &T::Pttype) -> T::Pttype {
-        let qcc = T::Xtype::new(q[0], -q[1], -q[2], -q[3]);
-        q * pt.transpose() * qcc
+    fn from(inner: LieType::ManifoldT) -> Self {
+        ManifoldW::new(inner)
+    }
+}
+
+impl MatrixTrait for usize {
+    fn zeros() -> Self {
+        0
+    }
+}
+impl SqMatrixTrait for usize {
+    fn identity() -> Self {
+        1
+    }
+    fn inverse(&self) -> Self {
+        *self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+
+    use super::*;
+
+    #[test]
+    fn lie_types_helper() {
+        // Three ways to construct a manifold wrapper
+
+        // let m: <SE3 as LieTypes>::ManifoldT = na::SMatrix::<f64, 4, 4>::identity().into();
+        // let m = SE3::new_m(&na::SMatrix::<f64, 4, 4>::identity());
+        // let m = <SE3 as LieTypes>::ManifoldT::identity();
+    }
+
+    #[test]
+    fn cvt_test() {
+        let a_int: usize = 3;
+        let a_wrap: ManifoldW<usize> = a_int.to_manifold();
+        let a_wrap2 = a_int.to_manifold::<usize>();
+        //
+        // // impl_wrappertype_traits -> new
+        let test1 = ManifoldW::<usize>::new(a_int);
+        // // impl_wrappertype_traits -> into_inner
+        let test2 = a_wrap.into_inner();
+
+        let a_wrap: ManifoldW<usize> = a_int.into();
+
+        // impl_wrappertype_traits -> faux From
+        let a_wrap: ManifoldW<usize> = a_int.to_manifold();
+
+        // Hard cast: No hinting
+
+        let a_wrap = a_int.to_manifold::<usize>();
     }
 }

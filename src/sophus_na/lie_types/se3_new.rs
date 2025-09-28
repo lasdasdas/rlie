@@ -10,30 +10,30 @@ use nalgebra as na;
 
 macro_rules! wrappertype {
     ($wrapper_name:ident, $wrapped_type:ident) => {
-        impl<LT: LieTraits + Sized> $wrapper_name<LT> {
-            pub fn new(inner: LT::$wrapped_type) -> Self {
+        impl<LieType: LieTrait + Sized> $wrapper_name<LieType> {
+            pub fn new(inner: LieType::$wrapped_type) -> Self {
                 $wrapper_name { inner }
             }
 
-            pub fn into_inner(self) -> LT::$wrapped_type {
+            pub fn into_inner(self) -> LieType::$wrapped_type {
                 self.inner
             }
         }
     };
 }
 
-// Manifold Wrapper: Wraps a structure <T> that belongs in the Manifold of the Lie Group <LieTraits>.
-pub struct ManifoldW<LieType: LieTraits> {
+// Manifold Wrapper: Wraps a structure <T> that belongs in the Manifold of the Lie Group <LieTrait>.
+pub struct ManifoldW<LieType: LieTrait> {
     pub inner: LieType::ManifoldT,
 }
 
 // Tangent Wrapper: Wraps a structure <T> that belongs in the Vector tangent of the Lie Group <LieType>.
-pub struct TangentW<LieType: LieTraits> {
+pub struct TangentW<LieType: LieTrait> {
     pub inner: LieType::TangentT,
 }
 
 // Algebra Wrapper: Wraps a structure <T> that belongs in the Lie algebra space of the Lie Group <LieType>.
-pub struct AlgebraW<LieType: LieTraits> {
+pub struct AlgebraW<LieType: LieTrait> {
     pub inner: LieType::AlgebraT,
 }
 
@@ -50,7 +50,7 @@ wrappertype!(TangentW, TangentT);
 // These are the actual functions to convert across types.
 // They are all defined on the same trait, this will help with boilerplate
 // once we start implmementing Groups
-pub trait LieTraits: Sized {
+pub trait LieTrait: Sized {
     type ManifoldT;
     type TangentT;
     type AlgebraT;
@@ -59,17 +59,14 @@ pub trait LieTraits: Sized {
     fn vee(a: &AlgebraW<Self>) -> TangentW<Self>;
     fn hat(a: &TangentW<Self>) -> AlgebraW<Self>;
 
-    fn new_m(a: &Self::ManifoldT) -> ManifoldW<Self> {
-        unimplemented!();
-        // ManifoldW::<Self>::new(*a)
+    fn new_m(a: Self::ManifoldT) -> ManifoldW<Self> {
+        ManifoldW::<Self>::new(a)
     }
-    fn new_t(a: &Self::TangentT) -> TangentW<Self> {
-        unimplemented!();
-        // TangentW::<TangentUT, Self>::new(*a)
+    fn new_t(a: Self::TangentT) -> TangentW<Self> {
+        TangentW::<Self>::new(a)
     }
-    fn new_a(a: &Self::AlgebraT) -> AlgebraW<Self> {
-        unimplemented!();
-        // AlgebraW::<AlgebraUT, Self>::new(*a)
+    fn new_a(a: Self::AlgebraT) -> AlgebraW<Self> {
+        AlgebraW::<Self>::new(a)
     }
 }
 
@@ -77,7 +74,7 @@ pub trait LieTraits: Sized {
 // that would be a more controlled way. Ideally I could use the delegate! macro package.
 // impl<T: na::ComplexField, LieType, const N: usize> ManifoldW<LieType>
 // where
-//     LieType: LieTraits<ManifoldT = na::SMatrix<T, N, N>>,
+//     LieType: LieTrait<ManifoldT = na::SMatrix<T, N, N>>,
 // {
 //     fn identity() -> Self {
 //         ManifoldW::<LieType>::new(na::SMatrix::<T, N, N>::identity())
@@ -104,7 +101,7 @@ pub trait LieTraits: Sized {
 // TangentU -> Underlying type of Tangent.
 // AlgebraU -> Underlying type of Algebra.
 
-impl<LieType: LieTraits> ManifoldW<LieType> {
+impl<LieType: LieTrait> ManifoldW<LieType> {
     fn log(&self) -> AlgebraW<LieType> {
         LieType::log(self)
     }
@@ -114,7 +111,7 @@ impl<LieType: LieTraits> ManifoldW<LieType> {
     }
 }
 
-impl<LieType: LieTraits> AlgebraW<LieType> {
+impl<LieType: LieTrait> AlgebraW<LieType> {
     fn exp(&self) -> ManifoldW<LieType> {
         LieType::exp(self)
     }
@@ -124,7 +121,7 @@ impl<LieType: LieTraits> AlgebraW<LieType> {
     }
 }
 
-impl<LieType: LieTraits> TangentW<LieType> {
+impl<LieType: LieTrait> TangentW<LieType> {
     fn Exp(&self) -> ManifoldW<LieType> {
         LieType::exp(&self.hat())
     }
@@ -138,7 +135,7 @@ impl<LieType: LieTraits> TangentW<LieType> {
 pub struct SE3;
 
 // Fundamental conversions are left unimplemented for now sorry
-impl LieTraits for SE3 {
+impl LieTrait for SE3 {
     type ManifoldT = na::SMatrix<f64, 4, 4>;
     type TangentT = na::SMatrix<f64, 4, 4>;
     type AlgebraT = na::SMatrix<f64, 6, 1>;
@@ -160,7 +157,7 @@ impl LieTraits for SE3 {
 }
 //
 // Fundamental conversions are left unimplemented for now sorry
-impl LieTraits for usize {
+impl LieTrait for usize {
     type ManifoldT = usize;
     type TangentT = usize;
     type AlgebraT = usize;
@@ -182,57 +179,57 @@ impl LieTraits for usize {
 }
 
 trait FromTraitT {
-    fn to_manifold<LT>(&self) -> ManifoldW<LT>
+    fn to_manifold<LieType>(&self) -> ManifoldW<LieType>
     where
-        LT: LieTraits<ManifoldT = Self>,
+        LieType: LieTrait<ManifoldT = Self>,
         Self: Sized + Copy,
     {
-        ManifoldW::<LT>::new(*self)
+        ManifoldW::<LieType>::new(*self)
     }
 
-    fn to_algebra<LT>(&self) -> AlgebraW<LT>
+    fn to_algebra<LieType>(&self) -> AlgebraW<LieType>
     where
-        LT: LieTraits<AlgebraT = Self>,
+        LieType: LieTrait<AlgebraT = Self>,
         Self: Sized + Copy,
     {
-        AlgebraW::<LT>::new(*self)
+        AlgebraW::<LieType>::new(*self)
     }
 
-    fn to_tangent<LT>(&self) -> TangentW<LT>
+    fn to_tangent<LieType>(&self) -> TangentW<LieType>
     where
-        LT: LieTraits<TangentT = Self>,
+        LieType: LieTrait<TangentT = Self>,
         Self: Sized + Copy,
     {
-        TangentW::<LT>::new(*self)
+        TangentW::<LieType>::new(*self)
     }
 }
 
 impl<T> FromTraitT for T {}
 
-impl<LT: LieTraits + ?Sized, T: na::ComplexField, const N: usize, const M: usize>
-    From<na::SMatrix<T, M, N>> for ManifoldW<LT>
+impl<LieType: LieTrait + ?Sized, T: na::ComplexField, const N: usize, const M: usize>
+    From<na::SMatrix<T, M, N>> for ManifoldW<LieType>
 where
-    LT: LieTraits<ManifoldT = na::SMatrix<T, M, N>>,
+    LieType: LieTrait<ManifoldT = na::SMatrix<T, M, N>>,
 {
-    fn from(inner: LT::ManifoldT) -> Self {
+    fn from(inner: LieType::ManifoldT) -> Self {
         ManifoldW::new(inner)
     }
 }
 
-impl<LT: LieTraits> From<usize> for ManifoldW<LT>
+impl<LieType: LieTrait> From<usize> for ManifoldW<LieType>
 where
-    LT: LieTraits<ManifoldT = usize>,
+    LieType: LieTrait<ManifoldT = usize>,
 {
-    fn from(inner: LT::ManifoldT) -> Self {
+    fn from(inner: LieType::ManifoldT) -> Self {
         ManifoldW::new(inner)
     }
 }
 
-impl<LT: LieTraits> From<f64> for ManifoldW<LT>
+impl<LieType: LieTrait> From<f64> for ManifoldW<LieType>
 where
-    LT: LieTraits<ManifoldT = f64>,
+    LieType: LieTrait<ManifoldT = f64>,
 {
-    fn from(inner: LT::ManifoldT) -> Self {
+    fn from(inner: LieType::ManifoldT) -> Self {
         ManifoldW::new(inner)
     }
 }
