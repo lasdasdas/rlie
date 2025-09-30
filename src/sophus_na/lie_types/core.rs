@@ -95,6 +95,7 @@ macro_rules! wrappertype {
             ManifoldW, AlgebraW, TangentW, that wrapps a type that belongs
             to a LieGroup $wrapped_type, e.g. ManifoldT, AlgebraT, TangentT
         */
+        #[derive(Debug, Clone)]
         pub struct $wrapper_name<LieType: LieTrait> {
             pub inner: LieType::$wrapped_type,
         }
@@ -121,10 +122,12 @@ macro_rules! wrappertype {
 wrappertype!(ManifoldW, ManifoldT);
 wrappertype!(AlgebraW, AlgebraT);
 wrappertype!(TangentW, TangentT);
+wrappertype!(JacobianW, JacobianT);
 
 wrappertype_na!(ManifoldW, ManifoldT);
 wrappertype_na!(AlgebraW, AlgebraT);
 wrappertype_na!(TangentW, TangentT);
+wrappertype_na!(JacobianW, JacobianT);
 
 //
 // Defines the fundamental types of a LieGroup, you are meant to
@@ -136,18 +139,21 @@ wrappertype_na!(TangentW, TangentT);
 pub trait LieTrait
 where
     Self: Sized,
-    Self::ManifoldT: SqMatrixTrait,
-    Self::AlgebraT: MatrixTrait,
-    Self::TangentT: MatrixTrait,
+    Self::ManifoldT: SqMatrixTrait + Copy,
+    Self::AlgebraT: MatrixTrait + Copy,
+    Self::TangentT: MatrixTrait + Copy,
+    Self::JacobianT: SqMatrixTrait + Copy,
 {
-    type ManifoldT;
-    type TangentT;
-    type AlgebraT;
-    const EPS: f64 = 1e-8;
+    type ManifoldT: Copy;
+    type TangentT: Copy;
+    type AlgebraT: Copy;
+    type JacobianT: Copy;
+    const EPS: f64 = 1e-6;
     fn log(a: &ManifoldW<Self>) -> AlgebraW<Self>;
     fn exp(a: &AlgebraW<Self>) -> ManifoldW<Self>;
     fn vee(a: &AlgebraW<Self>) -> TangentW<Self>;
     fn hat(a: &TangentW<Self>) -> AlgebraW<Self>;
+    fn left_jacobian(a: &TangentW<Self>) -> JacobianW<Self>;
 
     fn new_m(a: Self::ManifoldT) -> ManifoldW<Self> {
         ManifoldW::<Self>::new(a)
@@ -238,6 +244,7 @@ impl LieTrait for usize {
     type ManifoldT = usize;
     type TangentT = usize;
     type AlgebraT = usize;
+    type JacobianT = usize;
 
     fn log(a: &ManifoldW<Self>) -> AlgebraW<Self> {
         unimplemented!()
@@ -252,6 +259,9 @@ impl LieTrait for usize {
 
     fn hat(a: &TangentW<Self>) -> AlgebraW<Self> {
         unimplemented!()
+    }
+    fn left_jacobian(a: &TangentW<Self>) -> JacobianW<Self> {
+        unimplemented!();
     }
 }
 

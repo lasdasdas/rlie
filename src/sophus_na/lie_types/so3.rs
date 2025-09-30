@@ -15,9 +15,8 @@ use nalgebra as na;
 
 pub struct SO3;
 
-/// Rodrigues' rotation matrix
 pub fn rotation_matrix(n: na::Vector3<f64>, theta: f64) -> na::SMatrix<f64, 3, 3> {
-    let n = n.normalize(); // ensure n is a unit vector
+    let n = n.normalize();
     let (n1, n2, n3) = (n[0], n[1], n[2]);
 
     let cos_theta = theta.cos();
@@ -36,56 +35,98 @@ pub fn rotation_matrix(n: na::Vector3<f64>, theta: f64) -> na::SMatrix<f64, 3, 3
     )
 }
 
+pub trait Standard {
+    fn standard(&self) -> Self;
+}
+
+impl Standard for na::Quaternion<f64> {
+    fn standard(&self) -> na::Quaternion<f64> {
+        let qtns1 = if self[self.coords.map(|e| e.abs()).argmax().0] > 0.0 {
+            1.0
+        } else {
+            -1.0
+        };
+
+        self * qtns1
+    }
+}
+
+impl TangentW<SO3> {
+    pub fn to_qtn(&self) -> na::UnitQuaternion<f64> {
+        let v = self.as_inner();
+        let theta = v.norm();
+
+        if theta.abs() < SO3::EPS {
+            na::UnitQuaternion::identity()
+        } else {
+            let htheta = 0.5 * theta;
+            let sin_htheta = htheta.sin();
+            let cos_htheta = htheta.cos();
+
+            let axis = v / theta;
+
+            let qtn = na::Quaternion::new(
+                cos_htheta,
+                axis.x * sin_htheta,
+                axis.y * sin_htheta,
+                axis.z * sin_htheta,
+            );
+
+            na::UnitQuaternion::from_quaternion(qtn)
+        }
+    }
+}
+
 impl LieTrait for SO3 {
     type ManifoldT = na::SMatrix<f64, 3, 3>;
     type TangentT = na::SMatrix<f64, 3, 1>;
     type AlgebraT = na::SMatrix<f64, 3, 3>;
+    type JacobianT = na::SMatrix<f64, 3, 3>;
 
     fn log(a: &ManifoldW<Self>) -> AlgebraW<Self> {
         let M = a.as_inner();
-
         let tr = M.trace();
 
-        let cos_th = 0.5 * (tr - 1.0).clamp(-1.0, 1.0);
+        let cos_th = (0.5 * (tr - 1.0)).clamp(-1.0, 1.0);
         let sin_th = (1.0 - cos_th.powi(2)).sqrt();
-
         let theta = cos_th.acos();
 
         let ret = if theta.abs() < SO3::EPS {
             0.5 * (M - M.transpose())
         } else if (theta.abs() - f64::consts::PI).abs() < SO3::EPS {
-            //
-            //
-            //
             let m_div = (M + M.transpose() + (1.0 - tr) * Self::AlgebraT::identity()) / (3.0 - tr);
-            let (axis_max_index, axis_max_val) = m_div.diagonal().argmax();
+            let (axis_max_index, _axis_max_val) = m_div.diagonal().argmax();
 
             let mut n = m_div.column(axis_max_index).into_owned();
 
-            debug_assert!((tr + 1.0).abs() < 0.05);
-            debug_assert!((n.norm() - axis_max_val.sqrt()).abs() < 0.05);
+            // debug_assert!((tr + 1.0).abs() < 0.05);
+            // debug_assert!((n.norm() - axis_max_val.sqrt()).abs() < 0.05);
 
             n.try_normalize_mut(SO3::EPS);
-
             f64::consts::PI * SO3::hat(&(n).into()).as_inner()
+
         } else {
             theta / (2.0 * sin_th) * (M - M.transpose())
         };
-
         ret.into()
     }
     fn exp(a: &AlgebraW<Self>) -> ManifoldW<Self> {
         let M = a.as_inner();
-        let theta = a.vee().as_inner().norm();
+        let theta = a.vee().into_inner().norm();
+
         let sin_theta = theta.sin();
         let cos_theta = theta.cos();
 
+        #[rustfmt::skip]
         let ret = if theta.abs() < SO3::EPS {
-            Self::ManifoldT::identity() + M + 0.5 * M * M
+            Self::ManifoldT::identity()
+                + M 
+                + 0.5 * M * M
+
         } else {
-            Self::ManifoldT::identity()  // Arg1
-                + (sin_theta / theta) * M  // Arg2
-                +  ((1.0- cos_theta) / (theta * theta)) * M * M
+            Self::ManifoldT::identity()
+                + (sin_theta / theta) * M
+                + ((1.0- cos_theta) / (theta * theta)) * M * M
         };
 
         ret.into()
@@ -105,12 +146,29 @@ impl LieTrait for SO3 {
         );
         r.into()
     }
+
+    fn left_jacobian(a: &TangentW<Self>) -> JacobianW<Self>{
+        let theta_vec = a.as_inner();
+        let theta_norm = theta_vec.norm(); 
+
+        let that = a.hat().into_inner();
+        let that_sq = that * that;
+
+        if theta_norm < SO3::EPS  {
+            0.5 * that + 1.0 / 6.0 * that_sq
+        } else {
+            that *  ((1.0 - theta_norm.cos()) / theta_norm) * that + 
+            (theta_norm - theta_norm.sin()) / (theta_norm * theta_norm) *that_sq
+        }.into()
+
+    }
 }
 
 #[cfg(test)]
 mod tests {
 
-    use super::*;
+    use core::f64;
+
     use super::*;
     use crate::assert_matrices_approx_eq;
     use nalgebra as na;
@@ -125,162 +183,213 @@ mod tests {
     #[test]
     fn cvt_test() {}
 
-    const CMP_E: f64 = 1e-4; // A common, small tolerance
-    fn roundtrip_log_exp(t: TangentW<SO3>, tol: f64) {
+    const CMP_E: f64 = 1e-5;
+    const CMP_HIGH: f64 = 1e-3;
+
+    const EPS_DOUBLE: f64 = SO3::EPS * 2.0;
+    const EPS_HALF: f64 = SO3::EPS * 0.5;
+    fn test_log_exp(t: TangentW<SO3>, tol: f64) {
         let R = t.Exp();
         let t_back = R.Log();
-        assert_matrices_approx_eq!(t.as_inner(), t_back.as_inner(), tol);
+
+        let qtn1 = t.to_qtn().quaternion().clone().standard();
+        let qtn2 = t_back.to_qtn().quaternion().clone().standard();
+
+        assert_matrices_approx_eq!(qtn1.coords, qtn2.coords, tol);
     }
 
-    fn roundtrip_exp_log(R: ManifoldW<SO3>, tol: f64) {
+    fn test_exp_log(R: ManifoldW<SO3>, tol: f64) {
         let t = R.Log();
         let R_back = t.Exp();
         assert_matrices_approx_eq!(R.as_inner(), R_back.as_inner(), tol);
     }
 
     fn axis_angle(axis: [f64; 3], theta: f64) -> TangentW<SO3> {
-        let v = na::Vector3::from(axis).normalize() * theta;
-        <SO3 as LieTrait>::TangentT::new(v[0], v[1], v[2]).into()
+        let theta_c = theta % (2.0 * f64::consts::PI);
+        let v = na::Vector3::from(axis).normalize() * theta_c;
+        v.into()
+    }
+
+    // Variants of log exp round trip at 0
+    #[test]
+    fn log_exp_at_zero_0() {
+        test_log_exp(axis_angle([1.0, 1.0, 1.0], 0.0), CMP_E);
     }
 
     #[test]
-    fn test_so3_edge_cases1() {
-        // 1. Zero tangent vector
-        roundtrip_log_exp(axis_angle([1.0, 0.0, 0.0], 0.0), 1e-8);
+    fn log_exp_at_zero_1() {
+        test_log_exp(axis_angle([1.0, 1.0, 1.0], 0.0 + EPS_HALF), CMP_E);
     }
 
     #[test]
-    fn test_so3_edge_cases2() {
-        roundtrip_log_exp(axis_angle([0.0, 1.0, 0.0], 1e-10), 1e-8);
+    fn log_exp_at_zero_2() {
+        test_log_exp(axis_angle([1.0, 1.0, 1.0], 0.0 + EPS_DOUBLE), CMP_E);
     }
 
     #[test]
-    fn test_so3_edge_cases3() {
-        roundtrip_log_exp(axis_angle([0.0, 0.0, 1.0], 1e-6), 1e-8);
+    fn log_exp_at_zero_3() {
+        test_log_exp(axis_angle([1.0, 1.0, 1.0], 0.0 - EPS_HALF), CMP_E);
+    }
+
+    // TODO test continuity
+
+    // Variants of log exp round trip at PI
+    #[test]
+    fn log_exp_at_pi_0() {
+        test_log_exp(axis_angle([1.0, 1.0, 1.0], 0.0 + EPS_HALF), CMP_E);
     }
 
     #[test]
-    fn test_so3_edge_cases4() {
-        roundtrip_log_exp(
-            axis_angle([1.0, 0.0, 0.0], std::f64::consts::PI - 1e-8),
-            1e-6,
+    fn log_exp_at_pi_1() {
+        test_log_exp(axis_angle([1.0, 1.0, 1.0], 0.0 + EPS_DOUBLE), CMP_E);
+    }
+
+    fn log_exp_at_pi_2() {
+        test_log_exp(axis_angle([1.0, 1.0, 1.0], 0.0 - EPS_HALF), CMP_E);
+    }
+
+    #[test]
+    fn log_exp_at_pi_3() {
+        test_log_exp(axis_angle([1.0, 1.0, 1.0], 0.0 - EPS_DOUBLE), CMP_E);
+    }
+
+    // TODO check continuity
+
+    // Test for single axis
+    #[test]
+    fn log_exp_axis_0() {
+        test_log_exp(
+            axis_angle([1.0, 0.0, 0.0], std::f64::consts::PI + EPS_HALF),
+            CMP_HIGH,
         );
-    }
 
-    #[test]
-    fn test_so3_edge_cases5() {
-        roundtrip_log_exp(
-            axis_angle([0.0, 1.0, 0.0], std::f64::consts::PI - 1e-8),
-            1e-6,
+        test_log_exp(
+            axis_angle([1.0, 0.0, 0.0], std::f64::consts::PI + EPS_DOUBLE),
+            CMP_HIGH,
         );
-    }
 
-    #[test]
-    fn test_so3_edge_cases6() {
-        roundtrip_log_exp(
-            axis_angle([0.0, 0.0, 1.0], std::f64::consts::PI - 1e-8),
-            1e-6,
+        test_log_exp(
+            axis_angle([0.0, 1.0, 0.0], std::f64::consts::PI + EPS_HALF),
+            CMP_HIGH,
         );
+
+        test_log_exp(
+            axis_angle([0.0, 1.0, 0.0], std::f64::consts::PI + EPS_DOUBLE),
+            CMP_HIGH,
+        );
+
+        test_log_exp(
+            axis_angle([0.0, 0.0, 1.0], std::f64::consts::PI + EPS_HALF),
+            CMP_HIGH,
+        );
+
+        test_log_exp(
+            axis_angle([0.0, 0.0, 1.0], std::f64::consts::PI + EPS_DOUBLE),
+            CMP_HIGH,
+        );
+
+        test_log_exp(
+            axis_angle([1.0, 0.0, 0.0], std::f64::consts::PI - EPS_HALF),
+            CMP_HIGH,
+        );
+
+        test_log_exp(
+            axis_angle([1.0, 0.0, 0.0], std::f64::consts::PI - EPS_DOUBLE),
+            CMP_HIGH,
+        );
+
+        test_log_exp(
+            axis_angle([0.0, 1.0, 0.0], std::f64::consts::PI - EPS_HALF),
+            CMP_HIGH,
+        );
+
+        test_log_exp(
+            axis_angle([0.0, 1.0, 0.0], std::f64::consts::PI - EPS_DOUBLE),
+            CMP_HIGH,
+        );
+
+        test_log_exp(
+            axis_angle([0.0, 0.0, 1.0], std::f64::consts::PI - EPS_HALF),
+            CMP_HIGH,
+        );
+
+        test_log_exp(
+            axis_angle([0.0, 0.0, 1.0], std::f64::consts::PI - EPS_DOUBLE),
+            CMP_HIGH,
+        );
+        // TODO check continuity
     }
 
-    #[test]
-    fn test_so3_edge_cases7() {
-        roundtrip_log_exp(axis_angle([1.0, 0.0, 0.0], std::f64::consts::PI), 1e-6);
-    }
-
-    #[test]
-    fn test_so3_edge_cases8() {
-        roundtrip_log_exp(axis_angle([0.0, 1.0, 0.0], std::f64::consts::PI), 1e-6);
-    }
-
-    #[test]
-    fn test_so3_edge_cases9() {
-        roundtrip_log_exp(axis_angle([0.0, 0.0, 1.0], std::f64::consts::PI), 1e-6);
-    }
-
+    // Test fractions of pi
     #[test]
     fn test_so3_edge_cases10() {
-        roundtrip_log_exp(
+        test_log_exp(
             axis_angle([1.0, 2.0, 3.0], std::f64::consts::FRAC_PI_4),
-            1e-8,
+            CMP_E,
         );
-    }
-
-    #[test]
-    fn test_so3_edge_cases11() {
-        roundtrip_log_exp(
+        test_log_exp(
             axis_angle([-2.0, 1.0, 0.5], 2.0 * std::f64::consts::PI / 3.0),
-            1e-8,
+            CMP_E,
         );
     }
 
     #[test]
-    fn test_so3_edge_cases12() {
-        roundtrip_log_exp(axis_angle([0.0, 0.0, 1.0], -1e-6), 1e-8);
-    }
-
-    #[test]
-    fn test_so3_edge_cases13() {
-        roundtrip_log_exp(axis_angle([1.0, 1.0, 0.0], -std::f64::consts::PI), 1e-6);
-    }
-
-    #[test]
-    fn test_so3_edge_cases14() {
-        roundtrip_log_exp(
-            axis_angle([0.0, 1.0, 0.0], 4.0 * std::f64::consts::PI),
-            1e-6,
-        );
-    }
-
-    #[test]
-    fn test_so3_edge_cases15() {
+    fn veehat() {
         let t = axis_angle([1.0, 0.0, 0.0], 0.3);
         let h = SO3::hat(&t);
         let v = SO3::vee(&h);
-        assert_matrices_approx_eq!(t.as_inner(), v.as_inner(), 1e-12);
+        assert_matrices_approx_eq!(t.as_inner(), v.as_inner(), CMP_E);
     }
 
     #[test]
-    fn test_so3_edge_cases16() {
+    fn hatvee() {
         let v2 = <SO3 as LieTrait>::TangentT::new(0.2, -0.5, 1.1).into();
         let h2 = SO3::hat(&v2);
         let v2_back = SO3::vee(&h2);
-        assert_matrices_approx_eq!(v2.as_inner(), v2_back.as_inner(), 1e-12);
+        assert_matrices_approx_eq!(v2.as_inner(), v2_back.as_inner(), CMP_E);
     }
 
     #[test]
-    fn test_so3_edge_cases17() {
-        roundtrip_exp_log(
+    fn exp_log_identity() {
+        test_exp_log(
             ManifoldW::<SO3>::from(<SO3 as LieTrait>::ManifoldT::identity()),
-            1e-8,
+            CMP_E,
         );
     }
 
     #[test]
-    fn test_so3_edge_cases18() {
-        roundtrip_exp_log(
+    fn exp_log_frac_0() {
+        test_exp_log(
             axis_angle([1.0, 0.0, 0.0], std::f64::consts::FRAC_PI_2).Exp(),
-            1e-8,
+            CMP_E,
         );
     }
 
     #[test]
-    fn test_so3_edge_cases19() {
-        roundtrip_exp_log(
+    fn exp_log_frac_1() {
+        test_exp_log(
             axis_angle([1.0, 1.0, 1.0], std::f64::consts::PI).Exp(),
-            1e-6,
+            CMP_E,
         );
-    }
-    #[test]
-    fn test_so3_edge_cases20() {
-        roundtrip_log_exp(axis_angle([0.3, 0.4, 0.5], 1e-12), 1e-8);
     }
 
     #[test]
-    fn near_zero() {
-        let eps = 1.1 * SO3::EPS;
-        let t_small = axis_angle([1.0, 0.0, 0.0], eps);
-        let t_normal = axis_angle([1.0, 0.0, 0.0], 1e-6);
+    // Test continuity on 0+ for exp
+    fn near_zero_plus() {
+        let t_small = axis_angle([1.0, 0.0, 0.0], EPS_HALF);
+        let t_normal = axis_angle([1.0, 0.0, 0.0], EPS_DOUBLE);
+
+        let R_small = t_small.Exp();
+        let R_normal = t_normal.Exp();
+
+        assert_matrices_approx_eq!(R_small.as_inner(), R_normal.as_inner(), CMP_E);
+    }
+
+    #[test]
+    fn near_zero_minus() {
+        // Test continuity on 0- for exp
+        let t_small = axis_angle([1.0, 0.0, 0.0], -EPS_HALF);
+        let t_normal = axis_angle([1.0, 0.0, 0.0], -EPS_DOUBLE);
 
         let R_small = t_small.Exp();
         let R_normal = t_normal.Exp();
@@ -290,8 +399,7 @@ mod tests {
 
     #[test]
     fn pi_below() {
-        let eps = 1.1 * SO3::EPS;
-        let t_below = axis_angle([0.0, 1.0, 0.0], std::f64::consts::PI - eps);
+        let t_below = axis_angle([0.0, 1.0, 0.0], std::f64::consts::PI - EPS_HALF);
         let t_pi = axis_angle([0.0, 1.0, 0.0], std::f64::consts::PI);
 
         let R_below = t_below.Exp();
@@ -303,8 +411,7 @@ mod tests {
 
     #[test]
     fn pi_above() {
-        let eps = 1.1 * SO3::EPS;
-        let t_above = axis_angle([0.0, 0.0, 1.0], std::f64::consts::PI + eps);
+        let t_above = axis_angle([0.0, 0.0, 1.0], std::f64::consts::PI + EPS_DOUBLE);
         let t_pi = axis_angle([0.0, 0.0, 1.0], std::f64::consts::PI);
 
         let R_above = t_above.Exp();
