@@ -300,5 +300,14 @@ mod tests {
     }
 
     #[test]
+    fn test_around_pi() {
+        let z: TangentW<SE3> =
+            <SE3 as LieTrait>::TangentT::new(1.0, 1.0, 1.0, f64::consts::PI, 0.0, 0.0).into();
+        test_log_exp(z, 3, CMP_E);
+        test_log_exp(z, 4, CMP_E);
+        test_log_exp(z, 5, CMP_E);
+    }
+
+    #[test]
     fn cvt_test() {}
 }

@@ -110,31 +110,52 @@ pub trait SolverTraitsFaer: SolverTraitsInterface {
 }
 
 pub trait SolverHessianTraitsFaer: SolverTraitsFaer {
-    fn solvestep(&mut self) -> f64;
+    fn solve(&mut self) -> f64;
 }
 
 impl SolverHessianTraitsFaer for SolverBase {
     #[timed(duration(printer = "println!"))]
-    fn solvestep(&mut self) -> f64 {
-        // Solve for delta equation
-        let (hessian, gradient) = Self::linearize(self);
 
-        let mut dm = (-&gradient).to_dense();
+    fn solve(&mut self) -> f64 {
+        let num_steps = 20000;
+        let mut lambda = 1e-3;
+        let mut curr_chi2 = self.get_chi2();
 
-        hessian
-            .sp_cholesky(faer::Side::Upper)
-            .unwrap()
-            // .solve_in_place_with_conj(faer::Conj::No, dm.as_mat_mut());
-            .solve_in_place(dm.as_mat_mut());
+        for n in 0..num_steps {
+            // Solve for delta equation
+            let (mut hessian, gradient) = Self::linearize(self);
 
-        let delta =
-            na::DVector::<f64>::from_iterator(dm.nrows(), (0..dm.nrows()).map(|x| dm[(x, 0)]));
+            let mut dm = (-&gradient).to_dense();
 
-        self.update_delta(delta);
+            for i in 0..hessian.nrows() {
+                if let Some(element) = hessian.get_mut(i, i) {
+                    *element += lambda;
+                }
+            }
 
-        let r = self.get_residual().norm();
+            hessian
+                .sp_cholesky(faer::Side::Upper)
+                .unwrap()
+                // .solve_in_place_with_conj(faer::Conj::No, dm.as_mat_mut());
+                .solve_in_place(dm.as_mat_mut());
 
-        r
+            let delta =
+                na::DVector::<f64>::from_iterator(dm.nrows(), (0..dm.nrows()).map(|x| dm[(x, 0)]));
+
+            let mut nm = self.clone();
+            nm.update_delta(delta);
+            let new_chi2 = nm.get_chi2();
+
+            if new_chi2 < curr_chi2 {
+                *self = nm;
+                lambda /= 3.0;
+                curr_chi2 = new_chi2;
+            } else {
+                lambda *= 3.0;
+            }
+            println!("{n} , {curr_chi2} , {lambda}");
+        }
+        curr_chi2
     }
 }
 
