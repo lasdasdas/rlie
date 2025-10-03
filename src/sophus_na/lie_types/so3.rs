@@ -13,6 +13,7 @@ use core::f64;
 use crate::sophus_na::lie_types::core::*;
 use nalgebra as na;
 
+#[derive(Clone)]
 pub struct SO3;
 
 pub fn rotation_matrix(n: na::Vector3<f64>, theta: f64) -> na::SMatrix<f64, 3, 3> {
@@ -82,6 +83,7 @@ impl LieTrait for SO3 {
     type TangentT = na::SMatrix<f64, 3, 1>;
     type AlgebraT = na::SMatrix<f64, 3, 3>;
     type JacobianT = na::SMatrix<f64, 3, 3>;
+    type CompositionT =  CompositionProduct;
 
     fn log(a: &ManifoldW<Self>) -> AlgebraW<Self> {
         let M = a.as_inner();
@@ -155,13 +157,15 @@ impl LieTrait for SO3 {
         let that_sq = that * that;
 
         if theta_norm < SO3::EPS  {
-            0.5 * that + 1.0 / 6.0 * that_sq
+            Self::JacobianT::identity() + 0.5 * that + (1.0 / 6.0) * that_sq
         } else {
-            that *  ((1.0 - theta_norm.cos()) / theta_norm) * that + 
-            (theta_norm - theta_norm.sin()) / (theta_norm * theta_norm) *that_sq
+            Self::JacobianT::identity() + 
+            (1.0 - theta_norm.cos()) / theta_norm.powi(2) * that + 
+            (theta_norm - theta_norm.sin()) / (theta_norm.powi(3)) *that_sq
         }.into()
 
     }
+
 }
 
 #[cfg(test)]

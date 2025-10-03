@@ -2,10 +2,13 @@
 #![allow(dead_code)]
 #![allow(unused_variables)]
 
-use std::convert::From;
+use core::fmt;
+use std::{convert::From, process::Output};
 
 extern crate nalgebra;
 use nalgebra as na;
+
+// trait CompositionTrait {}
 
 // Prelude: Matrix properties that we will need boilerplate
 //
@@ -21,6 +24,10 @@ pub trait SqMatrixTrait {
 // M: Matrix type itself
 pub trait MatrixTrait {
     fn zeros() -> Self;
+}
+
+pub trait CompositionTrait<T: LieTrait>: Sized {
+    fn compM(rhs: ManifoldW<T>, lhs: ManifoldW<T>) -> ManifoldW<T>;
 }
 
 impl<T: na::ComplexField, const M: usize> SqMatrixTrait for na::SMatrix<T, M, M> {
@@ -46,8 +53,7 @@ macro_rules! wrappertype_na {
         */
         impl<LieType: LieTrait> SqMatrixTrait for $wrapper_name<LieType>
         where
-            Self: Clone,
-            LieType::$wrapped_type: Clone + SqMatrixTrait,
+            LieType::$wrapped_type: SqMatrixTrait,
         {
             fn identity() -> Self {
                 $wrapper_name::<LieType>::new(LieType::$wrapped_type::identity())
@@ -63,7 +69,7 @@ macro_rules! wrappertype_na {
         */
         impl<LieType: LieTrait> MatrixTrait for $wrapper_name<LieType>
         where
-            LieType::$wrapped_type: Clone + MatrixTrait,
+            LieType::$wrapped_type: MatrixTrait,
         {
             fn zeros() -> Self {
                 $wrapper_name::<LieType>::new(LieType::$wrapped_type::zeros())
@@ -95,7 +101,7 @@ macro_rules! wrappertype {
             ManifoldW, AlgebraW, TangentW, that wrapps a type that belongs
             to a LieGroup $wrapped_type, e.g. ManifoldT, AlgebraT, TangentT
         */
-        #[derive(Debug, Clone)]
+        #[derive(Debug, Copy, Clone)]
         pub struct $wrapper_name<LieType: LieTrait> {
             pub inner: LieType::$wrapped_type,
         }
@@ -136,24 +142,40 @@ wrappertype_na!(JacobianW, JacobianT);
 // These are the actual functions to convert across types.
 // They are all defined on the same trait, this will help with boilerplate
 // once we start implmementing Groups
-pub trait LieTrait
-where
-    Self: Sized,
-    Self::ManifoldT: SqMatrixTrait + Copy,
-    Self::AlgebraT: MatrixTrait + Copy,
-    Self::TangentT: MatrixTrait + Copy,
-    Self::JacobianT: SqMatrixTrait + Copy,
-{
-    type ManifoldT: Copy;
-    type TangentT: Copy;
-    type AlgebraT: Copy;
-    type JacobianT: Copy;
+pub trait LieTrait: Sized + Clone {
+    type ManifoldT: Copy
+        + Clone
+        + SqMatrixTrait
+        + fmt::Display
+        + std::ops::Mul<Self::ManifoldT, Output = Self::ManifoldT>;
+    type TangentT: Copy + Clone + std::ops::Neg<Output = Self::TangentT> + fmt::Display;
+    type AlgebraT: Copy + Clone;
+    type JacobianT: SqMatrixTrait + Copy + Clone + std::ops::Neg<Output = Self::JacobianT>;
+
+    // T::ManifoldT: std::ops::Mul<T::ManifoldT, Output = T::ManifoldT>,
+
+    type CompositionT: CompositionTrait<Self>;
+
     const EPS: f64 = 1e-6;
     fn log(a: &ManifoldW<Self>) -> AlgebraW<Self>;
     fn exp(a: &AlgebraW<Self>) -> ManifoldW<Self>;
     fn vee(a: &AlgebraW<Self>) -> TangentW<Self>;
     fn hat(a: &TangentW<Self>) -> AlgebraW<Self>;
     fn left_jacobian(a: &TangentW<Self>) -> JacobianW<Self>;
+    fn right_jacobian(a: &TangentW<Self>) -> JacobianW<Self> {
+        Self::left_jacobian(&-a.clone())
+        // Self::left_jacobian(a)
+    }
+    fn left_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self> {
+        unimplemented!();
+    }
+    fn right_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self> {
+        unimplemented!();
+    }
+
+    fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {
+        unimplemented!();
+    }
 
     fn new_m(a: Self::ManifoldT) -> ManifoldW<Self> {
         ManifoldW::<Self>::new(a)
@@ -236,15 +258,129 @@ impl<LieType: LieTrait> TangentW<LieType> {
     pub fn hat(&self) -> AlgebraW<LieType> {
         LieType::hat(self)
     }
+
+    pub fn left_jacobian(&self) -> JacobianW<LieType> {
+        LieType::left_jacobian(self)
+    }
+
+    pub fn right_jacobian(&self) -> JacobianW<LieType> {
+        LieType::left_jacobian(&-(self.clone()))
+    }
+
+    pub fn right_jacobian_inv(&self) -> JacobianW<LieType> {
+        LieType::right_jacobian(self).inverse()
+    }
+}
+impl<LieType: LieTrait> ManifoldW<LieType> {
+    pub fn adjoint(&self) -> JacobianW<LieType> {
+        LieType::adjoint(self)
+    }
+    // Oboxplus
+    pub fn delta_update(&mut self, d: TangentW<LieType>)
+    where
+        ManifoldW<LieType>: std::ops::Mul<ManifoldW<LieType>, Output = ManifoldW<LieType>>,
+    {
+        *self = self.clone() * d.Exp();
+    }
+}
+
+impl<T: LieTrait> std::ops::Mul<ManifoldW<T>> for ManifoldW<T> {
+    type Output = Self;
+    fn mul(self, rhs: Self) -> Self {
+        <T::CompositionT as CompositionTrait<T>>::compM(self, rhs)
+    }
+}
+pub struct CompositionAdditive;
+pub struct CompositionProduct;
+pub struct CompositoinQuaternion;
+
+impl<T: LieTrait> CompositionTrait<T> for CompositionAdditive {
+    fn compM(rhs: ManifoldW<T>, lhs: ManifoldW<T>) -> ManifoldW<T> {
+        unimplemented!();
+    }
+}
+
+impl<T: LieTrait> CompositionTrait<T> for CompositionProduct
+where
+    T::ManifoldT: std::ops::Mul<T::ManifoldT, Output = T::ManifoldT>,
+{
+    fn compM(rhs: ManifoldW<T>, lhs: ManifoldW<T>) -> ManifoldW<T> {
+        ManifoldW::<T>::new(rhs.inner * lhs.inner)
+    }
+}
+// impl CompositionTrait for CompositionProduct {}
+
+// Implement composition automatically for all classes that
+// 1. Are have composition over product.
+// 2. Have the multiplication operator already implemented
+// on their underlying classes.
+
+// impl<T> std::ops::Mul<ManifoldW<T>> for ManifoldW<T>
+// where
+//     T: LieTrait<CompositionT = CompositionProduct>,
+//     T::ManifoldT: std::ops::Mul<T::ManifoldT, Output = T::ManifoldT>,
+// {
+//     type Output = Self;
+//     fn mul(self, rhs: Self) -> Self {
+//         ManifoldW::<T>::new(self.as_inner() * rhs.as_inner())
+//     }
+// }
+
+// impl<T> CompositionTrait for ManifoldW<T>
+// where
+//     T: LieTrait<CompositionT = CompositionProduct>,
+//     T::ManifoldT: std::ops::Mul<T::ManifoldT, Output = T::ManifoldT>,
+// {
+//     fn compM(rhs: &ManifoldW<T>, lhs: &ManifoldW<T>) -> ManifoldW<T>;
+// }
+
+impl<T> std::ops::Mul<JacobianW<T>> for JacobianW<T>
+where
+    T: LieTrait<CompositionT = CompositionProduct>,
+    T::JacobianT: std::ops::Mul<T::JacobianT, Output = T::JacobianT>,
+{
+    type Output = Self;
+    fn mul(self, rhs: Self) -> Self {
+        JacobianW::<T>::new(self.as_inner() * rhs.as_inner())
+    }
+}
+
+//TODO: do additive
+
+// automatically implement Neg where underlying allow
+// allows it.
+impl<T: LieTrait> std::ops::Neg for TangentW<T>
+where
+    T::TangentT: std::ops::Neg<Output = T::TangentT>,
+{
+    type Output = Self;
+
+    fn neg(self) -> Self::Output {
+        TangentW::<T>::new(-self.into_inner())
+    }
+}
+
+// automatically implement Neg where underlying allow
+// allows it.
+impl<T: LieTrait> std::ops::Neg for JacobianW<T>
+where
+    T::JacobianT: std::ops::Neg<Output = T::JacobianT>,
+{
+    type Output = Self;
+
+    fn neg(self) -> Self::Output {
+        JacobianW::<T>::new(-self.into_inner())
+    }
 }
 
 // This is only to showcase transformations, should be deleted.
 // or belong on testing
-impl LieTrait for usize {
-    type ManifoldT = usize;
-    type TangentT = usize;
-    type AlgebraT = usize;
-    type JacobianT = usize;
+impl LieTrait for i32 {
+    type ManifoldT = i32;
+    type TangentT = i32;
+    type AlgebraT = i32;
+    type JacobianT = i32;
+    type CompositionT = CompositionAdditive;
 
     fn log(a: &ManifoldW<Self>) -> AlgebraW<Self> {
         unimplemented!()
@@ -265,21 +401,21 @@ impl LieTrait for usize {
     }
 }
 
-impl<LieType: LieTrait> From<usize> for ManifoldW<LieType>
+impl<LieType: LieTrait> From<i32> for ManifoldW<LieType>
 where
-    LieType: LieTrait<ManifoldT = usize>,
+    LieType: LieTrait<ManifoldT = i32>,
 {
     fn from(inner: LieType::ManifoldT) -> Self {
         ManifoldW::new(inner)
     }
 }
 
-impl MatrixTrait for usize {
+impl MatrixTrait for i32 {
     fn zeros() -> Self {
         0
     }
 }
-impl SqMatrixTrait for usize {
+impl SqMatrixTrait for i32 {
     fn identity() -> Self {
         1
     }
@@ -304,22 +440,22 @@ mod tests {
 
     #[test]
     fn cvt_test() {
-        let a_int: usize = 3;
-        let a_wrap: ManifoldW<usize> = a_int.to_manifold();
-        let a_wrap2 = a_int.to_manifold::<usize>();
+        let a_int: i32 = 3;
+        let a_wrap: ManifoldW<i32> = a_int.to_manifold();
+        let a_wrap2 = a_int.to_manifold::<i32>();
         //
         // // impl_wrappertype_traits -> new
-        let test1 = ManifoldW::<usize>::new(a_int);
+        let test1 = ManifoldW::<i32>::new(a_int);
         // // impl_wrappertype_traits -> into_inner
         let test2 = a_wrap.into_inner();
 
-        let a_wrap: ManifoldW<usize> = a_int.into();
+        let a_wrap: ManifoldW<i32> = a_int.into();
 
         // impl_wrappertype_traits -> faux From
-        let a_wrap: ManifoldW<usize> = a_int.to_manifold();
+        let a_wrap: ManifoldW<i32> = a_int.to_manifold();
 
         // Hard cast: No hinting
 
-        let a_wrap = a_int.to_manifold::<usize>();
+        let a_wrap = a_int.to_manifold::<i32>();
     }
 }

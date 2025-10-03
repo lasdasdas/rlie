@@ -3,7 +3,6 @@
 #![allow(unexpected_cfgs)]
 extern crate nalgebra;
 use crate::sophus::sophus_base::*;
-use crate::sophus_na::edges::se3_pointxyz::EdgeSE3PointXYZ;
 use crate::sophus_na::lie_types::se3::SE3;
 
 use crate::sophus_na::lie_types::se3::*;

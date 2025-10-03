@@ -9,10 +9,98 @@
 
 extern crate nalgebra;
 use crate::sophus_na::lie_types::core::*;
+use crate::sophus_na::lie_types::so3::*;
 use nalgebra as na;
 
 // Finally, we start implementing, first a marker for the SE3 lie group
+#[derive(Debug, Copy, Clone)]
 pub struct SE3;
+
+impl ManifoldW<SE3> {
+    fn get_rotation(&self) -> ManifoldW<SO3> {
+        // TODO implement into for views
+        self.as_inner().fixed_view::<3, 3>(0, 0).into_owned().into()
+    }
+    fn get_translation(&self) -> na::SMatrix<f64, 3, 1> {
+        self.as_inner().fixed_view::<3, 1>(0, 3).into()
+    }
+}
+
+impl AlgebraW<SE3> {
+    fn get_rotation(&self) -> AlgebraW<SO3> {
+        // TODO implement into for views
+        self.as_inner().fixed_view::<3, 3>(0, 0).into_owned().into()
+    }
+    fn get_translation(&self) -> na::SMatrix<f64, 3, 1> {
+        self.as_inner().fixed_view::<3, 1>(0, 3).into()
+    }
+}
+
+impl TangentW<SE3> {
+    fn get_rotation(&self) -> TangentW<SO3> {
+        // TODO implement into for views
+        self.as_inner().fixed_view::<3, 1>(3, 0).into_owned().into()
+    }
+}
+
+#[rustfmt::skip]
+fn skew_symmetric(v: na::SVector<f64, 3>) -> na::SMatrix<f64, 3, 3> {
+    na::SMatrix::<f64,3,3>::new(
+        0.0, -v[2],  v[1],
+        v[2], 0.0, -v[0],
+        -v[1],  v[0], 0.0,
+    )
+}
+
+impl SE3 {
+    fn get_q(inpt: TangentW<SE3>) ->na::SMatrix<f64,3,3>{
+        let p: na::SVector<f64, 3> = inpt.as_inner().fixed_view::<3, 1>(0, 0).into();
+        let theta: na::SVector<f64, 3> = inpt.as_inner().fixed_view::<3, 1>(3, 0).into();
+
+        let p_x = skew_symmetric(p);
+        let t_x = skew_symmetric(theta);
+        let t_x_2 = t_x * t_x;
+        let t_p_t = t_x * p_x *  t_x;
+
+        let t_norm = theta.norm();
+
+        let a = 0.5;
+        let b;
+        let c;
+        let d;
+
+        if t_norm < SE3::EPS {
+            b = 1.0/6.0 - t_norm.powi(2) / 120.0; 
+            c = -(1.0/24.0 - t_norm.powi(2) / 720.0); 
+            d = -(1.0/120.0 - t_norm.powi(2) / 5040.0); 
+
+        } else {
+            let t2 = t_norm.powi(2);
+            let t3 = t_norm.powi(3);
+            let t4 = t_norm.powi(4);
+            let t5 = t_norm.powi(5);
+
+            b = (t_norm - t_norm.sin()) / t3;
+
+            c = -((1.0 - t2 / 2.0 - t_norm.cos()) / t4);
+
+            d = -0.5 * (
+                (1.0 - t2 / 2.0 - t_norm.cos()) / t4 
+                - 3.0 * (t_norm - t_norm.sin() - t3 / 6.0) / t5
+            );
+        };
+
+        #[rustfmt::skip]
+        let ret = 
+            a * (p_x) +
+            b * (t_x * p_x + p_x * t_x + t_p_t) +
+            c * (t_x_2 * p_x + p_x * t_x_2 - 3.0 * t_p_t ) +
+            d * (t_p_t * t_x + t_x * t_p_t);
+
+        ret
+
+    }
+}
 
 // Fundamental conversions are left unimplemented for now sorry
 impl LieTrait for SE3 {
@@ -21,21 +109,196 @@ impl LieTrait for SE3 {
     type AlgebraT = na::SMatrix<f64, 4, 4>;
     type JacobianT = na::SMatrix<f64, 6, 6>;
 
+    type CompositionT = CompositionProduct;
+
     fn log(inpt: &ManifoldW<Self>) -> AlgebraW<Self> {
-        unimplemented!();
+        let R = inpt.get_rotation();
+        let t = inpt.get_translation();
+
+        let thetas = R.Log();
+
+        let V = thetas.left_jacobian();
+        let Vinv = V.as_inner().inverse();
+        let Vinvpt = Vinv * t;
+
+        let mut ret = Self::TangentT::zeros();
+        // println!("t{}", t);
+
+        // TODO review
+        ret.fixed_view_mut::<3, 1>(3, 0)
+            .copy_from(&thetas.into_inner());
+
+        ret.fixed_view_mut::<3, 1>(0, 0).copy_from(&Vinvpt);
+
+        // println!("ret{}", ret);
+
+        TangentW::<Self>::new(ret).hat()
     }
     fn exp(inpt: &AlgebraW<Self>) -> ManifoldW<Self> {
-        unimplemented!();
+        let m = inpt.get_rotation();
+        let t = inpt.get_translation();
+
+        // println!("inpt{}", inpt.as_inner());
+        // println!("t_on_exp{}", t);
+
+        let Vp = m.vee().left_jacobian().into_inner() * t;
+        let exp_theta = m.exp();
+
+        let mut ret = Self::ManifoldT::identity();
+
+        ret.fixed_view_mut::<3, 3>(0, 0)
+            .copy_from(&exp_theta.into_inner());
+
+        // TODO review
+        ret.fixed_view_mut::<3, 1>(0, 3).copy_from(&Vp);
+        ret.into()
     }
 
     fn vee(inpt: &AlgebraW<Self>) -> TangentW<Self> {
-        unimplemented!();
+        let a = inpt.as_inner();
+        Self::TangentT::new(
+            a[(0, 3)],
+            a[(1, 3)],
+            a[(2, 3)],
+            a[(2, 1)],
+            a[(0, 2)],
+            a[(1, 0)],
+        )
+        .into()
     }
 
     fn hat(inpt: &TangentW<Self>) -> AlgebraW<Self> {
-        unimplemented!();
+        let a = inpt.as_inner();
+        Self::AlgebraT::new(
+            0.0, -a[5], a[4], a[0], //
+            a[5], 0.0, -a[3], a[1], //
+            -a[4], a[3], 0.0, a[2], //
+            0.0, 0.0, 0.0, 0.0,
+        )
+        .into()
     }
-    fn left_jacobian(a: &TangentW<Self>) -> JacobianW<Self> {
-        unimplemented!();
+    fn left_jacobian(a: &TangentW<Self>) -> JacobianW<Self>
+    {
+        let thetas = a.get_rotation();
+        let Jl = thetas.left_jacobian();
+        let mut Ql = Self::get_q(a.clone());
+
+        let mut J = Self::JacobianT::zeros();
+
+        J.fixed_view_mut::<3, 3>(0, 0)
+            .copy_from(&Jl.as_inner());
+
+        J.fixed_view_mut::<3, 3>(3, 3)
+            .copy_from(&Jl.into_inner());
+
+        J.fixed_view_mut::<3, 3>(0, 3)
+            .copy_from(&Ql);
+
+
+
+        J.into()
+
     }
+
+    fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {
+        let t = a.get_translation();
+        let r = a.get_rotation().into_inner();
+        let t_sk = skew_symmetric(t);
+
+        let mut adj = Self::JacobianT::zeros();
+
+        adj.fixed_view_mut::<3, 3>(0, 0)
+            .copy_from(&r);
+
+        adj.fixed_view_mut::<3, 3>(3, 3)
+            .copy_from(&r);
+
+        adj.fixed_view_mut::<3, 3>(0, 3)
+            .copy_from(&(t_sk * r));
+
+
+
+        adj.into()
+
+
+    }
+}
+
+impl SE3 {
+    pub fn from_xyzrpy(x: f64, y: f64, z: f64, r: f64, p: f64, yaw: f64) -> ManifoldW<SE3> {
+        TangentW::<SE3>::new(<Self as LieTrait>::TangentT::new(x, y, z, r, p, yaw)).Exp()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+
+    use core::f64;
+
+    use super::*;
+    use crate::assert_matrices_approx_eq;
+    use nalgebra as na;
+
+    const CMP_E: f64 = 1e-5;
+    const CMP_HIGH: f64 = 1e-3;
+
+    const EPS_DOUBLE: f64 = SO3::EPS * 2.0;
+    const EPS_HALF: f64 = SO3::EPS * 0.5;
+
+    fn test_log_exp_back_and_forth(t: TangentW<SE3>, tol: f64) {
+        println!("inner {}", t.as_inner());
+        let new_t = t.Exp().Log();
+        println!("exp {}", t.Exp().as_inner());
+        println!("log {}", t.Exp().Log().as_inner());
+        assert_matrices_approx_eq!(t.into_inner(), new_t.into_inner(), tol);
+    }
+
+    fn test_log_exp(t: TangentW<SE3>, index: usize, tol: f64) {
+        let mut tplus_before_eps = t;
+        tplus_before_eps.inner[index] += EPS_HALF;
+
+        let mut tplus_after_eps = t;
+        tplus_after_eps.inner[index] += EPS_DOUBLE;
+
+        let mut tminus_before_eps = t;
+        tminus_before_eps.inner[index] -= EPS_HALF;
+
+        let mut tminus_after_eps = t;
+        tminus_after_eps.inner[index] -= EPS_DOUBLE;
+
+        let t_center = t;
+
+        test_log_exp_back_and_forth(tplus_before_eps, CMP_E);
+        test_log_exp_back_and_forth(tplus_after_eps, CMP_E);
+        test_log_exp_back_and_forth(tminus_before_eps, CMP_E);
+        test_log_exp_back_and_forth(tminus_after_eps, CMP_E);
+        test_log_exp_back_and_forth(t_center, CMP_E);
+    }
+
+    #[test]
+    fn edge_cases_so3() {
+        let a1: TangentW<SO3> = <SO3 as LieTrait>::TangentT::new(0.0, 0.0, 0.0).into();
+        let a1_cmp = a1.Exp().Log();
+        assert_matrices_approx_eq!(a1.as_inner(), a1_cmp.as_inner(), 1e-5);
+    }
+
+    #[test]
+    fn test_around_0() {
+        let z: TangentW<SE3> = <SE3 as LieTrait>::TangentT::zeros().into();
+        test_log_exp(z, 3, CMP_E);
+        test_log_exp(z, 4, CMP_E);
+        test_log_exp(z, 5, CMP_E);
+    }
+
+    #[test]
+    fn test_around_ones() {
+        let z: TangentW<SE3> =
+            <SE3 as LieTrait>::TangentT::new(1.0, 1.0, 1.0, 1.0, 1.0, 1.0).into();
+        test_log_exp(z, 3, CMP_E);
+        test_log_exp(z, 4, CMP_E);
+        test_log_exp(z, 5, CMP_E);
+    }
+
+    #[test]
+    fn cvt_test() {}
 }

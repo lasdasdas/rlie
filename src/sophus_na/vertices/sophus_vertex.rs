@@ -7,8 +7,10 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use crate::sophus::sophus_base::{LieCommon, LieTypes};
-use crate::sophus_na::lie_types::quat::Quaternion;
-use crate::sophus_na::lie_types::se2::SE2;
+// use crate::sophus_na::lie_types::quat::Quaternion;
+// use crate::sophus_na::lie_types::se2::SE2;
+use crate::sophus_na::lie_types::core::*;
+// use crate::sophus_na::lie_types::se2::SE2;
 use crate::sophus_na::lie_types::se3::SE3;
 
 use super::super::utils::CastAsAny;
@@ -83,23 +85,15 @@ impl<const OSIZE: usize, const USIZE: usize, MarkerT: 'static + Clone> VertexTra
 
 // Implemntation where storage type is of LieTypes generic
 // SVector of any size where the vector respresents the DOF
-impl<T, const OSIZE: usize, const USIZE: usize, MarkerT, const M: usize> VertexTrait
-    for BaseVertex<T, OSIZE, USIZE, MarkerT>
+impl<LieType, const OSIZE: usize, const USIZE: usize, MarkerT, const M: usize> VertexTrait
+    for BaseVertex<ManifoldW<LieType>, OSIZE, USIZE, MarkerT>
 where
-    T: LieTypes<
-            Ttype = na::SMatrix<f64, OSIZE, 1>,
-            Pttype = na::SMatrix<f64, M, 1>,
-            Ptarrtype = na::Matrix<
-                f64,
-                na::Dyn,
-                na::Const<M>,
-                na::VecStorage<f64, na::Dyn, na::Const<M>>,
-            >,
-            Thattype = na::SMatrix<f64, M, M>,
-            Xtype = na::SMatrix<f64, M, M>,
-            Adjtype = na::SMatrix<f64, OSIZE, OSIZE>,
-        > + LieCommon
-        + Clone
+    LieType: LieTrait<
+            TangentT = na::SMatrix<f64, OSIZE, 1>,
+            ManifoldT = na::SMatrix<f64, M, M>,
+            AlgebraT = na::SMatrix<f64, M, M>,
+            JacobianT = na::SMatrix<f64, OSIZE, OSIZE>,
+        > + Clone
         + 'static,
     MarkerT: 'static + Clone,
 {
@@ -113,11 +107,12 @@ where
         self.optimizable = optimizable;
     }
     fn delta_update(&mut self, delta: &na::DVector<f64>) {
-        let deltastatic = delta.fixed_view::<OSIZE, 1>(0, 0);
-        self.data.delta_update(&deltastatic.into());
+        let deltastatic = delta.fixed_view::<OSIZE, 1>(0, 0).into_owned();
+        self.data.delta_update(deltastatic.into());
     }
     fn print(&self) {
-        self.data.print();
+        unimplemented!();
+        // self.data.print();
     }
 }
 
@@ -133,6 +128,6 @@ pub type PointXYZVertex = BaseVertex<na::SMatrix<f64, 3, 1>, 3, 3, PointXYZVerte
 pub struct Point2dVertexMarker;
 pub type PointXYVertex = BaseVertex<na::SMatrix<f64, 2, 1>, 2, 2, Point2dVertexMarker>;
 
-pub type SE3Vertex = BaseVertex<SE3, 6, 7, SE3>;
-pub type SE2Vertex = BaseVertex<SE2, 3, 3, SE2>;
-pub type QuaternionVertex = BaseVertex<Quaternion, 6, 4, Quaternion>;
+pub type SE3Vertex = BaseVertex<ManifoldW<SE3>, 6, 7, SE3>;
+// pub type SE2Vertex = BaseVertex<ManifoldW<SE2>, 3, 3, SE2>;
+// pub type QuaternionVertex = BaseVertex<Quaternion, 6, 4, Quaternion>;
