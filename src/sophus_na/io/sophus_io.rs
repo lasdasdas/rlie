@@ -4,7 +4,7 @@
 #![allow(unused_imports)]
 
 use std::env::current_dir;
-use std::fs::File;
+use std::fs::{File, write};
 use std::io::{self, BufRead};
 use std::path::Path;
 
@@ -14,8 +14,6 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use crate::assert_no_nan;
-
-use crate::sophus::sophus_base::{LieCommon, LieTypes};
 
 use crate::sophus_na::lie_types::core::LieTrait;
 use crate::sophus_na::vertices::sophus_vertex::{BaseVertex, SE2Vertex, SE3Vertex};
@@ -144,8 +142,6 @@ where
             .map(|_i| c.next().unwrap().parse::<f64>().unwrap())
             .collect();
 
-        println!("Floats: {}", floats.len());
-
         Ok((
             id,
             Box::<Self>::new(Self::new(ManifoldW::<T>::from_iterator(&floats), true)),
@@ -168,18 +164,17 @@ where
         let mut c = _s.split(" ").filter(|s| !s.is_empty());
         let _tag = c.next().unwrap().to_string();
 
-        let vertices: Vec<usize> = (0..V)
+        let vertices: [usize; V] = (0..V)
             .map(|_| c.next().unwrap().parse::<usize>().unwrap())
-            .collect();
+            .collect::<Vec<usize>>()
+            .try_into()
+            .unwrap();
 
         let meas_f: Vec<f64> = (0..N)
             .map(|_| c.next().unwrap().parse::<f64>().unwrap())
             .collect();
 
-        println!("meas_f size: {}", meas_f.len());
-
         let liemeas = ManifoldW::<T>::from_iterator(&meas_f);
-        println!("liemeas:{}", liemeas.as_inner());
 
         let info_size = (RSIZE * (RSIZE + 1)) / 2;
         let mut info_f = (0..info_size).map(|_| c.next().unwrap().parse::<f64>().expect(_s));
@@ -194,7 +189,6 @@ where
                 }
             }
         }
-        println!("{}", info);
         assert_no_nan!(info);
         Ok((1, Box::<Self>::new(Self::new(liemeas, vertices, info))))
     }

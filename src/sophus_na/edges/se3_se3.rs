@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
+// #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 extern crate nalgebra;
 use nalgebra as na;
@@ -12,10 +13,7 @@ use crate::sophus_na::vertices::sophus_vertex::{SE3Vertex, VertexTrait};
 use crate::sophus_na::lie_types::core::*;
 use crate::sophus_na::lie_types::se3::SE3;
 
-use crate::sophus::sophus_functor::*;
-use std::rc::Rc;
-
-#[derive(Clone)]
+#[derive(Copy, Clone)]
 pub struct EdgeSE3SE3Marker;
 pub type EdgeSE3SE3 = BaseEdge<ManifoldW<SE3>, 6, 7, 2, EdgeSE3SE3Marker>;
 impl EdgeTrait for EdgeSE3SE3 {

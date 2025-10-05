@@ -1,9 +1,10 @@
 #![allow(dead_code)]
+// #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 extern crate nalgebra;
 use faer::linalg::solvers::{Solve, SolveLstsq};
 use faer::mat::AsMatMut;
-use faer::sparse::*;
+use faer::sparse::SparseColMat;
 use timed::timed;
 
 use nalgebra as na;
@@ -117,15 +118,31 @@ impl SolverHessianTraitsFaer for SolverBase {
     #[timed(duration(printer = "println!"))]
 
     fn solve(&mut self) -> f64 {
-        let num_steps = 20000;
+        let max_iter = 100; // Max number of iterations
+        let grad_tol = 1e-8; // Tolerance for the gradient norm
+        let step_tol = 1e-8; // Tolerance for the parameter step size
+        let chi2_tol = 1e-8; // Tolerance for the change in chi-squared
+        let max_lambda = 1e12;
+
         let mut lambda = 1e-3;
         let mut curr_chi2 = self.get_chi2();
 
-        for n in 0..num_steps {
+        for n in 0..max_iter {
             // Solve for delta equation
             let (mut hessian, gradient) = Self::linearize(self);
 
             let mut dm = (-&gradient).to_dense();
+
+            let max_abs_gradient = gradient
+                .triplet_iter()
+                .map(|t| *t.val)
+                .fold(f64::NEG_INFINITY, f64::max);
+
+            // Stop condition 1: Gradient is not fine enough
+            if max_abs_gradient < grad_tol {
+                println!("LM exit, contidtion 1");
+                break;
+            }
 
             for i in 0..hessian.nrows() {
                 if let Some(element) = hessian.get_mut(i, i) {
@@ -142,6 +159,12 @@ impl SolverHessianTraitsFaer for SolverBase {
             let delta =
                 na::DVector::<f64>::from_iterator(dm.nrows(), (0..dm.nrows()).map(|x| dm[(x, 0)]));
 
+            // Stop condition 2: Solution found
+            if delta.norm() < step_tol {
+                println!("LM exit, contidtion 2");
+                break;
+            }
+
             let mut nm = self.clone();
             nm.update_delta(delta);
             let new_chi2 = nm.get_chi2();
@@ -149,9 +172,21 @@ impl SolverHessianTraitsFaer for SolverBase {
             if new_chi2 < curr_chi2 {
                 *self = nm;
                 lambda /= 3.0;
+
+                // Stop condition 3: No progress made on optimization
+                if curr_chi2 - new_chi2 < chi2_tol {
+                    curr_chi2 = new_chi2;
+                    println!("LM exit, contidtion 3");
+                    break;
+                }
                 curr_chi2 = new_chi2;
             } else {
                 lambda *= 3.0;
+                // Stop condition 4: Lambda is to high for results
+                if lambda > max_lambda {
+                    println!("LM exit, contidtion 4");
+                    break;
+                }
             }
             println!("{n} , {curr_chi2} , {lambda}");
         }
@@ -166,6 +201,7 @@ fn hub(e: f64, v: f64) -> f64 {
         v * (e.abs() - 0.5 * v)
     }
 }
+
 impl SolverTraitsFaer for SolverBase {
     fn solvestep(&mut self) -> f64 {
         // Solve for delta equation

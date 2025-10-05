@@ -1,7 +1,6 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
 
-use crate::sophus::sophus_base::MatrixTraits;
 use nalgebra as na;
 use rand_distr::{Distribution, Normal};
 use std::time::SystemTime;
@@ -153,14 +152,6 @@ pub fn c3to4(v: &na::SMatrix<f64, 3, 1>) -> na::SMatrix<f64, 4, 1> {
 #[inline(always)]
 pub fn c4to3(v: &na::SMatrix<f64, 4, 1>) -> na::SMatrix<f64, 3, 1> {
     v.fixed_view::<3, 1>(0, 0).into()
-}
-
-impl<const M: usize, const N: usize> MatrixTraits<na::SMatrix<f64, M, N>>
-    for na::SMatrix<f64, M, N>
-{
-    fn zeros() -> na::SMatrix<f64, M, N> {
-        na::SMatrix::<f64, M, N>::zeros()
-    }
 }
 
 // Helper functions

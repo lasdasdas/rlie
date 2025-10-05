@@ -1,7 +1,7 @@
 extern crate nalgebra;
 
 mod nalgebra_lie;
-mod sophus;
+// mod sophus;
 pub mod sophus_na;
 
 // Re-export the SE2 type from the sophus_na module

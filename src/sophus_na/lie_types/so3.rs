@@ -13,9 +13,10 @@ use core::f64;
 use crate::sophus_na::lie_types::core::*;
 use nalgebra as na;
 
-#[derive(Copy)]
+#[derive(Copy, Clone)]
 pub struct SO3;
 
+//Jblanco eq: TODO
 pub fn rotation_matrix(n: na::Vector3<f64>, theta: f64) -> na::SMatrix<f64, 3, 3> {
     let n = n.normalize();
     let (n1, n2, n3) = (n[0], n[1], n[2]);

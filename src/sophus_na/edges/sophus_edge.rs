@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
 #![allow(unreachable_code)]
+#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 use std::any::Any;
 use std::marker::PhantomData;
@@ -17,7 +18,7 @@ use crate::sophus_na::utils::is_symetric_d;
 // Rsize -> Size of residual
 // N -> Size of underlying mapping
 // V -> Number of out vertices
-#[derive(PartialEq, Copy)]
+#[derive(PartialEq, Copy, Clone)]
 pub struct BaseEdge<T: Copy, const RSIZE: usize, const N: usize, const V: usize, MarkerT> {
     pub data: T,
     info_m: na::SMatrix<f64, RSIZE, RSIZE>,
@@ -28,7 +29,7 @@ pub struct BaseEdge<T: Copy, const RSIZE: usize, const N: usize, const V: usize,
 impl<T: 'static + Copy, const RSIZE: usize, const N: usize, const V: usize, MarkerT: 'static>
     BaseEdge<T, RSIZE, N, V, MarkerT>
 {
-    pub fn new(d: T, v: [usize; V], info: na::SMatrix<f64, RSIZE, RSIZE>) -> Self {
+    pub const fn new(d: T, v: [usize; V], info: na::SMatrix<f64, RSIZE, RSIZE>) -> Self {
         Self {
             data: d,
             info_m: info,
@@ -38,25 +39,25 @@ impl<T: 'static + Copy, const RSIZE: usize, const N: usize, const V: usize, Mark
     }
 }
 
-pub trait BoxCopyE {
-    fn clone_as_box_e(&self) -> Box<dyn EdgeTrait>;
+pub trait BoxCopyEdge {
+    fn clone_as_box_edge(&self) -> Box<dyn EdgeTrait>;
 }
 
 // TODO, no need to duplify. Bad bad bad
-impl<T> BoxCopyE for T
-// where
-//     T: Copy + EdgeTrait + 'static,
+impl<T> BoxCopyEdge for T
+where
+    T: Clone + EdgeTrait + 'static,
 {
-    fn clone_as_box_e(&self) -> Box<dyn EdgeTrait> {
+    fn clone_as_box_edge(&self) -> Box<dyn EdgeTrait> {
         Box::new(self.clone())
     }
 }
 
-// impl Clone for Box<dyn EdgeTrait> {
-//     fn clone(&self) -> Self {
-//         (*self).clone_as_box_e()
-//     }
-// }
+impl Clone for Box<dyn EdgeTrait> {
+    fn clone(&self) -> Self {
+        self.clone_as_box_edge()
+    }
+}
 
 pub trait EdgeTraitBase: Any + CastAsAny {
     fn get_vertices(&self) -> Vec<usize>;
@@ -82,7 +83,7 @@ impl<T: 'static + Copy, const RSIZE: usize, const N: usize, const V: usize, Mark
     }
 }
 
-pub trait EdgeTrait: EdgeTraitBase + BoxCopyE {
+pub trait EdgeTrait: EdgeTraitBase + BoxCopyEdge {
     fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>>;
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64>;
     fn get_residual_i(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
@@ -91,7 +92,7 @@ pub trait EdgeTrait: EdgeTraitBase + BoxCopyE {
     }
     // Equation 23 in g2o paper
     fn get_hessian_i(&self, _v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
-        unimplemented!();
+        unimplemented!("I am not sure about this:");
         // let js = self.get_jacobians(_v);
         // let i = self.get_info();
         // js.iter().map(|x| x.transpose() * &i * x).collect()

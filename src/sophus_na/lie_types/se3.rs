@@ -9,7 +9,7 @@
 
 extern crate nalgebra;
 use crate::sophus_na::lie_types::core::*;
-use crate::sophus_na::lie_types::so3::*;
+use crate::sophus_na::lie_types::so3::SO3;
 use nalgebra as na;
 
 // Finally, we start implementing, first a marker for the SE3 lie group
@@ -53,7 +53,7 @@ fn skew_symmetric(v: na::SVector<f64, 3>) -> na::SMatrix<f64, 3, 3> {
 }
 
 impl SE3 {
-    fn get_q(inpt: TangentW<SE3>) ->na::SMatrix<f64,3,3>{
+    fn get_q(inpt: TangentW<Self>) ->na::SMatrix<f64,3,3>{
         let p: na::SVector<f64, 3> = inpt.as_inner().fixed_view::<3, 1>(0, 0).into();
         let theta: na::SVector<f64, 3> = inpt.as_inner().fixed_view::<3, 1>(3, 0).into();
 
@@ -64,15 +64,15 @@ impl SE3 {
 
         let t_norm = theta.norm();
 
-        let a = 0.5;
-        let b;
-        let c;
-        let d;
+        let a_arg = 0.5;
+        let b_arg;
+        let c_arg;
+        let d_arg;
 
-        if t_norm < SE3::EPS {
-            b = 1.0/6.0 - t_norm.powi(2) / 120.0; 
-            c = -(1.0/24.0 - t_norm.powi(2) / 720.0); 
-            d = -(1.0/120.0 - t_norm.powi(2) / 5040.0); 
+        if t_norm < Self::EPS {
+            b_arg = 1.0/6.0 - t_norm.powi(2) / 120.0; 
+            c_arg = -(1.0/24.0 - t_norm.powi(2) / 720.0); 
+            d_arg = -(1.0/120.0 - t_norm.powi(2) / 5040.0); 
 
         } else {
             let t2 = t_norm.powi(2);
@@ -80,22 +80,22 @@ impl SE3 {
             let t4 = t_norm.powi(4);
             let t5 = t_norm.powi(5);
 
-            b = (t_norm - t_norm.sin()) / t3;
+            b_arg = (t_norm - t_norm.sin()) / t3;
 
-            c = -((1.0 - t2 / 2.0 - t_norm.cos()) / t4);
+            c_arg = -((1.0 - t2 / 2.0 - t_norm.cos()) / t4);
 
-            d = -0.5 * (
+            d_arg = -0.5 * (
                 (1.0 - t2 / 2.0 - t_norm.cos()) / t4 
                 - 3.0 * (t_norm - t_norm.sin() - t3 / 6.0) / t5
             );
-        };
+        }
 
         #[rustfmt::skip]
         let ret = 
-            a * (p_x) +
-            b * (t_x * p_x + p_x * t_x + t_p_t) +
-            c * (t_x_2 * p_x + p_x * t_x_2 - 3.0 * t_p_t ) +
-            d * (t_p_t * t_x + t_x * t_p_t);
+            a_arg * (p_x) +
+            b_arg * (t_x * p_x + p_x * t_x + t_p_t) +
+            c_arg * (t_x_2 * p_x + p_x * t_x_2 - 3.0 * t_p_t ) +
+            d_arg * (t_p_t * t_x + t_x * t_p_t);
 
         ret
 
@@ -181,7 +181,7 @@ impl LieTrait for SE3 {
     {
         let thetas = a.get_rotation();
         let Jl = thetas.left_jacobian();
-        let mut Ql = Self::get_q(a.clone());
+        let Ql = Self::get_q(*a);
 
         let mut J = Self::JacobianT::zeros();
 
@@ -225,8 +225,9 @@ impl LieTrait for SE3 {
 }
 
 impl SE3 {
-    pub fn from_xyzrpy(x: f64, y: f64, z: f64, r: f64, p: f64, yaw: f64) -> ManifoldW<SE3> {
-        TangentW::<SE3>::new(<Self as LieTrait>::TangentT::new(x, y, z, r, p, yaw)).Exp()
+    #[must_use] 
+    pub fn from_xyzrpy(x: f64, y: f64, z: f64, roll: f64, pitch: f64, yaw: f64) -> ManifoldW<Self> {
+        TangentW::<Self>::new(<Self as LieTrait>::TangentT::new(x, y, z, roll, pitch, yaw)).Exp()
     }
 }
 
@@ -237,7 +238,6 @@ mod tests {
 
     use super::*;
     use crate::assert_matrices_approx_eq;
-    use nalgebra as na;
 
     const CMP_E: f64 = 1e-5;
     const CMP_HIGH: f64 = 1e-3;
@@ -268,11 +268,11 @@ mod tests {
 
         let t_center = t;
 
-        test_log_exp_back_and_forth(tplus_before_eps, CMP_E);
-        test_log_exp_back_and_forth(tplus_after_eps, CMP_E);
-        test_log_exp_back_and_forth(tminus_before_eps, CMP_E);
-        test_log_exp_back_and_forth(tminus_after_eps, CMP_E);
-        test_log_exp_back_and_forth(t_center, CMP_E);
+        test_log_exp_back_and_forth(tplus_before_eps, tol);
+        test_log_exp_back_and_forth(tplus_after_eps, tol);
+        test_log_exp_back_and_forth(tminus_before_eps, tol);
+        test_log_exp_back_and_forth(tminus_after_eps, tol);
+        test_log_exp_back_and_forth(t_center, tol);
     }
 
     #[test]

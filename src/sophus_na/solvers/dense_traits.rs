@@ -1,4 +1,5 @@
 #![allow(dead_code)]
+// #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 extern crate nalgebra;
 use timed::timed;
 
@@ -26,27 +27,28 @@ impl SolverTraitsNa for SolverBase {
         let mut gj = na::DMatrix::<f64>::zeros(edge_acc, vertex_acc);
         let mut gr = na::DMatrix::<f64>::zeros(edge_acc, 1);
 
-        for (_key, edge) in self.edges.iter() {
+        for (key, edge) in &self.edges {
             // Indices of the vertices reported by edge
             let ii = (edge).get_vertices();
 
             // Actual vertices
             let vvec = self.query_vertices(&ii);
 
-            println!(
-                "For edge {}: with vertices{} {} and optim {} {}",
-                _key,
-                ii[0],
-                ii[1],
-                vvec[0].is_optimizable(),
-                vvec[1].is_optimizable()
-            );
+            // println!(
+            //     "For edge {}: with vertices{} {} and optim {} {}",
+            //     _key,
+            //     ii[0],
+            //     ii[1],
+            //     vvec[0].is_optimizable(),
+            //     vvec[1].is_optimizable()
+            // );
+
             // Edge contains optimizable edges?
-            if !vvec.iter().cloned().any(|x| x.is_optimizable()) {
-                println!(
-                    "For edge {}: skipped with vertices{} {}",
-                    _key, ii[0], ii[1]
-                );
+            if !vvec.iter().any(|x| x.is_optimizable()) {
+                // println!(
+                //     "For edge {}: skipped with vertices{} {}",
+                //     _key, ii[0], ii[1]
+                // );
                 continue;
             }
 
@@ -55,7 +57,7 @@ impl SolverTraitsNa for SolverBase {
             let j_vec = edge.get_jacobians(&vvec);
 
             //Map to global J and R
-            let offset_edge = edge_map.get(_key).unwrap();
+            let offset_edge = edge_map.get(key).unwrap();
 
             for (i, v, j) in izip!(ii, vvec, j_vec) {
                 if !v.is_optimizable() {
@@ -84,7 +86,7 @@ impl SolverTraitsNa for SolverBase {
         // Solve for delta equation
         let svd = na::linalg::SVD::new(gj.transpose() * gj.clone(), true, true);
         let delta = svd
-            .solve(&(-gj.transpose() * gr.clone()), 1e-5)
+            .solve(&(-gj.transpose() * gr), 1e-5)
             .expect("SVD failed to find any valid solution");
         self.update_delta(delta.column(0).into());
         //println!("delta{delta}");
@@ -112,7 +114,7 @@ impl SolverHessianTraitsNa for SolverBase {
         let mut gh = na::DMatrix::<f64>::zeros(vertex_acc, vertex_acc);
         let mut gr = na::DMatrix::<f64>::zeros(vertex_acc, 1);
 
-        for (_key, edge) in self.edges.iter() {
+        for (_key, edge) in &self.edges {
             let ii = (edge).get_vertices();
 
             // Actual vertices

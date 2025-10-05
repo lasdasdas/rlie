@@ -14,7 +14,6 @@ use crate::sophus_na::solvers::solver_base::*;
 use crate::sophus_na::solvers::sparse_traits::*;
 use nalgebra as na;
 
-use crate::sophus::sophus_base::{LieCommon, LieTypes};
 use crate::sophus_na::io::sophus_io::*;
 
 use crate::sophus_na::utils::{is_symetric, produceNoise, produceNoiseB};
