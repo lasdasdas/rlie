@@ -17,18 +17,18 @@ use crate::sophus_na::utils::is_symetric_d;
 // Rsize -> Size of residual
 // N -> Size of underlying mapping
 // V -> Number of out vertices
-#[derive(PartialEq, Clone)]
-pub struct BaseEdge<T: Clone, const RSIZE: usize, const N: usize, const V: usize, MarkerT> {
+#[derive(PartialEq, Copy)]
+pub struct BaseEdge<T: Copy, const RSIZE: usize, const N: usize, const V: usize, MarkerT> {
     pub data: T,
     info_m: na::SMatrix<f64, RSIZE, RSIZE>,
-    vertices: Vec<usize>,
+    vertices: [usize; V],
     _pd: PhantomData<MarkerT>,
 }
 
-impl<T: 'static + Clone, const RSIZE: usize, const N: usize, const V: usize, MarkerT: 'static>
+impl<T: 'static + Copy, const RSIZE: usize, const N: usize, const V: usize, MarkerT: 'static>
     BaseEdge<T, RSIZE, N, V, MarkerT>
 {
-    pub fn new(d: T, v: Vec<usize>, info: na::SMatrix<f64, RSIZE, RSIZE>) -> Self {
+    pub fn new(d: T, v: [usize; V], info: na::SMatrix<f64, RSIZE, RSIZE>) -> Self {
         Self {
             data: d,
             info_m: info,
@@ -44,19 +44,19 @@ pub trait BoxCopyE {
 
 // TODO, no need to duplify. Bad bad bad
 impl<T> BoxCopyE for T
-where
-    T: Clone + EdgeTrait + 'static,
+// where
+//     T: Copy + EdgeTrait + 'static,
 {
     fn clone_as_box_e(&self) -> Box<dyn EdgeTrait> {
         Box::new(self.clone())
     }
 }
 
-impl Clone for Box<dyn EdgeTrait> {
-    fn clone(&self) -> Self {
-        (*self).clone_as_box_e()
-    }
-}
+// impl Clone for Box<dyn EdgeTrait> {
+//     fn clone(&self) -> Self {
+//         (*self).clone_as_box_e()
+//     }
+// }
 
 pub trait EdgeTraitBase: Any + CastAsAny {
     fn get_vertices(&self) -> Vec<usize>;
@@ -65,7 +65,7 @@ pub trait EdgeTraitBase: Any + CastAsAny {
     fn get_info_sqrt(&self) -> na::DMatrix<f64>;
 }
 
-impl<T: 'static + Clone, const RSIZE: usize, const N: usize, const V: usize, MarkerT: 'static>
+impl<T: 'static + Copy, const RSIZE: usize, const N: usize, const V: usize, MarkerT: 'static>
     EdgeTraitBase for BaseEdge<T, RSIZE, N, V, MarkerT>
 {
     fn get_vertices(&self) -> Vec<usize> {

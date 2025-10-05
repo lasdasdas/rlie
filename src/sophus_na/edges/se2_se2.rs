@@ -12,7 +12,7 @@ use crate::sophus_na::vertices::sophus_vertex::{SE2Vertex, VertexTrait};
 
 use crate::sophus_na::lie_types::se2::SE2;
 
-#[derive(Clone)]
+#[derive(Copy)]
 pub struct EdgeSE2SE2Marker;
 pub type EdgeSE2SE2 = BaseEdge<ManifoldW<SE2>, 3, 3, 2, EdgeSE2SE2Marker>;
 impl EdgeTrait for EdgeSE2SE2 {

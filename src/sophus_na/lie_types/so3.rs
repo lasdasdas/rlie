@@ -13,7 +13,7 @@ use core::f64;
 use crate::sophus_na::lie_types::core::*;
 use nalgebra as na;
 
-#[derive(Clone)]
+#[derive(Copy)]
 pub struct SO3;
 
 pub fn rotation_matrix(n: na::Vector3<f64>, theta: f64) -> na::SMatrix<f64, 3, 3> {
