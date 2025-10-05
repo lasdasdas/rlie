@@ -2,7 +2,7 @@ mod utils;
 mod edges {
     // pub mod pointxyz_pointxyz;
     // pub mod pointxyz_prior;
-    // pub mod se2_se2;
+    pub mod se2_se2;
     // pub mod se3_pointxyz;
     // pub mod se3_prior;
     pub mod se3_se3;
@@ -30,11 +30,11 @@ mod solvers {
     pub mod solver_base;
     // pub mod solver_examples;
     pub mod sparse_traits;
-    // pub mod test;
+    pub mod test;
 }
 
 mod io {
-    // pub mod sophus_io;
+    pub mod sophus_io;
 }
 
 mod tests {

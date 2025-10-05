@@ -9,7 +9,7 @@
 
 extern crate nalgebra;
 use crate::sophus_na::lie_types::core::*;
-use nalgebra as na;
+use nalgebra::{self as na, SMatrix};
 
 // Finally, we start implementing, first a marker for the SE2 lie group
 #[derive(Debug, Copy, Clone)]
@@ -22,6 +22,30 @@ fn skew_symmetric(th: f64) -> na::SMatrix<f64, 2, 2> {
         th, 0.0,
     )
 }
+
+impl SE2 {
+    fn get_v(theta: f64) -> SMatrix<f64, 2, 2> {
+        let I = SMatrix::<f64, 2, 2>::identity();
+        let x1 = skew_symmetric(1.0);
+
+        if theta.abs() < SE2::EPS {
+            return I;
+        }
+
+        theta.sin() / theta * I + (1.0 - theta.cos()) / theta * x1
+    }
+}
+
+impl ManifoldW<SE2> {
+    fn get_rotation(&self) -> na::SMatrix<f64, 2, 2> {
+        // TODO implement into for views
+        self.as_inner().fixed_view::<2, 2>(0, 0).into_owned().into()
+    }
+    fn get_translation(&self) -> na::SMatrix<f64, 2, 1> {
+        self.as_inner().fixed_view::<2, 1>(0, 2).into()
+    }
+}
+
 impl LieTrait for SE2 {
     type ManifoldT = na::SMatrix<f64, 3, 3>;
     type TangentT = na::SMatrix<f64, 3, 1>;
@@ -31,15 +55,42 @@ impl LieTrait for SE2 {
     type CompositionT = CompositionProduct;
 
     fn log(inpt: &ManifoldW<Self>) -> AlgebraW<Self> {
-        unimplemented!();
+        let M = inpt.into_inner();
+
+        let cos_th = M[(0, 0)].clamp(-1.0, 1.0);
+        let sin_th = M[(1, 0)].clamp(-1.0, 1.0);
+
+        let theta = f64::atan2(sin_th, cos_th);
+
+        let Vinv = SE2::get_v(theta).try_inverse().unwrap();
+        let Vinvp = Vinv * inpt.get_translation();
+
+        SE2::new_t(Self::TangentT::new(Vinvp[0], Vinvp[1], theta)).hat()
     }
+
+    #[rustfmt::skip]
     fn exp(inpt: &AlgebraW<Self>) -> ManifoldW<Self> {
-        unimplemented!();
+        let t = inpt.vee().into_inner();
+
+        let cos_th = t[2].cos();
+        let sin_th = t[2].sin();
+
+
+        let V = Self::get_v(t[2]);
+        let Vp = V * t.fixed_view::<2, 1>(0, 0);
+
+        na::SMatrix::<f64,3,3>::new(
+            cos_th, -sin_th, Vp[0],
+            sin_th, cos_th, Vp[1],
+            0.0, 0.0, 1.0,
+        ).into()
+
+
     }
 
     fn vee(inpt: &AlgebraW<Self>) -> TangentW<Self> {
         let m = inpt.into_inner();
-        na::SMatrix::<f64, 3, 1>::new(m[(0, 1)], m[(2, 0)], m[(2, 1)]).into()
+        na::SMatrix::<f64, 3, 1>::new(m[(0, 2)], m[(1, 2)], m[(1, 0)]).into()
     }
 
     #[rustfmt::skip]
@@ -52,10 +103,51 @@ impl LieTrait for SE2 {
         ).into()
     }
     fn left_jacobian(a: &TangentW<Self>) -> JacobianW<Self> {
-        unimplemented!();
+        let t = a.as_inner();
+        let theta: f64 = t[2];
+
+        if theta.abs() < SE2::EPS {
+            na::SMatrix::<f64, 3, 3>::new(
+                1.0,
+                0.0,
+                -t[1] / 2.0, // REview
+                0.0,
+                1.0,
+                t[0] / 2.0, // REview
+                0.0,
+                0.0,
+                1.0,
+            )
+            .into()
+        } else {
+            let sin_t = theta.sin();
+            let cos_t = theta.cos();
+            let theta_sq = theta * theta;
+
+            let f1 = sin_t / theta;
+            let f2 = (1.0 - cos_t) / theta;
+
+            let cx = (theta * t[0] - t[1] + t[1] * cos_t - t[0] * sin_t) / theta_sq;
+            let cy = (t[0] + theta * t[1] - t[0] * cos_t - t[1] * sin_t) / theta_sq;
+
+            SMatrix::<f64, 3, 3>::new(
+                //
+                f1, f2, cx, //
+                -f2, f1, cy, //
+                0.0, 0.0, 1.0,
+            )
+            .into()
+        }
     }
 
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {
-        unimplemented!();
+        let mut m = a.as_inner();
+        let x = m[(0, 2)];
+        let y = m[(1, 2)];
+
+        m[(0, 2)] = y;
+        m[(1, 2)] = -x;
+
+        m.into()
     }
 }

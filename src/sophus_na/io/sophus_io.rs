@@ -17,13 +17,14 @@ use crate::assert_no_nan;
 
 use crate::sophus::sophus_base::{LieCommon, LieTypes};
 
+use crate::sophus_na::lie_types::core::LieTrait;
 use crate::sophus_na::vertices::sophus_vertex::{BaseVertex, SE2Vertex, SE3Vertex};
 
 use crate::sophus_na::edges::se2_se2::EdgeSE2SE2;
 use crate::sophus_na::edges::se3_se3::EdgeSE3SE3;
-use crate::sophus_na::edges::se3_se3_expmap::EdgeSE3SE3Exp;
 use crate::sophus_na::edges::sophus_edge::BaseEdge;
 
+use crate::sophus_na::lie_types::core::*;
 use crate::sophus_na::lie_types::se2::SE2;
 use crate::sophus_na::lie_types::se3::SE3;
 
@@ -37,6 +38,25 @@ pub enum ParseError {
     InvalidFloat(std::num::ParseFloatError),
     IncorrectNumberOfFields,
     IncorrectFileParse,
+}
+
+trait Iter {
+    // fn into_iterator(self) -> impl Iterator<Item = f64>;
+    fn from_iterator(i: &[f64]) -> Self;
+}
+
+impl Iter for ManifoldW<SE2> {
+    fn from_iterator(i: &[f64]) -> Self {
+        TangentW::<SE2>::new(<SE2 as LieTrait>::TangentT::from_column_slice(i)).Exp()
+    }
+}
+
+impl Iter for ManifoldW<SE3> {
+    fn from_iterator(i: &[f64]) -> Self {
+        <SE3 as LieTrait>::TangentT::from_column_slice(i)
+            .to_tangent::<SE3>()
+            .Exp()
+    }
 }
 
 fn read_lines<P>(filename: P) -> io::Result<io::Lines<io::BufReader<File>>>
@@ -103,18 +123,18 @@ pub fn parse_to_solver(path: String) -> Result<SolverBase, ParseError> {
     Ok(s)
 }
 
-impl<T, const RSIZE: usize, const USIZE: usize, MarkerT> IO for BaseVertex<T, RSIZE, USIZE, MarkerT>
+impl<T, const RSIZE: usize, const USIZE: usize, MarkerT> IO
+    for BaseVertex<ManifoldW<T>, RSIZE, USIZE, MarkerT>
 where
-    T: LieCommon + Clone + 'static,
-    T::Xtype: std::fmt::Display,
-    T::Ttype: std::fmt::Display,
-    MarkerT: 'static + Clone,
+    T: LieTrait + 'static,
+    ManifoldW<T>: Iter,
+    MarkerT: 'static + Copy,
 {
     fn write(&self, _index: &usize) -> String {
         unimplemented!()
     }
 
-    fn read(_s: &str) -> Result<(usize, Box<BaseVertex<T, RSIZE, USIZE, MarkerT>>), ParseError> {
+    fn read(_s: &str) -> Result<(usize, Box<Self>), ParseError> {
         let mut c = _s.split(" ").filter(|s| !s.is_empty());
         let _tag = c.next().unwrap().to_string();
 
@@ -124,20 +144,22 @@ where
             .map(|_i| c.next().unwrap().parse::<f64>().unwrap())
             .collect();
 
+        println!("Floats: {}", floats.len());
+
         Ok((
             id,
-            Box::<Self>::new(Self::new(T::from_iterator(&floats), true)),
+            Box::<Self>::new(Self::new(ManifoldW::<T>::from_iterator(&floats), true)),
         ))
     }
 }
 
 impl<T, const RSIZE: usize, const N: usize, const V: usize, MarkerT> IO
-    for BaseEdge<T, RSIZE, N, V, MarkerT>
+    for BaseEdge<ManifoldW<T>, RSIZE, N, V, MarkerT>
 where
-    T: LieCommon + Clone + 'static,
-    T::Xtype: std::fmt::Display,
-    T::Ttype: std::fmt::Display,
-    MarkerT: 'static + Clone,
+    T: LieTrait + Copy + 'static,
+    ManifoldW<T>: Iter,
+    T::TangentT: std::fmt::Display,
+    MarkerT: 'static + Copy,
 {
     fn write(&self, _index: &usize) -> String {
         unimplemented!()
@@ -153,7 +175,11 @@ where
         let meas_f: Vec<f64> = (0..N)
             .map(|_| c.next().unwrap().parse::<f64>().unwrap())
             .collect();
-        let liemeas = T::from_iterator(&meas_f);
+
+        println!("meas_f size: {}", meas_f.len());
+
+        let liemeas = ManifoldW::<T>::from_iterator(&meas_f);
+        println!("liemeas:{}", liemeas.as_inner());
 
         let info_size = (RSIZE * (RSIZE + 1)) / 2;
         let mut info_f = (0..info_size).map(|_| c.next().unwrap().parse::<f64>().expect(_s));
@@ -168,6 +194,7 @@ where
                 }
             }
         }
+        println!("{}", info);
         assert_no_nan!(info);
         Ok((1, Box::<Self>::new(Self::new(liemeas, vertices, info))))
     }

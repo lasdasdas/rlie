@@ -7,14 +7,14 @@ use nalgebra as na;
 use super::super::utils::{smatrix_to_dmatrix, svec_to_dvec};
 // use crate::assert_no_nan;
 use crate::sophus_na::edges::sophus_edge::{BaseEdge, EdgeTrait};
+use crate::sophus_na::lie_types::core::*;
 use crate::sophus_na::vertices::sophus_vertex::{SE2Vertex, VertexTrait};
 
-use crate::sophus::sophus_base::{LieAdjointTrait, LieCommon, LieTypes};
 use crate::sophus_na::lie_types::se2::SE2;
 
 #[derive(Clone)]
 pub struct EdgeSE2SE2Marker;
-pub type EdgeSE2SE2 = BaseEdge<SE2, 3, 3, 2, EdgeSE2SE2Marker>;
+pub type EdgeSE2SE2 = BaseEdge<ManifoldW<SE2>, 3, 3, 2, EdgeSE2SE2Marker>;
 impl EdgeTrait for EdgeSE2SE2 {
     fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
         let v1 = v[0]
@@ -32,10 +32,13 @@ impl EdgeTrait for EdgeSE2SE2 {
         let Xi = v1.data;
         let Xj = v2.data;
 
-        let A = -z_inv.adjoint_matrix();
-        let B = (z_inv * Xi.inverse() * Xj).adjoint_matrix();
+        let A = -z_inv.adjoint();
+        let B = (z_inv * Xi.inverse() * Xj).adjoint();
 
-        vec![smatrix_to_dmatrix(&A), smatrix_to_dmatrix(&B)]
+        vec![
+            smatrix_to_dmatrix(&A.as_inner()),
+            smatrix_to_dmatrix(&B.as_inner()),
+        ]
     }
 
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
@@ -52,9 +55,8 @@ impl EdgeTrait for EdgeSE2SE2 {
         let Xi = v1.data;
         let Xj = v2.data;
 
-        let e = SE2 {
-            data: Z.data.inverse() * Xi.data.inverse() * Xj.data,
-        };
-        svec_to_dvec(&e.get_t())
+        let e = (Z.inverse() * Xi.inverse() * Xj).Log();
+
+        svec_to_dvec(&e.into_inner())
     }
 }

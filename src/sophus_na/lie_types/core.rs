@@ -101,7 +101,7 @@ macro_rules! wrappertype {
             ManifoldW, AlgebraW, TangentW, that wrapps a type that belongs
             to a LieGroup $wrapped_type, e.g. ManifoldT, AlgebraT, TangentT
         */
-        #[derive(Debug, Copy, Clone)]
+        #[derive(Debug, Copy)]
         pub struct $wrapper_name<LieType: LieTrait> {
             pub inner: LieType::$wrapped_type,
         }
@@ -115,10 +115,7 @@ macro_rules! wrappertype {
                 self.inner
             }
 
-            pub fn as_inner(&self) -> LieType::$wrapped_type
-            where
-                LieType::$wrapped_type: Clone,
-            {
+            pub fn as_inner(&self) -> LieType::$wrapped_type {
                 self.inner.clone()
             }
         }
@@ -142,17 +139,20 @@ wrappertype_na!(JacobianW, JacobianT);
 // These are the actual functions to convert across types.
 // They are all defined on the same trait, this will help with boilerplate
 // once we start implmementing Groups
-pub trait LieTrait: Sized + Clone {
+pub trait LieTrait: Sized + Copy {
     type ManifoldT: Copy
-        + Clone
-        + SqMatrixTrait
         + fmt::Display
+        + SqMatrixTrait
+        // Needed for composition
         + std::ops::Mul<Self::ManifoldT, Output = Self::ManifoldT>;
-    type TangentT: Copy + Clone + std::ops::Neg<Output = Self::TangentT> + fmt::Display;
-    type AlgebraT: Copy + Clone;
-    type JacobianT: SqMatrixTrait + Copy + Clone + std::ops::Neg<Output = Self::JacobianT>;
 
-    // T::ManifoldT: std::ops::Mul<T::ManifoldT, Output = T::ManifoldT>,
+    type TangentT: Copy
+        + fmt::Display
+        // Needed for left-right jacobian trick
+        + std::ops::Neg<Output = Self::TangentT>;
+
+    type AlgebraT: Copy + fmt::Display + SqMatrixTrait;
+    type JacobianT: Copy + SqMatrixTrait;
 
     type CompositionT: CompositionTrait<Self>;
 
@@ -163,8 +163,7 @@ pub trait LieTrait: Sized + Clone {
     fn hat(a: &TangentW<Self>) -> AlgebraW<Self>;
     fn left_jacobian(a: &TangentW<Self>) -> JacobianW<Self>;
     fn right_jacobian(a: &TangentW<Self>) -> JacobianW<Self> {
-        Self::left_jacobian(&-a.clone())
-        // Self::left_jacobian(a)
+        Self::left_jacobian(&-*a.clone())
     }
     fn left_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self> {
         unimplemented!();
@@ -190,7 +189,7 @@ pub trait LieTrait: Sized + Clone {
     }
 }
 
-trait FromTraitT {
+pub trait FromTraitT {
     fn to_manifold<LieType>(&self) -> ManifoldW<LieType>
     where
         LieType: LieTrait<ManifoldT = Self>,
@@ -217,6 +216,7 @@ trait FromTraitT {
 }
 
 impl<T> FromTraitT for T {}
+// impl<const M: usize> FromTraitT for na::SMatrix<f64, M, M> {}
 
 // Because I dont want to use the trait functions of the Lie Group to
 // convert, I am implementing methods for the wrappers to call them.

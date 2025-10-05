@@ -11,6 +11,7 @@ use crate::sophus::sophus_base::{LieCommon, LieTypes};
 // use crate::sophus_na::lie_types::se2::SE2;
 use crate::sophus_na::lie_types::core::*;
 // use crate::sophus_na::lie_types::se2::SE2;
+use crate::sophus_na::lie_types::se2::SE2;
 use crate::sophus_na::lie_types::se3::SE3;
 
 use super::super::utils::CastAsAny;
@@ -129,5 +130,6 @@ pub struct Point2dVertexMarker;
 pub type PointXYVertex = BaseVertex<na::SMatrix<f64, 2, 1>, 2, 2, Point2dVertexMarker>;
 
 pub type SE3Vertex = BaseVertex<ManifoldW<SE3>, 6, 7, SE3>;
+pub type SE2Vertex = BaseVertex<ManifoldW<SE2>, 3, 3, SE2>;
 // pub type SE2Vertex = BaseVertex<ManifoldW<SE2>, 3, 3, SE2>;
 // pub type QuaternionVertex = BaseVertex<Quaternion, 6, 4, Quaternion>;
