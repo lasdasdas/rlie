@@ -37,6 +37,10 @@ mod io {
     pub mod sophus_io;
 }
 
+pub mod py {
+    pub mod py;
+}
+
 mod tests {
     // pub mod toytest;
 }

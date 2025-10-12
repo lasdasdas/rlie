@@ -62,8 +62,8 @@ mod test_io {
     }
 
     #[test]
-    fn sparse_test_sphere() {
-        let mut s = parse_to_solver("./src/sophus_na/io/data/sphere.g2o".to_string()).unwrap();
+    fn sparse_test_rim() {
+        let mut s = parse_to_solver("./src/sophus_na/io/data/rim.g2o".to_string()).unwrap();
         let v = s.vertices.get_mut(&0).unwrap();
         v.optimizable(false);
         println!("innitial chi2 {}", s.get_chi2());
@@ -81,6 +81,36 @@ mod test_io {
                 break;
             }
         }
+    }
+    #[test]
+    fn sparse_test_sphere_f() {
+        let mut s = parse_to_solver("./src/sophus_na/io/data/sphere.g2o".to_string()).unwrap();
+        let v = s.vertices.get_mut(&0).unwrap();
+        v.optimizable(false);
+        println!("innitial chi2 {}", s.get_chi2());
+
+        let local_loss = SolverHessianTraitsFaer::solve(&mut s);
+        let chi2 = s.get_chi2();
+
+        println!("local_loss {local_loss:.10}");
+        println!("residual {:.4}", s.get_residual().norm());
+        println!("chi {:.4}", chi2);
+    }
+
+    #[test]
+    fn sparse_test_sphere_opti() {
+        let mut s =
+            parse_to_solver("./src/sophus_na/io/data/sphere_optim.g2o".to_string()).unwrap();
+        let v = s.vertices.get_mut(&0).unwrap();
+        v.optimizable(false);
+        println!("innitial chi2 {}", s.get_chi2());
+
+        let local_loss = SolverHessianTraitsFaer::solve(&mut s);
+        let chi2 = s.get_chi2();
+
+        println!("local_loss {local_loss:.10}");
+        println!("residual {:.4}", s.get_residual().norm());
+        println!("chi {:.4}", chi2);
     }
 
     #[ignore = "expensive to run"]

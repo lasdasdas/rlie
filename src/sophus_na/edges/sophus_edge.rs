@@ -10,7 +10,7 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use super::super::utils::{CastAsAny, smatrix_to_dmatrix};
-use crate::nalgebra_lie::lie::matrixsqroot;
+use crate::nalgebra_lie::lie::{matrixsqroot, matrixsqroot_pd};
 use crate::sophus_na::vertices::sophus_vertex::VertexTrait;
 
 use crate::sophus_na::utils::is_symetric_d;
@@ -76,6 +76,7 @@ impl<T: 'static + Copy, const RSIZE: usize, const N: usize, const V: usize, Mark
         RSIZE
     }
     fn get_info(&self) -> na::DMatrix<f64> {
+        // smatrix_to_dmatrix(&matrixsqroot_pd(self.info_m))
         smatrix_to_dmatrix(&self.info_m)
     }
     fn get_info_sqrt(&self) -> na::DMatrix<f64> {

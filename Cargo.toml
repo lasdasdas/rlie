@@ -3,6 +3,12 @@ name = "rophus"
 version = "0.1.0"
 edition = "2024"
 
+[lib]
+# The name of the native library. This is the name which will be used in Python to import the
+# library (i.e. `import string_sum`). If you change this, you must also change the name of the
+# `#[pymodule]` in `src/lib.rs`.
+name = "pyrophus"
+
 [dependencies]
 nalgebra = { version = "*", features = ["rand"] }
 rand = "*"
@@ -10,7 +16,10 @@ faer = "*"
 rand_distr = "0.5.1"
 itertools = "*"
 timed ="*"
+paste ="*"
 regex = "1.11.1"
+pyo3 = { version = "0.26.0", features = ["extension-module", "multiple-pymethods"] }
+numpy = { version = "0.26", features = ["nalgebra"] }
 
 [package.metadata.docs.rs]
 rustdoc-args = [ "--html-in-header", "markdown.html" ]

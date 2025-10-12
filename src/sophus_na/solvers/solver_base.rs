@@ -32,6 +32,7 @@ pub trait SolverTraitsInterface {
     // fn get_x(&self) -> na::DVector<f64>;
     fn get_residual(&self) -> na::DVector<f64>;
     fn get_residual_i(&self) -> na::DVector<f64>;
+    fn get_mahalobis(&self) -> f64;
     fn get_chi2(&self) -> f64;
     fn prune_graph_less_than(&mut self, max_vertex: usize);
 }
@@ -46,6 +47,18 @@ impl SolverTraitsInterface for SolverBase {
             let i = edge.get_info();
 
             acc += (r.transpose() * i * r)[(0, 0)];
+        }
+        acc / 2.0
+    }
+    fn get_mahalobis(&self) -> f64 {
+        let mut acc = 0.0;
+        for (_key, edge) in self.edges.iter() {
+            let ii = (edge).get_vertices();
+            let vvec = self.query_vertices(&ii);
+            let r = edge.get_residual(vvec.as_slice());
+            let i = edge.get_info();
+
+            acc += (r.transpose() * i * r)[(0, 0)].sqrt();
         }
         acc
     }

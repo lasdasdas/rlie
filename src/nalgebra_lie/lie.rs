@@ -44,6 +44,15 @@ pub fn generic_schur<T: na::ComplexField + Copy, const D: usize>(
     (Q, T)
 }
 
+pub fn matrixsqroot_pd<const D: usize, T: na::ComplexField + Copy>(
+    Ac: na::SMatrix<T, D, D>,
+) -> na::SMatrix<T, D, D> {
+    let chol =
+        na::Cholesky::new(Ac).expect("Matrix must be positive definite for Cholesky decomposition");
+    let l = chol.l();
+    l.transpose()
+}
+
 pub fn matrixsqroot<const D: usize, T: na::ComplexField + Copy>(
     Ac: na::SMatrix<T, D, D>,
 ) -> na::SMatrix<T, D, D> {

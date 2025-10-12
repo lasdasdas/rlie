@@ -6,7 +6,28 @@ use rand_distr::{Distribution, Normal};
 use std::time::SystemTime;
 
 use std::any::Any;
+
 #[macro_export]
+macro_rules! py_create_interface {
+    ($name: ident, $wrapper_type: ident, $type: ident) => {
+        #[pyclass]
+        pub struct $name {
+            inner: $wrapper_type<$type>,
+        }
+        #[pymethods]
+        impl $name {
+            #[new]
+            pub fn new(data: $type) -> Self {
+                Self {
+                    inner: $wrapper_type { inner: data },
+                }
+            }
+        }
+    };
+}
+
+#[macro_export]
+#[cfg(debug_assertions)]
 macro_rules! assert_matrices_approx_eq {
     ($matrix_a:expr, $matrix_b:expr, $threshold:expr) => {{
         let a = &$matrix_a;
@@ -40,8 +61,14 @@ macro_rules! assert_matrices_approx_eq {
         }
     }};
 }
+#[macro_export]
+#[cfg(not(debug_assertions))]
+macro_rules! assert_matrices_approx_eq {
+    ($matrix_a:expr, $matrix_b:expr, $threshold:expr) => {{}};
+}
 
 #[macro_export]
+#[cfg(debug_assertions)]
 macro_rules! assert_no_nan {
     ($matrix:expr) => {{
         let mat_ref = &$matrix;
@@ -55,6 +82,12 @@ macro_rules! assert_no_nan {
             );
         }
     }};
+}
+
+#[macro_export]
+#[cfg(not(debug_assertions))]
+macro_rules! assert_no_nan {
+    ($matrix:expr) => {{}};
 }
 
 pub trait CastAsAny {

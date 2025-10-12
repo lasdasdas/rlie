@@ -297,6 +297,10 @@ impl<LieType: LieTrait> TangentW<LieType> {
         LieType::left_jacobian(&Self::new(-self.inner))
     }
 
+    pub fn left_jacobian_inv(&self) -> JacobianW<LieType> {
+        LieType::left_jacobian(self).inverse()
+    }
+
     pub fn right_jacobian_inv(&self) -> JacobianW<LieType> {
         LieType::right_jacobian(self).inverse()
     }

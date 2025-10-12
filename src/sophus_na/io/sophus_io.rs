@@ -38,7 +38,7 @@ pub enum ParseError {
     IncorrectFileParse,
 }
 
-trait Iter {
+pub trait Iter {
     // fn into_iterator(self) -> impl Iterator<Item = f64>;
     fn from_iterator(i: &[f64]) -> Self;
 }
@@ -46,14 +46,6 @@ trait Iter {
 impl Iter for ManifoldW<SE2> {
     fn from_iterator(i: &[f64]) -> Self {
         TangentW::<SE2>::new(<SE2 as LieTrait>::TangentT::from_column_slice(i)).Exp()
-    }
-}
-
-impl Iter for ManifoldW<SE3> {
-    fn from_iterator(i: &[f64]) -> Self {
-        <SE3 as LieTrait>::TangentT::from_column_slice(i)
-            .to_tangent::<SE3>()
-            .Exp()
     }
 }
 

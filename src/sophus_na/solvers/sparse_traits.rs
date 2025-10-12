@@ -118,13 +118,13 @@ impl SolverHessianTraitsFaer for SolverBase {
     #[timed(duration(printer = "println!"))]
 
     fn solve(&mut self) -> f64 {
-        let max_iter = 100; // Max number of iterations
+        let max_iter = 200; // Max number of iterations
         let grad_tol = 1e-8; // Tolerance for the gradient norm
         let step_tol = 1e-8; // Tolerance for the parameter step size
         let chi2_tol = 1e-8; // Tolerance for the change in chi-squared
         let max_lambda = 1e12;
 
-        let mut lambda = 1e-3;
+        let mut lambda = 1e-4;
         let mut curr_chi2 = self.get_chi2();
 
         for n in 0..max_iter {
@@ -171,7 +171,7 @@ impl SolverHessianTraitsFaer for SolverBase {
 
             if new_chi2 < curr_chi2 {
                 *self = nm;
-                lambda /= 3.0;
+                lambda /= 10.0;
 
                 // Stop condition 3: No progress made on optimization
                 if curr_chi2 - new_chi2 < chi2_tol {
@@ -180,15 +180,15 @@ impl SolverHessianTraitsFaer for SolverBase {
                     break;
                 }
                 curr_chi2 = new_chi2;
+                println!("{n} , {curr_chi2} , {lambda}");
             } else {
-                lambda *= 3.0;
+                lambda *= 10.0;
                 // Stop condition 4: Lambda is to high for results
                 if lambda > max_lambda {
                     println!("LM exit, contidtion 4");
                     break;
                 }
             }
-            println!("{n} , {curr_chi2} , {lambda}");
         }
         curr_chi2
     }

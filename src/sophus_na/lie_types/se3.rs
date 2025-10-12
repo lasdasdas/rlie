@@ -10,6 +10,7 @@
 extern crate nalgebra;
 use crate::sophus_na::lie_types::core::*;
 use crate::sophus_na::lie_types::so3::SO3;
+use crate::sophus_na::io::sophus_io::Iter;
 use nalgebra as na;
 
 // Finally, we start implementing, first a marker for the SE3 lie group
@@ -51,6 +52,51 @@ fn skew_symmetric(v: na::SVector<f64, 3>) -> na::SMatrix<f64, 3, 3> {
         -v[1],  v[0], 0.0,
     )
 }
+
+//JLBlanco 2.20
+// quaternion is in  x y z w
+// // EDGE_SE3:QUAT ID_a ID_b x_ab y_ab z_ab q_x_ab q_y_ab q_z_ab q_w_ab I_11 I_12 I_13 ... I_16 I_22 I_23 ... I_26 ... I_66 
+fn xyzquat_to_manifold(a: &na::SVector<f64, 7>) -> ManifoldW<SE3>{
+    let x = a[0];
+    let y = a[1];
+    let z = a[2];
+
+    let qw = a[6];
+    let qx = a[3];
+    let qy = a[4];
+    let qz = a[5];
+
+    let qw2 = qw * qw;
+    let qx2 = qx * qx;
+    let qy2 = qy * qy;
+    let qz2 = qz * qz;
+
+    let qxqy = qx * qy;
+    let qxqz = qx * qz;
+    let qyqz = qy * qz;
+    let qwqx = qw * qx;
+    let qwqy = qw * qy;
+    let qwqz = qw * qz;
+    
+    #[rustfmt::skip]
+    let ret = <SE3 as LieTrait>::ManifoldT::new(
+        qw2 + qx2 - qy2 - qz2 , 2.0 * (qxqy - qwqz)   , 2.0 * (qxqz + qwqy)   , x,    //
+        2.0 * (qxqy + qwqz)   , qw2 - qx2 + qy2 - qz2 , 2.0 * (qyqz - qwqx)   , y,    //
+        2.0 * (qxqz - qwqy)   , 2.0 * (qyqz + qwqx)   , qw2 - qx2 - qy2 + qz2 , z,    //
+        0.0                   , 0.0                   , 0.0                   , 1.0,  //
+    );
+    // println!("our mat is{ret}");
+    ret.into()
+
+}
+impl Iter for ManifoldW<SE3> {
+    fn from_iterator(i: &[f64]) -> Self {
+        let d = na::SVector::<f64, 7>::from_column_slice(i);
+        xyzquat_to_manifold(&d)
+    }
+}
+
+
 
 impl SE3 {
     fn get_q(inpt: TangentW<Self>) ->na::SMatrix<f64,3,3>{
