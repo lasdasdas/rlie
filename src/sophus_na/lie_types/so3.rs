@@ -166,6 +166,9 @@ impl LieTrait for SO3 {
         }.into()
 
     }
+    fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {
+        a.as_inner().into()
+    }
 
 }
 

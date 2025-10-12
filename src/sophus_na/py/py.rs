@@ -17,10 +17,14 @@ mod qq {
     use crate::sophus_na::lie_types::so3::SO3;
     use nalgebra as na;
     use numpy::ndarray::array;
-    use numpy::{Ix1, PyArray2, PyArrayMethods, PyReadonlyArray, PyReadonlyArray2, ToPyArray};
+    use numpy::{
+        Ix1, PyArray2, PyArrayMethods, PyReadonlyArray, PyReadonlyArray1, PyReadonlyArray2,
+        ToPyArray,
+    };
     use paste::paste;
     use pyo3::exceptions::PyAssertionError;
     use pyo3::prelude::*;
+    use pyo3::types::{PyAny, PyType}; // For &PyAny (runtime type checking) and @classmethod
     use std::ops::Deref;
 
     use pyo3::prelude::*;
@@ -119,39 +123,21 @@ mod qq {
 
                     #[pymethods]
                     impl [<Py $lie_t $wrapper_postfix >] {
-
                         #[new]
-                        fn new(mat: PyReadonlyArray2<f64>) -> PyResult<Self> {
-                            let mat = mat.as_array();
-                            // TODO check ranges
-
-                            // if mat.shape() != [3, 3] {
-                            //     return Err(PyAssertionError::new_err(
-                            //         "Expected a 3x3 rotation matrix",
-                            //     ));
-                            // }
-
-                            let v = <$lie_t as LieTrait>::[<$wrapper_type T>]::from_iterator(
-                                mat.into_iter().cloned(),
-                            );
-                            Ok(Self([<$wrapper_type W>]::<$lie_t>::new(v)))
-                        }
-
-                        #[new]
-                        fn new_f(mat: PyReadonlyArray<f64, Ix1>) -> PyResult<Self> {
-                            let mat = mat.as_array();
-                            // TODO check ranges
-
-                            // if mat.shape() != [3, 3] {
-                            //     return Err(PyAssertionError::new_err(
-                            //         "Expected a 3x3 rotation matrix",
-                            //     ));
-                            // }
-
-                            let v = <$lie_t as LieTrait>::[<$wrapper_type T>]::from_iterator(
-                                mat.into_iter().cloned(),
-                            );
-                            Ok(Self([<$wrapper_type W>]::<$lie_t>::new(v)))
+                        fn new(obj: Bound<'_, PyAny>) -> PyResult<Self>{
+                            if let Ok(mat) = obj.extract::<PyReadonlyArray2<f64>>() {
+                                let mat = mat.as_array();
+                                let v = <$lie_t as LieTrait>::[<$wrapper_type T>]::from_iterator(mat.iter().cloned());
+                                Ok(Self([<$wrapper_type W>]::<$lie_t>::new(v)))
+                            } else if let Ok(mat) = obj.extract::<PyReadonlyArray1<f64>>() {
+                                let mat = mat.as_array();
+                                let v = <$lie_t as LieTrait>::[<$wrapper_type T>]::from_iterator(mat.iter().cloned());
+                                Ok(Self([<$wrapper_type W>]::<$lie_t>::new(v)))
+                            } else {
+                                Err(pyo3::exceptions::PyTypeError::new_err(
+                                    "Expected either a 1D or 2D numpy array of floats",
+                                ))
+                            }
                         }
 
                         fn __repr__(&self) -> String {
