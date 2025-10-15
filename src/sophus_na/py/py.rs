@@ -1,116 +1,29 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
-mod qq {
-    // #![warn(
-    //     clippy::all,
-    //     clippy::pedantic,
-    //     clippy::nursery,
-    //     clippy::cargo,
-    // )]
+// #![warn(
+//     clippy::all,
+//     clippy::pedantic,
+//     clippy::nursery,
+//     clippy::cargo,
+// )]
 
-    extern crate nalgebra;
-    use crate::py_create_interface;
-    use crate::sophus_na::io::sophus_io::Iter;
-    use crate::sophus_na::lie_types::core::*;
-    use crate::sophus_na::lie_types::se2::SE2;
-    use crate::sophus_na::lie_types::se3::SE3;
-    use crate::sophus_na::lie_types::so3::SO3;
-    use nalgebra as na;
-    use numpy::ndarray::array;
-    use numpy::{
-        Ix1, PyArray2, PyArrayMethods, PyReadonlyArray, PyReadonlyArray1, PyReadonlyArray2,
-        ToPyArray,
-    };
-    use paste::paste;
-    use pyo3::exceptions::PyAssertionError;
-    use pyo3::prelude::*;
-    use pyo3::types::{PyAny, PyType}; // For &PyAny (runtime type checking) and @classmethod
-    use std::ops::Deref;
+extern crate nalgebra;
+use crate::sophus_na::edges::se3_se3::EdgeSE3SE3;
+use crate::sophus_na::edges::sophus_edge::EdgeTrait;
+use crate::sophus_na::lie_types::core::*;
+use crate::sophus_na::lie_types::se2::SE2;
+use crate::sophus_na::lie_types::se3::SE3;
+use crate::sophus_na::lie_types::so3::SO3;
+use crate::sophus_na::vertices::sophus_vertex::{SE3Vertex, VertexTrait};
 
-    use pyo3::prelude::*;
+use nalgebra as na;
+use numpy::{PyArray2, PyReadonlyArray1, PyReadonlyArray2, ToPyArray};
+use paste::paste;
+use pyo3::prelude::*;
+use pyo3::types::PyAny;
+use pyo3::types::PyList;
 
-    #[pyfunction]
-    pub fn double(x: usize) -> usize {
-        x * 2
-    }
-
-    /// This module is implemented in Rust.
-    #[pymodule]
-    pub fn my_extension(m: &Bound<'_, PyModule>) -> PyResult<()> {
-        m.add_function(wrap_pyfunction!(double, m)?)
-    }
-
-    #[pyclass]
-    pub struct So3M(ManifoldW<SO3>);
-
-    impl From<ManifoldW<SO3>> for So3M {
-        fn from(t: ManifoldW<SO3>) -> Self {
-            Self(t)
-        }
-    }
-
-    #[pyclass]
-    pub struct So3T(TangentW<SO3>);
-
-    impl From<TangentW<SO3>> for So3T {
-        fn from(t: TangentW<SO3>) -> Self {
-            Self(t)
-        }
-    }
-
-    #[pyclass]
-    pub struct So3A(AlgebraW<SO3>);
-
-    impl From<AlgebraW<SO3>> for So3A {
-        fn from(t: AlgebraW<SO3>) -> Self {
-            Self(t)
-        }
-    }
-
-    impl Deref for So3T {
-        type Target = TangentW<SO3>;
-
-        fn deref(&self) -> &Self::Target {
-            &self.0
-        }
-    }
-
-    #[pymethods]
-    impl So3M {
-        #[new]
-        fn new(mat: PyReadonlyArray2<f64>) -> PyResult<Self> {
-            let mat = mat.as_array();
-
-            if mat.shape() != [3, 3] {
-                return Err(PyAssertionError::new_err("Expected a 3x3 rotation matrix"));
-            }
-
-            let v = <SO3 as LieTrait>::ManifoldT::from_iterator(mat.into_iter().cloned());
-            Ok(So3M(ManifoldW::<SO3>::new(v)))
-        }
-
-        #[getter]
-        fn matrix<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
-            self.0.into_inner().to_pyarray(py)
-        }
-
-        pub fn to_array<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
-            self.0.into_inner().to_pyarray(py)
-        }
-
-        fn __repr__(&self) -> String {
-            format!("{}\n", self.0.into_inner())
-        }
-
-        pub fn Log(&self) -> So3T {
-            self.0.Log().into()
-        }
-        pub fn log(&self) -> So3A {
-            self.0.log().into()
-        }
-    }
-
-    macro_rules! pyrophus_export_type {
+macro_rules! pyrophus_export_type {
         ($pymodule: ident, $lie_t: ident, $wrapper_type: ident, $wrapper_postfix: ident) => {
             // $lie_t: underlying lie type for impl: e.g. SE3, SO3
             // Wrapper type: name of the type of the wrapper. e.g. Tangent, Manifold
@@ -159,87 +72,243 @@ mod qq {
                             Self(t)
                         }
                     }
+
+                    impl From<[<Py $lie_t $wrapper_postfix >] > for [<$wrapper_type W>]<$lie_t> {
+                        fn from(t: [<Py $lie_t $wrapper_postfix >]) -> Self {
+                            t.0
+                        }
+                    }
             }
         };
     }
 
-    macro_rules! pyrophus_interface {
-        ($lie_t: ident) => {
-            // $lie_t: underlying lie type for impl: e.g. SE3, SO3
-            // Wrapper type: name of the type of the wrapper. e.g. Tangent, Manifold
-            // Wrapper postfix: depending on the wrapper type: T, M ...
-            paste! {
-                #[pymethods]
-                impl [<Py $lie_t M >]{
-                    pub fn Log(&self) -> [<Py $lie_t T >] {
-                        self.0.Log().into()
-                    }
-                    pub fn log(&self) -> [<Py $lie_t A >] {
-                        self.0.log().into()
-                    }
-                    pub fn adjoint(&self) -> [<Py $lie_t J >] {
-                        self.0.adjoint().into()
-                    }
+macro_rules! pyrophus_interface {
+    ($lie_t: ident) => {
+        // $lie_t: underlying lie type for impl: e.g. SE3, SO3
+        paste! {
+            #[pymethods]
+            impl [<Py $lie_t M >]{
+                pub fn Log(&self) -> [<Py $lie_t T >] {
+                    self.0.Log().into()
                 }
-                #[pymethods]
-                impl [<Py $lie_t A >]{
-                    pub fn exp(&self) -> [<Py $lie_t M >] {
-                        self.0.exp().into()
-                    }
-                    pub fn vee(&self) -> [<Py $lie_t T >] {
-                        self.0.vee().into()
-                    }
+                pub fn log(&self) -> [<Py $lie_t A >] {
+                    self.0.log().into()
                 }
-                #[pymethods]
-                impl [<Py $lie_t T >]{
-                    pub fn Exp(&self) -> [<Py $lie_t M >] {
-                        self.0.Exp().into()
-                    }
-                    pub fn hat(&self) -> [<Py $lie_t A >] {
-                        self.0.hat().into()
-                    }
-                    pub fn left_jacobian(&self) -> [<Py $lie_t J >] {
-                        self.0.left_jacobian().into()
-                    }
-                    pub fn right_jacobian(&self) -> [<Py $lie_t J >] {
-                        self.0.right_jacobian().into()
-                    }
-                    pub fn right_jacobian_inv(&self) -> [<Py $lie_t J >] {
-                        self.0.right_jacobian_inv().into()
-                    }
-                    pub fn left_jacobian_inv(&self) -> [<Py $lie_t J >] {
-                        self.0.left_jacobian_inv().into()
-                    }
+                pub fn adjoint(&self) -> [<Py $lie_t J >] {
+                    self.0.adjoint().into()
                 }
             }
-        };
-    }
-
-    macro_rules! pyrophus_export_lie {
-        ($pymodule:ident, $lie_type: ident) => {
-            paste! {
-                    pyrophus_export_type!($pymodule, $lie_type, Manifold , M);
-                    pyrophus_export_type!($pymodule, $lie_type, Algebra , A);
-                    pyrophus_export_type!($pymodule, $lie_type, Tangent , T);
-                    pyrophus_export_type!($pymodule, $lie_type, Jacobian , J);
-
-                    pyrophus_interface!($lie_type);
-
-
+            #[pymethods]
+            impl [<Py $lie_t A >]{
+                pub fn exp(&self) -> [<Py $lie_t M >] {
+                    self.0.exp().into()
+                }
+                pub fn vee(&self) -> [<Py $lie_t T >] {
+                    self.0.vee().into()
+                }
             }
-        };
+            #[pymethods]
+            impl [<Py $lie_t T >]{
+                pub fn Exp(&self) -> [<Py $lie_t M >] {
+                    self.0.Exp().into()
+                }
+                pub fn hat(&self) -> [<Py $lie_t A >] {
+                    self.0.hat().into()
+                }
+                pub fn left_jacobian(&self) -> [<Py $lie_t J >] {
+                    self.0.left_jacobian().into()
+                }
+                pub fn right_jacobian(&self) -> [<Py $lie_t J >] {
+                    self.0.right_jacobian().into()
+                }
+                pub fn right_jacobian_inv(&self) -> [<Py $lie_t J >] {
+                    self.0.right_jacobian_inv().into()
+                }
+                pub fn left_jacobian_inv(&self) -> [<Py $lie_t J >] {
+                    self.0.left_jacobian_inv().into()
+                }
+            }
+        }
+    };
+}
+
+macro_rules! pyrophus_export_lie {
+    ($pymodule:ident, $lie_type: ident) => {
+        paste! {
+                pyrophus_export_type!($pymodule, $lie_type, Manifold , M);
+                pyrophus_export_type!($pymodule, $lie_type, Algebra , A);
+                pyrophus_export_type!($pymodule, $lie_type, Tangent , T);
+                pyrophus_export_type!($pymodule, $lie_type, Jacobian , J);
+
+                pyrophus_interface!($lie_type);
+
+
+        }
+    };
+}
+
+macro_rules! pyrophus_export_vertex {
+    ($pymodule:ident, $vertex_type: ident ) => {
+        paste! {
+
+                #[pyclass (extends = PyVertex)]
+                pub struct [<Py $vertex_type >];
+                $pymodule.add_class::< [<Py $vertex_type >] >()?;
+
+
+
+        }
+    };
+}
+
+macro_rules! pyrophus_export_edge {
+    ($pymodule:ident, $edge_type: ident ) => {
+        paste! {
+
+                    #[pyclass]
+                    pub struct [<Py $edge_type >]($edge_type );
+                    $pymodule.add_class::< [<Py $edge_type >] >()?;
+
+                   #[pymethods]
+                    impl [<Py $edge_type >] {
+
+                        pub fn get_residuals<'py>(
+                            &self,
+                            vertices: &Bound<'py, PyList>,
+                            py: Python<'py>
+                        ) -> PyResult<Bound<'py, PyList>> {
+            let rust_vertices = vertices
+        .iter()
+        .map(|vertex_obj| {
+            let bound_vertex = vertex_obj.downcast::<PyVertex>().unwrap();
+            let vertex_ref = bound_vertex.borrow().inner.as_ref();
+            vertex_ref
+        })
+        .collect();
+        unimplemented!();
+                        }
+
+                }
+            }
+    };
+}
+
+#[pyclass(subclass)]
+pub struct PyVertex {
+    inner: Box<dyn VertexTrait + Send + Sync>,
+}
+#[pymethods]
+impl PyVertex {
+    fn hello(&self) {}
+}
+
+impl PyVertex {
+    fn get_ref(&self) -> &(dyn VertexTrait + Send + Sync) {
+        &*self.inner
     }
+}
+#[pyclass (extends = PyVertex)]
+#[derive(Default)]
+pub struct SE3VertexTest;
 
-    use crate::sophus_na::vertices::sophus_vertex::{SE3Vertex, VertexTrait};
-    #[pymodule]
-    fn pyrophus(m: &Bound<'_, PyModule>) -> PyResult<()> {
-        pyrophus_export_lie!(m, SO3);
-        pyrophus_export_lie!(m, SE3);
-        pyrophus_export_lie!(m, SE2);
+#[pymethods]
+impl SE3VertexTest {
+    #[new]
+    fn new(obj: Bound<'_, PyAny>) -> PyResult<(Self, PyVertex)> {
+        if let Ok(mat) = obj.extract::<PyReadonlyArray2<f64>>() {
+            let mat = mat.as_array();
+            let man: ManifoldW<SE3> =
+                <SE3 as LieTrait>::ManifoldT::from_iterator(mat.iter().cloned()).into();
 
-        #[pyclass(subclass)]
-        struct BaseEdge {}
+            let e = SE3Vertex::new(man, true);
 
-        Ok(())
+            let b = Box::<SE3Vertex>::new(e.clone());
+            let pyv = PyVertex { inner: b };
+            Ok((Self, pyv))
+        } else if let Ok(mat) = obj.extract::<PyReadonlyArray1<f64>>() {
+            let mat = mat.as_array();
+            let man: ManifoldW<SE3> =
+                <SE3 as LieTrait>::ManifoldT::from_iterator(mat.iter().cloned()).into();
+
+            let e = SE3Vertex::new(man, true);
+
+            let b = Box::<SE3Vertex>::new(e.clone());
+            let pyv = PyVertex { inner: b };
+            Ok((Self, pyv))
+        } else {
+            Err(pyo3::exceptions::PyTypeError::new_err(
+                "Expected either a 1D or 2D numpy array of floats",
+            ))
+        }
     }
+}
+
+#[pyclass (extends = PyVertex)]
+pub struct SO3VertexTest;
+
+#[pyclass]
+pub struct PyEdgeSE3SE3(EdgeSE3SE3);
+
+#[pymethods]
+impl PyEdgeSE3SE3 {
+    #[new]
+    fn new(obj: Bound<'_, PyAny>) -> PyResult<Self> {
+        if let Ok(mat) = obj.extract::<PyReadonlyArray2<f64>>() {
+            let mat = mat.as_array();
+            let v: ManifoldW<SE3> =
+                <SE3 as LieTrait>::ManifoldT::from_iterator(mat.iter().cloned()).into();
+
+            let ret = PyEdgeSE3SE3(EdgeSE3SE3::new_easy(v));
+            Ok(ret)
+        } else if let Ok(mat) = obj.extract::<PyReadonlyArray1<f64>>() {
+            let mat = mat.as_array();
+            let v: ManifoldW<SE3> =
+                <SE3 as LieTrait>::ManifoldT::from_iterator(mat.iter().cloned()).into();
+
+            let ret = PyEdgeSE3SE3(EdgeSE3SE3::new_easy(v));
+            Ok(ret)
+        } else {
+            Err(pyo3::exceptions::PyTypeError::new_err(
+                "Expected either a 1D or 2D numpy array of floats",
+            ))
+        }
+    }
+    pub fn get_jacobians<'py>(
+        &self,
+        vertices: &Bound<'py, PyList>,
+        py: Python<'py>,
+    ) -> PyResult<Bound<'py, PyList>> {
+        let mut py_vertex_refs: Vec<PyRef<'py, PyVertex>> = Vec::new();
+
+        for item in vertices.iter() {
+            let py_any: &Bound<'py, PyAny> = &item;
+            let py_vertex: PyRef<'py, PyVertex> = py_any.extract()?;
+            py_vertex_refs.push(py_vertex);
+        }
+
+        let rust_vertices: Vec<&dyn VertexTrait> = py_vertex_refs
+            .iter()
+            .map(|v| v.get_ref() as &dyn VertexTrait)
+            .collect();
+
+        let ret: Vec<na::DMatrix<f64>> = self.0.get_jacobians(&rust_vertices);
+
+        let py_arrays = ret.iter().map(|mat| mat.to_pyarray(py));
+
+        PyList::new(py, py_arrays)
+    }
+}
+
+#[pymodule]
+fn pyrophus(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<PyVertex>()?;
+    m.add_class::<SE3VertexTest>()?;
+    m.add_class::<PyEdgeSE3SE3>()?;
+    pyrophus_export_lie!(m, SO3);
+    pyrophus_export_lie!(m, SE3);
+    pyrophus_export_lie!(m, SE2);
+
+    pyrophus_export_vertex!(m, SE3Vertex);
+
+    Ok(())
 }

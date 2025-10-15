@@ -37,6 +37,14 @@ impl<T: 'static + Copy, const RSIZE: usize, const N: usize, const V: usize, Mark
             _pd: PhantomData,
         }
     }
+    pub fn new_easy(d: T) -> Self {
+        Self {
+            data: d,
+            info_m: na::SMatrix::<f64, RSIZE, RSIZE>::identity(),
+            vertices: [0; V],
+            _pd: PhantomData,
+        }
+    }
 }
 
 pub trait BoxCopyEdge {
