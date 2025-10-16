@@ -11,6 +11,7 @@ use nalgebra as na;
 use crate::sophus_na::lie_types::core::*;
 use crate::sophus_na::lie_types::se2::SE2;
 use crate::sophus_na::lie_types::se3::SE3;
+use crate::sophus_na::lie_types::so3::SO3;
 
 use super::super::utils::CastAsAny;
 
@@ -129,5 +130,6 @@ pub type PointXYVertex = BaseVertex<na::SMatrix<f64, 2, 1>, 2, 2, Point2dVertexM
 
 pub type SE3Vertex = BaseVertex<ManifoldW<SE3>, 6, 7, SE3>;
 pub type SE2Vertex = BaseVertex<ManifoldW<SE2>, 3, 3, SE2>;
+pub type SO3Vertex = BaseVertex<ManifoldW<SO3>, 3, 3, SO3>;
 // pub type SE2Vertex = BaseVertex<ManifoldW<SE2>, 3, 3, SE2>;
 // pub type QuaternionVertex = BaseVertex<Quaternion, 6, 4, Quaternion>;

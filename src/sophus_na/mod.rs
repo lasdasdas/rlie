@@ -38,6 +38,7 @@ mod io {
 }
 
 pub mod py {
+    #[cfg(feature = "pymodule")]
     pub mod py;
 }
 

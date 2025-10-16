@@ -1,23 +1,18 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
-// #![warn(
-//     clippy::all,
-//     clippy::pedantic,
-//     clippy::nursery,
-//     clippy::cargo,
-// )]
 
 extern crate nalgebra;
-use crate::sophus_na::edges::se3_se3::EdgeSE3SE3;
+use crate::sophus_na::edges::se2_se2::EdgeSE2SE2;
+use crate::sophus_na::edges::se3_se3::{EdgeSE3SE3, EdgeSE3SE3GTSAM};
 use crate::sophus_na::edges::sophus_edge::EdgeTrait;
 use crate::sophus_na::lie_types::core::*;
 use crate::sophus_na::lie_types::se2::SE2;
 use crate::sophus_na::lie_types::se3::SE3;
 use crate::sophus_na::lie_types::so3::SO3;
-use crate::sophus_na::vertices::sophus_vertex::{SE3Vertex, VertexTrait};
+use crate::sophus_na::vertices::sophus_vertex::{SE2Vertex, SE3Vertex, SO3Vertex, VertexTrait};
 
 use nalgebra as na;
-use numpy::{PyArray2, PyReadonlyArray1, PyReadonlyArray2, ToPyArray};
+use numpy::{PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2, ToPyArray};
 use paste::paste;
 use pyo3::prelude::*;
 use pyo3::types::PyAny;
@@ -40,11 +35,11 @@ macro_rules! pyrophus_export_type {
                         fn new(obj: Bound<'_, PyAny>) -> PyResult<Self>{
                             if let Ok(mat) = obj.extract::<PyReadonlyArray2<f64>>() {
                                 let mat = mat.as_array();
-                                let v = <$lie_t as LieTrait>::[<$wrapper_type T>]::from_iterator(mat.iter().cloned());
+                                let v = <$lie_t as LieTrait>::[<$wrapper_type T>]::from_row_iterator(mat.iter().cloned());
                                 Ok(Self([<$wrapper_type W>]::<$lie_t>::new(v)))
                             } else if let Ok(mat) = obj.extract::<PyReadonlyArray1<f64>>() {
                                 let mat = mat.as_array();
-                                let v = <$lie_t as LieTrait>::[<$wrapper_type T>]::from_iterator(mat.iter().cloned());
+                                let v = <$lie_t as LieTrait>::[<$wrapper_type T>]::from_row_iterator(mat.iter().cloned());
                                 Ok(Self([<$wrapper_type W>]::<$lie_t>::new(v)))
                             } else {
                                 Err(pyo3::exceptions::PyTypeError::new_err(
@@ -148,58 +143,136 @@ macro_rules! pyrophus_export_lie {
 }
 
 macro_rules! pyrophus_export_vertex {
-    ($pymodule:ident, $vertex_type: ident ) => {
+    ($pymodule:ident, $vertex_type: ident, $lie_type: ident ) => {
         paste! {
 
                 #[pyclass (extends = PyVertex)]
                 pub struct [<Py $vertex_type >];
                 $pymodule.add_class::< [<Py $vertex_type >] >()?;
+                #[pymethods]
+                impl [<Py $vertex_type >] {
+                    #[new]
+                    fn new(obj: Bound<'_, PyAny>) -> PyResult<(Self, PyVertex)> {
+                        if let Ok(mat) = obj.extract::<PyReadonlyArray2<f64>>() {
+                            let mat = mat.as_array();
+                            let man: ManifoldW<$lie_type> =
+                                <$lie_type as LieTrait>::ManifoldT::from_row_iterator(mat.iter().cloned()).into();
 
+                            let e = $vertex_type::new(man, true);
 
+                            let b = Box::<$vertex_type>::new(e.clone());
+                            let pyv = PyVertex { inner: b };
+                            Ok((Self, pyv))
+                        } else if let Ok(mat) = obj.extract::<PyReadonlyArray1<f64>>() {
+                            let mat = mat.as_array();
+                            let man: ManifoldW<$lie_type> =
+                                <$lie_type as LieTrait>::ManifoldT::from_row_iterator(mat.iter().cloned()).into();
 
-        }
-    };
-}
+                            let e = $vertex_type::new(man, true);
 
-macro_rules! pyrophus_export_edge {
-    ($pymodule:ident, $edge_type: ident ) => {
-        paste! {
-
-                    #[pyclass]
-                    pub struct [<Py $edge_type >]($edge_type );
-                    $pymodule.add_class::< [<Py $edge_type >] >()?;
-
-                   #[pymethods]
-                    impl [<Py $edge_type >] {
-
-                        pub fn get_residuals<'py>(
-                            &self,
-                            vertices: &Bound<'py, PyList>,
-                            py: Python<'py>
-                        ) -> PyResult<Bound<'py, PyList>> {
-            let rust_vertices = vertices
-        .iter()
-        .map(|vertex_obj| {
-            let bound_vertex = vertex_obj.downcast::<PyVertex>().unwrap();
-            let vertex_ref = bound_vertex.borrow().inner.as_ref();
-            vertex_ref
-        })
-        .collect();
-        unimplemented!();
+                            let b = Box::<$vertex_type>::new(e.clone());
+                            let pyv = PyVertex { inner: b };
+                            Ok((Self, pyv))
+                        } else {
+                            Err(pyo3::exceptions::PyTypeError::new_err(
+                                "Expected either a 1D or 2D numpy array of floats",
+                            ))
                         }
-
+                    }
                 }
             }
     };
 }
 
+macro_rules! pyrophus_export_edge {
+    ($pymodule:ident, $edge_type: ident, $lie_type: ident) => {
+        paste! {
+
+            #[pyclass]
+            pub struct [<Py $edge_type >]($edge_type );
+            $pymodule.add_class::< [<Py $edge_type >] >()?;
+
+            #[pymethods]
+            impl [<Py $edge_type >] {
+            #[new]
+            fn new(obj: Bound<'_, PyAny>) -> PyResult<Self> {
+                if let Ok(mat) = obj.extract::<PyReadonlyArray2<f64>>() {
+                    let mat = mat.as_array();
+                    let v: ManifoldW<$lie_type> =
+                        <$lie_type as LieTrait>::ManifoldT::from_row_iterator(mat.iter().cloned()).into();
+
+                    let ret = Self($edge_type::new_easy(v));
+                    Ok(ret)
+                } else if let Ok(mat) = obj.extract::<PyReadonlyArray1<f64>>() {
+                    let mat = mat.as_array();
+                    let v: ManifoldW<$lie_type> =
+                        <$lie_type as LieTrait>::ManifoldT::from_row_iterator(mat.iter().cloned()).into();
+
+                    let ret = Self($edge_type::new_easy(v));
+                    Ok(ret)
+                } else {
+                    Err(pyo3::exceptions::PyTypeError::new_err(
+                        "Expected either a 1D or 2D numpy array of floats",
+                    ))
+                }
+            }
+
+            pub fn get_jacobians<'py>(
+                &self,
+                vertices: &Bound<'py, PyList>,
+                py: Python<'py>,
+            ) -> PyResult<Bound<'py, PyList>> {
+                let mut py_vertex_refs: Vec<PyRef<'py, PyVertex>> = Vec::new();
+
+                for item in vertices.iter() {
+                    let py_any: &Bound<'py, PyAny> = &item;
+                    let py_vertex: PyRef<'py, PyVertex> = py_any.extract()?;
+                    py_vertex_refs.push(py_vertex);
+                }
+
+                let rust_vertices: Vec<&dyn VertexTrait> = py_vertex_refs
+                    .iter()
+                    .map(|v| v.get_ref() as &dyn VertexTrait)
+                    .collect();
+
+                let ret: Vec<na::DMatrix<f64>> = self.0.get_jacobians(&rust_vertices);
+
+                let py_arrays = ret.iter().map(|mat| mat.to_pyarray(py));
+
+                PyList::new(py, py_arrays)
+
+            }
+
+            pub fn get_residual<'py>(
+                &self,
+                vertices: &Bound<'py, PyList>,
+                py: Python<'py>,
+            ) ->  PyResult<Bound<'py, PyArray2<f64>>>{
+                let mut py_vertex_refs: Vec<PyRef<'py, PyVertex>> = Vec::new();
+
+                for item in vertices.iter() {
+                    let py_any: &Bound<'py, PyAny> = &item;
+                    let py_vertex: PyRef<'py, PyVertex> = py_any.extract()?;
+                    py_vertex_refs.push(py_vertex);
+                }
+
+                let rust_vertices: Vec<&dyn VertexTrait> = py_vertex_refs
+                    .iter()
+                    .map(|v| v.get_ref() as &dyn VertexTrait)
+                    .collect();
+
+                let ret: na::DVector<f64> = self.0.get_residual(&rust_vertices);
+                let py_array = ret.to_pyarray(py);
+
+                Ok(py_array)
+            }
+            }
+        };
+    };
+}
 #[pyclass(subclass)]
 pub struct PyVertex {
     inner: Box<dyn VertexTrait + Send + Sync>,
-}
-#[pymethods]
-impl PyVertex {
-    fn hello(&self) {}
 }
 
 impl PyVertex {
@@ -207,108 +280,22 @@ impl PyVertex {
         &*self.inner
     }
 }
-#[pyclass (extends = PyVertex)]
-#[derive(Default)]
-pub struct SE3VertexTest;
-
-#[pymethods]
-impl SE3VertexTest {
-    #[new]
-    fn new(obj: Bound<'_, PyAny>) -> PyResult<(Self, PyVertex)> {
-        if let Ok(mat) = obj.extract::<PyReadonlyArray2<f64>>() {
-            let mat = mat.as_array();
-            let man: ManifoldW<SE3> =
-                <SE3 as LieTrait>::ManifoldT::from_iterator(mat.iter().cloned()).into();
-
-            let e = SE3Vertex::new(man, true);
-
-            let b = Box::<SE3Vertex>::new(e.clone());
-            let pyv = PyVertex { inner: b };
-            Ok((Self, pyv))
-        } else if let Ok(mat) = obj.extract::<PyReadonlyArray1<f64>>() {
-            let mat = mat.as_array();
-            let man: ManifoldW<SE3> =
-                <SE3 as LieTrait>::ManifoldT::from_iterator(mat.iter().cloned()).into();
-
-            let e = SE3Vertex::new(man, true);
-
-            let b = Box::<SE3Vertex>::new(e.clone());
-            let pyv = PyVertex { inner: b };
-            Ok((Self, pyv))
-        } else {
-            Err(pyo3::exceptions::PyTypeError::new_err(
-                "Expected either a 1D or 2D numpy array of floats",
-            ))
-        }
-    }
-}
-
-#[pyclass (extends = PyVertex)]
-pub struct SO3VertexTest;
-
-#[pyclass]
-pub struct PyEdgeSE3SE3(EdgeSE3SE3);
-
-#[pymethods]
-impl PyEdgeSE3SE3 {
-    #[new]
-    fn new(obj: Bound<'_, PyAny>) -> PyResult<Self> {
-        if let Ok(mat) = obj.extract::<PyReadonlyArray2<f64>>() {
-            let mat = mat.as_array();
-            let v: ManifoldW<SE3> =
-                <SE3 as LieTrait>::ManifoldT::from_iterator(mat.iter().cloned()).into();
-
-            let ret = PyEdgeSE3SE3(EdgeSE3SE3::new_easy(v));
-            Ok(ret)
-        } else if let Ok(mat) = obj.extract::<PyReadonlyArray1<f64>>() {
-            let mat = mat.as_array();
-            let v: ManifoldW<SE3> =
-                <SE3 as LieTrait>::ManifoldT::from_iterator(mat.iter().cloned()).into();
-
-            let ret = PyEdgeSE3SE3(EdgeSE3SE3::new_easy(v));
-            Ok(ret)
-        } else {
-            Err(pyo3::exceptions::PyTypeError::new_err(
-                "Expected either a 1D or 2D numpy array of floats",
-            ))
-        }
-    }
-    pub fn get_jacobians<'py>(
-        &self,
-        vertices: &Bound<'py, PyList>,
-        py: Python<'py>,
-    ) -> PyResult<Bound<'py, PyList>> {
-        let mut py_vertex_refs: Vec<PyRef<'py, PyVertex>> = Vec::new();
-
-        for item in vertices.iter() {
-            let py_any: &Bound<'py, PyAny> = &item;
-            let py_vertex: PyRef<'py, PyVertex> = py_any.extract()?;
-            py_vertex_refs.push(py_vertex);
-        }
-
-        let rust_vertices: Vec<&dyn VertexTrait> = py_vertex_refs
-            .iter()
-            .map(|v| v.get_ref() as &dyn VertexTrait)
-            .collect();
-
-        let ret: Vec<na::DMatrix<f64>> = self.0.get_jacobians(&rust_vertices);
-
-        let py_arrays = ret.iter().map(|mat| mat.to_pyarray(py));
-
-        PyList::new(py, py_arrays)
-    }
-}
 
 #[pymodule]
 fn pyrophus(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyVertex>()?;
-    m.add_class::<SE3VertexTest>()?;
     m.add_class::<PyEdgeSE3SE3>()?;
     pyrophus_export_lie!(m, SO3);
     pyrophus_export_lie!(m, SE3);
     pyrophus_export_lie!(m, SE2);
 
-    pyrophus_export_vertex!(m, SE3Vertex);
+    pyrophus_export_vertex!(m, SE3Vertex, SE3);
+    pyrophus_export_vertex!(m, SO3Vertex, SO3);
+    pyrophus_export_vertex!(m, SE2Vertex, SE2);
+
+    pyrophus_export_edge!(m, EdgeSE3SE3, SE3);
+    pyrophus_export_edge!(m, EdgeSE3SE3GTSAM, SE3);
+    pyrophus_export_edge!(m, EdgeSE2SE2, SE2);
 
     Ok(())
 }

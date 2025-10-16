@@ -85,7 +85,6 @@ fn xyzquat_to_manifold(a: &na::SVector<f64, 7>) -> ManifoldW<SE3>{
         2.0 * (qxqz - qwqy)   , 2.0 * (qyqz + qwqx)   , qw2 - qx2 - qy2 + qz2 , z,    //
         0.0                   , 0.0                   , 0.0                   , 1.0,  //
     );
-    // println!("our mat is{ret}");
     ret.into()
 
 }
@@ -168,7 +167,6 @@ impl LieTrait for SE3 {
         let Vinvpt = Vinv * t;
 
         let mut ret = Self::TangentT::zeros();
-        // println!("t{}", t);
 
         // TODO review
         ret.fixed_view_mut::<3, 1>(3, 0)
@@ -176,7 +174,6 @@ impl LieTrait for SE3 {
 
         ret.fixed_view_mut::<3, 1>(0, 0).copy_from(&Vinvpt);
 
-        // println!("ret{}", ret);
 
         TangentW::<Self>::new(ret).hat()
     }
@@ -184,8 +181,6 @@ impl LieTrait for SE3 {
         let m = inpt.get_rotation();
         let t = inpt.get_translation();
 
-        // println!("inpt{}", inpt.as_inner());
-        // println!("t_on_exp{}", t);
 
         let Vp = m.vee().left_jacobian().into_inner() * t;
         let exp_theta = m.exp();
