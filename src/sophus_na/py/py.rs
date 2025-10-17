@@ -3,7 +3,7 @@
 
 extern crate nalgebra;
 use crate::sophus_na::edges::se2_se2::EdgeSE2SE2;
-use crate::sophus_na::edges::se3_se3::{EdgeSE3SE3, EdgeSE3SE3GTSAM};
+use crate::sophus_na::edges::se3_se3::EdgeSE3SE3;
 use crate::sophus_na::edges::sophus_edge::EdgeTrait;
 use crate::sophus_na::lie_types::core::*;
 use crate::sophus_na::lie_types::se2::SE2;
@@ -294,7 +294,6 @@ fn pyrophus(m: &Bound<'_, PyModule>) -> PyResult<()> {
     pyrophus_export_vertex!(m, SE2Vertex, SE2);
 
     pyrophus_export_edge!(m, EdgeSE3SE3, SE3);
-    pyrophus_export_edge!(m, EdgeSE3SE3GTSAM, SE3);
     pyrophus_export_edge!(m, EdgeSE2SE2, SE2);
 
     Ok(())

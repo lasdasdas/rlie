@@ -23,3 +23,9 @@ numpy = { version = "0.26", features = ["nalgebra"] }
 
 [package.metadata.docs.rs]
 rustdoc-args = [ "--html-in-header", "markdown.html" ]
+
+[features]
+# Define a feature (e.g., "my_feature_file")
+pymodule = []
+
+# default = ["pymodule"]

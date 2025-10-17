@@ -31,14 +31,13 @@ impl EdgeTrait for EdgeSE3SE3 {
         let Z = self.data;
         let Xi = v1.data;
         let Xj = v2.data;
+        let e = (Z.inverse() * Xi.inverse() * Xj).Log();
 
-        let E = (Z.inverse() * Xi.inverse() * Xj).Log();
-        let Jr_inv = E.right_jacobian_inv();
-
-        let Adj_jinv_i = (Xj.inverse() * Xi).adjoint();
-
-        let A = -Jr_inv * Adj_jinv_i;
-        let B = Jr_inv;
+        let Jr_inv = e.right_jacobian_inv();
+        let Adj_j_inv = Xj.inverse().adjoint();
+        //
+        let A = -Jr_inv * Adj_j_inv;
+        let B = Jr_inv * Adj_j_inv;
 
         assert_no_nan!(A.as_inner());
         assert_no_nan!(B.as_inner());

@@ -260,7 +260,7 @@ impl<LieType: LieTrait> ManifoldW<LieType> {
         Self: std::ops::MulAssign<Self>,
     {
         //TODO Wrong, needs to call comp_assign
-        *self *= d.Exp();
+        *self = d.Exp() * *self;
     }
 }
 
