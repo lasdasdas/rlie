@@ -154,6 +154,10 @@ impl LieTrait for SE3 {
     type AlgebraT = na::SMatrix<f64, 4, 4>;
     type JacobianT = na::SMatrix<f64, 6, 6>;
 
+
+    const OSIZE: usize = 6; // Optimization parameters
+    const USIZE: usize = 7; // Underlying representation size
+
     type CompositionT = CompositionProduct;
 
     fn log(inpt: &ManifoldW<Self>) -> AlgebraW<Self> {

@@ -166,6 +166,9 @@ pub trait LieTrait: Sized + Copy + Clone {
     type CompositionT: CompositionTrait<Self>;
 
     const EPS: f64 = 1e-6;
+
+    const OSIZE: usize; // Optimization parameters
+    const USIZE: usize; // Underlying representation size
     fn log(a: &ManifoldW<Self>) -> AlgebraW<Self>;
     fn exp(a: &AlgebraW<Self>) -> ManifoldW<Self>;
     fn vee(a: &AlgebraW<Self>) -> TangentW<Self>;
@@ -224,6 +227,14 @@ pub trait ToTraitT {
     {
         TangentW::<LieType>::new(*self)
     }
+
+    fn to_jacobian<LieType>(&self) -> JacobianW<LieType>
+    where
+        LieType: LieTrait<JacobianT = Self>,
+        Self: Sized + Copy,
+    {
+        JacobianW::<LieType>::new(*self)
+    }
 }
 
 impl<T> ToTraitT for T {}
@@ -260,7 +271,7 @@ impl<LieType: LieTrait> ManifoldW<LieType> {
         Self: std::ops::MulAssign<Self>,
     {
         //TODO Wrong, needs to call comp_assign
-        *self = d.Exp() * *self;
+        *self = *self * d.Exp();
     }
 }
 

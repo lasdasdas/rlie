@@ -16,15 +16,13 @@ use crate::sophus_na::lie_types::so3::SO3;
 use super::super::utils::CastAsAny;
 
 #[derive(Default, PartialEq, Clone)]
-pub struct BaseVertex<T, const OSIZE: usize, const USIZE: usize, MarkerT: Clone> {
+pub struct BaseVertex<T, MarkerT: Clone> {
     pub data: T,
     pub optimizable: bool,
     _pd: PhantomData<MarkerT>,
 }
 
-impl<T: 'static + Clone, const OSIZE: usize, const USIZE: usize, MarkerT: Clone + 'static>
-    BaseVertex<T, OSIZE, USIZE, MarkerT>
-{
+impl<T: 'static + Clone, MarkerT: Clone + 'static> BaseVertex<T, MarkerT> {
     pub fn new(d: T, o: bool) -> Self {
         Self {
             data: d,
@@ -62,8 +60,8 @@ where
 }
 
 // Blanket euclidean implementation
-impl<const OSIZE: usize, const USIZE: usize, MarkerT: 'static + Clone> VertexTrait
-    for BaseVertex<na::SVector<f64, OSIZE>, OSIZE, USIZE, MarkerT>
+impl<const OSIZE: usize, MarkerT: 'static + Clone> VertexTrait
+    for BaseVertex<na::SVector<f64, OSIZE>, MarkerT>
 {
     fn get_optim_size(&self) -> usize {
         // x y theta
@@ -85,8 +83,8 @@ impl<const OSIZE: usize, const USIZE: usize, MarkerT: 'static + Clone> VertexTra
 
 // Implemntation where storage type is of LieTypes generic
 // SVector of any size where the vector respresents the DOF
-impl<LieType, const OSIZE: usize, const USIZE: usize, MarkerT, const M: usize> VertexTrait
-    for BaseVertex<ManifoldW<LieType>, OSIZE, USIZE, MarkerT>
+impl<LieType, const OSIZE: usize, MarkerT, const M: usize> VertexTrait
+    for BaseVertex<ManifoldW<LieType>, MarkerT>
 where
     LieType: LieTrait<
             TangentT = na::SMatrix<f64, OSIZE, 1>,
@@ -120,16 +118,16 @@ where
 // ------------------ CUSTOM IMPLEMENTATIONS ------------------
 //
 
-#[derive(Default, PartialEq, Clone)]
-pub struct PointXYZVertexMarker;
-pub type PointXYZVertex = BaseVertex<na::SMatrix<f64, 3, 1>, 3, 3, PointXYZVertexMarker>;
+// #[derive(Default, PartialEq, Clone)]
+// pub struct PointXYZVertexMarker;
+// pub type PointXYZVertex = BaseVertex<na::SMatrix<f64, 3, 1>, PointXYZVertexMarker>;
+//
+// #[derive(Default, PartialEq, Clone)]
+// pub struct Point2dVertexMarker;
+// pub type PointXYVertex = BaseVertex<na::SMatrix<f64, 2, 1>, Point2dVertexMarker>;
 
-#[derive(Default, PartialEq, Clone)]
-pub struct Point2dVertexMarker;
-pub type PointXYVertex = BaseVertex<na::SMatrix<f64, 2, 1>, 2, 2, Point2dVertexMarker>;
-
-pub type SE3Vertex = BaseVertex<ManifoldW<SE3>, 6, 7, SE3>;
-pub type SE2Vertex = BaseVertex<ManifoldW<SE2>, 3, 3, SE2>;
-pub type SO3Vertex = BaseVertex<ManifoldW<SO3>, 3, 3, SO3>;
+pub type SE3Vertex = BaseVertex<ManifoldW<SE3>, SE3>;
+pub type SE2Vertex = BaseVertex<ManifoldW<SE2>, SE2>;
+pub type SO3Vertex = BaseVertex<ManifoldW<SO3>, SO3>;
 // pub type SE2Vertex = BaseVertex<ManifoldW<SE2>, 3, 3, SE2>;
 // pub type QuaternionVertex = BaseVertex<Quaternion, 6, 4, Quaternion>;

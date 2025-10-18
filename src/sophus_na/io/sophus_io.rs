@@ -113,8 +113,7 @@ pub fn parse_to_solver(path: String) -> Result<SolverBase, ParseError> {
     Ok(s)
 }
 
-impl<T, const RSIZE: usize, const USIZE: usize, MarkerT> IO
-    for BaseVertex<ManifoldW<T>, RSIZE, USIZE, MarkerT>
+impl<T, MarkerT> IO for BaseVertex<ManifoldW<T>, MarkerT>
 where
     T: LieTrait + 'static,
     ManifoldW<T>: Iter,
@@ -130,7 +129,7 @@ where
 
         let id = c.next().unwrap().parse::<usize>().unwrap();
 
-        let floats: Vec<f64> = (0..USIZE)
+        let floats: Vec<f64> = (0..<T as LieTrait>::USIZE)
             .map(|_i| c.next().unwrap().parse::<f64>().unwrap())
             .collect();
 

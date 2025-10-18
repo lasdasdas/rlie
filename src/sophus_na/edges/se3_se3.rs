@@ -31,16 +31,18 @@ impl EdgeTrait for EdgeSE3SE3 {
         let Z = self.data;
         let Xi = v1.data;
         let Xj = v2.data;
-        let e = (Z.inverse() * Xi.inverse() * Xj).Log();
 
+        let E = Z.inverse() * Xi.inverse() * Xj;
+        let e = E.Log();
         let Jr_inv = e.right_jacobian_inv();
-        let Adj_j_inv = Xj.inverse().adjoint();
-        //
-        let A = -Jr_inv * Adj_j_inv;
-        let B = Jr_inv * Adj_j_inv;
+
+        // TODO: adjoint().inverse() =! inverse.adjoint() due to stability issues
+        let A = -Jr_inv * (Xi.inverse() * Xj).adjoint().inverse();
+        let B = Jr_inv;
 
         assert_no_nan!(A.as_inner());
         assert_no_nan!(B.as_inner());
+
         vec![
             smatrix_to_dmatrix(&A.into_inner()),
             smatrix_to_dmatrix(&B.into_inner()),

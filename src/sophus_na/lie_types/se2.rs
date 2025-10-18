@@ -53,6 +53,8 @@ impl LieTrait for SE2 {
     type JacobianT = na::SMatrix<f64, 3, 3>;
 
     type CompositionT = CompositionProduct;
+    const OSIZE: usize = 3; // Optimization parameters
+    const USIZE: usize = 3; // Underlying representation size
 
     fn log(inpt: &ManifoldW<Self>) -> AlgebraW<Self> {
         let M = inpt.into_inner();

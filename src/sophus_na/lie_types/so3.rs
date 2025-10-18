@@ -86,6 +86,9 @@ impl LieTrait for SO3 {
     type JacobianT = na::SMatrix<f64, 3, 3>;
     type CompositionT =  CompositionProduct;
 
+    const OSIZE: usize = 3; // Optimization parameters
+    const USIZE: usize = 3; // Underlying representation size
+
     fn log(a: &ManifoldW<Self>) -> AlgebraW<Self> {
         let M = a.as_inner();
         let tr = M.trace();

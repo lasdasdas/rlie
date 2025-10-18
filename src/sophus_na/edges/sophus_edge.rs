@@ -11,6 +11,7 @@ use nalgebra as na;
 
 use super::super::utils::{CastAsAny, smatrix_to_dmatrix};
 use crate::nalgebra_lie::lie::{matrixsqroot, matrixsqroot_pd};
+use crate::sophus_na::lie_types::core::{LieTrait, ManifoldW};
 use crate::sophus_na::vertices::sophus_vertex::VertexTrait;
 
 use crate::sophus_na::utils::is_symetric_d;
@@ -23,7 +24,7 @@ pub struct BaseEdge<T: Copy, const RSIZE: usize, const N: usize, const V: usize,
     pub data: T,
     info_m: na::SMatrix<f64, RSIZE, RSIZE>,
     vertices: [usize; V],
-    _pd: PhantomData<MarkerT>,
+    _pd1: PhantomData<MarkerT>,
 }
 
 impl<T: 'static + Copy, const RSIZE: usize, const N: usize, const V: usize, MarkerT: 'static>
@@ -34,7 +35,7 @@ impl<T: 'static + Copy, const RSIZE: usize, const N: usize, const V: usize, Mark
             data: d,
             info_m: info,
             vertices: v,
-            _pd: PhantomData,
+            _pd1: PhantomData,
         }
     }
     pub fn new_easy(d: T) -> Self {
@@ -42,7 +43,7 @@ impl<T: 'static + Copy, const RSIZE: usize, const N: usize, const V: usize, Mark
             data: d,
             info_m: na::SMatrix::<f64, RSIZE, RSIZE>::identity(),
             vertices: [0; V],
-            _pd: PhantomData,
+            _pd1: PhantomData,
         }
     }
 }
@@ -96,6 +97,7 @@ pub trait EdgeTrait: EdgeTraitBase + BoxCopyEdge {
     fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>>;
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64>;
     fn get_residual_i(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
+        //TODO: change disable this macro on release mode, or add as feautre
         assert!(is_symetric_d(&self.get_info()));
         self.get_info() * self.get_residual(v)
     }
@@ -110,6 +112,7 @@ pub trait EdgeTrait: EdgeTraitBase + BoxCopyEdge {
     // Equation 23 in g2o paper
     fn get_hessian_r(&self, _v: &[&dyn VertexTrait]) -> Vec<na::DVector<f64>> {
         unimplemented!("I am not sure about this:");
+        // TODO will change because of maybe whitening error strategy
         // Equation 23 in g2o paper
         // let js = self.get_jacobians(v);
         // let i = self.get_info_sqrt();
