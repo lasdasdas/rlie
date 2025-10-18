@@ -115,9 +115,9 @@ pub fn parse_to_solver(path: String) -> Result<SolverBase, ParseError> {
 
 impl<T, MarkerT> IO for BaseVertex<ManifoldW<T>, MarkerT>
 where
-    T: LieTrait + 'static,
+    T: LieTrait,
     ManifoldW<T>: Iter,
-    MarkerT: 'static + Copy,
+    MarkerT: Copy,
 {
     fn write(&self, _index: &usize) -> String {
         unimplemented!()
@@ -143,10 +143,10 @@ where
 impl<T, const RSIZE: usize, const N: usize, const V: usize, MarkerT> IO
     for BaseEdge<ManifoldW<T>, RSIZE, N, V, MarkerT>
 where
-    T: LieTrait + Copy + 'static,
+    T: LieTrait + Copy,
     ManifoldW<T>: Iter,
     T::TangentT: std::fmt::Display,
-    MarkerT: 'static + Copy,
+    MarkerT: Copy,
 {
     fn write(&self, _index: &usize) -> String {
         unimplemented!()

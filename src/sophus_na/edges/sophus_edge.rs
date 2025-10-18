@@ -27,7 +27,7 @@ pub struct BaseEdge<T: Copy, const RSIZE: usize, const N: usize, const V: usize,
     _pd1: PhantomData<MarkerT>,
 }
 
-impl<T: 'static + Copy, const RSIZE: usize, const N: usize, const V: usize, MarkerT: 'static>
+impl<T: Copy, const RSIZE: usize, const N: usize, const V: usize, MarkerT>
     BaseEdge<T, RSIZE, N, V, MarkerT>
 {
     pub const fn new(d: T, v: [usize; V], info: na::SMatrix<f64, RSIZE, RSIZE>) -> Self {
@@ -55,7 +55,7 @@ pub trait BoxCopyEdge {
 // TODO, no need to duplify. Bad bad bad
 impl<T> BoxCopyEdge for T
 where
-    T: Clone + EdgeTrait + 'static,
+    T: Clone + EdgeTrait,
 {
     fn clone_as_box_edge(&self) -> Box<dyn EdgeTrait> {
         Box::new(self.clone())

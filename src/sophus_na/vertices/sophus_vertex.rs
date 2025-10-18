@@ -22,7 +22,7 @@ pub struct BaseVertex<T, MarkerT: Clone> {
     _pd: PhantomData<MarkerT>,
 }
 
-impl<T: 'static + Clone, MarkerT: Clone + 'static> BaseVertex<T, MarkerT> {
+impl<T: Clone, MarkerT: Clone> BaseVertex<T, MarkerT> {
     pub fn new(d: T, o: bool) -> Self {
         Self {
             data: d,
