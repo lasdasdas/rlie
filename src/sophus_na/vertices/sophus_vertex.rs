@@ -15,7 +15,7 @@ use crate::sophus_na::lie_types::so3::SO3;
 
 use super::super::utils::CastAsAny;
 
-#[derive(Default, PartialEq, Clone)]
+#[derive(Default, PartialEq, Clone, Copy)]
 pub struct BaseVertex<T, MarkerT: Clone> {
     pub data: T,
     pub optimizable: bool,

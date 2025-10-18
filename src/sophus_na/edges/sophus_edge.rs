@@ -10,25 +10,30 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use crate::nalgebra_lie::lie::{matrixsqroot, matrixsqroot_pd};
-use crate::sophus_na::lie_types::core::{LieTrait, ManifoldW};
+use crate::sophus_na::lie_types::core::{JacobianW, LieTrait, ManifoldW};
 use crate::sophus_na::utils::{CastAsAny, smatrix_to_dmatrix};
 use crate::sophus_na::vertices::sophus_vertex::VertexTrait;
 
 use crate::assert_is_symetric_d;
 
-// OSIZE -> Size of residual
-// N -> Size of underlying mapping
-// V -> Number of out vertices
-#[derive(PartialEq, Copy, Clone)]
-pub struct BaseEdge<T: Copy, const OSIZE: usize, const V: usize, MarkerT> {
+#[derive(Clone)]
+pub struct BaseEdge<T: Copy, I: Copy, const V: usize, ImplMarkerT> {
     pub data: T,
-    info_m: na::SMatrix<f64, OSIZE, OSIZE>,
+    info_m: I,
     vertices: [usize; V],
-    _pd1: PhantomData<MarkerT>,
+    _pd1: PhantomData<ImplMarkerT>,
 }
 
-impl<T: Copy, const OSIZE: usize, const V: usize, MarkerT> BaseEdge<T, OSIZE, V, MarkerT> {
-    pub const fn new(d: T, v: [usize; V], info: na::SMatrix<f64, OSIZE, OSIZE>) -> Self {
+// #[derive(Clone)]
+// pub struct BaseEdgeLie<T: LieTrait, const V: usize, ImplMarkerT> {
+//     pub data: ManifoldW<T>,
+//     info_m: JacobianW<T>,
+//     vertices: [usize; V],
+//     _pd1: PhantomData<ImplMarkerT>,
+// }
+
+impl<T: Copy, I: Copy, const V: usize, ImplMarkerT> BaseEdge<T, I, V, ImplMarkerT> {
+    pub const fn new(d: T, v: [usize; V], info: I) -> Self {
         Self {
             data: d,
             info_m: info,
@@ -36,21 +41,16 @@ impl<T: Copy, const OSIZE: usize, const V: usize, MarkerT> BaseEdge<T, OSIZE, V,
             _pd1: PhantomData,
         }
     }
-    pub fn new_easy(d: T) -> Self {
-        Self {
-            data: d,
-            info_m: na::SMatrix::<f64, OSIZE, OSIZE>::identity(),
-            vertices: [0; V],
-            _pd1: PhantomData,
-        }
-    }
 }
+
+// EdgeTraitBase has:
+// 1. Implementation of functions that will used as generic outside of VertexTrait
+// 2. Conversions to dyn EdgeTraitBase to perform dynamic dispatch
 
 pub trait BoxCopyEdge {
     fn clone_as_box_edge(&self) -> Box<dyn EdgeTrait>;
 }
 
-// TODO, no need to duplify. Bad bad bad
 impl<T> BoxCopyEdge for T
 where
     T: Clone + EdgeTrait,
@@ -73,22 +73,28 @@ pub trait EdgeTraitBase: Any + CastAsAny {
     fn get_info_sqrt(&self) -> na::DMatrix<f64>;
 }
 
-impl<T: 'static + Copy, const OSIZE: usize, const V: usize, MarkerT: 'static> EdgeTraitBase
-    for BaseEdge<T, OSIZE, V, MarkerT>
+// Blanket implementation for any LieType with underlying square SMatrix types
+// No need to have special impls as these are meant to be struct
+// properties.
+impl<LieType, const S1: usize, const S2: usize, const V: usize, ImplMarkerT: 'static> EdgeTraitBase
+    for BaseEdge<ManifoldW<LieType>, JacobianW<LieType>, V, ImplMarkerT>
+where
+    LieType: LieTrait<ManifoldT = na::SMatrix<f64, S1, S1>, JacobianT = na::SMatrix<f64, S2, S2>>
+        + 'static
+        + Copy,
 {
     fn get_vertices(&self) -> Vec<usize> {
         self.vertices.to_vec()
     }
     fn get_residual_size(&self) -> usize {
-        OSIZE
+        <LieType as LieTrait>::OSIZE
     }
     fn get_info(&self) -> na::DMatrix<f64> {
-        // smatrix_to_dmatrix(&matrixsqroot_pd(self.info_m))
-        smatrix_to_dmatrix(&self.info_m)
+        smatrix_to_dmatrix(&self.info_m.into_inner())
     }
     fn get_info_sqrt(&self) -> na::DMatrix<f64> {
         // TODO switch to PD impl
-        smatrix_to_dmatrix(&matrixsqroot(self.info_m))
+        smatrix_to_dmatrix(&matrixsqroot(self.info_m.into_inner()))
     }
 }
 
@@ -110,12 +116,5 @@ pub trait EdgeTrait: EdgeTraitBase + BoxCopyEdge {
     // Equation 23 in g2o paper
     fn get_hessian_r(&self, _v: &[&dyn VertexTrait]) -> Vec<na::DVector<f64>> {
         unimplemented!("I am not sure about this:");
-        // TODO will change because of maybe whitening error strategy
-        // Equation 23 in g2o paper
-        // let js = self.get_jacobians(v);
-        // let i = self.get_info_sqrt();
-        // let r = self.get_residual(v);
-
-        // js.iter().map(|x| x.transpose() * &i * &r).collect()
     }
 }

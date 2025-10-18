@@ -1,7 +1,7 @@
 mod utils;
 mod edges {
-    pub mod se2_se2;
-    pub mod se3_se3;
+    // pub mod se2_se2;
+    pub mod binary_lie_between;
     pub mod sophus_edge;
     // pub mod pointxyz_pointxyz;
     // pub mod pointxyz_prior;
