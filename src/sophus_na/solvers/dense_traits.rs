@@ -6,7 +6,7 @@ use timed::timed;
 use itertools::izip;
 use nalgebra as na;
 
-use crate::sophus_na::{solvers::solver_base::*, utils::is_symetric_d};
+use crate::{assert_is_symetric_d, sophus_na::solvers::solver_base::*};
 
 pub trait SolverTraitsNa: SolverTraitsInterface {
     fn solvestep(&mut self) -> f64;
@@ -177,7 +177,7 @@ impl SolverHessianTraitsNa for SolverBase {
 
         let (gh, gr) = <Self as SolverHessianTraitsNa>::linearize(self);
 
-        assert!(is_symetric_d(&gh));
+        assert_is_symetric_d!(&gh);
 
         // assert!((&gr - &bnormal).norm() < 0.1);
         // assert!((&gj - &gjtgj).norm() < 0.1);

@@ -90,6 +90,20 @@ macro_rules! assert_no_nan {
     ($matrix:expr) => {{}};
 }
 
+#[macro_export]
+#[cfg(debug_assertions)]
+macro_rules! assert_is_symetric_d {
+    ($m:expr) => {{
+        assert!(($m - $m.transpose()).norm() < 1e-4);
+    }};
+}
+
+#[macro_export]
+#[cfg(not(debug_assertions))]
+macro_rules! assert_is_symetric_d {
+    ($matrix:expr) => {{}};
+}
+
 pub trait CastAsAny {
     fn as_any(&self) -> &dyn Any;
 }

@@ -140,8 +140,8 @@ where
     }
 }
 
-impl<T, const RSIZE: usize, const N: usize, const V: usize, MarkerT> IO
-    for BaseEdge<ManifoldW<T>, RSIZE, N, V, MarkerT>
+impl<T, const RSIZE: usize, const V: usize, MarkerT> IO
+    for BaseEdge<ManifoldW<T>, RSIZE, V, MarkerT>
 where
     T: LieTrait + Copy,
     ManifoldW<T>: Iter,
@@ -161,7 +161,7 @@ where
             .try_into()
             .unwrap();
 
-        let meas_f: Vec<f64> = (0..N)
+        let meas_f: Vec<f64> = (0..T::USIZE)
             .map(|_| c.next().unwrap().parse::<f64>().unwrap())
             .collect();
 

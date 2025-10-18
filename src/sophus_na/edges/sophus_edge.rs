@@ -9,28 +9,26 @@ use std::marker::PhantomData;
 extern crate nalgebra;
 use nalgebra as na;
 
-use super::super::utils::{CastAsAny, smatrix_to_dmatrix};
 use crate::nalgebra_lie::lie::{matrixsqroot, matrixsqroot_pd};
 use crate::sophus_na::lie_types::core::{LieTrait, ManifoldW};
+use crate::sophus_na::utils::{CastAsAny, smatrix_to_dmatrix};
 use crate::sophus_na::vertices::sophus_vertex::VertexTrait;
 
-use crate::sophus_na::utils::is_symetric_d;
+use crate::assert_is_symetric_d;
 
-// Rsize -> Size of residual
+// OSIZE -> Size of residual
 // N -> Size of underlying mapping
 // V -> Number of out vertices
 #[derive(PartialEq, Copy, Clone)]
-pub struct BaseEdge<T: Copy, const RSIZE: usize, const N: usize, const V: usize, MarkerT> {
+pub struct BaseEdge<T: Copy, const OSIZE: usize, const V: usize, MarkerT> {
     pub data: T,
-    info_m: na::SMatrix<f64, RSIZE, RSIZE>,
+    info_m: na::SMatrix<f64, OSIZE, OSIZE>,
     vertices: [usize; V],
     _pd1: PhantomData<MarkerT>,
 }
 
-impl<T: Copy, const RSIZE: usize, const N: usize, const V: usize, MarkerT>
-    BaseEdge<T, RSIZE, N, V, MarkerT>
-{
-    pub const fn new(d: T, v: [usize; V], info: na::SMatrix<f64, RSIZE, RSIZE>) -> Self {
+impl<T: Copy, const OSIZE: usize, const V: usize, MarkerT> BaseEdge<T, OSIZE, V, MarkerT> {
+    pub const fn new(d: T, v: [usize; V], info: na::SMatrix<f64, OSIZE, OSIZE>) -> Self {
         Self {
             data: d,
             info_m: info,
@@ -41,7 +39,7 @@ impl<T: Copy, const RSIZE: usize, const N: usize, const V: usize, MarkerT>
     pub fn new_easy(d: T) -> Self {
         Self {
             data: d,
-            info_m: na::SMatrix::<f64, RSIZE, RSIZE>::identity(),
+            info_m: na::SMatrix::<f64, OSIZE, OSIZE>::identity(),
             vertices: [0; V],
             _pd1: PhantomData,
         }
@@ -75,20 +73,21 @@ pub trait EdgeTraitBase: Any + CastAsAny {
     fn get_info_sqrt(&self) -> na::DMatrix<f64>;
 }
 
-impl<T: 'static + Copy, const RSIZE: usize, const N: usize, const V: usize, MarkerT: 'static>
-    EdgeTraitBase for BaseEdge<T, RSIZE, N, V, MarkerT>
+impl<T: 'static + Copy, const OSIZE: usize, const V: usize, MarkerT: 'static> EdgeTraitBase
+    for BaseEdge<T, OSIZE, V, MarkerT>
 {
     fn get_vertices(&self) -> Vec<usize> {
         self.vertices.to_vec()
     }
     fn get_residual_size(&self) -> usize {
-        RSIZE
+        OSIZE
     }
     fn get_info(&self) -> na::DMatrix<f64> {
         // smatrix_to_dmatrix(&matrixsqroot_pd(self.info_m))
         smatrix_to_dmatrix(&self.info_m)
     }
     fn get_info_sqrt(&self) -> na::DMatrix<f64> {
+        // TODO switch to PD impl
         smatrix_to_dmatrix(&matrixsqroot(self.info_m))
     }
 }
@@ -97,8 +96,7 @@ pub trait EdgeTrait: EdgeTraitBase + BoxCopyEdge {
     fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>>;
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64>;
     fn get_residual_i(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        //TODO: change disable this macro on release mode, or add as feautre
-        assert!(is_symetric_d(&self.get_info()));
+        assert_is_symetric_d!(&self.get_info());
         self.get_info() * self.get_residual(v)
     }
     // Equation 23 in g2o paper

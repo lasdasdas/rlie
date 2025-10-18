@@ -32,7 +32,7 @@ impl<T: Clone, MarkerT: Clone> BaseVertex<T, MarkerT> {
     }
 }
 
-pub trait VertexTrait: CastAsAny + BoxCopy {
+pub trait VertexTrait: CastAsAny + BoxCopyVertex {
     fn get_optim_size(&self) -> usize;
     fn is_optimizable(&self) -> bool;
     fn optimizable(&mut self, optimizable: bool);
@@ -40,7 +40,7 @@ pub trait VertexTrait: CastAsAny + BoxCopy {
     fn print(&self);
 }
 
-pub trait BoxCopy {
+pub trait BoxCopyVertex {
     fn clone_as_box(&self) -> Box<dyn VertexTrait>;
 }
 
@@ -50,7 +50,7 @@ impl Clone for Box<dyn VertexTrait> {
     }
 }
 
-impl<T> BoxCopy for T
+impl<T> BoxCopyVertex for T
 where
     T: Clone + VertexTrait + 'static,
 {

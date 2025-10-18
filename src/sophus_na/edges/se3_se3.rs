@@ -15,7 +15,7 @@ use crate::sophus_na::lie_types::se3::SE3;
 
 #[derive(Copy, Clone)]
 pub struct EdgeSE3SE3Marker;
-pub type EdgeSE3SE3 = BaseEdge<ManifoldW<SE3>, 6, 7, 2, EdgeSE3SE3Marker>;
+pub type EdgeSE3SE3 = BaseEdge<ManifoldW<SE3>, 6, 2, EdgeSE3SE3Marker>;
 impl EdgeTrait for EdgeSE3SE3 {
     fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
         let v1 = v[0]
