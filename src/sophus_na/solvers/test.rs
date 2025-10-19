@@ -19,8 +19,7 @@ use crate::sophus_na::io::sophus_io::*;
 use crate::sophus_na::utils::{is_symetric, produceNoise, produceNoiseB};
 use crate::sophus_na::vertices::sophus_vertex::{BaseVertex, SE2Vertex, SE3Vertex};
 
-use crate::sophus_na::edges::se2_se2::EdgeSE2SE2;
-use crate::sophus_na::edges::se3_se3::{EdgeSE3SE3, EdgeSE3SE3Marker};
+use crate::sophus_na::edges::binary_lie_between::{EdgeSE2SE2, EdgeSE3SE3};
 use crate::sophus_na::edges::sophus_edge::BaseEdge;
 
 use crate::sophus_na::lie_types::se3::SE3;

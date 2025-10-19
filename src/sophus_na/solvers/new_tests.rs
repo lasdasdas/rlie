@@ -19,7 +19,7 @@ use crate::sophus_na::utils::{is_symetric, produceNoise, produceNoiseB};
 use crate::sophus_na::vertices::sophus_vertex::{BaseVertex, SE3Vertex};
 
 // use crate::sophus_na::edges::se2_se2::EdgeSE2SE2;
-use crate::sophus_na::edges::se3_se3::{EdgeSE3SE3, EdgeSE3SE3Marker};
+use crate::sophus_na::edges::binary_lie_between::EdgeSE3SE3;
 use crate::sophus_na::edges::sophus_edge::BaseEdge;
 
 use crate::sophus_na::lie_types::se3::SE3;
@@ -83,7 +83,11 @@ fn get_robot_solver() -> (SolverBase, SolverBase) {
         // Also as a vertex:
         let xt0inv_xt1 = xt0.inverse() * xt1;
         // let xt0inv_xt1 = x_true; <- this also holds
-        let meas = EdgeSE3SE3::new(xt0inv_xt1, [i - 1, i], na::Matrix6::<f64>::identity());
+        let meas = EdgeSE3SE3::new(
+            xt0inv_xt1,
+            [i - 1, i],
+            na::Matrix6::<f64>::identity().into(),
+        );
         s_gt.add_edge(meas);
 
         // -----------------------------------------------------------
@@ -112,7 +116,7 @@ fn get_robot_solver() -> (SolverBase, SolverBase) {
 
         let info = c_cov(sigma_t, sigma_r).try_inverse().unwrap();
 
-        let meas_noise = EdgeSE3SE3::new(xt0inv_xt1, [i - 1, i], info);
+        let meas_noise = EdgeSE3SE3::new(xt0inv_xt1, [i - 1, i], info.into());
         s.add_edge(meas_noise);
 
         // -----------------------------------------------------------
@@ -173,7 +177,7 @@ fn get_robot_solver() -> (SolverBase, SolverBase) {
         assert!(is_symetric(&info));
         // Create an edge from the optimization, notice the indices
         // are different.
-        let meas_noise = EdgeSE3SE3::new(x_meas, [i, j], info);
+        let meas_noise = EdgeSE3SE3::new(x_meas, [i, j], info.into());
         s.add_edge(meas_noise);
     }
 

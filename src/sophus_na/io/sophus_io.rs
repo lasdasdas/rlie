@@ -18,8 +18,9 @@ use crate::assert_no_nan;
 use crate::sophus_na::lie_types::core::LieTrait;
 use crate::sophus_na::vertices::sophus_vertex::{BaseVertex, SE2Vertex, SE3Vertex};
 
-use crate::sophus_na::edges::se2_se2::EdgeSE2SE2;
-use crate::sophus_na::edges::se3_se3::EdgeSE3SE3;
+use crate::sophus_na::edges::binary_lie_between::{EdgeSE2SE2, EdgeSE3SE3};
+// use crate::sophus_na::edges::se2_se2::EdgeSE2SE2;
+// use crate::sophus_na::edges::se3_se3::EdgeSE3SE3;
 use crate::sophus_na::edges::sophus_edge::BaseEdge;
 
 use crate::sophus_na::lie_types::core::*;
@@ -140,10 +141,10 @@ where
     }
 }
 
-impl<T, const RSIZE: usize, const V: usize, MarkerT> IO
-    for BaseEdge<ManifoldW<T>, RSIZE, V, MarkerT>
+impl<T, const V: usize, const R: usize, const S: usize, MarkerT> IO
+    for BaseEdge<ManifoldW<T>, JacobianW<T>, V, MarkerT>
 where
-    T: LieTrait + Copy,
+    T: LieTrait<ManifoldT = na::SMatrix<f64, S, S>, JacobianT = na::SMatrix<f64, R, R>> + Copy,
     ManifoldW<T>: Iter,
     T::TangentT: std::fmt::Display,
     MarkerT: Copy,
@@ -167,12 +168,12 @@ where
 
         let liemeas = ManifoldW::<T>::from_iterator(&meas_f);
 
-        let info_size = (RSIZE * (RSIZE + 1)) / 2;
+        let info_size = (T::OSIZE * (T::OSIZE + 1)) / 2;
         let mut info_f = (0..info_size).map(|_| c.next().unwrap().parse::<f64>().expect(_s));
 
-        let mut info = na::SMatrix::<f64, RSIZE, RSIZE>::zeros();
-        for i in 0..RSIZE {
-            for j in i..RSIZE {
+        let mut info = T::JacobianT::zeros();
+        for i in 0..T::OSIZE {
+            for j in i..T::OSIZE {
                 let local = info_f.next().unwrap();
                 info[(i, j)] = local;
                 if i != j {
@@ -181,6 +182,9 @@ where
             }
         }
         assert_no_nan!(info);
-        Ok((1, Box::<Self>::new(Self::new(liemeas, vertices, info))))
+        Ok((
+            1,
+            Box::<Self>::new(Self::new(liemeas, vertices, info.into())),
+        ))
     }
 }

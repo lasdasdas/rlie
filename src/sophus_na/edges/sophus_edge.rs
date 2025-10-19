@@ -9,7 +9,8 @@ use std::marker::PhantomData;
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::nalgebra_lie::lie::{matrixsqroot, matrixsqroot_pd};
+use crate::nalgebra_lie::lie::matrixsqroot;
+// use crate::nalgebra_lie::lie::{matrixsqroot, matrixsqroot_pd};
 use crate::sophus_na::lie_types::core::{JacobianW, LieTrait, ManifoldW};
 use crate::sophus_na::utils::{CastAsAny, smatrix_to_dmatrix};
 use crate::sophus_na::vertices::sophus_vertex::VertexTrait;
@@ -17,22 +18,14 @@ use crate::sophus_na::vertices::sophus_vertex::VertexTrait;
 use crate::assert_is_symetric_d;
 
 #[derive(Clone)]
-pub struct BaseEdge<T: Copy, I: Copy, const V: usize, ImplMarkerT> {
+pub struct BaseEdge<T: Copy, I: Copy, const V: usize, ImplMarkerT: Copy> {
     pub data: T,
     info_m: I,
     vertices: [usize; V],
     _pd1: PhantomData<ImplMarkerT>,
 }
 
-// #[derive(Clone)]
-// pub struct BaseEdgeLie<T: LieTrait, const V: usize, ImplMarkerT> {
-//     pub data: ManifoldW<T>,
-//     info_m: JacobianW<T>,
-//     vertices: [usize; V],
-//     _pd1: PhantomData<ImplMarkerT>,
-// }
-
-impl<T: Copy, I: Copy, const V: usize, ImplMarkerT> BaseEdge<T, I, V, ImplMarkerT> {
+impl<T: Copy, I: Copy, const V: usize, ImplMarkerT: Copy> BaseEdge<T, I, V, ImplMarkerT> {
     pub const fn new(d: T, v: [usize; V], info: I) -> Self {
         Self {
             data: d,
@@ -82,6 +75,7 @@ where
     LieType: LieTrait<ManifoldT = na::SMatrix<f64, S1, S1>, JacobianT = na::SMatrix<f64, S2, S2>>
         + 'static
         + Copy,
+    ImplMarkerT: Copy,
 {
     fn get_vertices(&self) -> Vec<usize> {
         self.vertices.to_vec()
@@ -98,6 +92,8 @@ where
     }
 }
 
+// EdgeTrait will be implemented with different impl traits.
+// Only get_jacobians and get_residuals are mandatory
 pub trait EdgeTrait: EdgeTraitBase + BoxCopyEdge {
     fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>>;
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64>;
