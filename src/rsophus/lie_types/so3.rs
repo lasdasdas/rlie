@@ -10,7 +10,7 @@
 extern crate nalgebra;
 use core::f64;
 
-use crate::sophus_na::lie_types::core::*;
+use crate::rsophus::lie_types::core::*;
 use nalgebra as na;
 
 #[derive(Copy, Clone)]

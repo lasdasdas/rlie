@@ -15,20 +15,20 @@ use nalgebra as na;
 
 use crate::assert_no_nan;
 
-use crate::sophus_na::lie_types::core::LieTrait;
-use crate::sophus_na::vertices::sophus_vertex::{BaseVertex, SE2Vertex, SE3Vertex};
+use crate::rsophus::lie_types::core::LieTrait;
+use crate::rsophus::vertices::sophus_vertex::{BaseVertex, SE2Vertex, SE3Vertex};
 
-use crate::sophus_na::edges::binary_lie_between::{EdgeSE2SE2, EdgeSE3SE3};
-// use crate::sophus_na::edges::se2_se2::EdgeSE2SE2;
-// use crate::sophus_na::edges::se3_se3::EdgeSE3SE3;
-use crate::sophus_na::edges::sophus_edge::BaseEdge;
+use crate::rsophus::edges::binary_lie_between::{EdgeSE2SE2, EdgeSE3SE3};
+// use crate::rsophus::edges::se2_se2::EdgeSE2SE2;
+// use crate::rsophus::edges::se3_se3::EdgeSE3SE3;
+use crate::rsophus::edges::sophus_edge::BaseEdge;
 
-use crate::sophus_na::lie_types::core::*;
-use crate::sophus_na::lie_types::se2::SE2;
-use crate::sophus_na::lie_types::se3::SE3;
+use crate::rsophus::lie_types::core::*;
+use crate::rsophus::lie_types::se2::SE2;
+use crate::rsophus::lie_types::se3::SE3;
 
-use crate::sophus_na::solvers::solver_base::*;
-use crate::sophus_na::utils::SillyTimer;
+use crate::rsophus::solvers::solver_base::*;
+use crate::rsophus::utils::SillyTimer;
 
 #[derive(Debug, PartialEq)]
 pub enum ParseError {

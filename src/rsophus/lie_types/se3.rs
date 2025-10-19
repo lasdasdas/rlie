@@ -8,9 +8,9 @@
 // )]
 
 extern crate nalgebra;
-use crate::sophus_na::lie_types::core::*;
-use crate::sophus_na::lie_types::so3::SO3;
-use crate::sophus_na::io::sophus_io::Iter;
+use crate::rsophus::lie_types::core::*;
+use crate::rsophus::lie_types::so3::SO3;
+use crate::rsophus::io::sophus_io::Iter;
 use nalgebra as na;
 
 // Finally, we start implementing, first a marker for the SE3 lie group

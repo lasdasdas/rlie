@@ -11,9 +11,9 @@ use nalgebra as na;
 
 use crate::nalgebra_lie::lie::matrixsqroot;
 // use crate::nalgebra_lie::lie::{matrixsqroot, matrixsqroot_pd};
-use crate::sophus_na::lie_types::core::{JacobianW, LieTrait, ManifoldW};
-use crate::sophus_na::utils::{CastAsAny, smatrix_to_dmatrix};
-use crate::sophus_na::vertices::sophus_vertex::VertexTrait;
+use crate::rsophus::lie_types::core::{JacobianW, LieTrait, ManifoldW};
+use crate::rsophus::utils::{CastAsAny, smatrix_to_dmatrix};
+use crate::rsophus::vertices::sophus_vertex::VertexTrait;
 
 use crate::assert_is_symetric_d;
 

@@ -9,8 +9,8 @@ use timed::timed;
 
 use nalgebra as na;
 
-use crate::sophus_na::solvers::solver_base::*;
-use crate::sophus_na::utils::SillyTimer;
+use crate::rsophus::solvers::solver_base::*;
+use crate::rsophus::utils::SillyTimer;
 
 use std::collections::HashMap;
 

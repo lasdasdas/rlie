@@ -8,8 +8,8 @@ use nalgebra as na;
 use std::collections::BTreeMap;
 
 use crate::assert_no_nan;
-use crate::sophus_na::edges::sophus_edge::EdgeTrait;
-use crate::sophus_na::vertices::sophus_vertex::VertexTrait;
+use crate::rsophus::edges::sophus_edge::EdgeTrait;
+use crate::rsophus::vertices::sophus_vertex::VertexTrait;
 
 #[derive(Default, Clone)]
 pub struct SolverBase {

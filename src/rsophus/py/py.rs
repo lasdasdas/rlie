@@ -2,14 +2,12 @@
 #![allow(non_snake_case)]
 
 extern crate nalgebra;
-use crate::sophus_na::edges::se2_se2::EdgeSE2SE2;
-use crate::sophus_na::edges::se3_se3::EdgeSE3SE3;
-use crate::sophus_na::edges::sophus_edge::EdgeTrait;
-use crate::sophus_na::lie_types::core::*;
-use crate::sophus_na::lie_types::se2::SE2;
-use crate::sophus_na::lie_types::se3::SE3;
-use crate::sophus_na::lie_types::so3::SO3;
-use crate::sophus_na::vertices::sophus_vertex::{SE2Vertex, SE3Vertex, SO3Vertex, VertexTrait};
+use crate::rsophus::edges::sophus_edge::EdgeTrait;
+use crate::rsophus::lie_types::core::*;
+use crate::rsophus::lie_types::se2::SE2;
+use crate::rsophus::lie_types::se3::SE3;
+use crate::rsophus::lie_types::so3::SO3;
+use crate::rsophus::vertices::sophus_vertex::{SE2Vertex, SE3Vertex, SO3Vertex, VertexTrait};
 
 use nalgebra as na;
 use numpy::{PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2, ToPyArray};

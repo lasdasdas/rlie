@@ -6,7 +6,7 @@ use timed::timed;
 use itertools::izip;
 use nalgebra as na;
 
-use crate::{assert_is_symetric_d, sophus_na::solvers::solver_base::*};
+use crate::{assert_is_symetric_d, rsophus::solvers::solver_base::*};
 
 pub trait SolverTraitsNa: SolverTraitsInterface {
     fn solvestep(&mut self) -> f64;

@@ -9,20 +9,20 @@ use std::fs::File;
 use std::io::{self, BufRead};
 use std::path::Path;
 
-use crate::sophus_na::solvers::dense_traits::*;
-use crate::sophus_na::solvers::solver_base::*;
-use crate::sophus_na::solvers::sparse_traits::*;
+use crate::rsophus::solvers::dense_traits::*;
+use crate::rsophus::solvers::solver_base::*;
+use crate::rsophus::solvers::sparse_traits::*;
 use nalgebra as na;
 
-use crate::sophus_na::io::sophus_io::*;
+use crate::rsophus::io::sophus_io::*;
 
-use crate::sophus_na::utils::{is_symetric, produceNoise, produceNoiseB};
-use crate::sophus_na::vertices::sophus_vertex::{BaseVertex, SE2Vertex, SE3Vertex};
+use crate::rsophus::utils::{is_symetric, produceNoise, produceNoiseB};
+use crate::rsophus::vertices::sophus_vertex::{BaseVertex, SE2Vertex, SE3Vertex};
 
-use crate::sophus_na::edges::binary_lie_between::{EdgeSE2SE2, EdgeSE3SE3};
-use crate::sophus_na::edges::sophus_edge::BaseEdge;
+use crate::rsophus::edges::binary_lie_between::{EdgeSE2SE2, EdgeSE3SE3};
+use crate::rsophus::edges::sophus_edge::BaseEdge;
 
-use crate::sophus_na::lie_types::se3::SE3;
+use crate::rsophus::lie_types::se3::SE3;
 
 use crate::assert_no_nan;
 use regex::Regex;
@@ -31,7 +31,7 @@ mod test_io {
 
     use crate::{
         assert_matrices_approx_eq,
-        sophus_na::utils::{is_symetric, is_symetric_d},
+        rsophus::utils::{is_symetric, is_symetric_d},
     };
 
     use super::*;
