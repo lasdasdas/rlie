@@ -8,12 +8,11 @@
 // )]
 
 extern crate nalgebra;
-use crate::rsophus::lie_types::core::*;
+use crate::rsophus::lie_types::rsophus_lie::*;
 use crate::rsophus::lie_types::so3::SO3;
-use crate::rsophus::io::sophus_io::Iter;
+use crate::rsophus::io::rsophus_io::Iter;
 use nalgebra as na;
 
-// Finally, we start implementing, first a marker for the SE3 lie group
 #[derive(Debug, Copy, Clone)]
 pub struct SE3;
 

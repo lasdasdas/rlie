@@ -6,7 +6,7 @@ use std::marker::PhantomData;
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::rsophus::lie_types::core::*;
+use crate::rsophus::lie_types::rsophus_lie::*;
 use crate::rsophus::lie_types::se2::SE2;
 use crate::rsophus::lie_types::se3::SE3;
 use crate::rsophus::lie_types::so3::SO3;

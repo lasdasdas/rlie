@@ -2,12 +2,13 @@
 #![allow(non_snake_case)]
 
 extern crate nalgebra;
-use crate::rsophus::edges::sophus_edge::EdgeTrait;
-use crate::rsophus::lie_types::core::*;
+use crate::rsophus::edges::binary_lie_between::*;
+use crate::rsophus::edges::rsophus_edge::EdgeTrait;
+use crate::rsophus::lie_types::rsophus_lie::*;
 use crate::rsophus::lie_types::se2::SE2;
 use crate::rsophus::lie_types::se3::SE3;
 use crate::rsophus::lie_types::so3::SO3;
-use crate::rsophus::vertices::sophus_vertex::{SE2Vertex, SE3Vertex, SO3Vertex, VertexTrait};
+use crate::rsophus::vertices::rsophus_vertex::{SE2Vertex, SE3Vertex, SO3Vertex, VertexTrait};
 
 use nalgebra as na;
 use numpy::{PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2, ToPyArray};
@@ -32,6 +33,7 @@ macro_rules! pyrophus_export_type {
                         #[new]
                         fn new(obj: Bound<'_, PyAny>) -> PyResult<Self>{
                             if let Ok(mat) = obj.extract::<PyReadonlyArray2<f64>>() {
+                                // TODO add actual edge indices to this function
                                 let mat = mat.as_array();
                                 let v = <$lie_t as LieTrait>::[<$wrapper_type T>]::from_row_iterator(mat.iter().cloned());
                                 Ok(Self([<$wrapper_type W>]::<$lie_t>::new(v)))
@@ -199,14 +201,18 @@ macro_rules! pyrophus_export_edge {
                     let v: ManifoldW<$lie_type> =
                         <$lie_type as LieTrait>::ManifoldT::from_row_iterator(mat.iter().cloned()).into();
 
-                    let ret = Self($edge_type::new_easy(v));
+                    let i =  JacobianW::<$lie_type>::new(<$lie_type as LieTrait>::JacobianT::identity());
+
+                    let ret = Self($edge_type::new(v,[0;2], i));
                     Ok(ret)
                 } else if let Ok(mat) = obj.extract::<PyReadonlyArray1<f64>>() {
                     let mat = mat.as_array();
                     let v: ManifoldW<$lie_type> =
                         <$lie_type as LieTrait>::ManifoldT::from_row_iterator(mat.iter().cloned()).into();
 
-                    let ret = Self($edge_type::new_easy(v));
+                    let i =  JacobianW::<$lie_type>::new(<$lie_type as LieTrait>::JacobianT::identity());
+
+                    let ret = Self($edge_type::new(v, [0;2], i));
                     Ok(ret)
                 } else {
                     Err(pyo3::exceptions::PyTypeError::new_err(

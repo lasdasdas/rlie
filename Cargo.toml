@@ -28,4 +28,3 @@ rustdoc-args = [ "--html-in-header", "markdown.html" ]
 # Define a feature (e.g., "my_feature_file")
 pymodule = []
 
-# default = ["pymodule"]

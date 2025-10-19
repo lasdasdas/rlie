@@ -8,10 +8,10 @@ use nalgebra as na;
 
 use super::super::utils::{smatrix_to_dmatrix, svec_to_dvec};
 use crate::assert_no_nan;
-use crate::rsophus::edges::sophus_edge::{BaseEdge, EdgeTrait};
-use crate::rsophus::vertices::sophus_vertex::{BaseVertex, VertexTrait};
+use crate::rsophus::edges::rsophus_edge::{BaseEdge, EdgeTrait};
+use crate::rsophus::vertices::rsophus_vertex::{BaseVertex, VertexTrait};
 
-use crate::rsophus::lie_types::core::*;
+use crate::rsophus::lie_types::rsophus_lie::*;
 use crate::rsophus::lie_types::se2::SE2;
 use crate::rsophus::lie_types::se3::SE3;
 

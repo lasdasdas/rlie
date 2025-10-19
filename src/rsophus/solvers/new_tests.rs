@@ -9,22 +9,20 @@ use std::fs::File;
 use std::io::{self, BufRead};
 use std::path::Path;
 
-use crate::rsophus::lie_types::core::ManifoldW;
 use crate::rsophus::solvers::dense_traits::*;
 use crate::rsophus::solvers::solver_base::*;
 use crate::rsophus::solvers::sparse_traits::*;
 use nalgebra as na;
 
 use crate::rsophus::utils::{is_symetric, produceNoise, produceNoiseB};
-use crate::rsophus::vertices::sophus_vertex::{BaseVertex, SE3Vertex};
+use crate::rsophus::vertices::rsophus_vertex::{BaseVertex, SE3Vertex};
 
-// use crate::rsophus::edges::se2_se2::EdgeSE2SE2;
 use crate::rsophus::edges::binary_lie_between::EdgeSE3SE3;
-use crate::rsophus::edges::sophus_edge::BaseEdge;
+use crate::rsophus::edges::rsophus_edge::BaseEdge;
 
 use crate::rsophus::lie_types::se3::SE3;
 
-use crate::rsophus::lie_types::core::*;
+use crate::rsophus::lie_types::rsophus_lie::*;
 
 use crate::assert_no_nan;
 use crate::rsophus::lie_types::so3::*;

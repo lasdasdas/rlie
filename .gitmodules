@@ -1,3 +1,0 @@
-[submodule "src/sophus_na/tests/pymlg"]
-	path = src/rsophus/tests/pymlg
-	url = https://github.com/decargroup/pymlg

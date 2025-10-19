@@ -15,15 +15,13 @@ use nalgebra as na;
 
 use crate::assert_no_nan;
 
-use crate::rsophus::lie_types::core::LieTrait;
-use crate::rsophus::vertices::sophus_vertex::{BaseVertex, SE2Vertex, SE3Vertex};
+use crate::rsophus::lie_types::rsophus_lie::LieTrait;
+use crate::rsophus::vertices::rsophus_vertex::{BaseVertex, SE2Vertex, SE3Vertex};
 
 use crate::rsophus::edges::binary_lie_between::{EdgeSE2SE2, EdgeSE3SE3};
-// use crate::rsophus::edges::se2_se2::EdgeSE2SE2;
-// use crate::rsophus::edges::se3_se3::EdgeSE3SE3;
-use crate::rsophus::edges::sophus_edge::BaseEdge;
+use crate::rsophus::edges::rsophus_edge::BaseEdge;
 
-use crate::rsophus::lie_types::core::*;
+use crate::rsophus::lie_types::rsophus_lie::*;
 use crate::rsophus::lie_types::se2::SE2;
 use crate::rsophus::lie_types::se3::SE3;
 

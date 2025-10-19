@@ -8,7 +8,7 @@
 // )]
 
 extern crate nalgebra;
-use crate::rsophus::lie_types::core::*;
+use crate::rsophus::lie_types::rsophus_lie::*;
 use nalgebra::{self as na, SMatrix};
 
 // Finally, we start implementing, first a marker for the SE2 lie group
