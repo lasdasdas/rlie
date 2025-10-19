@@ -81,8 +81,14 @@ mod test_io {
             }
         }
     }
+    use std::env;
+    use std::path::PathBuf;
     #[test]
-    fn sparse_test_sphere_f() {
+    pub fn sparse_test_sphere_f() {
+        let current_dir: PathBuf =
+            env::current_dir().expect("Failed to get the current working directory.");
+
+        println!("The current folder is: {:?}", current_dir);
         let mut s = parse_to_solver("./src/sophus_na/io/data/sphere.g2o".to_string()).unwrap();
         let v = s.vertices.get_mut(&0).unwrap();
         v.optimizable(false);

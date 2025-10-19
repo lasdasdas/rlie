@@ -10,6 +10,7 @@ use timed::timed;
 use nalgebra as na;
 
 use crate::sophus_na::solvers::solver_base::*;
+use crate::sophus_na::utils::SillyTimer;
 
 use std::collections::HashMap;
 
@@ -31,7 +32,7 @@ type TripElement = faer::sparse::Triplet<usize, usize, f64>;
 trait TripletInsert {
     fn insert_matrix(&mut self, offset: (usize, usize), size: (usize, usize), m: &na::DMatrix<f64>);
     fn insert_vector(&mut self, offset: usize, size: usize, m: &na::DVector<f64>);
-    fn to_sparse_col_map(&self, edge_acc: usize, vertex_acc: usize) -> SparseColMat<usize, f64>;
+    fn to_sparse_col_mat(&self, edge_acc: usize, vertex_acc: usize) -> SparseColMat<usize, f64>;
 }
 
 impl TripletInsert for HashMap<(usize, usize), f64> {
@@ -43,16 +44,9 @@ impl TripletInsert for HashMap<(usize, usize), f64> {
     ) {
         for i in 0..size.0 {
             for j in 0..size.1 {
-                // println!("{} {} {} ", i + offset.0, j + offset.1, m[(i, j)]);
                 self.entry((i + offset.0, j + offset.1))
                     .and_modify(|k| *k += m[(i, j)])
                     .or_insert(m[(i, j)]);
-                // println!(
-                //     "Map[({}, {})] after insert: {}",
-                //     i + offset.0,
-                //     j + offset.1,
-                //     self[&(i + offset.0, j + offset.1)]
-                // );
             }
         }
     }
@@ -64,22 +58,13 @@ impl TripletInsert for HashMap<(usize, usize), f64> {
                 .or_insert(m[(i, 0)]);
         }
     }
-
-    fn to_sparse_col_map(&self, edge_acc: usize, vertex_acc: usize) -> SparseColMat<usize, f64> {
+    fn to_sparse_col_mat(&self, edge_acc: usize, vertex_acc: usize) -> SparseColMat<usize, f64> {
         let mut vv = Vec::<TripElement>::default();
-        // for e in self {
-        // println!("--{} {} {} ", e.0.0, e.0.1, e.1);
-        // vv.push(faer::sparse::Triplet::<usize, usize, f64>::new(
-        //     e.0.0, e.0.1, *e.1,
-        // ));
         for (key, value) in self.iter() {
-            // println!("--{} {} {}", key.0, key.1, value);
             vv.push(faer::sparse::Triplet::<usize, usize, f64>::new(
                 key.0, key.1, *value,
             ));
         }
-        // }
-
         SparseColMat::<usize, f64>::try_new_from_triplets(edge_acc, vertex_acc, &vv).unwrap()
     }
 }
@@ -101,7 +86,7 @@ impl TripletInsert for Vec<TripElement> {
         let new_elements = (0..size).map(|i| TripElement::new(offset + i, 0, m[(i, 0)]));
         self.extend(new_elements);
     }
-    fn to_sparse_col_map(&self, edge_acc: usize, vertex_acc: usize) -> SparseColMat<usize, f64> {
+    fn to_sparse_col_mat(&self, edge_acc: usize, vertex_acc: usize) -> SparseColMat<usize, f64> {
         SparseColMat::<usize, f64>::try_new_from_triplets(edge_acc, vertex_acc, self).unwrap()
     }
 }
@@ -116,9 +101,8 @@ pub trait SolverHessianTraitsFaer: SolverTraitsFaer {
 
 impl SolverHessianTraitsFaer for SolverBase {
     #[timed(duration(printer = "println!"))]
-
     fn solve(&mut self) -> f64 {
-        let max_iter = 200; // Max number of iterations
+        let max_iter = 20; // Max number of iterations
         let grad_tol = 1e-8; // Tolerance for the gradient norm
         let step_tol = 1e-8; // Tolerance for the parameter step size
         let chi2_tol = 1e-8; // Tolerance for the change in chi-squared
@@ -128,8 +112,10 @@ impl SolverHessianTraitsFaer for SolverBase {
         let mut curr_chi2 = self.get_chi2();
 
         for n in 0..max_iter {
-            // Solve for delta equation
+            let mut s = SillyTimer::new("iter");
             let (mut hessian, gradient) = Self::linearize(self);
+
+            s.now_and_reset("linearize");
 
             let mut dm = (-&gradient).to_dense();
 
@@ -150,12 +136,14 @@ impl SolverHessianTraitsFaer for SolverBase {
                 }
             }
 
+            s.now_and_reset("lambda");
             hessian
                 .sp_cholesky(faer::Side::Upper)
                 .unwrap()
                 // .solve_in_place_with_conj(faer::Conj::No, dm.as_mat_mut());
                 .solve_in_place(dm.as_mat_mut());
 
+            s.now_and_reset("hessian solve");
             let delta =
                 na::DVector::<f64>::from_iterator(dm.nrows(), (0..dm.nrows()).map(|x| dm[(x, 0)]));
 
@@ -168,6 +156,7 @@ impl SolverHessianTraitsFaer for SolverBase {
             let mut nm = self.clone();
             nm.update_delta(delta);
             let new_chi2 = nm.get_chi2();
+            s.now_and_reset("system clone");
 
             if new_chi2 < curr_chi2 {
                 *self = nm;
@@ -189,6 +178,8 @@ impl SolverHessianTraitsFaer for SolverBase {
                     break;
                 }
             }
+
+            s.now_and_reset("rest");
         }
         curr_chi2
     }
@@ -268,8 +259,8 @@ impl SolverTraitsFaer for SolverBase {
             }
         }
 
-        let gg = gg_v.to_sparse_col_map(vertex_acc, 1);
-        let gj = gj_v.to_sparse_col_map(vertex_acc, vertex_acc);
+        let gg = gg_v.to_sparse_col_mat(vertex_acc, 1);
+        let gj = gj_v.to_sparse_col_mat(vertex_acc, vertex_acc);
 
         (gj, gg)
     }

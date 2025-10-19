@@ -138,6 +138,16 @@ impl SillyTimer {
             (t2 - self.t).as_micros() as f64 / 1000.0
         )
     }
+    pub fn now_and_reset(&mut self, tag_in: &str) {
+        self.now(tag_in);
+        self.reset();
+    }
+
+    pub fn reset(&mut self) {
+        self.t = SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap();
+    }
 }
 
 impl Drop for SillyTimer {
