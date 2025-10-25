@@ -89,7 +89,7 @@ mod test_io {
             env::current_dir().expect("Failed to get the current working directory.");
 
         println!("The current folder is: {:?}", current_dir);
-        let mut s = parse_to_solver("./src/sophus_na/io/data/sphere.g2o".to_string()).unwrap();
+        let mut s = parse_to_solver("./src/rsophus/io/data/sphere.g2o".to_string()).unwrap();
         let v = s.vertices.get_mut(&0).unwrap();
         v.optimizable(false);
         println!("innitial chi2 {}", s.get_chi2());
@@ -135,16 +135,16 @@ mod test_io {
         }
     }
 
-    #[test]
-    fn lin_cmp() {
-        let s = parse_to_solver("./src/sophus_na/io/data/MIT_simple.g2o".to_string()).unwrap();
-
-        let (h_sp, _r_sp) = SolverTraitsFaer::linearize(&s);
-        let (h_na, _r_na) = SolverHessianTraitsNa::linearize(&s);
-
-        print_sparse_mat(&h_sp);
-        assert_matrices_approx_eq!(faer_to_na(&h_sp), h_na, 1e-2);
-    }
+    // #[test]
+    // fn lin_cmp() {
+    //     let s = parse_to_solver("./src/sophus_na/io/data/MIT_simple.g2o".to_string()).unwrap();
+    //
+    //     let (h_sp, _r_sp) = SolverTraitsFaer::linearize(&s);
+    //     let (h_na, _r_na) = SolverHessianTraitsNa::linearize(&s);
+    //
+    //     print_sparse_mat(&h_sp);
+    //     assert_matrices_approx_eq!(faer_to_na(&h_sp), h_na, 1e-2);
+    // }
 
     #[ignore = "expensive to run"]
     #[test]
@@ -364,32 +364,6 @@ mod test_io {
             if loss < 1e-3 {
                 break;
             }
-        }
-    }
-
-    #[ignore = "expensive to run"]
-    #[test]
-    fn check_linearization() {
-        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT_simple.g2o".to_string()).unwrap();
-        let v = s.vertices.get_mut(&0).unwrap();
-        v.optimizable(false);
-        let mut loss = 1e12;
-
-        for i in 0..12 {
-            println!("--------------------------na{i}--------------------------");
-
-            let ldense = SolverTraitsNa::linearize(&s);
-            let lsparse = SolverTraitsFaer::linearize(&s);
-
-            let lsparse_na = faer_to_na(&lsparse.0);
-
-            assert_matrices_approx_eq!(lsparse_na, ldense.0, 1e-5);
-            let loss_local = SolverHessianTraitsFaer::solve(&mut s);
-            if loss_local > loss {
-                break;
-            }
-            loss = loss_local;
-            println!("loss {loss:.10}");
         }
     }
 

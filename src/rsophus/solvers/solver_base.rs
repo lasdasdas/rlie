@@ -2,10 +2,15 @@
 #![allow(non_snake_case)]
 #![allow(unexpected_cfgs)]
 
+use faer::mat::AsMatMut;
+use faer::sparse::{SparseColMat, SymbolicSparseColMat};
+use nalgebra as na;
 extern crate nalgebra;
 
-use nalgebra as na;
+use std::collections::{BTreeSet, HashMap};
+// use nalgebra as na;
 use std::collections::BTreeMap;
+use std::rc::{Rc, Weak};
 
 use crate::assert_no_nan;
 use crate::rsophus::edges::rsophus_edge::EdgeTrait;
@@ -15,8 +20,118 @@ use crate::rsophus::vertices::rsophus_vertex::VertexTrait;
 pub struct SolverBase {
     pub edges: BTreeMap<usize, Box<dyn EdgeTrait>>,
     pub vertices: BTreeMap<usize, Box<dyn VertexTrait>>,
+    pub spmat: SparsityMatrix,
 }
 
+#[derive(Default, Clone, Debug)]
+pub struct SparsityMap {
+    pub col_index: Vec<usize>,
+    pub row_index: Vec<usize>,
+    pub ncols: usize,
+    pub nrows: usize,
+}
+type SparsityContainer = Rc<Option<SparsityMap>>;
+
+#[derive(Default, Clone, Debug)]
+pub struct SparsityMatrix {
+    pub spmap: SparsityContainer,
+    pub data: Vec<f64>,
+}
+
+impl SparsityMatrix {
+    pub fn new(spmap: SparsityContainer) -> Self {
+        let len = spmap.as_ref().as_ref().unwrap().row_index.len();
+
+        SparsityMatrix {
+            spmap: spmap.clone(),
+            data: vec![0.0; len],
+        }
+    }
+    pub fn reset_val(&mut self) {
+        self.data.fill(0.0);
+    }
+
+    pub fn insert_matrix(
+        &mut self,
+        offset: (usize, usize),
+        size: (usize, usize),
+        m: &na::DMatrix<f64>,
+    ) {
+        for i in 0..size.0 {
+            for j in 0..size.1 {
+                let addr = self
+                    .spmap
+                    .as_ref()
+                    .as_ref()
+                    .unwrap()
+                    .query_address(j + offset.1, i + offset.0)
+                    .unwrap();
+                self.data[addr] += m[(i, j)];
+            }
+        }
+    }
+    pub fn to_faer_csc(&self) -> SparseColMat<usize, f64> {
+        let symbolic_csc = self.spmap.as_ref().as_ref().unwrap().to_faer_csc_symbolic();
+        SparseColMat::new(symbolic_csc, self.data.clone())
+    }
+}
+
+impl SparsityMap {
+    pub fn from_btreeset(hm: BTreeSet<(usize, usize)>, cols: usize, rows: usize) -> Self {
+        let mut row_i = Vec::<usize>::with_capacity(hm.len());
+        let mut col_i = Vec::<usize>::with_capacity(cols + 1);
+        col_i.push(0);
+        let mut current_col = 0;
+
+        for &(col, row) in hm.iter() {
+            while current_col < col {
+                col_i.push(row_i.len());
+                current_col += 1;
+            }
+            row_i.push(row);
+        }
+
+        while current_col < cols {
+            col_i.push(row_i.len());
+            current_col += 1;
+        }
+
+        SparsityMap {
+            col_index: col_i,
+            row_index: row_i,
+            ncols: cols,
+            nrows: rows,
+        }
+    }
+    pub fn query_address(&self, col: usize, row: usize) -> Option<usize> {
+        let start = self.col_index[col];
+        let end = self.col_index[col + 1];
+        self.row_index[start..end]
+            .iter()
+            .position(|&r| r == row)
+            .map(|pos| start + pos)
+    }
+
+    pub fn to_faer_csc_symbolic(&self) -> SymbolicSparseColMat<usize> {
+        SymbolicSparseColMat::<usize>::new_checked(
+            self.nrows,
+            self.ncols,
+            self.col_index.clone(),
+            None,
+            self.row_index.clone(),
+        )
+    }
+
+    pub fn new_val_vec(&self) -> Vec<f64> {
+        // TODO check zero size
+        debug_assert_eq!(
+            self.col_index.last().copied().unwrap_or(0),
+            self.row_index.len(),
+            "col_index last must equal num vals"
+        );
+        vec![0.0; self.row_index.len()]
+    }
+}
 pub trait SolverTraitsInterface {
     fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize;
     fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> usize;
@@ -125,9 +240,6 @@ impl SolverTraitsInterface for SolverBase {
         let mut vertex_map = BTreeMap::<usize, usize>::new();
         let mut vertex_acc = 0;
         for (_key, vertex) in self.vertices.iter() {
-            // if !vertex.is_optimizable() {
-            //     continue;
-            // }
             vertex_map.insert(*_key, vertex_acc);
             vertex_acc += vertex.get_optim_size();
         }
