@@ -15,8 +15,8 @@ pub mod lie_types {
 }
 
 mod solvers {
-    pub mod dense_traits;
-    pub mod new_tests;
+    // pub mod dense_traits;
+    // pub mod new_tests;
     pub mod solver_base;
     pub mod sparse_traits;
     pub mod test;

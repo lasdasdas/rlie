@@ -9,7 +9,7 @@ use std::fs::File;
 use std::io::{self, BufRead};
 use std::path::Path;
 
-use crate::rsophus::solvers::dense_traits::*;
+// use crate::rsophus::solvers::dense_traits::*;
 use crate::rsophus::solvers::solver_base::*;
 use crate::rsophus::solvers::sparse_traits::*;
 use nalgebra as na;
@@ -178,116 +178,6 @@ mod test_io {
             }
         }
         println!("residual {:.4}", s.get_residual().norm());
-    }
-
-    #[ignore = "expensive to run"]
-    #[test]
-    fn parse_test_mit_0() {
-        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
-
-        // {
-        //     let v = s.vertices.get_mut(&0).unwrap();
-        //     v.optimizable(false);
-        //     assert!(!v.is_optimizable());
-        // }
-        let num_vertices = 10;
-        s.vertices.retain(|&key, _value| key < num_vertices);
-        s.edges.retain(|&_key, value| {
-            let ii = value.get_vertices();
-            ii[0] < num_vertices && ii[1] < num_vertices
-        });
-
-        // s.edges.retain(|&key, _value| key < 100);
-
-        let init_loss = s.get_residual().norm();
-        println!("init loss {init_loss}");
-        let mut loss = 1e12;
-        for i in 0..2000 {
-            println!("--------------------------na{i}--------------------------");
-            let local_loss = SolverHessianTraitsNa::solvestep(&mut s);
-            println!("local_loss {local_loss:.10}");
-            // s.print_info_extra();
-            if loss < 1e-2
-            /*|| local_loss > loss*/
-            {
-                break;
-            } else {
-                loss = local_loss;
-            }
-        }
-        println!("residual {:.4}", s.get_residual())
-    }
-    #[ignore = "expensive to run"]
-    #[test]
-    fn parse_test_mit_1() {
-        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT_simple.g2o".to_string()).unwrap();
-        let v = s.vertices.get_mut(&0).unwrap();
-        v.optimizable(false);
-        assert!(!v.is_optimizable());
-        let init_loss = s.get_residual().norm();
-        println!("init loss {init_loss}");
-        let mut loss = 1e12;
-        for i in 0..20 {
-            println!("--------------------------na{i}--------------------------");
-            let local_loss = SolverHessianTraitsNa::solvestep(&mut s);
-            println!("local_loss {local_loss:.10}");
-            // s.print_info_extra();
-            if loss < 1e-20
-            /*|| local_loss > loss*/
-            {
-                break;
-            } else {
-                loss = local_loss;
-            }
-        }
-    }
-    #[ignore = "expensive to run"]
-    #[test]
-    fn parse_test_mit_2() {
-        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT_simple2.g2o".to_string()).unwrap();
-        // let v = s.vertices.get_mut(&0).unwrap();
-        // v.optimizable(false);
-        // assert!(!v.is_optimizable());
-        let init_loss = s.get_residual().norm();
-        println!("init loss {init_loss}");
-        let mut loss = 1e12;
-        for i in 0..7 {
-            println!("--------------------------na{i}--------------------------");
-            let local_loss = SolverHessianTraitsNa::solvestep(&mut s);
-            println!("local_loss {local_loss:.10}");
-            // s.print_info_extra();
-            if loss < 1e-20
-            /*|| local_loss > loss*/
-            {
-                break;
-            } else {
-                loss = local_loss;
-            }
-        }
-    }
-    #[ignore = "expensive to run"]
-    #[test]
-    fn parse_test_mit_4() {
-        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT4.g2o".to_string()).unwrap();
-        let v = s.vertices.get_mut(&0).unwrap();
-        v.optimizable(false);
-        assert!(!v.is_optimizable());
-        let init_loss = s.get_residual().norm();
-        println!("init loss {init_loss}");
-        let mut loss = 1e12;
-        for i in 0..7 {
-            println!("--------------------------na{i}--------------------------");
-            let local_loss = SolverHessianTraitsNa::solvestep(&mut s);
-            println!("local_loss {local_loss:.10}");
-            // s.print_info_extra();
-            if loss < 1e-20
-            /*|| local_loss > loss*/
-            {
-                break;
-            } else {
-                loss = local_loss;
-            }
-        }
     }
 
     #[ignore = "expensive to run"]

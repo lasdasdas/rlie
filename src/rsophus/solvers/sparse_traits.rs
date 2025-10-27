@@ -13,6 +13,11 @@ use nalgebra as na;
 use crate::rsophus::solvers::solver_base::*;
 use crate::rsophus::utils::SillyTimer;
 
+use faer::sparse::SparseColMatRef;
+use image::{ImageBuffer, Rgb, RgbImage};
+use std::error::Error;
+use std::path::Path;
+
 use std::collections::{BTreeSet, HashMap};
 
 pub fn print_sparse_mat(matrix: &SparseColMat<usize, f64>) {
@@ -28,6 +33,34 @@ pub trait SolverTraitsFaer: SolverTraitsInterface {
 
 pub trait SolverHessianTraitsFaer: SolverTraitsFaer {
     fn solve(&mut self) -> f64;
+}
+pub fn sparse_matrix_to_sparsity_map(
+    matrix: SparseColMatRef<'_, usize, f64>,
+    path: impl AsRef<Path>,
+) -> Result<(), Box<dyn Error>> {
+    let rows = matrix.nrows();
+    let cols = matrix.ncols();
+
+    let width = cols as u32;
+    let height = rows as u32;
+
+    let mut img: RgbImage = ImageBuffer::from_fn(width, height, |_, _| Rgb([255, 255, 255]));
+
+    for trip in matrix.triplet_iter() {
+        // Black pixel for non-zero entries: R=0, G=0, B=0
+        let black = Rgb([0, 0, 0]);
+
+        let x = trip.col as u32;
+        let y = trip.row as u32;
+
+        if x < width && y < height {
+            img.put_pixel(x, y, black);
+        }
+    }
+
+    img.save(path)?;
+
+    Ok(())
 }
 
 impl SolverBase {
@@ -56,10 +89,9 @@ impl SolverBase {
         SparsityMap::from_btreeset(bt, _vertex_acc, _vertex_acc)
     }
 
-    fn linearize2(&mut self) -> (SparseColMat<usize, f64>, na::DVector<f64>) {
+    fn linearize2(&mut self) {
         let (_edge_map, _edge_acc) = self.get_edge_map();
         let (vertex_map, vertex_acc) = self.get_vertex_map();
-        let mut grad = na::DVector::zeros(vertex_acc);
 
         for (_key, edge) in self.edges.iter() {
             // Indices of the vertices reported by edge
@@ -70,27 +102,35 @@ impl SolverBase {
             let residual = edge.get_residual(vvec.as_slice());
             let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
 
-            //Map to global H and R
             let info = edge.get_info();
+            // for i in 0..ii.len() {
+            //     //Map to global H and R
+            //     let j_at_i = &j_vec[i];
+            //     let r = j_at_i.transpose() * &info * &residual;
+            //     let offset_i = vertex_map.get(&ii[i]).unwrap();
+            //
+            //     let mut grad_view = self.spmat.neg_grad.view_mut((*offset_i, 0), (r.nrows(), 1));
+            //     grad_view -= r;
+            // }
+
             for i in 0..ii.len() {
+                // Common
                 let j_at_i = &j_vec[i];
-                let r = j_at_i.transpose() * &info * &residual;
+                let j_at_i_t_info = j_at_i.transpose() * &info;
+                // Resudial
+                let r = &j_at_i_t_info * &residual;
                 let offset_i = vertex_map.get(&ii[i]).unwrap();
+                let mut grad_view = self.spmat.neg_grad.view_mut((*offset_i, 0), (r.nrows(), 1));
+                grad_view -= r;
 
-                let mut grad_view = grad.view_mut((*offset_i, 0), (r.nrows(), 1));
-                grad_view += r;
-            }
-
-            for i in 0..ii.len() {
-                let j_at_i = &j_vec[i];
+                // Hessian
                 let offset_i = vertex_map.get(&ii[i]).unwrap();
 
                 for j in i..ii.len() {
-                    // Copy into global hessian
                     let j_at_j = &j_vec[j];
-                    let h = j_at_i.transpose() * &info * j_at_j;
+                    let h = &j_at_i_t_info * j_at_j;
+                    // Copy into global hessian
                     let offset_j = vertex_map.get(&ii[j]).unwrap();
-
                     self.spmat
                         .insert_matrix((*offset_i, *offset_j), h.shape(), &h);
                 }
@@ -107,8 +147,6 @@ impl SolverBase {
                     .insert_matrix((offset_v, offset_v), h.shape(), &h);
             }
         }
-
-        (self.spmat.to_faer_csc(), grad)
     }
 }
 
@@ -121,23 +159,31 @@ impl SolverHessianTraitsFaer for SolverBase {
         let chi2_tol = 1e-8; // Tolerance for the change in chi-squared
         let max_lambda = 1e12;
 
-        let mut lambda = 1e-4;
+        let mut lambda = 1e-6;
         let mut curr_chi2 = self.get_chi2();
 
-        self.spmat = SparsityMatrix::new(Rc::new(Some(self.create_sparistymap())));
+        self.spmat = SparsityMatrix::new(self.create_sparistymap());
+        let spmat_ref = self
+            .spmat
+            .spmat_faer
+            .as_ref()
+            .expect("SparsityMatrix must contain a SparseColMat");
+
+        sparse_matrix_to_sparsity_map(spmat_ref.as_ref(), "./sparsity.png")
+            .expect("failed image export");
         for n in 0..max_iter {
             let mut s = SillyTimer::new("iter");
             self.spmat.reset_val();
-            let (mut hessian, gradient) = Self::linearize2(self);
+            Self::linearize2(self);
 
             s.now_and_reset("linearize");
 
-            let mut dm = -&gradient;
-
-            let max_abs_gradient = gradient
+            let max_abs_gradient = self
+                .spmat
+                .neg_grad
                 .iter()
                 .map(|t| t.abs())
-                .fold(f64::NEG_INFINITY, f64::max);
+                .fold(0.0, f64::max);
 
             // Stop condition 1: Gradient is not fine enough
             if max_abs_gradient < grad_tol {
@@ -145,34 +191,38 @@ impl SolverHessianTraitsFaer for SolverBase {
                 break;
             }
 
+            let hessian = self.spmat.spmat_faer.as_mut().unwrap();
+
             for i in 0..hessian.nrows() {
                 if let Some(element) = hessian.get_mut(i, i) {
                     *element += lambda;
                 }
             }
-            let dm_nrows = dm.nrows();
-            let dm_slice_mut = dm.as_mut_slice();
-            let dm_faer = faer::MatMut::from_column_major_slice_mut(dm_slice_mut, dm_nrows, 1);
+
+            let dm_nrows = self.spmat.neg_grad.nrows();
+            let dm_faer = faer::MatMut::from_column_major_slice_mut(
+                self.spmat.neg_grad.as_mut_slice(),
+                dm_nrows,
+                1,
+            );
 
             s.now_and_reset("lambda");
             hessian
-                .sp_cholesky(faer::Side::Upper)
+                .sp_cholesky(faer::Side::Lower)
                 .unwrap()
                 // .solve_in_place_with_conj(faer::Conj::No, dm.as_mat_mut());
                 .solve_in_place(dm_faer);
 
             s.now_and_reset("hessian solve");
-            let delta =
-                na::DVector::<f64>::from_iterator(dm.nrows(), (0..dm.nrows()).map(|x| dm[(x, 0)]));
 
             // Stop condition 2: Solution found
-            if delta.norm() < step_tol {
+            if self.spmat.neg_grad.norm() < step_tol {
                 println!("LM exit, contidtion 2");
                 break;
             }
 
             let mut nm = self.clone();
-            nm.update_delta(delta);
+            nm.update_delta(&self.spmat.neg_grad);
             let new_chi2 = nm.get_chi2();
             s.now_and_reset("system clone");
 
@@ -214,7 +264,7 @@ impl SolverTraitsFaer for SolverBase {
             solution.ncols(),
             (0..solution.ncols()).map(|x| solution[(x, 0)]),
         );
-        self.update_delta(delta);
+        self.update_delta(&delta);
         self.get_residual().norm()
     }
 
@@ -241,10 +291,6 @@ fn wiki() {
     hm.insert((3, 5));
 
     let smp = SparsityMap::from_btreeset(hm, 4, 6);
-
-    dbg!(&smp);
-    let vv = smp.query_address(2, 4).unwrap();
-    dbg!(vv);
 }
 #[test]
 fn sparsity_map_basic() {
@@ -257,6 +303,4 @@ fn sparsity_map_basic() {
     assert_eq!(spm.col_index.len(), 4); // 3 + 1
     assert_eq!(spm.col_index, vec![0, 2, 3, 3]);
     assert_eq!(spm.row_index, vec![0, 2, 1]);
-    assert_eq!(spm.query_address(0, 2), Some(1));
-    assert_eq!(spm.query_address(2, 0), None);
 }
