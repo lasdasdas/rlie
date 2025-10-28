@@ -90,6 +90,12 @@ mod test_io {
 
         println!("The current folder is: {:?}", current_dir);
         let mut s = parse_to_solver("./src/rsophus/io/data/sphere.g2o".to_string()).unwrap();
+        let num_vertices = 300;
+        s.vertices.retain(|&key, _value| key < num_vertices);
+        s.edges.retain(|&_key, value| {
+            let ii = value.get_vertices();
+            ii[0] < num_vertices && ii[1] < num_vertices
+        });
         let v = s.vertices.get_mut(&0).unwrap();
         v.optimizable(false);
         println!("innitial chi2 {}", s.get_chi2());

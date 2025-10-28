@@ -5,6 +5,7 @@ extern crate nalgebra;
 use faer::linalg::solvers::{Solve, SolveLstsq};
 use faer::mat::AsMatMut;
 use faer::sparse::{SparseColMat, SymbolicSparseColMat};
+use rand::Rng;
 use std::rc::{Rc, Weak};
 use timed::timed;
 
@@ -34,6 +35,13 @@ pub trait SolverTraitsFaer: SolverTraitsInterface {
 pub trait SolverHessianTraitsFaer: SolverTraitsFaer {
     fn solve(&mut self) -> f64;
 }
+fn generate_random_rgb() -> Rgb<u8> {
+    let mut rng = rand::rng();
+    let r: u8 = rng.random_range(0..=255);
+    let g: u8 = rng.random_range(0..=255);
+    let b: u8 = rng.random_range(0..=255);
+    Rgb([r, g, b])
+}
 pub fn sparse_matrix_to_sparsity_map(
     matrix: SparseColMatRef<'_, usize, f64>,
     path: impl AsRef<Path>,
@@ -48,13 +56,13 @@ pub fn sparse_matrix_to_sparsity_map(
 
     for trip in matrix.triplet_iter() {
         // Black pixel for non-zero entries: R=0, G=0, B=0
-        let black = Rgb([0, 0, 0]);
 
+        let color = generate_random_rgb();
         let x = trip.col as u32;
         let y = trip.row as u32;
 
         if x < width && y < height {
-            img.put_pixel(x, y, black);
+            img.put_pixel(x, y, color);
         }
     }
 
