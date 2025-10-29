@@ -82,7 +82,7 @@ impl SolverBase {
             for i in 0..ii.len() {
                 let offset_i = vertex_map.get(&ii[i]).unwrap();
 
-                for j in 0..ii.len() {
+                for j in i..ii.len() {
                     let offset_j = vertex_map.get(&ii[j]).unwrap();
 
                     let info = edge.get_info();

@@ -2,12 +2,16 @@
 #![allow(non_snake_case)]
 #![allow(unexpected_cfgs)]
 
-use faer::sparse::{SparseColMat, SymbolicSparseColMat};
+use faer::perm::Own;
+use faer::perm::generic::Perm;
+use faer::sparse::SparseColMat;
+use faer::sparse::SymbolicSparseColMat;
 use nalgebra as na;
 extern crate nalgebra;
 
 use std::collections::BTreeSet;
 // use nalgebra as na;
+extern crate amd;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -35,6 +39,20 @@ type SparsityContainer = Rc<Option<SparsityMap>>;
 pub struct SparsityMatrix {
     pub spmat_faer: Option<SparseColMat<usize, f64>>,
     pub neg_grad: na::DVector<f64>,
+    pub perm: Option<Perm<Own<usize, usize>>>,
+}
+
+fn find_opt_perm(nrows: usize, col_ptr: &[usize], row_idx: &[usize]) -> Perm<Own<usize, usize>> {
+    let ctl = amd::Control {
+        dense: 1.0,
+        aggressive: false,
+    };
+    let (p_vec, pinv_vec, _info) = amd::order(nrows, col_ptr, row_idx, &ctl).expect("failed amd");
+    // 2. Convert Vec<usize> into Box<[usize]>
+    let forward_box: Box<[usize]> = p_vec.into_boxed_slice();
+    let inverse_box: Box<[usize]> = pinv_vec.into_boxed_slice();
+
+    Perm::<Own<usize, usize>>::new_checked(forward_box, inverse_box, nrows)
 }
 
 impl SparsityMatrix {
@@ -43,9 +61,11 @@ impl SparsityMatrix {
         let vec = spmap.new_val_vec();
         let symbolic_csc = spmap.to_faer_csc_symbolic();
 
+        let perm = find_opt_perm(spmap.nrows, &spmap.row_index, &spmap.col_index);
         SparsityMatrix {
             spmat_faer: Some(SparseColMat::new(symbolic_csc, vec)),
             neg_grad: na::DVector::zeros(rows),
+            perm: Some(perm),
         }
     }
 
@@ -67,7 +87,6 @@ impl SparsityMatrix {
             for i in 0..size.0 {
                 for j in 0..size.1 {
                     if let Some(element) = spmat.get_mut(j + offset.1, i + offset.0) {
-                        // if let Some(element) = spmat.get_mut(i + offset.0, j + offset.1) {
                         *element += m[(i, j)];
                     }
                 }
