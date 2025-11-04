@@ -206,36 +206,21 @@ impl SolverHessianTraitsFaer for SolverBase {
                     *element += lambda;
                 }
             }
-
-            let dm_nrows = self.spmat.neg_grad.nrows();
-            let dm_faer = faer::MatMut::from_column_major_slice_mut(
-                self.spmat.neg_grad.as_mut_slice(),
-                dm_nrows,
-                1,
-            );
-
-            s.now_and_reset("lambda");
-            hessian
-                .sp_cholesky(faer::Side::Lower)
-                .unwrap()
-                // .solve_in_place_with_conj(faer::Conj::No, dm.as_mat_mut());
-                .solve_in_place(dm_faer);
-
-            s.now_and_reset("hessian solve");
+            self.spmat.solve();
 
             // Stop condition 2: Solution found
             if self.spmat.neg_grad.norm() < step_tol {
                 println!("LM exit, contidtion 2");
                 break;
             }
-
-            let mut nm = self.clone();
-            nm.update_delta(&self.spmat.neg_grad);
-            let new_chi2 = nm.get_chi2();
+            s.now_and_reset("solve");
+            let mut nm = self.vertices.clone();
+            self.faux_update_delta(&mut nm, &self.spmat.neg_grad);
+            let new_chi2 = self.faux_get_chi2(&mut nm);
             s.now_and_reset("system clone");
 
             if new_chi2 < curr_chi2 {
-                *self = nm;
+                self.vertices = nm;
                 lambda /= 10.0;
 
                 // Stop condition 3: No progress made on optimization

@@ -2,23 +2,28 @@
 #![allow(non_snake_case)]
 #![allow(unexpected_cfgs)]
 
+use faer::linalg::cholesky::llt::factor::LltRegularization;
+use faer::linalg::solvers::{Solve, SolveLstsq};
 use faer::perm::Own;
 use faer::perm::generic::Perm;
 use faer::sparse::SparseColMat;
 use faer::sparse::SymbolicSparseColMat;
+use faer::sparse::linalg::cholesky::*;
 use nalgebra as na;
 extern crate nalgebra;
 
 use std::collections::BTreeSet;
 // use nalgebra as na;
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use crate::assert_no_nan;
 use crate::rsophus::edges::rsophus_edge::EdgeTrait;
 use crate::rsophus::vertices::rsophus_vertex::VertexTrait;
+use std::ops::Range;
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub struct SolverBase {
     pub edges: BTreeMap<usize, Box<dyn EdgeTrait>>,
     pub vertices: BTreeMap<usize, Box<dyn VertexTrait>>,
@@ -33,21 +38,93 @@ pub struct SparsityMap {
     pub nrows: usize,
 }
 
-#[derive(Default, Clone, Debug)]
+#[derive(Default)]
 pub struct SparsityMatrix {
     pub spmat_faer: Option<SparseColMat<usize, f64>>,
     pub neg_grad: na::DVector<f64>,
+    pub sym_cho: Option<SymbolicCholesky<usize>>,
+    pub sparsity_map: Option<SparsityMap>,
+}
+
+impl SparsityMap {
+    pub fn get_value_index_k(&self, i: usize, j: usize) -> usize {
+        let col_ptrs = &self.col_index;
+        let row_indices = &self.row_index;
+
+        let col_start = col_ptrs[j];
+        let col_end = col_ptrs[j + 1];
+
+        let search_range = Range {
+            start: col_start,
+            end: col_end,
+        };
+
+        search_range
+            .into_iter()
+            .find(|&k| row_indices[k] == i)
+            .expect(
+                "Address not found in SparsityMap. This element should be structurally non-zero.",
+            )
+    }
 }
 
 impl SparsityMatrix {
+    pub fn solve(&mut self) {
+        let dm_nrows = self.neg_grad.nrows();
+        let dm_faer =
+            faer::MatMut::from_column_major_slice_mut(self.neg_grad.as_mut_slice(), dm_nrows, 1);
+        let hessian = self.spmat_faer.as_mut().unwrap();
+
+        hessian
+            .sp_cholesky(faer::Side::Lower)
+            .unwrap()
+            // .solve_in_place_with_conj(faer::Conj::No, dm.as_mat_mut());
+            .solve_in_place(dm_faer);
+    }
+
+    pub fn solve2(&mut self) {
+        let dm_nrows = self.neg_grad.nrows();
+        let dm_faer =
+            faer::MatMut::from_column_major_slice_mut(self.neg_grad.as_mut_slice(), dm_nrows, 1);
+
+        let mut L_values = Vec::new();
+        let symbolic = self.sym_cho.as_ref().unwrap();
+        L_values.try_reserve_exact(symbolic.len_val()).unwrap();
+        L_values.resize(symbolic.len_val(), 0.0f64);
+
+        // symbolic.factorize_numeric_llt::<usize, f64>(
+        //     &mut L_values,
+        //     self.spmat_faer.unwrap().as_ref(),
+        //     LltRegularization::default(),
+        //     faer::Par::Seq,
+        //     stack,
+        // );
+        //
+        // let llt = simplicial::SimplicialLltRef::<'_, usize, f64>::new(&symbolic, &L_values);
+
+        unimplemented!();
+    }
     pub fn new(spmap: SparsityMap) -> Self {
         let rows = spmap.nrows;
         let vec = spmap.new_val_vec();
         let symbolic_csc = spmap.to_faer_csc_symbolic();
 
+        let symcho = {
+            let params = CholeskySymbolicParams::default();
+            factorize_symbolic_cholesky(
+                symbolic_csc.as_ref(),
+                faer::Side::Lower,
+                SymmetricOrdering::Amd,
+                params,
+            )
+            .unwrap()
+        };
+
         SparsityMatrix {
             spmat_faer: Some(SparseColMat::new(symbolic_csc, vec)),
             neg_grad: na::DVector::zeros(rows),
+            sym_cho: Some(symcho),
+            sparsity_map: Some(spmap),
         }
     }
 
@@ -65,13 +142,12 @@ impl SparsityMatrix {
         size: (usize, usize),
         m: &na::DMatrix<f64>,
     ) {
-        if let Some(spmat) = self.spmat_faer.as_mut() {
-            for i in 0..size.0 {
-                for j in 0..size.1 {
-                    if let Some(element) = spmat.get_mut(j + offset.1, i + offset.0) {
-                        *element += m[(i, j)];
-                    }
-                }
+        let spmap = self.sparsity_map.as_ref().unwrap();
+        let val_mut = self.spmat_faer.as_mut().unwrap().val_mut();
+        for i in 0..size.0 {
+            let addr = spmap.get_value_index_k(offset.1, i + offset.0);
+            for j in 0..size.1 {
+                val_mut[addr + j] += m[(i, j)];
             }
         }
     }
@@ -312,6 +388,42 @@ impl SolverTraitsInterface for SolverBase {
 }
 
 impl SolverBase {
+    pub fn faux_update_delta(
+        &self,
+        vertices: &mut BTreeMap<usize, Box<dyn VertexTrait>>,
+        delta: &na::DVector<f64>,
+    ) {
+        let (vertex_map, _vertex_acc) = self.get_vertex_map();
+
+        for (_key, vertex) in vertices.iter_mut() {
+            if !vertex.is_optimizable() {
+                continue;
+            }
+            let offset = vertex_map.get(_key).unwrap();
+            let vtx_size = vertex.get_optim_size();
+            let mut curr = na::DVector::<f64>::zeros(vtx_size);
+            curr.copy_from(&delta.view((*offset, 0), (vtx_size, 1)));
+            assert_no_nan!(curr);
+            vertex.delta_update(&curr);
+        }
+    }
+
+    pub fn faux_get_chi2(&self, vertices: &mut BTreeMap<usize, Box<dyn VertexTrait>>) -> f64 {
+        let mut acc = 0.0;
+        for (_key, edge) in self.edges.iter() {
+            let ii = (edge).get_vertices();
+            let vvec: Vec<&dyn VertexTrait> = ii
+                .iter()
+                .map(|x| vertices.get(x).unwrap().as_ref())
+                .collect();
+            let r = edge.get_residual(vvec.as_slice());
+            let i = edge.get_info();
+
+            acc += (r.transpose() * i * r)[(0, 0)];
+        }
+        acc / 2.0
+    }
+
     pub fn compute_size(&self) -> usize {
         let mut n: usize = 0;
         for (_key, vertex) in self.vertices.iter() {
