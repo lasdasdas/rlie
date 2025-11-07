@@ -90,8 +90,11 @@ mod test_io {
 
         println!("The current folder is: {:?}", current_dir);
         let mut s = parse_to_solver("./src/rsophus/io/data/sphere.g2o".to_string()).unwrap();
-        let v = s.vertices.get_mut(&0).unwrap();
-        v.optimizable(false);
+        {
+            let v = s.vertices.get_mut(&0).unwrap();
+            v.optimizable(false);
+        }
+        // s.prune_graph_less_than(4);
         println!("innitial chi2 {}", s.get_chi2());
 
         let local_loss = SolverHessianTraitsFaer::solve(&mut s);

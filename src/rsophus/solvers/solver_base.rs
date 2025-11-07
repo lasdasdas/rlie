@@ -2,12 +2,15 @@
 #![allow(non_snake_case)]
 #![allow(unexpected_cfgs)]
 
+use faer::dyn_stack::{MemBuffer, MemStack, StackReq};
 use faer::linalg::cholesky::llt::factor::LltRegularization;
 use faer::linalg::solvers::{Solve, SolveLstsq};
 use faer::perm::Own;
 use faer::perm::generic::Perm;
 use faer::sparse::SparseColMat;
 use faer::sparse::SymbolicSparseColMat;
+use faer::sparse::linalg::amd;
+use faer::sparse::linalg::cholesky::simplicial::SymbolicSimplicialCholesky;
 use faer::sparse::linalg::cholesky::*;
 use nalgebra as na;
 extern crate nalgebra;
@@ -41,13 +44,15 @@ pub struct SparsityMap {
 #[derive(Default)]
 pub struct SparsityMatrix {
     pub spmat_faer: Option<SparseColMat<usize, f64>>,
+    pub spmat_faer_perm: Option<SparseColMat<usize, f64>>,
     pub neg_grad: na::DVector<f64>,
-    pub sym_cho: Option<SymbolicCholesky<usize>>,
+    pub sym_cho: Option<SymbolicSimplicialCholesky<usize>>,
     pub sparsity_map: Option<SparsityMap>,
+    pub perm: Option<faer::perm::Perm<usize>>,
 }
 
 impl SparsityMap {
-    pub fn get_value_index_k(&self, i: usize, j: usize) -> usize {
+    pub fn get_value_index_k(&self, i: usize, j: usize) -> Option<usize> {
         let col_ptrs = &self.col_index;
         let row_indices = &self.row_index;
 
@@ -59,12 +64,10 @@ impl SparsityMap {
             end: col_end,
         };
 
-        search_range
-            .into_iter()
-            .find(|&k| row_indices[k] == i)
-            .expect(
-                "Address not found in SparsityMap. This element should be structurally non-zero.",
-            )
+        search_range.into_iter().find(|&k| row_indices[k] == i)
+        // .expect(
+        //     "Address not found in SparsityMap. This element should be structurally non-zero.",
+        // )
     }
 }
 
@@ -84,47 +87,241 @@ impl SparsityMatrix {
 
     pub fn solve2(&mut self) {
         let dm_nrows = self.neg_grad.nrows();
-        let dm_faer =
+        let dim = dm_nrows;
+        let mut dm_faer =
             faer::MatMut::from_column_major_slice_mut(self.neg_grad.as_mut_slice(), dm_nrows, 1);
 
-        let mut L_values = Vec::new();
         let symbolic = self.sym_cho.as_ref().unwrap();
+
+        let spmat_faer = self.spmat_faer.as_ref().unwrap();
+        // let spmat_faer_perm = self.spmat_faer_perm.as_ref().unwrap();
+
+        let mut L_values = Vec::new();
         L_values.try_reserve_exact(symbolic.len_val()).unwrap();
         L_values.resize(symbolic.len_val(), 0.0f64);
 
-        // symbolic.factorize_numeric_llt::<usize, f64>(
-        //     &mut L_values,
-        //     self.spmat_faer.unwrap().as_ref(),
-        //     LltRegularization::default(),
-        //     faer::Par::Seq,
-        //     stack,
-        // );
-        //
-        // let llt = simplicial::SimplicialLltRef::<'_, usize, f64>::new(&symbolic, &L_values);
+        // let mut L_values = self.spmat_faer.as_mut().unwrap().val_mut().to_vec();
 
-        unimplemented!();
+        let A_nnz = L_values.len();
+
+        dbg!(dim);
+        dbg!(A_nnz);
+        // dbg!(spmat_faer);
+        let spmat_faer_perm = {
+            let mut A_perm_col_ptrs = Vec::new();
+            let mut A_perm_row_indices = Vec::new();
+            let mut A_perm_values = Vec::new();
+
+            A_perm_col_ptrs.try_reserve_exact(dim + 1).unwrap();
+            A_perm_col_ptrs.resize(dim + 1, 0usize);
+            A_perm_row_indices.try_reserve_exact(A_nnz).unwrap();
+            A_perm_row_indices.resize(A_nnz, 0usize);
+            A_perm_values.try_reserve_exact(A_nnz).unwrap();
+            A_perm_values.resize(A_nnz, 0.0f64);
+
+            let mut mem = MemBuffer::try_new(faer::sparse::utils::permute_self_adjoint_scratch::<
+                usize,
+            >(dim))
+            .unwrap();
+            faer::sparse::utils::permute_self_adjoint_to_unsorted(
+                &mut A_perm_values,
+                &mut A_perm_col_ptrs,
+                &mut A_perm_row_indices,
+                spmat_faer.as_ref(),
+                self.perm.as_ref().unwrap().as_ref(),
+                faer::Side::Lower,
+                faer::Side::Upper,
+                MemStack::new(&mut mem),
+            );
+
+            SparseColMat::<usize, f64>::new(
+                unsafe {
+                    SymbolicSparseColMat::new_unchecked(
+                        dim,
+                        dim,
+                        A_perm_col_ptrs,
+                        None,
+                        A_perm_row_indices,
+                    )
+                },
+                A_perm_values,
+            )
+        };
+
+        // numerical factorization
+        let mut mem = MemBuffer::try_new(StackReq::all_of(&[
+            simplicial::factorize_simplicial_numeric_llt_scratch::<usize, f64>(dim),
+            simplicial::factorize_simplicial_numeric_ldlt_scratch::<usize, f64>(dim),
+            faer::perm::permute_rows_in_place_scratch::<usize, f64>(dim, 1),
+            symbolic.solve_in_place_scratch::<f64>(dim),
+        ]))
+        .unwrap();
+        let stack = MemStack::new(&mut mem);
+
+        // numerical llt factorization
+        {
+            let mut L_values = Vec::new();
+            L_values.try_reserve_exact(symbolic.len_val()).unwrap();
+            L_values.resize(symbolic.len_val(), 0.0f64);
+            // dbg!(spmat_faer);
+
+            match simplicial::factorize_simplicial_numeric_llt::<usize, f64>(
+                &mut L_values,
+                spmat_faer_perm.as_ref(),
+                LltRegularization::default(),
+                symbolic,
+                stack,
+            ) {
+                Ok(_) => {}
+                Err(err) => panic!("matrix is not positive definite: {err}"),
+            };
+
+            let llt = simplicial::SimplicialLltRef::<'_, usize, f64>::new(&symbolic, &L_values);
+
+            // let mut sol = Vec::new();
+            // sol.try_reserve_exact(dim).unwrap();
+            // sol.resize(dim, 0.0f64);
+            // let mut sol = faer::MatMut::from_column_major_slice_mut(&mut sol, dim, 1);
+            //
+            // sol.copy_from(rhs);
+            //
+
+            faer::perm::permute_rows_in_place(
+                dm_faer.as_mut(),
+                self.perm.as_ref().unwrap().as_ref(),
+                stack,
+            );
+            let par = faer::Par::rayon(0);
+            llt.solve_in_place_with_conj(faer::Conj::No, dm_faer.as_mut(), par, stack);
+            llt.solve_in_place_with_conj(faer::Conj::No, dm_faer.as_mut(), par, stack);
+            faer::perm::permute_rows_in_place(
+                dm_faer.as_mut(),
+                self.perm.as_ref().unwrap().as_ref().inverse(),
+                stack,
+            );
+        }
     }
+
     pub fn new(spmap: SparsityMap) -> Self {
         let rows = spmap.nrows;
+        let dim = spmap.nrows;
         let vec = spmap.new_val_vec();
         let symbolic_csc = spmap.to_faer_csc_symbolic();
+        let spmat_faer = SparseColMat::new(symbolic_csc.clone(), vec.clone());
+        let A_nnz = spmat_faer.compute_nnz();
 
-        let symcho = {
-            let params = CholeskySymbolicParams::default();
-            factorize_symbolic_cholesky(
-                symbolic_csc.as_ref(),
-                faer::Side::Lower,
-                SymmetricOrdering::Amd,
-                params,
+        dbg!(symbolic_csc.as_ref().compute_nnz());
+
+        // optional: fill reducing permutation
+        let (perm, perm_inv) = {
+            let mut perm = Vec::new();
+            let mut perm_inv = Vec::new();
+            perm.try_reserve_exact(dim).unwrap();
+            perm_inv.try_reserve_exact(dim).unwrap();
+            perm.resize(dim, 0usize);
+            perm_inv.resize(dim, 0usize);
+
+            let mut mem = MemBuffer::try_new(amd::order_scratch::<usize>(dim, A_nnz)).unwrap();
+            amd::order(
+                &mut perm,
+                &mut perm_inv,
+                spmat_faer.symbolic(),
+                amd::Control::default(),
+                MemStack::new(&mut mem),
+            )
+            .unwrap();
+
+            (perm, perm_inv)
+        };
+
+        // dbg!(&spmat_faer);
+        // panic!();
+
+        let perm = unsafe {
+            faer::perm::Perm::new_unchecked(perm.into_boxed_slice(), perm_inv.into_boxed_slice())
+        };
+
+        let spmat_faer_perm = {
+            let mut A_perm_col_ptrs = Vec::new();
+            let mut A_perm_row_indices = Vec::new();
+            let mut A_perm_values = Vec::new();
+
+            A_perm_col_ptrs.try_reserve_exact(dim + 1).unwrap();
+            A_perm_col_ptrs.resize(dim + 1, 0usize);
+            A_perm_row_indices.try_reserve_exact(A_nnz).unwrap();
+            A_perm_row_indices.resize(A_nnz, 0usize);
+            A_perm_values.try_reserve_exact(A_nnz).unwrap();
+            A_perm_values.resize(A_nnz, 0.0f64);
+
+            let mut mem = MemBuffer::try_new(faer::sparse::utils::permute_self_adjoint_scratch::<
+                usize,
+            >(dim))
+            .unwrap();
+            faer::sparse::utils::permute_self_adjoint_to_unsorted(
+                &mut A_perm_values,
+                &mut A_perm_col_ptrs,
+                &mut A_perm_row_indices,
+                spmat_faer.as_ref(),
+                perm.as_ref(),
+                faer::Side::Upper,
+                faer::Side::Upper,
+                MemStack::new(&mut mem),
+            );
+
+            SparseColMat::<usize, f64>::new(
+                unsafe {
+                    SymbolicSparseColMat::new_unchecked(
+                        dim,
+                        dim,
+                        A_perm_col_ptrs,
+                        None,
+                        A_perm_row_indices,
+                    )
+                },
+                A_perm_values,
+            )
+        };
+
+        // symbolic analysis
+        let symbolic = {
+            let mut mem = MemBuffer::try_new(StackReq::any_of(&[
+                simplicial::prefactorize_symbolic_cholesky_scratch::<usize>(dim, A_nnz),
+                simplicial::factorize_simplicial_symbolic_cholesky_scratch::<usize>(dim),
+            ]))
+            .unwrap();
+            let stack = MemStack::new(&mut mem);
+
+            let mut etree = Vec::new();
+            let mut col_counts = Vec::new();
+            etree.try_reserve_exact(dim).unwrap();
+            etree.resize(dim, 0isize);
+            col_counts.try_reserve_exact(dim).unwrap();
+            col_counts.resize(dim, 0usize);
+
+            simplicial::prefactorize_symbolic_cholesky(
+                &mut etree,
+                &mut col_counts,
+                spmat_faer_perm.symbolic(),
+                stack,
+            );
+            simplicial::factorize_simplicial_symbolic_cholesky(
+                spmat_faer_perm.symbolic(),
+                // SAFETY: `etree` was filled correctly by
+                // `simplicial::prefactorize_symbolic_cholesky`.
+                unsafe { simplicial::EliminationTreeRef::from_inner(&etree) },
+                &col_counts,
+                stack,
             )
             .unwrap()
         };
 
         SparsityMatrix {
-            spmat_faer: Some(SparseColMat::new(symbolic_csc, vec)),
+            spmat_faer: Some(spmat_faer),
+            spmat_faer_perm: Some(spmat_faer_perm),
             neg_grad: na::DVector::zeros(rows),
-            sym_cho: Some(symcho),
+            sym_cho: Some(symbolic),
             sparsity_map: Some(spmap),
+            perm: Some(perm.to_owned().clone()),
         }
     }
 
@@ -146,8 +343,10 @@ impl SparsityMatrix {
         let val_mut = self.spmat_faer.as_mut().unwrap().val_mut();
         for i in 0..size.0 {
             let addr = spmap.get_value_index_k(offset.1, i + offset.0);
-            for j in 0..size.1 {
-                val_mut[addr + j] += m[(i, j)];
+            if addr.is_some() {
+                for j in 0..size.1 {
+                    val_mut[addr.unwrap() + j] += m[(i, j)];
+                }
             }
         }
     }

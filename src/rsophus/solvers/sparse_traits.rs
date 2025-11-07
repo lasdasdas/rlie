@@ -88,7 +88,11 @@ impl SolverBase {
                     let info = edge.get_info();
                     for ii in 0..info.nrows() {
                         for jj in 0..info.ncols() {
+                            // if (*offset_i + ii < *offset_j + jj) {
+                            //     continue;
+                            // }
                             bt.insert((*offset_i + ii, *offset_j + jj));
+                            bt.insert((*offset_j + jj, *offset_i + ii));
                         }
                     }
                 }
@@ -206,7 +210,8 @@ impl SolverHessianTraitsFaer for SolverBase {
                     *element += lambda;
                 }
             }
-            self.spmat.solve();
+            // self.spmat.solve();
+            self.spmat.solve2();
 
             // Stop condition 2: Solution found
             if self.spmat.neg_grad.norm() < step_tol {
