@@ -8,6 +8,7 @@ mod vertices {
 }
 
 pub mod lie_types {
+    pub mod ops;
     pub mod rsophus_lie;
     pub mod se2;
     pub mod se3;

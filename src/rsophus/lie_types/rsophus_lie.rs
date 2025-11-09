@@ -118,8 +118,8 @@ macro_rules! wrappertype {
                 self.inner
             }
 
-            pub const fn as_inner(&self) -> LieType::$wrapped_type {
-                self.inner
+            pub const fn as_inner(&self) -> &LieType::$wrapped_type {
+                &self.inner
             }
         }
     };
@@ -161,6 +161,7 @@ pub trait LieTrait: Sized + Copy + Clone {
         + SqMatrixTrait
         // Needed for jacobian composition
         + std::ops::Neg<Output = Self::JacobianT>
+        + std::ops::Mul<Self::JacobianT, Output = Self::JacobianT>
         + std::ops::Mul<Self::JacobianT, Output = Self::JacobianT>;
 
     type CompositionT: CompositionTrait<Self>;
@@ -271,13 +272,13 @@ impl<LieType: LieTrait> ManifoldW<LieType> {
         Self: std::ops::MulAssign<Self>,
     {
         //TODO Wrong, needs to call comp_assign
-        *self = *self * d.Exp();
+        *self *= d.Exp();
     }
 }
 
 // ------------------------- Free functions API.
 //
-// This is the core component of the user API. Functions are impolemented as
+// This is the core component of the user API. Functions are implemented as
 // a core type of LieTrait, but the API is meant to be used on the associated
 // functions of the Wrapper types.
 //
@@ -314,84 +315,5 @@ impl<LieType: LieTrait> TangentW<LieType> {
 
     pub fn right_jacobian_inv(&self) -> JacobianW<LieType> {
         LieType::right_jacobian(self).inverse()
-    }
-}
-
-/// Implements multiplication for all manifold types,
-/// accorting to the spec of `CompositinT`.
-impl<T: LieTrait> std::ops::Mul<Self> for ManifoldW<T> {
-    type Output = Self;
-    fn mul(self, rhs: Self) -> Self {
-        <T::CompositionT as CompositionTrait<T>>::comp(self, rhs)
-    }
-}
-
-/// Implements mul assign for all manifold types,
-/// accorting to the spec of `CompositinT`.
-impl<T: LieTrait> std::ops::MulAssign<Self> for ManifoldW<T> {
-    fn mul_assign(&mut self, rhs: Self) {
-        // TODO wrong, compositiontrait should have a
-        // Mulassign
-        self.inner *= rhs.inner;
-    }
-}
-
-// There are three Composition methods implemented as a default by this library.
-pub struct CompositionAdditive;
-pub struct CompositionProduct;
-pub struct CompositoinQuaternion;
-
-/// Implementation for `CompositionTrait` for additive groups
-impl<T: LieTrait> CompositionTrait<T> for CompositionAdditive {
-    fn comp(rhs: ManifoldW<T>, lhs: ManifoldW<T>) -> ManifoldW<T> {
-        unimplemented!();
-    }
-}
-
-/// Implementation for `CompositionTrait` for multiplicative groups
-impl<T: LieTrait> CompositionTrait<T> for CompositionProduct
-where
-    T::ManifoldT: std::ops::Mul<T::ManifoldT, Output = T::ManifoldT>,
-{
-    fn comp(rhs: ManifoldW<T>, lhs: ManifoldW<T>) -> ManifoldW<T> {
-        ManifoldW::<T>::new(rhs.inner * lhs.inner)
-    }
-}
-
-// impl CompositionTrait for CompositionProduct {}
-
-/// Blanket implementation for jacobians,
-/// this is *not* composition, this is matrix multiplication
-/// as composition is for only manifold members of the group.
-impl<T> std::ops::Mul<Self> for JacobianW<T>
-where
-    T: LieTrait,
-{
-    type Output = Self;
-    fn mul(self, rhs: Self) -> Self {
-        Self::new(self.as_inner() * rhs.as_inner())
-    }
-}
-
-// automatically implement Neg `TangentW` where underlying
-// allows it.
-impl<T: LieTrait> std::ops::Neg for TangentW<T> {
-    type Output = Self;
-
-    fn neg(self) -> Self::Output {
-        Self::new(-self.into_inner())
-    }
-}
-
-/// automatically implement Neg for `JacobianW` where underlying
-// allows it.
-impl<T: LieTrait> std::ops::Neg for JacobianW<T>
-where
-    T::JacobianT: std::ops::Neg<Output = T::JacobianT>,
-{
-    type Output = Self;
-
-    fn neg(self) -> Self::Output {
-        Self::new(-self.into_inner())
     }
 }

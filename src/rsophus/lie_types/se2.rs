@@ -8,6 +8,7 @@
 // )]
 
 extern crate nalgebra;
+use crate::rsophus::lie_types::ops::*;
 use crate::rsophus::lie_types::rsophus_lie::*;
 use nalgebra::{self as na, SMatrix};
 
@@ -39,7 +40,7 @@ impl SE2 {
 impl ManifoldW<SE2> {
     fn get_rotation(&self) -> na::SMatrix<f64, 2, 2> {
         // TODO implement into for views
-        self.as_inner().fixed_view::<2, 2>(0, 0).into_owned().into()
+        self.as_inner().fixed_view::<2, 2>(0, 0).into_owned()
     }
     fn get_translation(&self) -> na::SMatrix<f64, 2, 1> {
         self.as_inner().fixed_view::<2, 1>(0, 2).into()
@@ -143,12 +144,15 @@ impl LieTrait for SE2 {
     }
 
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {
-        let mut m = a.as_inner();
-        let x = m[(0, 2)];
-        let y = m[(1, 2)];
+        let m = {
+            let mut m = a.into_inner();
+            let x = m[(0, 2)];
+            let y = m[(1, 2)];
 
-        m[(0, 2)] = y;
-        m[(1, 2)] = -x;
+            m[(0, 2)] = y;
+            m[(1, 2)] = -x;
+            m
+        };
 
         m.into()
     }

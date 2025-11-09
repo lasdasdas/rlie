@@ -9,6 +9,7 @@
 
 extern crate nalgebra;
 use crate::rsophus::lie_types::rsophus_lie::*;
+use crate::rsophus::lie_types::ops::*;
 use crate::rsophus::lie_types::so3::SO3;
 use crate::rsophus::io::rsophus_io::Iter;
 use nalgebra as na;
@@ -278,6 +279,7 @@ impl SE3 {
 #[cfg(test)]
 mod tests {
 
+    #![allow(unused_variables)]
     use core::f64;
 
     use super::*;
@@ -291,10 +293,10 @@ mod tests {
 
     fn test_log_exp_back_and_forth(t: TangentW<SE3>, tol: f64) {
         println!("inner {}", t.as_inner());
-        let new_t = t.Exp().Log();
+        let _new_t = t.Exp().Log();
         println!("exp {}", t.Exp().as_inner());
         println!("log {}", t.Exp().Log().as_inner());
-        assert_matrices_approx_eq!(t.into_inner(), new_t.into_inner(), tol);
+        assert_matrices_approx_eq!(t.into_inner(), _new_t.into_inner(), tol);
     }
 
     fn test_log_exp(t: TangentW<SE3>, index: usize, tol: f64) {

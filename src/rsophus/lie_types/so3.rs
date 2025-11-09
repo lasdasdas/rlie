@@ -7,11 +7,13 @@
 //     clippy::cargo,
 // )]
 
-extern crate nalgebra;
 use core::f64;
 
-use crate::rsophus::lie_types::rsophus_lie::*;
+
 use nalgebra as na;
+
+use crate::rsophus::lie_types::rsophus_lie::*;
+use crate::rsophus::lie_types::ops::*;
 
 #[derive(Copy, Clone)]
 pub struct SO3;
@@ -86,8 +88,8 @@ impl LieTrait for SO3 {
     type JacobianT = na::SMatrix<f64, 3, 3>;
     type CompositionT =  CompositionProduct;
 
-    const OSIZE: usize = 3; // Optimization parameters
-    const USIZE: usize = 3; // Underlying representation size
+    const OSIZE: usize = 3;
+    const USIZE: usize = 3;
 
     fn log(a: &ManifoldW<Self>) -> AlgebraW<Self> {
         let M = a.as_inner();
@@ -104,9 +106,6 @@ impl LieTrait for SO3 {
             let (axis_max_index, _axis_max_val) = m_div.diagonal().argmax();
 
             let mut n = m_div.column(axis_max_index).into_owned();
-
-            // debug_assert!((tr + 1.0).abs() < 0.05);
-            // debug_assert!((n.norm() - axis_max_val.sqrt()).abs() < 0.05);
 
             n.try_normalize_mut(SO3::EPS);
             f64::consts::PI * SO3::hat(&(n).into()).as_inner()
@@ -170,7 +169,7 @@ impl LieTrait for SO3 {
 
     }
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {
-        a.as_inner().into()
+        a.into_inner().into()
     }
 
 }
@@ -178,11 +177,13 @@ impl LieTrait for SO3 {
 #[cfg(test)]
 mod tests {
 
+    #![allow(unused_variables)]
     use core::f64;
 
     use super::*;
     use crate::assert_matrices_approx_eq;
     use nalgebra as na;
+
 
     #[test]
     fn edge_cases_so3() {

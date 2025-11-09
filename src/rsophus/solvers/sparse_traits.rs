@@ -1,25 +1,22 @@
 #![allow(dead_code)]
-// #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
-extern crate nalgebra;
-use faer::linalg::solvers::{Solve, SolveLstsq};
-use faer::mat::AsMatMut;
-use faer::sparse::{SparseColMat, SymbolicSparseColMat};
+use std::collections::BTreeSet;
+use std::error::Error;
+use std::path::Path;
+
+use image::{ImageBuffer, Rgb, RgbImage};
 use rand::Rng;
-use std::rc::{Rc, Weak};
 use timed::timed;
 
+use faer::linalg::solvers::SolveLstsq;
+use faer::sparse::SparseColMat;
+use faer::sparse::SparseColMatRef;
+
+extern crate nalgebra;
 use nalgebra as na;
 
 use crate::rsophus::solvers::solver_base::*;
 use crate::rsophus::utils::SillyTimer;
-
-use faer::sparse::SparseColMatRef;
-use image::{ImageBuffer, Rgb, RgbImage};
-use std::error::Error;
-use std::path::Path;
-
-use std::collections::{BTreeSet, HashMap};
 
 pub fn print_sparse_mat(matrix: &SparseColMat<usize, f64>) {
     for t in matrix.triplet_iter() {
@@ -88,11 +85,7 @@ impl SolverBase {
                     let info = edge.get_info();
                     for ii in 0..info.nrows() {
                         for jj in 0..info.ncols() {
-                            // if (*offset_i + ii < *offset_j + jj) {
-                            //     continue;
-                            // }
                             bt.insert((*offset_i + ii, *offset_j + jj));
-                            bt.insert((*offset_j + jj, *offset_i + ii));
                         }
                     }
                 }
@@ -103,7 +96,7 @@ impl SolverBase {
 
     fn linearize2(&mut self) {
         let (_edge_map, _edge_acc) = self.get_edge_map();
-        let (vertex_map, vertex_acc) = self.get_vertex_map();
+        let (vertex_map, _vertex_acc) = self.get_vertex_map();
 
         for (_key, edge) in self.edges.iter() {
             // Indices of the vertices reported by edge
@@ -115,16 +108,8 @@ impl SolverBase {
             let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
 
             let info = edge.get_info();
-            // for i in 0..ii.len() {
-            //     //Map to global H and R
-            //     let j_at_i = &j_vec[i];
-            //     let r = j_at_i.transpose() * &info * &residual;
-            //     let offset_i = vertex_map.get(&ii[i]).unwrap();
-            //
-            //     let mut grad_view = self.spmat.neg_grad.view_mut((*offset_i, 0), (r.nrows(), 1));
-            //     grad_view -= r;
-            // }
 
+            let spmat = self.spmat.as_mut().unwrap();
             for i in 0..ii.len() {
                 // Common
                 let j_at_i = &j_vec[i];
@@ -132,12 +117,7 @@ impl SolverBase {
                 // Resudial
                 let r = &j_at_i_t_info * &residual;
                 let offset_i = vertex_map.get(&ii[i]).unwrap();
-                let mut grad_view = self
-                    .spmat
-                    .as_mut()
-                    .unwrap()
-                    .neg_grad
-                    .view_mut((*offset_i, 0), (r.nrows(), 1));
+                let mut grad_view = spmat.neg_grad.view_mut((*offset_i, 0), (r.nrows(), 1));
                 grad_view -= r;
 
                 // Hessian
@@ -148,11 +128,7 @@ impl SolverBase {
                     let h = &j_at_i_t_info * j_at_j;
                     // Copy into global hessian
                     let offset_j = vertex_map.get(&ii[j]).unwrap();
-                    self.spmat.as_mut().unwrap().insert_matrix(
-                        (*offset_i, *offset_j),
-                        h.shape(),
-                        &h,
-                    );
+                    spmat.insert_matrix((*offset_i, *offset_j), h.shape(), &h);
                 }
             }
         }
@@ -178,7 +154,7 @@ impl SolverHessianTraitsFaer for SolverBase {
         // LM params
         let max_iter = 20; // Max number of iterations
         let grad_tol = 1e-8; // Tolerance for the gradient norm
-        let step_tol = 1e-8; // Tolerance for the parameter step size
+        let _step_tol = 1e-8; // Tolerance for the parameter step size
         let chi2_tol = 1e-8; // Tolerance for the change in chi-squared
         let max_lambda = 1e12;
         let mut lambda = 1e-6;
@@ -310,7 +286,7 @@ fn wiki() {
 
     hm.insert((3, 5));
 
-    let smp = SparsityMap::from_btreeset(hm, 4, 6);
+    let _smp = SparsityMap::from_btreeset(hm, 4, 6);
 }
 #[test]
 fn sparsity_map_basic() {

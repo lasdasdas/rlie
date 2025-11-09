@@ -1,33 +1,26 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
 #![allow(unexpected_cfgs)]
-use crate::rsophus::utils::SillyTimer;
+
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+use std::ops::Range;
 
 use faer::dyn_stack::{MemBuffer, MemStack, StackReq};
 use faer::linalg::cholesky::llt::factor::LltRegularization;
-use faer::linalg::solvers::{Solve, SolveLstsq};
-use faer::perm::Own;
-use faer::perm::generic::Perm;
-use faer::prelude::ReborrowMut;
+use faer::linalg::solvers::Solve;
 use faer::sparse::SparseColMat;
 use faer::sparse::SymbolicSparseColMat;
 use faer::sparse::linalg::amd;
-use faer::sparse::linalg::cholesky::simplicial::SymbolicSimplicialCholesky;
 use faer::sparse::linalg::cholesky::supernodal::SymbolicSupernodalCholesky;
 use faer::sparse::linalg::cholesky::*;
-use nalgebra as na;
-extern crate nalgebra;
 
-use std::collections::BTreeSet;
-// use nalgebra as na;
-use std::cell::Cell;
-use std::collections::BTreeMap;
-use std::rc::Rc;
+use nalgebra as na;
 
 use crate::assert_no_nan;
 use crate::rsophus::edges::rsophus_edge::EdgeTrait;
+use crate::rsophus::utils::SillyTimer;
 use crate::rsophus::vertices::rsophus_vertex::VertexTrait;
-use std::ops::{Deref, Range};
 
 #[derive(Default)]
 pub struct SolverBase {
@@ -214,7 +207,7 @@ impl SparsityMatrix {
                 self.l_values.as_mut_slice(),
                 spmat_faer_perm.as_ref(),
                 LltRegularization::default(),
-                &symbolic,
+                symbolic,
                 faer::Par::Seq,
                 stack,
                 Default::default(),
@@ -405,7 +398,7 @@ impl SparsityMatrix {
         .unwrap();
 
         SparsityMatrix {
-            spmat_faer: spmat_faer,
+            spmat_faer,
             neg_grad: na::DVector::zeros(rows),
             sym_cho: symbolic,
             perm: perm.to_owned().clone(),
@@ -664,7 +657,6 @@ impl SolverTraitsInterface for SolverBase {
         ret
     }
     fn prune_graph_less_than(&mut self, max_vertex: usize) {
-        // TODO put prune in a function
         let num_vertices = 400;
         self.vertices.retain(|&key, _value| key < max_vertex);
         self.edges.retain(|&_key, value| {

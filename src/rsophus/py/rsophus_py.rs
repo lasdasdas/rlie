@@ -1,6 +1,13 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
 
+use nalgebra as na;
+use numpy::{PyArray2, PyReadonlyArray1, PyReadonlyArray2, ToPyArray};
+use paste::paste;
+use pyo3::prelude::*;
+use pyo3::types::PyAny;
+use pyo3::types::PyList;
+
 extern crate nalgebra;
 use crate::rsophus::edges::binary_lie_between::*;
 use crate::rsophus::edges::rsophus_edge::EdgeTrait;
@@ -9,13 +16,6 @@ use crate::rsophus::lie_types::se2::SE2;
 use crate::rsophus::lie_types::se3::SE3;
 use crate::rsophus::lie_types::so3::SO3;
 use crate::rsophus::vertices::rsophus_vertex::{SE2Vertex, SE3Vertex, SO3Vertex, VertexTrait};
-
-use nalgebra as na;
-use numpy::{PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2, ToPyArray};
-use paste::paste;
-use pyo3::prelude::*;
-use pyo3::types::PyAny;
-use pyo3::types::PyList;
 
 macro_rules! pyrophus_export_type {
         ($pymodule: ident, $lie_t: ident, $wrapper_type: ident, $wrapper_postfix: ident) => {
