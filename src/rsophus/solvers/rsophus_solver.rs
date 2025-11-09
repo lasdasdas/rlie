@@ -1,0 +1,466 @@
+#![allow(dead_code)]
+
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+
+use timed::timed;
+
+extern crate nalgebra;
+use nalgebra as na;
+
+use faer::sparse::SymbolicSparseColMat;
+
+use crate::assert_no_nan;
+use crate::rsophus::edges::rsophus_edge::EdgeTrait;
+use crate::rsophus::solvers::solver_traits::*;
+use crate::rsophus::solvers::sparse_workspace::SparseWorkspace;
+use crate::rsophus::utils::SillyTimer;
+use crate::rsophus::vertices::rsophus_vertex::VertexTrait;
+
+#[derive(Default)]
+pub struct SolverBase {
+    pub edges: BTreeMap<usize, Box<dyn EdgeTrait>>,
+    pub vertices: BTreeMap<usize, Box<dyn VertexTrait>>,
+    pub spmat: Option<SparseWorkspace>,
+}
+
+impl SolverBase {
+    // TODO break up
+    fn create_symbolic(&self) -> SymbolicSparseColMat<usize> {
+        // Part 1: find the sparsity pattern in tree format
+        let mut bt = BTreeSet::<(usize, usize)>::new();
+        let (_edge_map, _edge_acc) = self.get_edge_map();
+        let (vertex_map, _vertex_acc) = self.get_vertex_map();
+        for (_key, edge) in self.edges.iter() {
+            let ii = (edge).get_vertices();
+
+            for i in 0..ii.len() {
+                let offset_i = vertex_map.get(&ii[i]).unwrap();
+
+                for j in i..ii.len() {
+                    let offset_j = vertex_map.get(&ii[j]).unwrap();
+
+                    let info = edge.get_info();
+                    for ii in 0..info.nrows() {
+                        for jj in 0..info.ncols() {
+                            bt.insert((*offset_i + ii, *offset_j + jj));
+                        }
+                    }
+                }
+            }
+        }
+
+        // Part 2: Construct col and row vectors
+        let cols = _vertex_acc;
+        let rows = _vertex_acc;
+
+        let mut row_i = Vec::<usize>::with_capacity(bt.len());
+        let mut col_i = Vec::<usize>::with_capacity(cols + 1);
+        col_i.push(0);
+        let mut current_col = 0;
+
+        for &(col, row) in bt.iter() {
+            while current_col < col {
+                col_i.push(row_i.len());
+                current_col += 1;
+            }
+            row_i.push(row);
+        }
+
+        while current_col < cols {
+            col_i.push(row_i.len());
+            current_col += 1;
+        }
+
+        // Part 3: Construct in parts
+        SymbolicSparseColMat::<usize>::new_checked(cols, rows, col_i, None, row_i)
+    }
+}
+
+impl SolverTraits for SolverBase {
+    #[timed(duration(printer = "println!"))]
+    fn solve(&mut self) -> f64 {
+        // LM params
+        let max_iter = 20; // Max number of iterations
+        let grad_tol = 1e-8; // Tolerance for the gradient norm
+        let _step_tol = 1e-8; // Tolerance for the parameter step size
+        let chi2_tol = 1e-8; // Tolerance for the change in chi-squared
+        let max_lambda = 1e12;
+        let mut lambda = 1e-6;
+
+        let mut curr_chi2 = self.get_chi2();
+
+        self.spmat = Some(SparseWorkspace::new(self.create_symbolic()));
+
+        let mut sf = SillyTimer::new("full loop----------------");
+        for n in 0..max_iter {
+            let mut s = SillyTimer::new("iter");
+
+            // reset older values in cache
+            self.spmat.as_mut().unwrap().reset_val();
+            s.now_and_reset("reset");
+
+            // Linearize for current state
+            self.linearize();
+            s.now_and_reset("linearize");
+
+            // Stop condition 1: Gradient is not fine enough
+            let max_abs_gradient = self
+                .spmat
+                .as_mut()
+                .unwrap()
+                .neg_grad
+                .iter()
+                .map(|t| t.abs())
+                .fold(0.0, f64::max);
+
+            if max_abs_gradient < grad_tol {
+                println!("LM exit, contidtion 1");
+                break;
+            }
+
+            // LM dampening factor
+            {
+                let hessian = &mut self.spmat.as_mut().unwrap().spmat_faer;
+                for i in 0..hessian.nrows() {
+                    if let Some(element) = hessian.get_mut(i, i) {
+                        *element += lambda;
+                    }
+                }
+            }
+
+            let spmat = &mut self.spmat.as_mut().unwrap();
+            spmat.solve();
+
+            let spmat = self.spmat.as_ref().unwrap();
+            // Stop condition 2: Solution found
+            s.now_and_reset("solve");
+            let mut nm = self.vertices.clone();
+            self.faux_update_delta(&mut nm, &spmat.neg_grad);
+            let new_chi2 = self.faux_get_chi2(&mut nm);
+            s.now_and_reset("system clone");
+
+            if new_chi2 < curr_chi2 {
+                // Stop condition 3: No progress made on optimization
+                if curr_chi2 - new_chi2 < chi2_tol {
+                    curr_chi2 = new_chi2;
+                    println!("LM exit, contidtion 3");
+                    break;
+                }
+                self.vertices = nm;
+                lambda /= 10.0;
+                sf.now_and_reset("update done------------");
+                curr_chi2 = new_chi2;
+                println!("{n} , {curr_chi2} , {lambda}");
+            } else {
+                lambda *= 10.0;
+                // Stop condition 4: Lambda is to high for results
+                if lambda > max_lambda {
+                    println!("LM exit, contidtion 4");
+                    break;
+                }
+            }
+
+            s.now_and_reset("rest");
+        }
+        curr_chi2
+    }
+
+    fn linearize(&mut self) {
+        let (_edge_map, _edge_acc) = self.get_edge_map();
+        let (vertex_map, _vertex_acc) = self.get_vertex_map();
+
+        for (_key, edge) in self.edges.iter() {
+            // Indices of the vertices reported by edge
+            let ii = (edge).get_vertices();
+
+            // Actual vertices
+            let vvec = self.query_vertices(&ii);
+            let residual = edge.get_residual(vvec.as_slice());
+            let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
+
+            let info = edge.get_info();
+
+            let spmat = self.spmat.as_mut().unwrap();
+            for i in 0..ii.len() {
+                // Common
+                let j_at_i = &j_vec[i];
+                let j_at_i_t_info = j_at_i.transpose() * &info;
+                // Resudial
+                let r = &j_at_i_t_info * &residual;
+                let offset_i = vertex_map.get(&ii[i]).unwrap();
+                let mut grad_view = spmat.neg_grad.view_mut((*offset_i, 0), (r.nrows(), 1));
+                grad_view -= r;
+
+                // Hessian
+                let offset_i = vertex_map.get(&ii[i]).unwrap();
+
+                for j in i..ii.len() {
+                    let j_at_j = &j_vec[j];
+                    let h = &j_at_i_t_info * j_at_j;
+                    // Copy into global hessian
+                    let offset_j = vertex_map.get(&ii[j]).unwrap();
+                    spmat.insert_matrix((*offset_i, *offset_j), h.shape(), &h);
+                }
+            }
+        }
+
+        // set fixtures
+        let spmat = self.spmat.as_mut().unwrap();
+        for (key, vertex) in self.vertices.iter() {
+            if !vertex.is_optimizable() {
+                let s = vertex.get_optim_size();
+                let offset_v = *vertex_map.get(key).unwrap();
+                let h = na::DMatrix::<f64>::identity(s, s);
+                spmat.insert_matrix((offset_v, offset_v), h.shape(), &h);
+            }
+        }
+    }
+}
+
+impl SolverTraitsInterface for SolverBase {
+    fn get_chi2(&self) -> f64 {
+        let mut acc = 0.0;
+        for (_key, edge) in self.edges.iter() {
+            let ii = (edge).get_vertices();
+            let vvec = self.query_vertices(&ii);
+            let r = edge.get_residual(vvec.as_slice());
+            let i = edge.get_info();
+
+            acc += (r.transpose() * i * r)[(0, 0)];
+        }
+        acc / 2.0
+    }
+    fn get_mahalobis(&self) -> f64 {
+        let mut acc = 0.0;
+        for (_key, edge) in self.edges.iter() {
+            let ii = (edge).get_vertices();
+            let vvec = self.query_vertices(&ii);
+            let r = edge.get_residual(vvec.as_slice());
+            let i = edge.get_info();
+
+            acc += (r.transpose() * i * r)[(0, 0)].sqrt();
+        }
+        acc
+    }
+    fn add_vertex_i(&mut self, i: usize, in_: Box<dyn VertexTrait>) -> usize {
+        self.vertices.insert(i, in_);
+        i
+    }
+
+    fn add_edge_i(&mut self, i: usize, in_: Box<dyn EdgeTrait>) -> usize {
+        self.edges.insert(i, in_);
+        i
+    }
+
+    fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize {
+        let newid = self.get_vertex_id();
+        self.vertices.insert(newid, Box::new(in_));
+        newid
+    }
+    fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> usize {
+        let newid = self.get_edge_id();
+        self.edges.insert(newid, Box::new(in_));
+        newid
+    }
+
+    fn query_vertices(&self, indices: &[usize]) -> Vec<&dyn VertexTrait> {
+        let q: Vec<&dyn VertexTrait> = indices
+            .iter()
+            .map(|x| self.vertices.get(x).unwrap().as_ref())
+            .collect();
+
+        q
+    }
+
+    fn get_vertex_id(&self) -> usize {
+        let findopt = self.vertices.iter().next_back();
+
+        match findopt {
+            None => 0,
+            _ => *findopt.unwrap().0 + 1,
+        }
+    }
+
+    fn get_edge_id(&self) -> usize {
+        let findopt = self.edges.iter().next_back();
+
+        match findopt {
+            None => 0,
+            _ => *findopt.unwrap().0 + 1,
+        }
+    }
+
+    fn get_edge_map(&self) -> (BTreeMap<usize, usize>, usize) {
+        let mut edge_map = BTreeMap::<usize, usize>::new();
+        let mut edge_acc = 0;
+        // TODO, skip non optimizable?
+        for (_key, edge) in self.edges.iter() {
+            edge_map.insert(*_key, edge_acc);
+            edge_acc += edge.get_residual_size();
+        }
+        (edge_map, edge_acc)
+    }
+
+    fn get_vertex_map(&self) -> (BTreeMap<usize, usize>, usize) {
+        let mut vertex_map = BTreeMap::<usize, usize>::new();
+        let mut vertex_acc = 0;
+        for (_key, vertex) in self.vertices.iter() {
+            vertex_map.insert(*_key, vertex_acc);
+            vertex_acc += vertex.get_optim_size();
+        }
+        (vertex_map, vertex_acc)
+    }
+    fn update_delta(&mut self, delta: &na::DVector<f64>) {
+        let (vertex_map, _vertex_acc) = self.get_vertex_map();
+
+        for (_key, vertex) in self.vertices.iter_mut() {
+            if !vertex.is_optimizable() {
+                continue;
+            }
+            let offset = vertex_map.get(_key).unwrap();
+            let vtx_size = vertex.get_optim_size();
+            let mut curr = na::DVector::<f64>::zeros(vtx_size);
+            curr.copy_from(&delta.view((*offset, 0), (vtx_size, 1)));
+            assert_no_nan!(curr);
+            vertex.delta_update(&curr);
+        }
+    }
+
+    fn get_residual_i(&self) -> na::DVector<f64> {
+        let (edge_map, edge_acc) = self.get_edge_map();
+        let mut ret = na::DVector::<f64>::zeros(edge_acc);
+
+        for (_key, edge) in self.edges.iter() {
+            // Indices of the vertices reported by edge
+            let ii = (edge).get_vertices();
+
+            // Actual vertices
+            let vvec = self.query_vertices(&ii);
+            let residual = edge.get_residual_i(vvec.as_slice());
+            assert_no_nan!(residual);
+
+            let offset_edge = edge_map.get(_key).unwrap();
+
+            let mut v = ret.view_mut((*offset_edge, 0), residual.shape());
+            v += residual;
+        }
+        ret
+    }
+
+    fn get_residual(&self) -> na::DVector<f64> {
+        let (edge_map, edge_acc) = self.get_edge_map();
+        let mut ret = na::DVector::<f64>::zeros(edge_acc);
+
+        for (_key, edge) in self.edges.iter() {
+            // Indices of the vertices reported by edge
+            let ii = (edge).get_vertices();
+
+            // Actual vertices
+            let vvec = self.query_vertices(&ii);
+            let residual = edge.get_residual(vvec.as_slice());
+            assert_no_nan!(residual);
+
+            let offset_edge = edge_map.get(_key).unwrap();
+
+            let mut v = ret.view_mut((*offset_edge, 0), residual.shape());
+            assert!(v.norm() < 1e-2);
+            v += residual;
+        }
+        ret
+    }
+    fn prune_graph_less_than(&mut self, max_vertex: usize) {
+        let num_vertices = 400;
+        self.vertices.retain(|&key, _value| key < max_vertex);
+        self.edges.retain(|&_key, value| {
+            let ii = value.get_vertices();
+            ii[0] < num_vertices && ii[1] < max_vertex
+        });
+
+        self.edges.retain(|&key, _value| key < max_vertex);
+    }
+}
+
+impl SolverBase {
+    pub fn faux_update_delta(
+        &self,
+        vertices: &mut BTreeMap<usize, Box<dyn VertexTrait>>,
+        delta: &na::DVector<f64>,
+    ) {
+        let (vertex_map, _vertex_acc) = self.get_vertex_map();
+
+        for (_key, vertex) in vertices.iter_mut() {
+            if !vertex.is_optimizable() {
+                continue;
+            }
+            let offset = vertex_map.get(_key).unwrap();
+            let vtx_size = vertex.get_optim_size();
+            let mut curr = na::DVector::<f64>::zeros(vtx_size);
+            curr.copy_from(&delta.view((*offset, 0), (vtx_size, 1)));
+            assert_no_nan!(curr);
+            vertex.delta_update(&curr);
+        }
+    }
+
+    pub fn faux_get_chi2(&self, vertices: &mut BTreeMap<usize, Box<dyn VertexTrait>>) -> f64 {
+        let mut acc = 0.0;
+        for (_key, edge) in self.edges.iter() {
+            let ii = (edge).get_vertices();
+            let vvec: Vec<&dyn VertexTrait> = ii
+                .iter()
+                .map(|x| vertices.get(x).unwrap().as_ref())
+                .collect();
+            let r = edge.get_residual(vvec.as_slice());
+            let i = edge.get_info();
+
+            acc += (r.transpose() * i * r)[(0, 0)];
+        }
+        acc / 2.0
+    }
+
+    pub fn compute_size(&self) -> usize {
+        let mut n: usize = 0;
+        for (_key, vertex) in self.vertices.iter() {
+            if vertex.is_optimizable() {
+                n += vertex.get_optim_size();
+            }
+        }
+        n
+    }
+    pub fn print_info(&self) {
+        let n = self.compute_size();
+        println!("------------");
+        println!("Optimizable size is: {}", n);
+        println!("Edges size is: {}", self.edges.len());
+        println!("Vertices size is: {}", self.vertices.len());
+        println!("Residual is: {}", self.get_residual().norm());
+        println!("------------");
+    }
+
+    pub fn print_info_extra(&self) {
+        let n = self.compute_size();
+        println!("------------");
+        println!("Optimizable size is: {}", n);
+        println!("Edges size is: {}", self.edges.len());
+        println!("Vertices size is: {}", self.vertices.len());
+        // println!("State vector is: {:.2}", self.get_x().transpose());
+        println!("Residual is: {}", self.get_residual().norm());
+        println!("------------");
+        // for (_key, vertex) in self.vertices.iter() {
+        //     println!("-------vxid: {_key}");
+        //     vertex.print();
+        // }
+        for (_key, edge) in self.edges.iter() {
+            let ii = (edge).get_vertices();
+
+            // Actual vertices
+            let vvec = self.query_vertices(&ii);
+            println!(
+                "-------edge: {_key} from: {} to {} {}",
+                edge.get_vertices()[0],
+                edge.get_vertices()[1],
+                edge.get_residual(&vvec).norm()
+            );
+        }
+    }
+}

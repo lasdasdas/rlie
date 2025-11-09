@@ -18,8 +18,8 @@ use crate::rsophus::edges::binary_lie_between::{EdgeSE2SE2, EdgeSE3SE3};
 use crate::rsophus::edges::rsophus_edge::BaseEdge;
 use crate::rsophus::io::rsophus_io::*;
 use crate::rsophus::lie_types::se3::SE3;
-use crate::rsophus::solvers::solver_base::*;
-use crate::rsophus::solvers::sparse_traits::*;
+use crate::rsophus::solvers::rsophus_solver::*;
+use crate::rsophus::solvers::solver_traits::*;
 use crate::rsophus::utils::{is_symetric, produceNoise, produceNoiseB};
 use crate::rsophus::vertices::rsophus_vertex::{BaseVertex, SE2Vertex, SE3Vertex};
 
@@ -44,7 +44,7 @@ mod test_io {
         println!("init loss {init_loss}");
         for i in 0..20 {
             println!("--------------------------na{i}--------------------------");
-            let local_loss = SolverHessianTraitsFaer::solve(&mut s);
+            let local_loss = SolverTraits::solve(&mut s);
             let chi2 = s.get_chi2();
 
             println!("local_loss {local_loss:.10}");
@@ -67,7 +67,7 @@ mod test_io {
 
         for i in 0..120 {
             println!("--------------------------na{i}--------------------------");
-            let local_loss = SolverHessianTraitsFaer::solve(&mut s);
+            let local_loss = SolverTraits::solve(&mut s);
             let chi2 = s.get_chi2();
 
             println!("local_loss {local_loss:.10}");
@@ -95,7 +95,7 @@ mod test_io {
         // s.prune_graph_less_than(4);
         println!("innitial chi2 {}", s.get_chi2());
 
-        let local_loss = SolverHessianTraitsFaer::solve(&mut s);
+        let local_loss = SolverTraits::solve(&mut s);
         let chi2 = s.get_chi2();
 
         println!("local_loss {local_loss:.10}");
@@ -111,7 +111,7 @@ mod test_io {
         v.optimizable(false);
         println!("innitial chi2 {}", s.get_chi2());
 
-        let local_loss = SolverHessianTraitsFaer::solve(&mut s);
+        let local_loss = SolverTraits::solve(&mut s);
         let chi2 = s.get_chi2();
 
         println!("local_loss {local_loss:.10}");
@@ -128,7 +128,7 @@ mod test_io {
 
         for i in 0..12 {
             println!("--------------------------na{i}--------------------------");
-            let loss = SolverHessianTraitsFaer::solve(&mut s);
+            let loss = SolverTraits::solve(&mut s);
             println!("loss {loss:.10}");
             if loss < 1e-3 {
                 break;
@@ -164,7 +164,7 @@ mod test_io {
         let mut loss = 1e12;
         for i in 0..20 {
             println!("--------------------------na{i}--------------------------");
-            let local_loss = SolverHessianTraitsFaer::solve(&mut s);
+            let local_loss = SolverTraits::solve(&mut s);
             println!("local_loss {local_loss:.10}");
             println!("residual {:.4}", s.get_residual().norm());
 
@@ -199,7 +199,7 @@ mod test_io {
         let mut loss = 1e12;
         for i in 0..20 {
             println!("--------------------------na{i}--------------------------");
-            let local_loss = SolverHessianTraitsFaer::solve(&mut s);
+            let local_loss = SolverTraits::solve(&mut s);
             println!("local_loss {local_loss:.10}");
             s.print_info_extra();
             if loss < 1e-20
@@ -234,7 +234,7 @@ mod test_io {
 
         for i in 0..120 {
             println!("--------------------------na{i}--------------------------");
-            let loss = SolverHessianTraitsFaer::solve(&mut s);
+            let loss = SolverTraits::solve(&mut s);
             println!("loss {loss:.10}");
             if loss < 1e-3 {
                 break;
@@ -250,7 +250,7 @@ mod test_io {
 
         for i in 0..12 {
             println!("--------------------------na{i}--------------------------");
-            let loss = SolverHessianTraitsFaer::solve(&mut s);
+            let loss = SolverTraits::solve(&mut s);
             println!("loss {loss:.10}");
             if loss < 1e-3 {
                 break;

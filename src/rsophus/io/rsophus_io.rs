@@ -14,19 +14,15 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use crate::assert_no_nan;
-
-use crate::rsophus::lie_types::rsophus_lie::LieTrait;
-use crate::rsophus::vertices::rsophus_vertex::{BaseVertex, SE2Vertex, SE3Vertex};
-
 use crate::rsophus::edges::binary_lie_between::{EdgeSE2SE2, EdgeSE3SE3};
 use crate::rsophus::edges::rsophus_edge::BaseEdge;
-
 use crate::rsophus::lie_types::rsophus_lie::*;
 use crate::rsophus::lie_types::se2::SE2;
 use crate::rsophus::lie_types::se3::SE3;
-
-use crate::rsophus::solvers::solver_base::*;
+use crate::rsophus::solvers::rsophus_solver::*;
+use crate::rsophus::solvers::solver_traits::*;
 use crate::rsophus::utils::SillyTimer;
+use crate::rsophus::vertices::rsophus_vertex::{BaseVertex, SE2Vertex, SE3Vertex};
 
 #[derive(Debug, PartialEq)]
 pub enum ParseError {

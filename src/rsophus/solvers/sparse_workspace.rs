@@ -1,0 +1,329 @@
+#![allow(dead_code)]
+#![allow(non_snake_case)]
+#![allow(unexpected_cfgs)]
+
+use std::ops::Range;
+
+use faer::dyn_stack::{MemBuffer, MemStack, StackReq};
+use faer::linalg::cholesky::llt::factor::LltRegularization;
+use faer::linalg::solvers::Solve;
+use faer::sparse::SparseColMat;
+use faer::sparse::SymbolicSparseColMat;
+use faer::sparse::linalg::amd;
+use faer::sparse::linalg::cholesky::supernodal::SymbolicSupernodalCholesky;
+use faer::sparse::linalg::cholesky::*;
+
+use nalgebra as na;
+
+use crate::rsophus::utils::SillyTimer;
+
+// Sparse workspace contains all necessary memory
+// for sparse computation.
+pub struct SparseWorkspace {
+    pub spmat_faer: SparseColMat<usize, f64>,
+    pub neg_grad: na::DVector<f64>,
+    pub sym_cho: SymbolicSupernodalCholesky<usize>,
+    pub perm: faer::perm::Perm<usize>,
+    // Buffering workspace
+    a_perm_col_ptrs: Vec<usize>,
+    a_perm_row_indices: Vec<usize>,
+    a_perm_values: Vec<f64>,
+    l_values: Vec<f64>,
+    perm_memory_buffer: MemBuffer,
+    solve_memory_buffer: MemBuffer,
+}
+
+impl SparseWorkspace {
+    pub fn get_value_index_k(&self, i: usize, j: usize) -> Option<usize> {
+        let col_ptrs = &self.spmat_faer.as_ref().col_ptr();
+        let row_indices = &self.spmat_faer.as_ref().row_idx();
+
+        let col_start = col_ptrs[j];
+        let col_end = col_ptrs[j + 1];
+
+        let search_range = Range {
+            start: col_start,
+            end: col_end,
+        };
+
+        search_range.into_iter().find(|&k| row_indices[k] == i)
+    }
+
+    pub fn solve_no_workspace(&mut self) {
+        let dm_nrows = self.neg_grad.nrows();
+        let dm_faer =
+            faer::MatMut::from_column_major_slice_mut(self.neg_grad.as_mut_slice(), dm_nrows, 1);
+        let hessian = self.spmat_faer.as_dyn_mut();
+
+        hessian
+            .sp_cholesky(faer::Side::Lower)
+            .expect("asdf")
+            .solve_in_place(dm_faer);
+    }
+
+    pub fn solve(&mut self) {
+        let mut s = SillyTimer::new("insovle");
+        let dim = self.neg_grad.nrows();
+
+        let symbolic = &self.sym_cho;
+        let spmat_faer = self.spmat_faer.as_ref();
+
+        let spmat_faer_perm = {
+            faer::sparse::utils::permute_self_adjoint_to_unsorted(
+                self.a_perm_values.as_mut_slice(),
+                self.a_perm_col_ptrs.as_mut_slice(),
+                self.a_perm_row_indices.as_mut_slice(),
+                spmat_faer.as_ref(),
+                self.perm.as_ref(),
+                faer::Side::Lower,
+                faer::Side::Lower,
+                MemStack::new(self.perm_memory_buffer.as_mut()),
+            );
+
+            faer::sparse::SparseColMatRef::<_, f64>::new(
+                unsafe {
+                    faer::sparse::SymbolicSparseColMatRef::new_unchecked(
+                        dim,
+                        dim,
+                        self.a_perm_col_ptrs.as_ref(),
+                        None,
+                        self.a_perm_row_indices.as_ref(),
+                    )
+                },
+                self.a_perm_values.as_ref(),
+            )
+        };
+
+        s.now_and_reset("find_perm");
+
+        // numerical factorization
+
+        {
+            let stack = MemStack::new(self.solve_memory_buffer.as_mut());
+            let par = faer::Par::rayon(0);
+            supernodal::factorize_supernodal_numeric_llt::<usize, f64>(
+                self.l_values.as_mut_slice(),
+                spmat_faer_perm.as_ref(),
+                LltRegularization::default(),
+                symbolic,
+                faer::Par::Seq,
+                stack,
+                Default::default(),
+            )
+            .unwrap();
+
+            let llt = supernodal::SupernodalLltRef::<'_, usize, f64>::new(symbolic, &self.l_values);
+
+            let mut dm_faer =
+                faer::MatMut::from_column_major_slice_mut(self.neg_grad.as_mut_slice(), dim, 1);
+
+            faer::perm::permute_rows_in_place(dm_faer.as_mut(), self.perm.as_ref().as_ref(), stack);
+
+            llt.solve_in_place_with_conj(faer::Conj::No, dm_faer.as_mut(), par, stack);
+            faer::perm::permute_rows_in_place(
+                dm_faer.as_mut(),
+                self.perm.as_ref().inverse(),
+                stack,
+            );
+        }
+        s.now_and_reset("solve block");
+    }
+
+    pub fn new(spmap: SymbolicSparseColMat<usize>) -> Self {
+        let rows = spmap.ncols();
+        let dim = spmap.nrows();
+        let A_nnz = spmap.compute_nnz();
+        let vec = vec![0.0; A_nnz];
+        let spmat_faer = SparseColMat::new(spmap, vec);
+        let A_nnz = spmat_faer.compute_nnz();
+
+        // optional: fill reducing permutation
+        let (perm, perm_inv) = {
+            let mut perm = Vec::new();
+            let mut perm_inv = Vec::new();
+            perm.try_reserve_exact(dim).unwrap();
+            perm_inv.try_reserve_exact(dim).unwrap();
+            perm.resize(dim, 0usize);
+            perm_inv.resize(dim, 0usize);
+
+            let mut mem = MemBuffer::try_new(amd::order_scratch::<usize>(dim, A_nnz)).unwrap();
+            amd::order(
+                &mut perm,
+                &mut perm_inv,
+                spmat_faer.symbolic(),
+                amd::Control::default(),
+                MemStack::new(&mut mem),
+            )
+            .unwrap();
+            (perm, perm_inv)
+        };
+
+        let perm = unsafe {
+            faer::perm::Perm::new_unchecked(perm.into_boxed_slice(), perm_inv.into_boxed_slice())
+        };
+
+        let spmat_faer_perm_lower = {
+            let mut A_perm_col_ptrs = Vec::new();
+            let mut A_perm_row_indices = Vec::new();
+            let mut A_perm_values = Vec::new();
+
+            A_perm_col_ptrs.try_reserve_exact(dim + 1).unwrap();
+            A_perm_col_ptrs.resize(dim + 1, 0usize);
+            A_perm_row_indices.try_reserve_exact(A_nnz).unwrap();
+            A_perm_row_indices.resize(A_nnz, 0usize);
+            A_perm_values.try_reserve_exact(A_nnz).unwrap();
+            A_perm_values.resize(A_nnz, 0.0f64);
+
+            let mut mem = MemBuffer::try_new(faer::sparse::utils::permute_self_adjoint_scratch::<
+                usize,
+            >(dim))
+            .unwrap();
+            faer::sparse::utils::permute_self_adjoint_to_unsorted(
+                &mut A_perm_values,
+                &mut A_perm_col_ptrs,
+                &mut A_perm_row_indices,
+                spmat_faer.as_ref(),
+                perm.as_ref(),
+                faer::Side::Lower,
+                faer::Side::Lower,
+                MemStack::new(&mut mem),
+            );
+            faer::sparse::utils::sort_indices::<usize, f64>(
+                &A_perm_col_ptrs,
+                None,
+                &mut A_perm_row_indices,
+                &mut A_perm_values,
+            );
+
+            SparseColMat::<usize, f64>::new(
+                unsafe {
+                    SymbolicSparseColMat::new_unchecked(
+                        dim,
+                        dim,
+                        A_perm_col_ptrs,
+                        None,
+                        A_perm_row_indices,
+                    )
+                },
+                A_perm_values,
+            )
+        };
+
+        let spmat_faer_perm_upper = spmat_faer_perm_lower.transpose().to_col_major().unwrap();
+
+        // symbolic analysis
+        let symbolic = {
+            let mut mem = MemBuffer::try_new(StackReq::any_of(&[
+                simplicial::prefactorize_symbolic_cholesky_scratch::<usize>(dim, A_nnz),
+                supernodal::factorize_supernodal_symbolic_cholesky_scratch::<usize>(dim),
+            ]))
+            .unwrap();
+            let stack = MemStack::new(&mut mem);
+
+            let mut etree = Vec::new();
+            let mut col_counts = Vec::new();
+            etree.try_reserve_exact(dim).unwrap();
+            etree.resize(dim, 0isize);
+            col_counts.try_reserve_exact(dim).unwrap();
+            col_counts.resize(dim, 0usize);
+
+            simplicial::prefactorize_symbolic_cholesky(
+                &mut etree,
+                &mut col_counts,
+                spmat_faer_perm_upper.symbolic().as_ref(),
+                stack,
+            );
+
+            supernodal::factorize_supernodal_symbolic_cholesky(
+                spmat_faer_perm_upper.symbolic().as_ref(),
+                unsafe { simplicial::EliminationTreeRef::from_inner(&etree) },
+                &col_counts,
+                stack,
+                faer::sparse::linalg::SymbolicSupernodalParams {
+                    relax: Some(&[(usize::MAX, 1.0)]),
+                },
+            )
+            .unwrap()
+        };
+
+        // Allocate memory for our perm sym matrix
+        let mut A_perm_col_ptrs = Vec::new();
+        let mut A_perm_row_indices = Vec::new();
+        let mut A_perm_values = Vec::new();
+
+        A_perm_col_ptrs.try_reserve_exact(dim + 1).unwrap();
+        A_perm_col_ptrs.resize(dim + 1, 0usize);
+        A_perm_row_indices.try_reserve_exact(A_nnz).unwrap();
+        A_perm_row_indices.resize(A_nnz, 0usize);
+        A_perm_values.try_reserve_exact(A_nnz).unwrap();
+        A_perm_values.resize(A_nnz, 0.0f64);
+
+        // Allocate memory LLT matrices
+        let mut L_values = Vec::new();
+        L_values.try_reserve_exact(symbolic.len_val()).unwrap();
+        L_values.resize(symbolic.len_val(), 0.0f64);
+
+        // Allocate memory for working buffers
+        let solve_mem = MemBuffer::try_new(StackReq::any_of(&[
+            supernodal::factorize_supernodal_numeric_llt_scratch::<usize, f64>(
+                &symbolic,
+                faer::Par::Seq,
+                Default::default(),
+            ),
+            supernodal::factorize_supernodal_numeric_ldlt_scratch::<usize, f64>(
+                &symbolic,
+                faer::Par::Seq,
+                Default::default(),
+            ),
+            supernodal::factorize_supernodal_numeric_intranode_lblt_scratch::<usize, f64>(
+                &symbolic,
+                faer::Par::Seq,
+                Default::default(),
+            ),
+            faer::perm::permute_rows_in_place_scratch::<usize, f64>(dim, 1),
+            symbolic.solve_in_place_scratch::<f64>(dim, faer::Par::Seq),
+        ]))
+        .unwrap();
+
+        let perm_mem = MemBuffer::try_new(
+            faer::sparse::utils::permute_self_adjoint_scratch::<usize>(dim),
+        )
+        .unwrap();
+
+        SparseWorkspace {
+            spmat_faer,
+            neg_grad: na::DVector::zeros(rows),
+            sym_cho: symbolic,
+            perm: perm.to_owned(),
+            a_perm_col_ptrs: A_perm_col_ptrs,
+            a_perm_row_indices: A_perm_row_indices,
+            a_perm_values: A_perm_values,
+            l_values: L_values,
+            solve_memory_buffer: solve_mem,
+            perm_memory_buffer: perm_mem,
+        }
+    }
+
+    pub fn reset_val(&mut self) {
+        let values_slice: &mut [f64] = self.spmat_faer.val_mut();
+        values_slice.fill(0.0);
+        self.neg_grad.fill(0.0);
+    }
+
+    pub fn insert_matrix(
+        &mut self,
+        offset: (usize, usize),
+        size: (usize, usize),
+        m: &na::DMatrix<f64>,
+    ) {
+        for i in 0..size.0 {
+            let addr = self.get_value_index_k(offset.1, i + offset.0);
+            if addr.is_some() {
+                for j in 0..size.1 {
+                    let val_mut = self.spmat_faer.val_mut();
+                    val_mut[addr.unwrap() + j] += m[(i, j)];
+                }
+            }
+        }
+    }
+}

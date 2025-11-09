@@ -16,11 +16,10 @@ pub mod lie_types {
 }
 
 mod solvers {
-    // pub mod dense_traits;
-    // pub mod new_tests;
-    // pub mod simplical_cho;
-    pub mod solver_base;
-    pub mod sparse_traits;
+    pub mod rsophus_solver;
+    pub mod solver_traits;
+    pub mod sparse_utils;
+    pub mod sparse_workspace;
     pub mod test;
 }
 
