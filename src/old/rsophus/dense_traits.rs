@@ -34,15 +34,6 @@ impl SolverTraitsNa for SolverBase {
             // Actual vertices
             let vvec = self.query_vertices(&ii);
 
-            // println!(
-            //     "For edge {}: with vertices{} {} and optim {} {}",
-            //     _key,
-            //     ii[0],
-            //     ii[1],
-            //     vvec[0].is_optimizable(),
-            //     vvec[1].is_optimizable()
-            // );
-
             // Edge contains optimizable edges?
             if !vvec.iter().any(|x| x.is_optimizable()) {
                 // println!(
