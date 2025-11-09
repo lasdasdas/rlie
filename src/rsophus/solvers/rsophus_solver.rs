@@ -21,7 +21,7 @@ use crate::rsophus::vertices::rsophus_vertex::VertexTrait;
 pub struct SolverBase {
     pub edges: BTreeMap<usize, Box<dyn EdgeTrait>>,
     pub vertices: BTreeMap<usize, Box<dyn VertexTrait>>,
-    pub spmat: Option<SparseWorkspace>,
+    pub sparsews: Option<SparseWorkspace>,
 }
 
 impl SolverBase {
@@ -43,6 +43,9 @@ impl SolverBase {
                     let info = edge.get_info();
                     for ii in 0..info.nrows() {
                         for jj in 0..info.ncols() {
+                            // if offset_i + ii > *offset_j + jj {
+                            //     continue;
+                            // }
                             bt.insert((*offset_i + ii, *offset_j + jj));
                         }
                     }
@@ -90,14 +93,14 @@ impl SolverTraits for SolverBase {
 
         let mut curr_chi2 = self.get_chi2();
 
-        self.spmat = Some(SparseWorkspace::new(self.create_symbolic()));
+        self.sparsews = Some(SparseWorkspace::new(self.create_symbolic()));
 
         let mut sf = SillyTimer::new("full loop----------------");
         for n in 0..max_iter {
             let mut s = SillyTimer::new("iter");
 
             // reset older values in cache
-            self.spmat.as_mut().unwrap().reset_val();
+            self.sparsews.as_mut().unwrap().reset_val();
             s.now_and_reset("reset");
 
             // Linearize for current state
@@ -106,7 +109,7 @@ impl SolverTraits for SolverBase {
 
             // Stop condition 1: Gradient is not fine enough
             let max_abs_gradient = self
-                .spmat
+                .sparsews
                 .as_mut()
                 .unwrap()
                 .neg_grad
@@ -121,7 +124,7 @@ impl SolverTraits for SolverBase {
 
             // LM dampening factor
             {
-                let hessian = &mut self.spmat.as_mut().unwrap().spmat_faer;
+                let hessian = &mut self.sparsews.as_mut().unwrap().mat;
                 for i in 0..hessian.nrows() {
                     if let Some(element) = hessian.get_mut(i, i) {
                         *element += lambda;
@@ -129,14 +132,14 @@ impl SolverTraits for SolverBase {
                 }
             }
 
-            let spmat = &mut self.spmat.as_mut().unwrap();
-            spmat.solve();
+            let sparsews = &mut self.sparsews.as_mut().unwrap();
+            sparsews.solve();
 
-            let spmat = self.spmat.as_ref().unwrap();
+            let sparsews = self.sparsews.as_ref().unwrap();
             // Stop condition 2: Solution found
             s.now_and_reset("solve");
             let mut nm = self.vertices.clone();
-            self.faux_update_delta(&mut nm, &spmat.neg_grad);
+            self.faux_update_delta(&mut nm, &sparsews.neg_grad);
             let new_chi2 = self.faux_get_chi2(&mut nm);
             s.now_and_reset("system clone");
 
@@ -181,7 +184,7 @@ impl SolverTraits for SolverBase {
 
             let info = edge.get_info();
 
-            let spmat = self.spmat.as_mut().unwrap();
+            let sparsews = self.sparsews.as_mut().unwrap();
             for i in 0..ii.len() {
                 // Common
                 let j_at_i = &j_vec[i];
@@ -189,7 +192,7 @@ impl SolverTraits for SolverBase {
                 // Resudial
                 let r = &j_at_i_t_info * &residual;
                 let offset_i = vertex_map.get(&ii[i]).unwrap();
-                let mut grad_view = spmat.neg_grad.view_mut((*offset_i, 0), (r.nrows(), 1));
+                let mut grad_view = sparsews.neg_grad.view_mut((*offset_i, 0), (r.nrows(), 1));
                 grad_view -= r;
 
                 // Hessian
@@ -200,19 +203,19 @@ impl SolverTraits for SolverBase {
                     let h = &j_at_i_t_info * j_at_j;
                     // Copy into global hessian
                     let offset_j = vertex_map.get(&ii[j]).unwrap();
-                    spmat.insert_matrix((*offset_i, *offset_j), h.shape(), &h);
+                    sparsews.insert_matrix((*offset_i, *offset_j), h.shape(), &h);
                 }
             }
         }
 
         // set fixtures
-        let spmat = self.spmat.as_mut().unwrap();
+        let sparsews = self.sparsews.as_mut().unwrap();
         for (key, vertex) in self.vertices.iter() {
             if !vertex.is_optimizable() {
                 let s = vertex.get_optim_size();
                 let offset_v = *vertex_map.get(key).unwrap();
                 let h = na::DMatrix::<f64>::identity(s, s);
-                spmat.insert_matrix((offset_v, offset_v), h.shape(), &h);
+                sparsews.insert_matrix((offset_v, offset_v), h.shape(), &h);
             }
         }
     }
