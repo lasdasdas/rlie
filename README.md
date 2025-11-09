@@ -35,3 +35,13 @@ from [Stackoverflow](https://stackoverflow.com/questions/46495063/how-to-write-m
 ```bash
 RUSTDOCFLAGS="--html-in-header markdown.html" cargo doc --lib --no-deps
 ```
+
+## Python bindings
+
+```
+python3 -m venv ./venv/ 
+source ~/cc/rsophus/venv/bin/activate
+maturin develop
+python test/jacobiantest.py
+
+```
