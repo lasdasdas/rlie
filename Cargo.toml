@@ -1,31 +1,30 @@
 [package]
 name = "rophus"
-version = "0.1.0"
+version = "0.0.1"
 edition = "2024"
 
 [lib]
-# The name of the native library. This is the name which will be used in Python to import the
-# library (i.e. `import string_sum`). If you change this, you must also change the name of the
-# `#[pymodule]` in `src/lib.rs`.
-name = "pyrophus"
+name = "rsophus"
 
 [dependencies]
 nalgebra = { version = "*", features = ["rand"] }
-rand = "*"
-faer = {version = "*", features = ["rayon", "perf-warn"]}
+rand = "0.9.2"
 rand_distr = "0.5.1"
-itertools = "*"
-timed ="*"
-paste ="*"
+faer = {version = "*", features = ["rayon", "perf-warn"]}
+itertools = "0.14.0"
+timed ="0.2.1"
+paste ="1.0.15"
 regex = "1.11.1"
-pyo3 = { version = "0.26.0", features = ["extension-module", "multiple-pymethods"] }
-numpy = { version = "0.26", features = ["nalgebra"] }
 image = "0.25"
+pyo3 = { version = "0.27.0", features = ["extension-module", "multiple-pymethods"], optional=true }
+numpy = { version = "0.27", features = ["nalgebra"] , optional=true}
 
 [package.metadata.docs.rs]
 rustdoc-args = [ "--html-in-header", "markdown.html" ]
 
 [features]
-# Define a feature (e.g., "my_feature_file")
-pymodule = []
-
+# Enables python library
+pymodule = [
+    "dep:pyo3",
+    "dep:numpy",
+]

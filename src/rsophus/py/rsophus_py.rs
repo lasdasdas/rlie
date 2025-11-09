@@ -16,7 +16,6 @@ use crate::rsophus::lie_types::se2::SE2;
 use crate::rsophus::lie_types::se3::SE3;
 use crate::rsophus::lie_types::so3::SO3;
 use crate::rsophus::vertices::rsophus_vertex::{SE2Vertex, SE3Vertex, SO3Vertex, VertexTrait};
-
 macro_rules! pyrophus_export_type {
         ($pymodule: ident, $lie_t: ident, $wrapper_type: ident, $wrapper_postfix: ident) => {
             // $lie_t: underlying lie type for impl: e.g. SE3, SO3
@@ -49,16 +48,16 @@ macro_rules! pyrophus_export_type {
                         }
 
                         fn __repr__(&self) -> String {
-                            format!("{}\n", self.0.into_inner())
+                            format!("{}\n", self.0.as_inner())
                         }
 
                         #[getter]
                         fn matrix<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
-                            self.0.into_inner().to_pyarray(py)
+                            self.0.as_inner().to_pyarray(py)
                         }
 
                         pub fn to_array<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
-                            self.0.into_inner().to_pyarray(py)
+                            self.0.as_inner().to_pyarray(py)
                         }
                     }
 
@@ -286,7 +285,7 @@ impl PyVertex {
 }
 
 #[pymodule]
-fn pyrophus(m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn rsophus(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyVertex>()?;
     m.add_class::<PyEdgeSE3SE3>()?;
     pyrophus_export_lie!(m, SO3);

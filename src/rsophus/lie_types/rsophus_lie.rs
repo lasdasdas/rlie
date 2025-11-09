@@ -96,6 +96,20 @@ macro_rules! wrappertype_na {
                 $wrapper_name::new(inner)
             }
         }
+
+        // Reference view of the wrapper
+        impl<'a, LieType, T, const M: usize, const N: usize> From<&'a na::SMatrix<T, M, N>>
+            for &'a $wrapper_name<LieType>
+        where
+            LieType: LieTrait<$wrapped_type = na::SMatrix<T, M, N>>,
+        {
+            #[inline]
+            fn from(inner: &'a na::SMatrix<T, M, N>) -> Self {
+                // SAFETY: #[repr(transparent)] ensures Wrapper and inner type
+                // have identical memory layout and alignment.
+                unsafe { &*(inner as *const _ as *const $wrapper_name<LieType>) }
+            }
+        }
     };
 }
 macro_rules! wrappertype {
@@ -105,6 +119,7 @@ macro_rules! wrappertype {
             stringify!($wrapped_type),"` from the `LieTrait`.\n\n ",
         )]
         #[derive(Debug, Copy, Clone)]
+        #[repr(transparent)]
         pub struct $wrapper_name<LieType: LieTrait> {
             pub inner: LieType::$wrapped_type,
         }

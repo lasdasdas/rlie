@@ -23,7 +23,7 @@ pub fn generic_exp<T: na::ComplexField + Copy, const D: usize>(
 }
 
 pub fn generic_schur<T: na::ComplexField + Copy, const D: usize>(
-    A: na::SMatrix<T, D, D>,
+    A: &na::SMatrix<T, D, D>,
 ) -> (na::SMatrix<T, D, D>, na::SMatrix<T, D, D>) {
     let Ac = na::DMatrix::<T>::from_iterator(D, D, A.iter().copied());
 
@@ -54,7 +54,7 @@ pub fn matrixsqroot_pd<const D: usize, T: na::ComplexField + Copy>(
 }
 
 pub fn matrixsqroot<const D: usize, T: na::ComplexField + Copy>(
-    Ac: na::SMatrix<T, D, D>,
+    Ac: &na::SMatrix<T, D, D>,
 ) -> na::SMatrix<T, D, D> {
     //
     // Schur square root 6.3 - Functions of Matrices, Theory and Computation - Higham
@@ -221,7 +221,7 @@ pub fn generic_log<const D: usize>(A: &na::SMatrix<f64, D, D>) -> na::SMatrix<f6
         A.iter().map(|&x| na::Complex::new(x, 0.0)),
     );
 
-    let (Q, mut T) = generic_schur(Ac);
+    let (Q, mut T) = generic_schur(&Ac);
 
     loop {
         let tau = norm1(T - na::SMatrix::<na::Complex<f64>, D, D>::identity());
@@ -236,7 +236,7 @@ pub fn generic_log<const D: usize>(A: &na::SMatrix<f64, D, D>) -> na::SMatrix<f6
                 break;
             }
         }
-        T = matrixsqroot(T);
+        T = matrixsqroot(&T);
 
         k += 1;
     }

@@ -19,7 +19,6 @@ pub struct SE3;
 
 impl ManifoldW<SE3> {
     fn get_rotation(&self) -> ManifoldW<SO3> {
-        // TODO implement into for views
         self.as_inner().fixed_view::<3, 3>(0, 0).into_owned().into()
     }
     fn get_translation(&self) -> na::SMatrix<f64, 3, 1> {
@@ -174,7 +173,7 @@ impl LieTrait for SE3 {
 
         // TODO review
         ret.fixed_view_mut::<3, 1>(3, 0)
-            .copy_from(&thetas.into_inner());
+            .copy_from(thetas.as_inner());
 
         ret.fixed_view_mut::<3, 1>(0, 0).copy_from(&Vinvpt);
 
@@ -186,13 +185,13 @@ impl LieTrait for SE3 {
         let t = inpt.get_translation();
 
 
-        let Vp = m.vee().left_jacobian().into_inner() * t;
+        let Vp = m.vee().left_jacobian().as_inner() * t;
         let exp_theta = m.exp();
 
         let mut ret = Self::ManifoldT::identity();
 
         ret.fixed_view_mut::<3, 3>(0, 0)
-            .copy_from(&exp_theta.into_inner());
+            .copy_from(exp_theta.as_inner());
 
         // TODO review
         ret.fixed_view_mut::<3, 1>(0, 3).copy_from(&Vp);
@@ -231,10 +230,10 @@ impl LieTrait for SE3 {
         let mut J = Self::JacobianT::zeros();
 
         J.fixed_view_mut::<3, 3>(0, 0)
-            .copy_from(&Jl.as_inner());
+            .copy_from(Jl.as_inner());
 
         J.fixed_view_mut::<3, 3>(3, 3)
-            .copy_from(&Jl.into_inner());
+            .copy_from(Jl.as_inner());
 
         J.fixed_view_mut::<3, 3>(0, 3)
             .copy_from(&Ql);
@@ -247,6 +246,8 @@ impl LieTrait for SE3 {
 
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {
         let t = a.get_translation();
+
+        //TODO: copy not needed.
         let r = a.get_rotation().into_inner();
         let t_sk = skew_symmetric(t);
 
@@ -296,7 +297,7 @@ mod tests {
         let _new_t = t.Exp().Log();
         println!("exp {}", t.Exp().as_inner());
         println!("log {}", t.Exp().Log().as_inner());
-        assert_matrices_approx_eq!(t.into_inner(), _new_t.into_inner(), tol);
+        assert_matrices_approx_eq!(t.as_inner(), _new_t.as_inner(), tol);
     }
 
     fn test_log_exp(t: TangentW<SE3>, index: usize, tol: f64) {

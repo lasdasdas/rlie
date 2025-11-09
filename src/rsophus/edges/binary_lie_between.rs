@@ -61,8 +61,8 @@ where
         assert_no_nan!(B.as_inner());
 
         vec![
-            smatrix_to_dmatrix(&A.into_inner()),
-            smatrix_to_dmatrix(&B.into_inner()),
+            smatrix_to_dmatrix(A.as_inner()),
+            smatrix_to_dmatrix(B.as_inner()),
         ]
     }
 
@@ -79,6 +79,6 @@ where
 
         let E = self.data.inverse() * v1.data.inverse() * v2.data;
         let e = E.Log();
-        svec_to_dvec(&e.as_inner())
+        svec_to_dvec(e.as_inner())
     }
 }

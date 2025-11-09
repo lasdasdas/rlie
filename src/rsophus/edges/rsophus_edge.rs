@@ -84,11 +84,11 @@ where
         <LieType as LieTrait>::OSIZE
     }
     fn get_info(&self) -> na::DMatrix<f64> {
-        smatrix_to_dmatrix(&self.info_m.into_inner())
+        smatrix_to_dmatrix(self.info_m.as_inner())
     }
     fn get_info_sqrt(&self) -> na::DMatrix<f64> {
         // TODO switch to PD impl
-        smatrix_to_dmatrix(&matrixsqroot(self.info_m.into_inner()))
+        smatrix_to_dmatrix(&matrixsqroot(self.info_m.as_inner()))
     }
 }
 

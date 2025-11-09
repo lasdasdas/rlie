@@ -117,7 +117,7 @@ impl LieTrait for SO3 {
     }
     fn exp(a: &AlgebraW<Self>) -> ManifoldW<Self> {
         let M = a.as_inner();
-        let theta = a.vee().into_inner().norm();
+        let theta = a.vee().as_inner().norm();
 
         let sin_theta = theta.sin();
         let cos_theta = theta.cos();
@@ -156,6 +156,7 @@ impl LieTrait for SO3 {
         let theta_vec = a.as_inner();
         let theta_norm = theta_vec.norm(); 
 
+        //TODO: copy not needed but used
         let that = a.hat().into_inner();
         let that_sq = that * that;
 

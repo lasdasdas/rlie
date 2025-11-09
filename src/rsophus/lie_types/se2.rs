@@ -58,7 +58,7 @@ impl LieTrait for SE2 {
     const USIZE: usize = 3; // Underlying representation size
 
     fn log(inpt: &ManifoldW<Self>) -> AlgebraW<Self> {
-        let M = inpt.into_inner();
+        let M = inpt.as_inner();
 
         let cos_th = M[(0, 0)].clamp(-1.0, 1.0);
         let sin_th = M[(1, 0)].clamp(-1.0, 1.0);
@@ -73,6 +73,7 @@ impl LieTrait for SE2 {
 
     #[rustfmt::skip]
     fn exp(inpt: &AlgebraW<Self>) -> ManifoldW<Self> {
+        //TODO: copy not needed but used
         let t = inpt.vee().into_inner();
 
         let cos_th = t[2].cos();
@@ -92,13 +93,13 @@ impl LieTrait for SE2 {
     }
 
     fn vee(inpt: &AlgebraW<Self>) -> TangentW<Self> {
-        let m = inpt.into_inner();
+        let m = inpt.as_inner();
         na::SMatrix::<f64, 3, 1>::new(m[(0, 2)], m[(1, 2)], m[(1, 0)]).into()
     }
 
     #[rustfmt::skip]
     fn hat(inpt: &TangentW<Self>) -> AlgebraW<Self> {
-        let t = inpt.into_inner();
+        let t = inpt.as_inner();
         na::SMatrix::<f64,3,3>::new(
             0.0, -t[2], t[0],
             t[2], 0.0, t[1],
