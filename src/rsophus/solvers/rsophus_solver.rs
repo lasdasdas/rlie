@@ -32,20 +32,18 @@ impl SolverBase {
         let (_edge_map, _edge_acc) = self.get_edge_map();
         let (vertex_map, _vertex_acc) = self.get_vertex_map();
         for (_key, edge) in self.edges.iter() {
-            let ii = (edge).get_vertices();
+            let vi = (edge).get_vertices();
 
-            for i in 0..ii.len() {
-                let offset_i = vertex_map.get(&ii[i]).unwrap();
+            for i in 0..vi.len() {
+                let offset_i = vertex_map.get(&vi[i]).unwrap();
 
-                for j in i..ii.len() {
-                    let offset_j = vertex_map.get(&ii[j]).unwrap();
+                for j in 0..vi.len() {
+                    let offset_j = vertex_map.get(&vi[j]).unwrap();
 
                     let info = edge.get_info();
                     for ii in 0..info.nrows() {
                         for jj in 0..info.ncols() {
-                            // if offset_i + ii > *offset_j + jj {
-                            //     continue;
-                            // }
+                            bt.insert((*offset_j + jj, *offset_i + ii));
                             bt.insert((*offset_i + ii, *offset_j + jj));
                         }
                     }
@@ -53,10 +51,10 @@ impl SolverBase {
             }
         }
 
-        // Part 2: Construct col and row vectors
+        // // Part 2: Construct col and row vectors
         let cols = _vertex_acc;
         let rows = _vertex_acc;
-
+        //
         let mut row_i = Vec::<usize>::with_capacity(bt.len());
         let mut col_i = Vec::<usize>::with_capacity(cols + 1);
         col_i.push(0);

@@ -15,27 +15,36 @@ use faer::sparse::linalg::cholesky::*;
 
 use nalgebra as na;
 
-use crate::rsophus::solvers::sparse_utils::is_lower_triangular;
-use crate::rsophus::solvers::sparse_utils::is_upper_triangular;
 use crate::rsophus::utils::SillyTimer;
 
 // Sparse workspace contains all necessary memory
 // for sparse computation.
 pub struct SparseWorkspace {
+    /// Mat is the main _value gathering structure, needs to be symbolic on upper and lower. Values
+    /// only need to be lower filled.
     pub mat: SparseColMat<usize, f64>,
+    /// Gradient storage, its the negative of the residual acumulated over the edges.
     pub neg_grad: na::DVector<f64>,
-    pub sym_cho: SymbolicSupernodalCholesky<usize>,
-    pub perm: faer::perm::Perm<usize>,
+    /// Symbolc structure of the supernodal cholesky factorization.
+    sym_cho: SymbolicSupernodalCholesky<usize>,
+    perm: faer::perm::Perm<usize>,
     // Buffering workspace
+    /// A chunk of reusable memory for the col_ptrs in permutation.
     perm_col_ptrs: Vec<usize>,
+    /// A chunk of reusable memory for the row_indices in permutation.
     perm_row_indices: Vec<usize>,
+    /// A chunk of reusable memory for the values in permutation.
     perm_values: Vec<f64>,
+    /// Values of the factorization for LLT. Contains the values to sym_cho representation.
     l_values: Vec<f64>,
+    /// Memory buffer for permutation.
     perm_memory_buffer: MemBuffer,
+    /// Memory buffer to compute the solution.
     solve_memory_buffer: MemBuffer,
 }
 
 impl SparseWorkspace {
+    // TODO review order
     pub fn get_value_index_k(&self, i: usize, j: usize) -> Option<usize> {
         let col_ptrs = &self.mat.as_ref().col_ptr();
         let row_indices = &self.mat.as_ref().row_idx();
@@ -67,7 +76,6 @@ impl SparseWorkspace {
         let mut s = SillyTimer::new("insovle");
         let dim = self.neg_grad.nrows();
 
-        let symbolic = &self.sym_cho;
         let smat = self.mat.as_ref();
 
         let mat_perm = {
@@ -106,14 +114,16 @@ impl SparseWorkspace {
                 self.l_values.as_mut_slice(),
                 mat_perm.as_ref(),
                 LltRegularization::default(),
-                symbolic,
+                &self.sym_cho,
+                // par, // Sequential is actually slower
                 faer::Par::Seq,
                 stack,
                 Default::default(),
             )
             .unwrap();
 
-            let llt = supernodal::SupernodalLltRef::<'_, usize, f64>::new(symbolic, &self.l_values);
+            let llt =
+                supernodal::SupernodalLltRef::<'_, usize, f64>::new(&self.sym_cho, &self.l_values);
 
             let mut dm_faer =
                 faer::MatMut::from_column_major_slice_mut(self.neg_grad.as_mut_slice(), dim, 1);
@@ -164,7 +174,7 @@ impl SparseWorkspace {
             faer::perm::Perm::new_unchecked(perm.into_boxed_slice(), perm_inv.into_boxed_slice())
         };
 
-        let mat_perm_lower = {
+        let mat_perm_upper = {
             let mut perm_col_ptrs = Vec::new();
             let mut perm_row_indices = Vec::new();
             let mut perm_values = Vec::new();
@@ -187,7 +197,7 @@ impl SparseWorkspace {
                 smat.as_ref(),
                 perm.as_ref(),
                 faer::Side::Lower,
-                faer::Side::Lower,
+                faer::Side::Upper,
                 MemStack::new(&mut mem),
             );
             faer::sparse::utils::sort_indices::<usize, f64>(
@@ -210,8 +220,6 @@ impl SparseWorkspace {
                 perm_values,
             )
         };
-
-        let mat_perm_upper = mat_perm_lower.transpose().to_col_major().unwrap();
 
         // symbolic analysis
         let symbolic = {
@@ -319,14 +327,13 @@ impl SparseWorkspace {
         m: &na::DMatrix<f64>,
     ) {
         for i in 0..size.0 {
-            let addr = self.get_value_index_k(offset.1, i + offset.0);
-            if addr.is_some() {
+            if let Some(addr) = self.get_value_index_k(offset.1, i + offset.0) {
                 for j in 0..size.1 {
-                    // if i + offset.0 > j + offset.1 {
-                    //     continue;
-                    // }
+                    if i + offset.0 > j + offset.1 {
+                        continue;
+                    }
                     let val_mut = self.mat.val_mut();
-                    val_mut[addr.unwrap() + j] += m[(i, j)];
+                    val_mut[addr + j] += m[(i, j)];
                 }
             }
         }
