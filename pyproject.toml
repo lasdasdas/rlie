@@ -3,14 +3,14 @@ requires = ["maturin>=1.0,<2.0"]
 build-backend = "maturin"
 
 [project]
-name = "rophus"
+name = "rsophus"
 version = "0.0.1"
 description = ""
 readme = "README.md"
 requires-python = ">=3.8"
 
 
-dependencies = []
+dependencies = ["numpy", "gtsam"]
 
 [tool.maturin]
 features = ["pymodule"] 

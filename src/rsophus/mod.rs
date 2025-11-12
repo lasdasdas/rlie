@@ -2,6 +2,7 @@ mod utils;
 mod edges {
     pub mod binary_lie_between;
     pub mod rsophus_edge;
+    pub mod unary_lie;
 }
 mod vertices {
     pub mod rsophus_vertex;
@@ -31,6 +32,11 @@ pub mod py {
     #[cfg(feature = "pymodule")]
     pub mod rsophus_py;
 }
+
+// pub mod viz {
+//     #[cfg(feature = "viz1")]
+//     pub mod sample;
+// }
 
 mod tests {
     // pub mod toytest;

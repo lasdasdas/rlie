@@ -21,7 +21,7 @@ use crate::rsophus::vertices::rsophus_vertex::VertexTrait;
 pub struct SolverBase {
     pub edges: BTreeMap<usize, Box<dyn EdgeTrait>>,
     pub vertices: BTreeMap<usize, Box<dyn VertexTrait>>,
-    pub sparsews: Option<SparseWorkspace>,
+    pub sparse_ws: Option<SparseWorkspace>,
 }
 
 impl SolverBase {
@@ -77,28 +77,45 @@ impl SolverBase {
         SymbolicSparseColMat::<usize>::new_checked(cols, rows, col_i, None, row_i)
     }
 }
+struct LMparams {
+    max_iter: usize,
+    grad_tol: f64,
+    step_tol: f64,
+    chi2_tol: f64,
+    max_lambda: f64,
+    init_lambda: f64,
+}
+
+impl Default for LMparams {
+    fn default() -> Self {
+        Self {
+            max_iter: 20,
+            grad_tol: 1e-8,
+            step_tol: 1e-8,
+            chi2_tol: 1e-8,
+            max_lambda: 1e9,
+            init_lambda: 1e-6,
+        }
+    }
+}
 
 impl SolverTraits for SolverBase {
     #[timed(duration(printer = "println!"))]
     fn solve(&mut self) -> f64 {
         // LM params
-        let max_iter = 20; // Max number of iterations
-        let grad_tol = 1e-8; // Tolerance for the gradient norm
-        let _step_tol = 1e-8; // Tolerance for the parameter step size
-        let chi2_tol = 1e-8; // Tolerance for the change in chi-squared
-        let max_lambda = 1e12;
-        let mut lambda = 1e-6;
+        let lm = LMparams::default();
+        let mut lambda = lm.init_lambda;
 
         let mut curr_chi2 = self.get_chi2();
 
-        self.sparsews = Some(SparseWorkspace::new(self.create_symbolic()));
+        self.sparse_ws = Some(SparseWorkspace::new(self.create_symbolic()));
 
         let mut sf = SillyTimer::new("full loop----------------");
-        for n in 0..max_iter {
+        for n in 0..lm.max_iter {
             let mut s = SillyTimer::new("iter");
 
             // reset older values in cache
-            self.sparsews.as_mut().unwrap().reset_val();
+            self.sparse_ws.as_mut().unwrap().reset_val();
             s.now_and_reset("reset");
 
             // Linearize for current state
@@ -107,7 +124,7 @@ impl SolverTraits for SolverBase {
 
             // Stop condition 1: Gradient is not fine enough
             let max_abs_gradient = self
-                .sparsews
+                .sparse_ws
                 .as_mut()
                 .unwrap()
                 .neg_grad
@@ -115,14 +132,14 @@ impl SolverTraits for SolverBase {
                 .map(|t| t.abs())
                 .fold(0.0, f64::max);
 
-            if max_abs_gradient < grad_tol {
+            if max_abs_gradient < lm.grad_tol {
                 println!("LM exit, contidtion 1");
                 break;
             }
 
             // LM dampening factor
             {
-                let hessian = &mut self.sparsews.as_mut().unwrap().mat;
+                let hessian = &mut self.sparse_ws.as_mut().unwrap().mat;
                 for i in 0..hessian.nrows() {
                     if let Some(element) = hessian.get_mut(i, i) {
                         *element += lambda;
@@ -130,20 +147,20 @@ impl SolverTraits for SolverBase {
                 }
             }
 
-            let sparsews = &mut self.sparsews.as_mut().unwrap();
-            sparsews.solve();
+            let sparse_ws = &mut self.sparse_ws.as_mut().unwrap();
+            sparse_ws.solve();
 
-            let sparsews = self.sparsews.as_ref().unwrap();
+            let sparse_ws = self.sparse_ws.as_ref().unwrap();
             // Stop condition 2: Solution found
             s.now_and_reset("solve");
             let mut nm = self.vertices.clone();
-            self.faux_update_delta(&mut nm, &sparsews.neg_grad);
+            self.faux_update_delta(&mut nm, &sparse_ws.neg_grad);
             let new_chi2 = self.faux_get_chi2(&mut nm);
             s.now_and_reset("system clone");
 
             if new_chi2 < curr_chi2 {
                 // Stop condition 3: No progress made on optimization
-                if curr_chi2 - new_chi2 < chi2_tol {
+                if curr_chi2 - new_chi2 < lm.chi2_tol {
                     curr_chi2 = new_chi2;
                     println!("LM exit, contidtion 3");
                     break;
@@ -156,7 +173,7 @@ impl SolverTraits for SolverBase {
             } else {
                 lambda *= 10.0;
                 // Stop condition 4: Lambda is to high for results
-                if lambda > max_lambda {
+                if lambda > lm.max_lambda {
                     println!("LM exit, contidtion 4");
                     break;
                 }
@@ -182,7 +199,7 @@ impl SolverTraits for SolverBase {
 
             let info = edge.get_info();
 
-            let sparsews = self.sparsews.as_mut().unwrap();
+            let sparse_ws = self.sparse_ws.as_mut().unwrap();
             for i in 0..ii.len() {
                 // Common
                 let j_at_i = &j_vec[i];
@@ -190,7 +207,7 @@ impl SolverTraits for SolverBase {
                 // Resudial
                 let r = &j_at_i_t_info * &residual;
                 let offset_i = vertex_map.get(&ii[i]).unwrap();
-                let mut grad_view = sparsews.neg_grad.view_mut((*offset_i, 0), (r.nrows(), 1));
+                let mut grad_view = sparse_ws.neg_grad.view_mut((*offset_i, 0), (r.nrows(), 1));
                 grad_view -= r;
 
                 // Hessian
@@ -201,19 +218,19 @@ impl SolverTraits for SolverBase {
                     let h = &j_at_i_t_info * j_at_j;
                     // Copy into global hessian
                     let offset_j = vertex_map.get(&ii[j]).unwrap();
-                    sparsews.insert_matrix((*offset_i, *offset_j), h.shape(), &h);
+                    sparse_ws.insert_matrix((*offset_i, *offset_j), h.shape(), &h);
                 }
             }
         }
 
         // set fixtures
-        let sparsews = self.sparsews.as_mut().unwrap();
+        let sparse_ws = self.sparse_ws.as_mut().unwrap();
         for (key, vertex) in self.vertices.iter() {
             if !vertex.is_optimizable() {
                 let s = vertex.get_optim_size();
                 let offset_v = *vertex_map.get(key).unwrap();
                 let h = na::DMatrix::<f64>::identity(s, s);
-                sparsews.insert_matrix((offset_v, offset_v), h.shape(), &h);
+                sparse_ws.insert_matrix((offset_v, offset_v), h.shape(), &h);
             }
         }
     }

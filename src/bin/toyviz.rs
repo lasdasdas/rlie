@@ -1,0 +1,263 @@
+use bevy::prelude::*;
+use nalgebra::{self as na, SMatrix};
+
+fn main() {
+    App::new()
+        .add_plugins((DefaultPlugins, MeshPickingPlugin))
+        .add_systems(Startup, setup)
+        .run();
+}
+
+#[derive(Debug)]
+struct Axis3d {
+    origin: na::geometry::Isometry3<f64>,
+    lenght: f64,
+    width: f64,
+}
+
+#[derive(Component)]
+struct BasePickable;
+
+#[derive(Component)]
+struct PickAxis;
+
+#[derive(Component)]
+pub struct Hoverable {
+    pub original_material: Handle<StandardMaterial>,
+    pub highlight_material: Handle<StandardMaterial>,
+}
+
+const RED: Color = Color::srgb_from_array([1.0, 0.0, 0.0]);
+const GREEN: Color = Color::srgb_from_array([0.0, 1.0, 0.0]);
+const BLUE: Color = Color::srgb_from_array([0.0, 0.0, 1.0]);
+const WHITE: Color = Color::srgb_from_array([1.0, 1.0, 1.0]);
+impl Axis3d {
+    fn spawn(
+        &self,
+        commands: &mut Commands,
+        meshes: &mut Assets<Mesh>,
+        materials: &mut Assets<StandardMaterial>,
+    ) {
+        let parent_transform = Transform {
+            translation: Vec3::new(
+                self.origin.translation.x as f32,
+                self.origin.translation.y as f32,
+                self.origin.translation.z as f32,
+            ),
+            rotation: Quat::from_xyzw(
+                self.origin.rotation.i as f32,
+                self.origin.rotation.j as f32,
+                self.origin.rotation.k as f32,
+                self.origin.rotation.w as f32,
+            ),
+            scale: Vec3::ONE,
+        };
+
+        let parent = commands
+            .spawn((parent_transform, GlobalTransform::default()))
+            .insert((PickAxis,))
+            .observe(on_drag_rotate)
+            .observe(on_hover_in)
+            .observe(on_hover_out)
+            .id();
+
+        // Helper to spawn a single axis line
+        let spawn_axis = |commands: &mut Commands,
+                          meshes: &mut Assets<Mesh>,
+                          materials: &mut Assets<StandardMaterial>,
+                          length: f64,
+                          width: f64,
+                          color: Color,
+                          rotation: Quat,
+                          parent: Entity| {
+            // Half-length translation to center the base of the cylinder at the origin
+            let translation = Vec3::new(0.0, length as f32 / 2.0, 0.0);
+            let mut bc1 = color;
+            bc1.set_alpha(0.8);
+
+            let original_material = materials.add(StandardMaterial {
+                base_color: bc1,
+                ..Default::default()
+            });
+
+            let highlight_material = materials.add(StandardMaterial {
+                base_color: WHITE,
+                ..Default::default()
+            });
+
+            let child = commands
+                .spawn((
+                    Mesh3d(meshes.add(Cylinder::new(width as f32, length as f32))),
+                    MeshMaterial3d(original_material.clone()),
+                    // Apply the rotation and translation relative to the parent entity's origin
+                    Transform::from_rotation(rotation)
+                        .with_translation(rotation.mul_vec3(translation)),
+                ))
+                .insert((Hoverable {
+                    original_material: original_material.clone(),
+                    highlight_material: highlight_material.clone(),
+                },))
+                .observe(|over: On<Pointer<Over>>| {
+                    dbg!("adfads");
+                })
+                .id();
+            commands.entity(parent).add_child(child);
+        };
+
+        let x_rotation = Quat::from_rotation_z(-std::f32::consts::FRAC_PI_2);
+        spawn_axis(
+            commands,
+            meshes,
+            materials,
+            self.lenght,
+            self.width,
+            RED,
+            x_rotation,
+            parent,
+        );
+
+        let y_rotation = Quat::IDENTITY;
+        spawn_axis(
+            commands,
+            meshes,
+            materials,
+            self.lenght,
+            self.width,
+            GREEN,
+            y_rotation,
+            parent,
+        );
+
+        let z_rotation = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+        spawn_axis(
+            commands,
+            meshes,
+            materials,
+            self.lenght,
+            self.width,
+            BLUE,
+            z_rotation,
+            parent,
+        );
+    }
+}
+
+// Add this new component definition near your other component definitions
+#[derive(Component)]
+struct GridMesh(pub Handle<Mesh>);
+
+fn create_grid_mesh(size: f32, subdivisions: u32, meshes: &mut Assets<Mesh>) -> Handle<Mesh> {
+    let half_size = size / 2.0;
+    let step = size / subdivisions as f32;
+    let mut vertices: Vec<[f32; 3]> = Vec::new();
+
+    // Generate lines along the X axis
+    for i in 0..=subdivisions {
+        let z = -half_size + i as f32 * step;
+        vertices.push([-half_size, 0.0, z]);
+        vertices.push([half_size, 0.0, z]);
+    }
+
+    for i in 0..=subdivisions {
+        let x = -half_size + i as f32 * step;
+        vertices.push([x, 0.0, -half_size]);
+        vertices.push([x, 0.0, half_size]);
+    }
+
+    let mut mesh = Mesh::new(
+        bevy::render::render_resource::PrimitiveTopology::LineList,
+        Default::default(),
+    );
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, vertices);
+
+    meshes.add(mesh)
+}
+
+fn setup(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let axis = Axis3d {
+        origin: na::geometry::Isometry3::identity(),
+        lenght: 1.0,
+        width: 0.02,
+    };
+    dbg!(&axis);
+    axis.spawn(&mut commands, &mut meshes, &mut materials);
+
+    // -------------------------
+    // circular base
+    commands.spawn((
+        Mesh3d(meshes.add(Circle::new(4.0))),
+        MeshMaterial3d(materials.add(Color::WHITE)),
+        Transform::from_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)),
+        BasePickable,
+    ));
+
+    commands.spawn((
+        PointLight {
+            shadows_enabled: true,
+            ..default()
+        },
+        GlobalTransform::default(),
+        Transform::from_xyz(4.0, 8.0, 4.0),
+    ));
+
+    commands.spawn((
+        Camera3d::default(),
+        GlobalTransform::default(),
+        Transform::from_xyz(-2.5, 4.5, 9.0).looking_at(Vec3::ZERO, Vec3::Y),
+    ));
+
+    let grid_mesh = create_grid_mesh(100.0, 100, &mut meshes); // 100x100 size, 100 subdivisions
+    commands.spawn((
+        Mesh3d(grid_mesh),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: Color::WHITE,
+            unlit: true,
+            ..Default::default()
+        })),
+        Transform::default(),
+        BasePickable,
+    ));
+}
+
+fn on_drag_rotate(drag: On<Pointer<Drag>>, mut transforms: Query<&mut Transform>) {
+    if let Ok(mut transform) = transforms.get_mut(drag.entity) {
+        transform.rotate_y(drag.delta.x * 0.02);
+        transform.rotate_x(drag.delta.y * 0.02);
+    }
+}
+
+fn on_hover_in(
+    event: On<Pointer<Over>>,
+    q_children: Query<&Children>,
+    mut q_hoverable_child: Query<(&Hoverable, &mut MeshMaterial3d<StandardMaterial>)>,
+) {
+    if let Ok(children) = q_children.get(event.entity) {
+        for child_entity_ref in children {
+            if let Ok((hoverable, mut material_wrapper)) =
+                q_hoverable_child.get_mut(*child_entity_ref)
+            {
+                material_wrapper.0 = hoverable.highlight_material.clone();
+            }
+        }
+    }
+}
+
+fn on_hover_out(
+    event: On<Pointer<Out>>,
+    q_children: Query<&Children>,
+    mut q_hoverable_child: Query<(&Hoverable, &mut MeshMaterial3d<StandardMaterial>)>,
+) {
+    if let Ok(children) = q_children.get(event.entity) {
+        for child_entity_ref in children {
+            if let Ok((hoverable, mut material_wrapper)) =
+                q_hoverable_child.get_mut(*child_entity_ref)
+            {
+                material_wrapper.0 = hoverable.original_material.clone();
+            }
+        }
+    }
+}
