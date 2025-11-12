@@ -1,10 +1,19 @@
-use bevy::prelude::*;
+use bevy::{input::mouse::MouseWheel, prelude::*};
 use nalgebra::{self as na, SMatrix};
 
 fn main() {
     App::new()
         .add_plugins((DefaultPlugins, MeshPickingPlugin))
         .add_systems(Startup, setup)
+        .add_systems(
+            Update,
+            (
+                orbit_camera_drag,
+                pan_camera_drag,
+                zoom_camera_scroll,
+                set_orbit_center_on_click,
+            ),
+        )
         .run();
 }
 
@@ -13,6 +22,13 @@ struct Axis3d {
     origin: na::geometry::Isometry3<f64>,
     lenght: f64,
     width: f64,
+}
+#[derive(Component)]
+struct OrbitCamera {
+    yaw: f32,
+    pitch: f32,
+    distance: f32,
+    focus: Vec3,
 }
 
 #[derive(Component)]
@@ -208,19 +224,35 @@ fn setup(
         Camera3d::default(),
         GlobalTransform::default(),
         Transform::from_xyz(-2.5, 4.5, 9.0).looking_at(Vec3::ZERO, Vec3::Y),
+        OrbitCamera {
+            yaw: 0.0,
+            pitch: -0.4,
+            distance: 20.0,
+            focus: Vec3::ZERO,
+        },
+        // RaycastPickCamera::default(),
     ));
 
     let grid_mesh = create_grid_mesh(100.0, 100, &mut meshes); // 100x100 size, 100 subdivisions
-    commands.spawn((
-        Mesh3d(grid_mesh),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: Color::WHITE,
-            unlit: true,
-            ..Default::default()
-        })),
-        Transform::default(),
-        BasePickable,
-    ));
+    commands
+        .spawn((
+            Mesh3d(grid_mesh),
+            MeshMaterial3d(materials.add(StandardMaterial {
+                base_color: Color::WHITE,
+                unlit: true,
+                ..Default::default()
+            })),
+            Transform::default(),
+            BasePickable,
+        ))
+        .observe(on_drag_rotate_camera);
+}
+
+fn on_drag_rotate_camera(drag: On<Pointer<Drag>>, mut transforms: Query<&mut Transform>) {
+    if let Ok(mut transform) = transforms.get_mut(drag.entity) {
+        transform.rotate_y(drag.delta.x * 0.02);
+        transform.rotate_x(drag.delta.y * 0.02);
+    }
 }
 
 fn on_drag_rotate(drag: On<Pointer<Drag>>, mut transforms: Query<&mut Transform>) {
@@ -257,6 +289,91 @@ fn on_hover_out(
                 q_hoverable_child.get_mut(*child_entity_ref)
             {
                 material_wrapper.0 = hoverable.original_material.clone();
+            }
+        }
+    }
+}
+
+fn orbit_camera_drag(
+    mut drag_events: EventReader<Pointer<Drag>>,
+    mut query: Query<(&mut OrbitCamera, &mut Transform)>,
+) {
+    for drag in drag_events.read() {
+        if drag.button != PointerButton::Primary {
+            continue;
+        }
+
+        for (mut orbit, mut transform) in &mut query {
+            orbit.yaw -= drag.delta.x * 0.01;
+            orbit.pitch += drag.delta.y * 0.01;
+            orbit.pitch = orbit.pitch.clamp(-1.5, 1.5);
+
+            let rot = Quat::from_axis_angle(Vec3::Y, orbit.yaw)
+                * Quat::from_axis_angle(Vec3::X, orbit.pitch);
+
+            transform.translation = orbit.focus + rot * Vec3::new(0.0, 0.0, orbit.distance);
+            transform.look_at(orbit.focus, Vec3::Y);
+        }
+    }
+}
+
+fn pan_camera_drag(
+    mut drag_events: EventReader<Pointer<Drag>>,
+    mut query: Query<(&mut OrbitCamera, &mut Transform)>,
+) {
+    for drag in drag_events.read() {
+        dbg!("112");
+        if drag.button != PointerButton::Secondary {
+            continue;
+        }
+
+        for (mut orbit, mut transform) in &mut query {
+            let right = transform.rotation * Vec3::X;
+            let up = transform.rotation * Vec3::Y;
+            let pan_speed = orbit.distance * 0.002;
+
+            orbit.focus -= right * drag.delta.x * pan_speed;
+            orbit.focus += up * drag.delta.y * pan_speed;
+
+            let rot = Quat::from_axis_angle(Vec3::Y, orbit.yaw)
+                * Quat::from_axis_angle(Vec3::X, orbit.pitch);
+            transform.translation = orbit.focus + rot * Vec3::new(0.0, 0.0, orbit.distance);
+            transform.look_at(orbit.focus, Vec3::Y);
+        }
+    }
+}
+
+fn zoom_camera_scroll(
+    mut scroll_events: EventReader<MouseWheel>,
+    mut query: Query<(&mut OrbitCamera, &mut Transform)>,
+) {
+    for ev in scroll_events.read() {
+        dbg!("1111111");
+        for (mut orbit, mut transform) in &mut query {
+            dbg!("111");
+            orbit.distance *= (1.0 - ev.y * 0.1).max(0.1);
+            orbit.distance = orbit.distance.clamp(0.5, 500.0);
+
+            let rot = Quat::from_axis_angle(Vec3::Y, orbit.yaw)
+                * Quat::from_axis_angle(Vec3::X, orbit.pitch);
+            transform.translation = orbit.focus + rot * Vec3::new(0.0, 0.0, orbit.distance);
+            transform.look_at(orbit.focus, Vec3::Y);
+        }
+    }
+}
+
+fn set_orbit_center_on_click(
+    mut click_events: EventReader<Pointer<Click>>,
+    mut query: Query<&mut OrbitCamera>,
+) {
+    for click in click_events.read() {
+        dbg!("adf");
+        // Only handle left-click hits with a world position
+        if click.button == PointerButton::Primary {
+            if let Some(world_pos) = click.hit.position {
+                for mut orbit in &mut query {
+                    orbit.focus = world_pos;
+                }
             }
         }
     }
