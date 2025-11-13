@@ -1,6 +1,7 @@
 use bevy::{input::mouse::MouseWheel, prelude::*};
 use nalgebra::{self as na, SMatrix};
 
+const DARK_GREY: Color = Color::srgb_from_array([0.62, 0.62, 0.62]);
 fn main() {
     App::new()
         .add_plugins((DefaultPlugins, MeshPickingPlugin))
@@ -42,6 +43,9 @@ pub struct Hoverable {
     pub original_material: Handle<StandardMaterial>,
     pub highlight_material: Handle<StandardMaterial>,
 }
+
+#[derive(Component)]
+struct Texter;
 
 const RED: Color = Color::srgb_from_array([1.0, 0.0, 0.0]);
 const GREEN: Color = Color::srgb_from_array([0.0, 1.0, 0.0]);
@@ -246,6 +250,36 @@ fn setup(
             BasePickable,
         ))
         .observe(on_drag_rotate_camera);
+    // Solid panel Node
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                right: Val::Px(0.0),
+                top: Val::Px(0.0),
+                width: Val::Percent(30.0),
+                height: Val::Percent(100.0),
+                display: Display::Flex,
+                flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::FlexStart,
+                align_items: AlignItems::FlexStart,
+                padding: UiRect::all(Val::Px(20.0)),
+                // background_color: Color::GRAY.into(),
+                ..default()
+            },
+            BackgroundColor(DARK_GREY),
+        ))
+        .with_children(|parent| {
+            parent.spawn((
+                Text::new("This is the right-hand panel.\nNo 3D behind."),
+                TextFont {
+                    font_size: 28.0,
+                    ..default()
+                },
+                TextColor(Color::BLACK.into()),
+                Texter,
+            ));
+        });
 }
 
 fn on_drag_rotate_camera(drag: On<Pointer<Drag>>, mut transforms: Query<&mut Transform>) {
@@ -266,6 +300,7 @@ fn on_hover_in(
     event: On<Pointer<Over>>,
     q_children: Query<&Children>,
     mut q_hoverable_child: Query<(&Hoverable, &mut MeshMaterial3d<StandardMaterial>)>,
+    mut q_text: Query<&mut Text, With<Texter>>,
 ) {
     if let Ok(children) = q_children.get(event.entity) {
         for child_entity_ref in children {
@@ -275,6 +310,10 @@ fn on_hover_in(
                 material_wrapper.0 = hoverable.highlight_material.clone();
             }
         }
+    }
+
+    for mut text in &mut q_text {
+        *text = Text::new("pepeee");
     }
 }
 

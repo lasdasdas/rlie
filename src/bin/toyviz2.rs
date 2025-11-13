@@ -2,6 +2,7 @@
 use bevy::prelude::*;
 use nalgebra::{self as na, SMatrix}; // Keeping nalgebra for the Axis3d struct definition
 
+const DARK_GREY: Color = Color::srgb_from_array([0.62, 0.62, 0.62]);
 fn main() {
     App::new()
         .add_plugins(DefaultPlugins)
@@ -173,4 +174,43 @@ fn setup(
         // Other Camera3dBundle components (Visibility, Culling, etc) would
         // need to be manually added if required, but default() is sufficient here.
     ));
+    // Right UI panel (30% width)
+    commands.spawn((
+        Camera2d::default(),
+        Camera {
+            // Renders cameras with different priorities to prevent ambiguities
+            order: 1,
+            ..default()
+        },
+    )); // just a full-screen UI camera
+
+    // Solid panel Node
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                right: Val::Px(0.0),
+                top: Val::Px(0.0),
+                width: Val::Percent(30.0),
+                height: Val::Percent(100.0),
+                display: Display::Flex,
+                flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::FlexStart,
+                align_items: AlignItems::FlexStart,
+                padding: UiRect::all(Val::Px(20.0)),
+                // background_color: Color::GRAY.into(),
+                ..default()
+            },
+            BackgroundColor(DARK_GREY),
+        ))
+        .with_children(|parent| {
+            parent.spawn((
+                Text::new("This is the right-hand panel.\nNo 3D behind."),
+                TextFont {
+                    font_size: 28.0,
+                    ..default()
+                },
+                TextColor(Color::BLACK.into()),
+            ));
+        });
 }
