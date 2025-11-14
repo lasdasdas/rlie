@@ -1,3 +1,4 @@
+#[cfg(feature = "viz")]
 // USING bevy 0.17
 use bevy::prelude::*;
 use nalgebra::{self as na, SMatrix}; // Keeping nalgebra for the Axis3d struct definition

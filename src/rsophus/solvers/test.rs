@@ -34,6 +34,7 @@ mod test_io {
 
     use super::*;
 
+    #[ignore = "expensive to run"]
     #[test]
     fn sparse_test_mit() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
@@ -44,7 +45,7 @@ mod test_io {
         println!("init loss {init_loss}");
         for i in 0..20 {
             println!("--------------------------na{i}--------------------------");
-            let local_loss = SolverTraits::solve(&mut s);
+            let local_loss = <SolverBase as SolverTraits<LM>>::solve(&mut s);
             let chi2 = s.get_chi2();
 
             println!("local_loss {local_loss:.10}");
@@ -58,6 +59,7 @@ mod test_io {
         println!("residual {:.4}", s.get_residual().norm());
     }
 
+    #[ignore = "expensive to run"]
     #[test]
     fn sparse_test_rim() {
         let mut s = parse_to_solver("./src/sophus_na/io/data/rim.g2o".to_string()).unwrap();
@@ -67,7 +69,7 @@ mod test_io {
 
         for i in 0..120 {
             println!("--------------------------na{i}--------------------------");
-            let local_loss = SolverTraits::solve(&mut s);
+            let local_loss = <SolverBase as SolverTraits<LM>>::solve(&mut s);
             let chi2 = s.get_chi2();
 
             println!("local_loss {local_loss:.10}");
@@ -95,7 +97,7 @@ mod test_io {
         // s.prune_graph_less_than(4);
         println!("innitial chi2 {}", s.get_chi2());
 
-        let local_loss = SolverTraits::solve(&mut s);
+        let local_loss = <SolverBase as SolverTraits<LM>>::solve(&mut s);
         let chi2 = s.get_chi2();
 
         println!("local_loss {local_loss:.10}");
@@ -103,6 +105,7 @@ mod test_io {
         println!("chi {:.4}", chi2);
     }
 
+    #[ignore = "expensive to run"]
     #[test]
     fn sparse_test_sphere_opti() {
         let mut s =
@@ -111,7 +114,7 @@ mod test_io {
         v.optimizable(false);
         println!("innitial chi2 {}", s.get_chi2());
 
-        let local_loss = SolverTraits::solve(&mut s);
+        let local_loss = <SolverBase as SolverTraits<LM>>::solve(&mut s);
         let chi2 = s.get_chi2();
 
         println!("local_loss {local_loss:.10}");
@@ -128,7 +131,7 @@ mod test_io {
 
         for i in 0..12 {
             println!("--------------------------na{i}--------------------------");
-            let loss = SolverTraits::solve(&mut s);
+            let loss = <SolverBase as SolverTraits<LM>>::solve(&mut s);
             println!("loss {loss:.10}");
             if loss < 1e-3 {
                 break;
@@ -164,7 +167,7 @@ mod test_io {
         let mut loss = 1e12;
         for i in 0..20 {
             println!("--------------------------na{i}--------------------------");
-            let local_loss = SolverTraits::solve(&mut s);
+            let local_loss = <SolverBase as SolverTraits<LM>>::solve(&mut s);
             println!("local_loss {local_loss:.10}");
             println!("residual {:.4}", s.get_residual().norm());
 
@@ -199,7 +202,7 @@ mod test_io {
         let mut loss = 1e12;
         for i in 0..20 {
             println!("--------------------------na{i}--------------------------");
-            let local_loss = SolverTraits::solve(&mut s);
+            let local_loss = <SolverBase as SolverTraits<LM>>::solve(&mut s);
             println!("local_loss {local_loss:.10}");
             s.print_info_extra();
             if loss < 1e-20
@@ -234,23 +237,7 @@ mod test_io {
 
         for i in 0..120 {
             println!("--------------------------na{i}--------------------------");
-            let loss = SolverTraits::solve(&mut s);
-            println!("loss {loss:.10}");
-            if loss < 1e-3 {
-                break;
-            }
-        }
-    }
-    #[ignore = "expensive to run"]
-    #[test]
-    fn parse_test_k00() {
-        let mut s = parse_to_solver("./src/sophus_na/io/data/kitti_05.g2o".to_string()).unwrap();
-        // let v = s.vertices.get_mut(&0).unwrap();
-        // v.optimizable(false);
-
-        for i in 0..12 {
-            println!("--------------------------na{i}--------------------------");
-            let loss = SolverTraits::solve(&mut s);
+            let loss = <SolverBase as SolverTraits<LM>>::solve(&mut s);
             println!("loss {loss:.10}");
             if loss < 1e-3 {
                 break;

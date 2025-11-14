@@ -152,6 +152,7 @@ impl LieTrait for SE3 {
     type TangentT = na::SMatrix<f64, 6, 1>;
     type AlgebraT = na::SMatrix<f64, 4, 4>;
     type JacobianT = na::SMatrix<f64, 6, 6>;
+    type PointT = na::SMatrix<f64, 4, 1>;
 
 
     const OSIZE: usize = 6; // Optimization parameters

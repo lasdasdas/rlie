@@ -1,3 +1,4 @@
+#[cfg(feature = "viz")]
 use bevy::color::palettes::css::WHITE;
 use bevy::{
     camera::Viewport, light::CascadeShadowConfigBuilder, prelude::*, window::WindowResized,

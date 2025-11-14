@@ -9,8 +9,6 @@ use std::convert::From;
 extern crate nalgebra;
 use nalgebra as na;
 
-// trait CompositionTrait {}
-
 // Prelude: Matrix properties that we will need boilerplate
 //
 
@@ -157,7 +155,6 @@ wrappertype_na!(JacobianW, JacobianT);
 // but they will be handled as wrappers using LieTrait properties.
 pub trait LieTrait: Sized + Copy + Clone {
     type ManifoldT: Copy
-        + Clone
         + fmt::Display
         + SqMatrixTrait
         // Needed for composition
@@ -165,19 +162,19 @@ pub trait LieTrait: Sized + Copy + Clone {
         + std::ops::MulAssign<Self::ManifoldT>;
 
     type TangentT: Copy
-        + Clone
         + fmt::Display
         // Needed for left-right jacobian trick
         + std::ops::Neg<Output = Self::TangentT>;
 
-    type AlgebraT: Copy + Clone + fmt::Display + SqMatrixTrait;
+    type AlgebraT: Copy + fmt::Display + SqMatrixTrait;
     type JacobianT: Copy
-        + Clone
         + SqMatrixTrait
         // Needed for jacobian composition
         + std::ops::Neg<Output = Self::JacobianT>
         + std::ops::Mul<Self::JacobianT, Output = Self::JacobianT>
         + std::ops::Mul<Self::JacobianT, Output = Self::JacobianT>;
+
+    type PointT: Copy;
 
     type CompositionT: CompositionTrait<Self>;
 
@@ -185,6 +182,7 @@ pub trait LieTrait: Sized + Copy + Clone {
 
     const OSIZE: usize; // Optimization parameters
     const USIZE: usize; // Underlying representation size
+
     fn log(a: &ManifoldW<Self>) -> AlgebraW<Self>;
     fn exp(a: &AlgebraW<Self>) -> ManifoldW<Self>;
     fn vee(a: &AlgebraW<Self>) -> TangentW<Self>;

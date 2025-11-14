@@ -68,12 +68,12 @@ impl SparseWorkspace {
 
         hessian
             .sp_cholesky(faer::Side::Lower)
-            .expect("asdf")
+            .expect("Failed to create sp_cholesky")
             .solve_in_place(dm_faer);
     }
 
     pub fn solve(&mut self) {
-        let mut s = SillyTimer::new("insovle");
+        let mut s = SillyTimer::new("in_solve_iter");
         let dim = self.neg_grad.nrows();
 
         let smat = self.mat.as_ref();
@@ -115,12 +115,12 @@ impl SparseWorkspace {
                 mat_perm.as_ref(),
                 LltRegularization::default(),
                 &self.sym_cho,
-                // par, // Sequential is actually slower
+                // par, // Sequential is actually faster
                 faer::Par::Seq,
                 stack,
                 Default::default(),
             )
-            .unwrap();
+            .expect("numerical factorization failed");
 
             let llt =
                 supernodal::SupernodalLltRef::<'_, usize, f64>::new(&self.sym_cho, &self.l_values);
@@ -137,17 +137,18 @@ impl SparseWorkspace {
                 stack,
             );
         }
-        s.now_and_reset("solve block");
+        s.now_and_reset("solve_block");
     }
 
+    // This operation runs once before starting the LM loop.
+    // Created from a SymbolicSparseColMat that has both sides
+    // filled
     pub fn new(spmap: SymbolicSparseColMat<usize>) -> Self {
         let rows = spmap.ncols();
         let dim = spmap.nrows();
         let nnz = spmap.compute_nnz();
         let vec = vec![0.0; nnz];
         let smat = SparseColMat::new(spmap, vec);
-
-        // assert!(is_lower_triangular(&smat));
 
         // optional: fill reducing permutation
         let (perm, perm_inv) = {
@@ -314,12 +315,15 @@ impl SparseWorkspace {
         }
     }
 
+    // Clear cache after LM loop
     pub fn reset_val(&mut self) {
         let values_slice: &mut [f64] = self.mat.val_mut();
         values_slice.fill(0.0);
         self.neg_grad.fill(0.0);
     }
 
+    // Insert a matrix block into the offset position
+    // Used on each LM loop to load the linearized system.
     pub fn insert_matrix(
         &mut self,
         offset: (usize, usize),

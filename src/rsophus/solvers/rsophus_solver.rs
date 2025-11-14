@@ -98,141 +98,173 @@ impl Default for LMparams {
         }
     }
 }
+struct GNparams {
+    max_iter: usize,
+    grad_tol: f64,
+    step_tol: f64,
+    chi2_tol: f64,
+    max_lambda: f64,
+    init_lambda: f64,
+}
 
-impl SolverTraits for SolverBase {
-    #[timed(duration(printer = "println!"))]
+impl Default for GNparams {
+    fn default() -> Self {
+        Self {
+            max_iter: 20,
+            grad_tol: 1e-8,
+            step_tol: 1e-8,
+            chi2_tol: 1e-8,
+            max_lambda: 1e9,
+            init_lambda: 1e-6,
+        }
+    }
+}
+struct GN;
+impl SolverTraits<GN> for SolverBase {
     fn solve(&mut self) -> f64 {
-        // LM params
-        let lm = LMparams::default();
-        let mut lambda = lm.init_lambda;
-
         let mut curr_chi2 = self.get_chi2();
 
-        self.sparse_ws = Some(SparseWorkspace::new(self.create_symbolic()));
+        self.build_ws();
+        let gn = GNparams::default();
 
-        let mut sf = SillyTimer::new("full loop----------------");
-        for n in 0..lm.max_iter {
-            let mut s = SillyTimer::new("iter");
-
-            // reset older values in cache
+        for iter in 0..gn.max_iter {
             self.sparse_ws.as_mut().unwrap().reset_val();
-            s.now_and_reset("reset");
 
-            // Linearize for current state
             self.linearize();
-            s.now_and_reset("linearize");
 
-            // Stop condition 1: Gradient is not fine enough
+            // Stop condition 1: Gradient norm small enough
             let max_abs_gradient = self
                 .sparse_ws
-                .as_mut()
+                .as_ref()
                 .unwrap()
                 .neg_grad
                 .iter()
                 .map(|t| t.abs())
                 .fold(0.0, f64::max);
 
-            if max_abs_gradient < lm.grad_tol {
-                println!("LM exit, contidtion 1");
+            if max_abs_gradient < gn.grad_tol {
+                println!("GN exit, condition 1");
                 break;
             }
 
-            // LM dampening factor
             {
-                let hessian = &mut self.sparse_ws.as_mut().unwrap().mat;
-                for i in 0..hessian.nrows() {
-                    if let Some(element) = hessian.get_mut(i, i) {
-                        *element += lambda;
-                    }
-                }
+                let sparse_ws = self.sparse_ws.as_mut().unwrap();
+                sparse_ws.solve();
             }
 
-            let sparse_ws = &mut self.sparse_ws.as_mut().unwrap();
-            sparse_ws.solve();
-
             let sparse_ws = self.sparse_ws.as_ref().unwrap();
-            // Stop condition 2: Solution found
-            s.now_and_reset("solve");
             let mut nm = self.vertices.clone();
             self.faux_update_delta(&mut nm, &sparse_ws.neg_grad);
             let new_chi2 = self.faux_get_chi2(&mut nm);
-            s.now_and_reset("system clone");
 
             if new_chi2 < curr_chi2 {
-                // Stop condition 3: No progress made on optimization
-                if curr_chi2 - new_chi2 < lm.chi2_tol {
+                if curr_chi2 - new_chi2 < gn.chi2_tol {
                     curr_chi2 = new_chi2;
-                    println!("LM exit, contidtion 3");
+                    println!("GN exit, condition 2");
                     break;
                 }
-                self.vertices = nm;
-                lambda /= 10.0;
-                sf.now_and_reset("update done------------");
-                curr_chi2 = new_chi2;
-                println!("{n} , {curr_chi2} , {lambda}");
-            } else {
-                lambda *= 10.0;
-                // Stop condition 4: Lambda is to high for results
-                if lambda > lm.max_lambda {
-                    println!("LM exit, contidtion 4");
-                    break;
-                }
-            }
 
-            s.now_and_reset("rest");
+                self.vertices = nm;
+                curr_chi2 = new_chi2;
+
+                println!("{iter}, {curr_chi2}");
+            } else {
+                println!("GN exit, condition 3 (no improvement)");
+                break;
+            }
         }
+
         curr_chi2
     }
+}
 
-    fn linearize(&mut self) {
-        let (_edge_map, _edge_acc) = self.get_edge_map();
-        let (vertex_map, _vertex_acc) = self.get_vertex_map();
+pub struct LM;
+impl SolverTraits<LM> for SolverBase {
+    fn solve(&mut self) -> f64 {
+        //         // LM params
+        let lm = LMparams::default();
+        let mut lambda = lm.init_lambda;
 
-        for (_key, edge) in self.edges.iter() {
-            // Indices of the vertices reported by edge
-            let ii = (edge).get_vertices();
+        let mut curr_chi2 = self.get_chi2();
+        self.build_ws();
 
-            // Actual vertices
-            let vvec = self.query_vertices(&ii);
-            let residual = edge.get_residual(vvec.as_slice());
-            let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
+        let mut sf = SillyTimer::new("full loop----------------");
+        for _ in 0..lm.max_iter {
+            let mut s = SillyTimer::new("iter");
 
-            let info = edge.get_info();
+            let mut sf = SillyTimer::new("full loop----------------");
+            for n in 0..lm.max_iter {
+                let mut s = SillyTimer::new("iter");
 
-            let sparse_ws = self.sparse_ws.as_mut().unwrap();
-            for i in 0..ii.len() {
-                // Common
-                let j_at_i = &j_vec[i];
-                let j_at_i_t_info = j_at_i.transpose() * &info;
-                // Resudial
-                let r = &j_at_i_t_info * &residual;
-                let offset_i = vertex_map.get(&ii[i]).unwrap();
-                let mut grad_view = sparse_ws.neg_grad.view_mut((*offset_i, 0), (r.nrows(), 1));
-                grad_view -= r;
+                // reset older values in cache
+                self.sparse_ws.as_mut().unwrap().reset_val();
+                s.now_and_reset("reset");
 
-                // Hessian
-                let offset_i = vertex_map.get(&ii[i]).unwrap();
+                // Linearize for current state
+                self.linearize();
+                s.now_and_reset("linearize");
 
-                for j in i..ii.len() {
-                    let j_at_j = &j_vec[j];
-                    let h = &j_at_i_t_info * j_at_j;
-                    // Copy into global hessian
-                    let offset_j = vertex_map.get(&ii[j]).unwrap();
-                    sparse_ws.insert_matrix((*offset_i, *offset_j), h.shape(), &h);
+                // Stop condition 1: Gradient is not fine enough
+                let max_abs_gradient = self
+                    .sparse_ws
+                    .as_mut()
+                    .unwrap()
+                    .neg_grad
+                    .iter()
+                    .map(|t| t.abs())
+                    .fold(0.0, f64::max);
+
+                if max_abs_gradient < lm.grad_tol {
+                    println!("LM exit, contidtion 1");
+                    break;
                 }
-            }
-        }
 
-        // set fixtures
-        let sparse_ws = self.sparse_ws.as_mut().unwrap();
-        for (key, vertex) in self.vertices.iter() {
-            if !vertex.is_optimizable() {
-                let s = vertex.get_optim_size();
-                let offset_v = *vertex_map.get(key).unwrap();
-                let h = na::DMatrix::<f64>::identity(s, s);
-                sparse_ws.insert_matrix((offset_v, offset_v), h.shape(), &h);
+                // LM dampening factor
+                {
+                    let hessian = &mut self.sparse_ws.as_mut().unwrap().mat;
+                    for i in 0..hessian.nrows() {
+                        if let Some(element) = hessian.get_mut(i, i) {
+                            *element += lambda;
+                        }
+                    }
+                }
+
+                let sparse_ws = &mut self.sparse_ws.as_mut().unwrap();
+                sparse_ws.solve();
+
+                let sparse_ws = self.sparse_ws.as_ref().unwrap();
+                // Stop condition 2: Solution found
+                s.now_and_reset("solve");
+                let mut nm = self.vertices.clone();
+                self.faux_update_delta(&mut nm, &sparse_ws.neg_grad);
+                let new_chi2 = self.faux_get_chi2(&mut nm);
+                s.now_and_reset("system clone");
+
+                if new_chi2 < curr_chi2 {
+                    // Stop condition 3: No progress made on optimization
+                    if curr_chi2 - new_chi2 < lm.chi2_tol {
+                        curr_chi2 = new_chi2;
+                        println!("LM exit, contidtion 3");
+                        break;
+                    }
+                    self.vertices = nm;
+                    lambda /= 10.0;
+                    sf.now_and_reset("update done------------");
+                    curr_chi2 = new_chi2;
+                    println!("{n} , {curr_chi2} , {lambda}");
+                } else {
+                    lambda *= 10.0;
+                    // Stop condition 4: Lambda is to high for results
+                    if lambda > lm.max_lambda {
+                        println!("LM exit, contidtion 4");
+                        break;
+                    }
+                }
+
+                s.now_and_reset("rest");
             }
         }
+        curr_chi2
     }
 }
 
@@ -396,6 +428,62 @@ impl SolverTraitsInterface for SolverBase {
         });
 
         self.edges.retain(|&key, _value| key < max_vertex);
+    }
+    fn get_ws(&mut self) -> &mut SparseWorkspace {
+        self.sparse_ws.as_mut().unwrap()
+    }
+    fn build_ws(&mut self) {
+        self.sparse_ws = Some(SparseWorkspace::new(self.create_symbolic()));
+    }
+    fn linearize(&mut self) {
+        let (_edge_map, _edge_acc) = self.get_edge_map();
+        let (vertex_map, _vertex_acc) = self.get_vertex_map();
+
+        for (_key, edge) in self.edges.iter() {
+            // Indices of the vertices reported by edge
+            let ii = (edge).get_vertices();
+
+            // Actual vertices
+            let vvec = self.query_vertices(&ii);
+            let residual = edge.get_residual(vvec.as_slice());
+            let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
+
+            let info = edge.get_info();
+
+            let sparse_ws = self.sparse_ws.as_mut().unwrap();
+            for i in 0..ii.len() {
+                // Common
+                let j_at_i = &j_vec[i];
+                let j_at_i_t_info = j_at_i.transpose() * &info;
+                // Resudial
+                let r = &j_at_i_t_info * &residual;
+                let offset_i = vertex_map.get(&ii[i]).unwrap();
+                let mut grad_view = sparse_ws.neg_grad.view_mut((*offset_i, 0), (r.nrows(), 1));
+                grad_view -= r;
+
+                // Hessian
+                let offset_i = vertex_map.get(&ii[i]).unwrap();
+
+                for j in i..ii.len() {
+                    let j_at_j = &j_vec[j];
+                    let h = &j_at_i_t_info * j_at_j;
+                    // Copy into global hessian
+                    let offset_j = vertex_map.get(&ii[j]).unwrap();
+                    sparse_ws.insert_matrix((*offset_i, *offset_j), h.shape(), &h);
+                }
+            }
+        }
+
+        // set fixtures
+        let sparse_ws = self.sparse_ws.as_mut().unwrap();
+        for (key, vertex) in self.vertices.iter() {
+            if !vertex.is_optimizable() {
+                let s = vertex.get_optim_size();
+                let offset_v = *vertex_map.get(key).unwrap();
+                let h = na::DMatrix::<f64>::identity(s, s);
+                sparse_ws.insert_matrix((offset_v, offset_v), h.shape(), &h);
+            }
+        }
     }
 }
 

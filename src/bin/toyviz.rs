@@ -1,3 +1,4 @@
+#[cfg(feature = "viz")]
 use bevy::{input::mouse::MouseWheel, prelude::*};
 use nalgebra::{self as na, SMatrix};
 

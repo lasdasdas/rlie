@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use nalgebra as na;
 
 use crate::rsophus::edges::rsophus_edge::EdgeTrait;
+use crate::rsophus::solvers::sparse_workspace::*;
 use crate::rsophus::vertices::rsophus_vertex::VertexTrait;
 
 pub trait SolverTraitsInterface {
@@ -25,9 +26,11 @@ pub trait SolverTraitsInterface {
     fn get_mahalobis(&self) -> f64;
     fn get_chi2(&self) -> f64;
     fn prune_graph_less_than(&mut self, max_vertex: usize);
+    fn get_ws(&mut self) -> &mut SparseWorkspace;
+    fn build_ws(&mut self);
+    fn linearize(&mut self);
 }
 
-pub trait SolverTraits: SolverTraitsInterface {
+pub trait SolverTraits<SolverType> {
     fn solve(&mut self) -> f64;
-    fn linearize(&mut self);
 }

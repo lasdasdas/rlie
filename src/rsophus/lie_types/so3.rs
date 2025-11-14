@@ -86,6 +86,7 @@ impl LieTrait for SO3 {
     type TangentT = na::SMatrix<f64, 3, 1>;
     type AlgebraT = na::SMatrix<f64, 3, 3>;
     type JacobianT = na::SMatrix<f64, 3, 3>;
+    type PointT = na::SMatrix<f64, 3, 1>;
     type CompositionT =  CompositionProduct;
 
     const OSIZE: usize = 3;
@@ -431,5 +432,15 @@ mod tests {
         let R_pi = t_pi.Exp();
 
         assert_matrices_approx_eq!(R_above.as_inner(), R_pi.as_inner(), CMP_E);
+    }
+
+    #[test]
+    fn ref_view() {
+        let t_above = axis_angle([0.0, 0.0, 1.0], std::f64::consts::PI + EPS_DOUBLE);
+        let R_above = t_above.Exp();
+        let R_underlying = t_above.Exp().into_inner();
+        let R_view: &ManifoldW<SO3> = (&R_underlying).into();
+
+        // assert_matrices_approx_eq!(R_above.as_inner(), R_pi.as_inner(), CMP_E);
     }
 }
