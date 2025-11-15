@@ -77,7 +77,11 @@ impl SolverBase {
         SymbolicSparseColMat::<usize>::new_checked(cols, rows, col_i, None, row_i)
     }
 }
-struct LMparams {
+
+#[derive(Debug, Copy, Clone)]
+pub struct LM;
+#[derive(Debug, Copy, Clone)]
+pub struct LMparams {
     max_iter: usize,
     grad_tol: f64,
     step_tol: f64,
@@ -91,14 +95,22 @@ impl Default for LMparams {
         Self {
             max_iter: 20,
             grad_tol: 1e-8,
-            step_tol: 1e-8,
-            chi2_tol: 1e-8,
+            step_tol: 1e-5,
+            chi2_tol: 1e-3,
             max_lambda: 1e9,
-            init_lambda: 1e-6,
+            init_lambda: 1e-4,
         }
     }
 }
-struct GNparams {
+#[derive(Debug, Copy, Clone)]
+pub struct GN;
+
+impl SolverAlgTrait for LM {
+    type Opts = LMparams;
+}
+
+#[derive(Debug, Copy, Clone)]
+pub struct GNparams {
     max_iter: usize,
     grad_tol: f64,
     step_tol: f64,
@@ -119,13 +131,15 @@ impl Default for GNparams {
         }
     }
 }
-struct GN;
-impl SolverTraits<GN> for SolverBase {
-    fn solve(&mut self) -> f64 {
-        let mut curr_chi2 = self.get_chi2();
+impl SolverAlgTrait for GN {
+    type Opts = GNparams;
+}
 
+impl SolverTraits<GN> for SolverBase {
+    fn solve(&mut self, opts: GNparams) -> SolveResult {
+        let gn = opts;
+        let mut curr_chi2 = self.get_chi2();
         self.build_ws();
-        let gn = GNparams::default();
 
         for iter in 0..gn.max_iter {
             self.sparse_ws.as_mut().unwrap().reset_val();
@@ -143,8 +157,11 @@ impl SolverTraits<GN> for SolverBase {
                 .fold(0.0, f64::max);
 
             if max_abs_gradient < gn.grad_tol {
-                println!("GN exit, condition 1");
-                break;
+                return SolveResult {
+                    chi: curr_chi2,
+                    err: self.get_residual().norm(),
+                    stop_reason: StopReason::GradientThresh,
+                };
             }
 
             {
@@ -174,97 +191,109 @@ impl SolverTraits<GN> for SolverBase {
             }
         }
 
-        curr_chi2
+        SolveResult {
+            chi: curr_chi2,
+            err: self.get_residual().norm(),
+            stop_reason: StopReason::IterReached,
+        }
     }
 }
 
-pub struct LM;
 impl SolverTraits<LM> for SolverBase {
-    fn solve(&mut self) -> f64 {
+    fn solve(&mut self, opts: LMparams) -> SolveResult {
         //         // LM params
-        let lm = LMparams::default();
+        let lm = opts;
         let mut lambda = lm.init_lambda;
 
         let mut curr_chi2 = self.get_chi2();
         self.build_ws();
 
         let mut sf = SillyTimer::new("full loop----------------");
-        for _ in 0..lm.max_iter {
+        for n in 0..lm.max_iter {
             let mut s = SillyTimer::new("iter");
 
-            let mut sf = SillyTimer::new("full loop----------------");
-            for n in 0..lm.max_iter {
-                let mut s = SillyTimer::new("iter");
+            // reset older values in cache
+            self.sparse_ws.as_mut().unwrap().reset_val();
+            s.now_and_reset("reset");
 
-                // reset older values in cache
-                self.sparse_ws.as_mut().unwrap().reset_val();
-                s.now_and_reset("reset");
+            // Linearize for current state
+            self.linearize();
+            s.now_and_reset("linearize");
 
-                // Linearize for current state
-                self.linearize();
-                s.now_and_reset("linearize");
+            // Stop condition 1: Gradient is not fine enough
+            let max_abs_gradient = self
+                .sparse_ws
+                .as_mut()
+                .unwrap()
+                .neg_grad
+                .iter()
+                .map(|t| t.abs())
+                .fold(0.0, f64::max);
 
-                // Stop condition 1: Gradient is not fine enough
-                let max_abs_gradient = self
-                    .sparse_ws
-                    .as_mut()
-                    .unwrap()
-                    .neg_grad
-                    .iter()
-                    .map(|t| t.abs())
-                    .fold(0.0, f64::max);
+            if max_abs_gradient < lm.grad_tol {
+                return SolveResult {
+                    chi: curr_chi2,
+                    err: self.get_residual().norm(),
+                    stop_reason: StopReason::GradientThresh,
+                };
+            }
 
-                if max_abs_gradient < lm.grad_tol {
-                    println!("LM exit, contidtion 1");
-                    break;
-                }
-
-                // LM dampening factor
-                {
-                    let hessian = &mut self.sparse_ws.as_mut().unwrap().mat;
-                    for i in 0..hessian.nrows() {
-                        if let Some(element) = hessian.get_mut(i, i) {
-                            *element += lambda;
-                        }
+            // LM dampening factor
+            {
+                let hessian = &mut self.sparse_ws.as_mut().unwrap().mat;
+                for i in 0..hessian.nrows() {
+                    if let Some(element) = hessian.get_mut(i, i) {
+                        *element += lambda;
                     }
                 }
+            }
 
-                let sparse_ws = &mut self.sparse_ws.as_mut().unwrap();
-                sparse_ws.solve();
+            let sparse_ws = &mut self.sparse_ws.as_mut().unwrap();
+            sparse_ws.solve();
 
-                let sparse_ws = self.sparse_ws.as_ref().unwrap();
-                // Stop condition 2: Solution found
-                s.now_and_reset("solve");
-                let mut nm = self.vertices.clone();
-                self.faux_update_delta(&mut nm, &sparse_ws.neg_grad);
-                let new_chi2 = self.faux_get_chi2(&mut nm);
-                s.now_and_reset("system clone");
+            let sparse_ws = self.sparse_ws.as_ref().unwrap();
+            // Stop condition 2: Solution found
+            s.now_and_reset("solve");
+            let mut nm = self.vertices.clone();
+            self.faux_update_delta(&mut nm, &sparse_ws.neg_grad);
+            let new_chi2 = self.faux_get_chi2(&mut nm);
+            s.now_and_reset("system clone");
 
-                if new_chi2 < curr_chi2 {
-                    // Stop condition 3: No progress made on optimization
-                    if curr_chi2 - new_chi2 < lm.chi2_tol {
-                        curr_chi2 = new_chi2;
-                        println!("LM exit, contidtion 3");
-                        break;
-                    }
-                    self.vertices = nm;
-                    lambda /= 10.0;
-                    sf.now_and_reset("update done------------");
+            if new_chi2 < curr_chi2 {
+                self.vertices = nm;
+                lambda /= 10.0;
+                sf.now_and_reset("update done------------");
+                // Stop condition 3: No progress made on optimization
+
+                if curr_chi2 - new_chi2 < lm.chi2_tol {
                     curr_chi2 = new_chi2;
-                    println!("{n} , {curr_chi2} , {lambda}");
-                } else {
-                    lambda *= 10.0;
-                    // Stop condition 4: Lambda is to high for results
-                    if lambda > lm.max_lambda {
-                        println!("LM exit, contidtion 4");
-                        break;
-                    }
+                    return SolveResult {
+                        chi: curr_chi2,
+                        err: self.get_residual().norm(),
+                        stop_reason: StopReason::ChiThresh,
+                    };
                 }
 
-                s.now_and_reset("rest");
+                curr_chi2 = new_chi2;
+
+                println!("{n} , {curr_chi2} , {lambda}");
+            } else {
+                lambda *= 10.0;
+                // Stop condition 4: Lambda is to high for results
+                if lambda > lm.max_lambda {
+                    return SolveResult {
+                        chi: curr_chi2,
+                        err: self.get_residual().norm(),
+                        stop_reason: StopReason::MaxLambda,
+                    };
+                }
             }
         }
-        curr_chi2
+        SolveResult {
+            chi: curr_chi2,
+            err: self.get_residual().norm(),
+            stop_reason: StopReason::IterReached,
+        }
     }
 }
 
@@ -508,7 +537,7 @@ impl SolverBase {
         }
     }
 
-    pub fn faux_get_chi2(&self, vertices: &mut BTreeMap<usize, Box<dyn VertexTrait>>) -> f64 {
+    pub fn faux_get_chi2(&self, vertices: &BTreeMap<usize, Box<dyn VertexTrait>>) -> f64 {
         let mut acc = 0.0;
         for (_key, edge) in self.edges.iter() {
             let ii = (edge).get_vertices();

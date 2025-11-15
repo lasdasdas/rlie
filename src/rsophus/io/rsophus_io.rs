@@ -39,8 +39,19 @@ pub trait Iter {
 }
 
 impl Iter for ManifoldW<SE2> {
+    #[rustfmt::skip]
     fn from_iterator(i: &[f64]) -> Self {
-        TangentW::<SE2>::new(<SE2 as LieTrait>::TangentT::from_column_slice(i)).Exp()
+        let tang = TangentW::<SE2>::new(<SE2 as LieTrait>::TangentT::from_column_slice(i));
+        tang.Exp()
+        // let t = tang.as_inner();
+        // let cos_th = t[2].cos();
+        // let sin_th = t[2].sin();
+        // // tang.Exp()
+        // na::SMatrix::<f64,3,3>::new(
+        //     cos_th, -sin_th, t[0],
+        //     sin_th, cos_th, t[1],
+        //     0.0, 0.0, 1.0,
+        // ).into()
     }
 }
 
@@ -59,10 +70,12 @@ pub trait IO {
 
 pub fn parse_to_solver(path: String) -> Result<SolverBase, ParseError> {
     let mut s = SolverBase::default();
+    println!("lines pre");
     let lines = match read_lines(path) {
         Ok(lines) => lines,
         Err(_e) => return Err(ParseError::IncorrectFileParse),
     };
+    println!("lines post");
 
     let se3_re = Regex::new(r"^VERTEX_SE3:QUAT").unwrap();
     let se3se3edge_re = Regex::new(r"^EDGE_SE3:QUAT").unwrap();

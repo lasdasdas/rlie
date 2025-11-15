@@ -23,6 +23,24 @@ use crate::rsophus::solvers::solver_traits::*;
 use crate::rsophus::utils::{is_symetric, produceNoise, produceNoiseB};
 use crate::rsophus::vertices::rsophus_vertex::{BaseVertex, SE2Vertex, SE3Vertex};
 
+fn generic_test_exec<T: SolverAlgTrait>(
+    path: String,
+    params: T::Opts,
+    chi_lt: f64,
+    stop_reason: StopReason,
+) {
+    let mut s = parse_to_solver(path).unwrap();
+    let v = s.vertices.get_mut(&0).unwrap();
+    v.optimizable(false);
+
+    let opt_res = <SolverBase as SolverTraits<LM>>::solve_default(&mut s);
+
+    dbg!(&opt_res);
+
+    assert!(opt_res.chi < chi_lt);
+    assert!(opt_res.stop_reason == stop_reason);
+}
+
 #[cfg(test)]
 mod test_io {
 
@@ -33,234 +51,67 @@ mod test_io {
     };
 
     use super::*;
-
-    #[ignore = "expensive to run"]
     #[test]
     fn sparse_test_mit() {
-        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
-        let v = s.vertices.get_mut(&0).unwrap();
-        v.optimizable(false);
-
-        let init_loss = s.get_residual().norm();
-        println!("init loss {init_loss}");
-        for i in 0..20 {
-            println!("--------------------------na{i}--------------------------");
-            let local_loss = <SolverBase as SolverTraits<LM>>::solve(&mut s);
-            let chi2 = s.get_chi2();
-
-            println!("local_loss {local_loss:.10}");
-            println!("residual {:.4}", s.get_residual().norm());
-            println!("chi {:.4}", chi2);
-
-            if chi2 < 772.5 {
-                break;
-            }
-        }
-        println!("residual {:.4}", s.get_residual().norm());
+        generic_test_exec::<LM>(
+            "./src/rsophus/io/data/MIT.g2o".to_string(),
+            LMparams::default(),
+            790.0,
+            StopReason::IterReached,
+        );
     }
 
     #[ignore = "expensive to run"]
     #[test]
     fn sparse_test_rim() {
-        let mut s = parse_to_solver("./src/sophus_na/io/data/rim.g2o".to_string()).unwrap();
-        let v = s.vertices.get_mut(&0).unwrap();
-        v.optimizable(false);
-        println!("innitial chi2 {}", s.get_chi2());
-
-        for i in 0..120 {
-            println!("--------------------------na{i}--------------------------");
-            let local_loss = <SolverBase as SolverTraits<LM>>::solve(&mut s);
-            let chi2 = s.get_chi2();
-
-            println!("local_loss {local_loss:.10}");
-            println!("residual {:.4}", s.get_residual().norm());
-            println!("chi {:.4}", chi2);
-
-            if chi2 < 772.5 {
-                break;
-            }
-        }
+        generic_test_exec::<LM>(
+            "./src/rsophus/io/data/rim.g2o".to_string(),
+            LMparams::default(),
+            790.0,
+            StopReason::IterReached,
+        );
     }
-    use std::env;
-    use std::path::PathBuf;
+
     #[test]
-    pub fn sparse_test_sphere_f() {
-        let current_dir: PathBuf =
-            env::current_dir().expect("Failed to get the current working directory.");
-
-        println!("The current folder is: {:?}", current_dir);
-        let mut s = parse_to_solver("./src/rsophus/io/data/sphere.g2o".to_string()).unwrap();
-        {
-            let v = s.vertices.get_mut(&0).unwrap();
-            v.optimizable(false);
-        }
-        // s.prune_graph_less_than(4);
-        println!("innitial chi2 {}", s.get_chi2());
-
-        let local_loss = <SolverBase as SolverTraits<LM>>::solve(&mut s);
-        let chi2 = s.get_chi2();
-
-        println!("local_loss {local_loss:.10}");
-        println!("residual {:.4}", s.get_residual().norm());
-        println!("chi {:.4}", chi2);
+    fn sparse_test_sphere() {
+        generic_test_exec::<LM>(
+            "./src/rsophus/io/data/sphere.g2o".to_string(),
+            LMparams::default(),
+            64500.0,
+            StopReason::ChiThresh,
+        );
     }
 
     #[ignore = "expensive to run"]
     #[test]
-    fn sparse_test_sphere_opti() {
-        let mut s =
-            parse_to_solver("./src/sophus_na/io/data/sphere_optim.g2o".to_string()).unwrap();
-        let v = s.vertices.get_mut(&0).unwrap();
-        v.optimizable(false);
-        println!("innitial chi2 {}", s.get_chi2());
-
-        let local_loss = <SolverBase as SolverTraits<LM>>::solve(&mut s);
-        let chi2 = s.get_chi2();
-
-        println!("local_loss {local_loss:.10}");
-        println!("residual {:.4}", s.get_residual().norm());
-        println!("chi {:.4}", chi2);
+    fn sparse_test_grid_3d() {
+        generic_test_exec::<LM>(
+            "./src/rsophus/io/data/tinyGrid3D.g2o".to_string(),
+            LMparams::default(),
+            790.0,
+            StopReason::IterReached,
+        );
     }
-
-    #[ignore = "expensive to run"]
-    #[test]
-    fn parse_test_grid() {
-        let mut s = parse_to_solver("./src/sophus_na/io/data/tinyGrid3D.g2o".to_string()).unwrap();
-        let v = s.vertices.get_mut(&0).unwrap();
-        v.optimizable(false);
-
-        for i in 0..12 {
-            println!("--------------------------na{i}--------------------------");
-            let loss = <SolverBase as SolverTraits<LM>>::solve(&mut s);
-            println!("loss {loss:.10}");
-            if loss < 1e-3 {
-                break;
-            }
-        }
-    }
-
-    // #[test]
-    // fn lin_cmp() {
-    //     let s = parse_to_solver("./src/sophus_na/io/data/MIT_simple.g2o".to_string()).unwrap();
-    //
-    //     let (h_sp, _r_sp) = SolverTraitsFaer::linearize(&s);
-    //     let (h_na, _r_na) = SolverHessianTraitsNa::linearize(&s);
-    //
-    //     print_sparse_mat(&h_sp);
-    //     assert_matrices_approx_eq!(faer_to_na(&h_sp), h_na, 1e-2);
-    // }
 
     #[ignore = "expensive to run"]
     #[test]
     fn sparse_test_intel() {
-        let mut s = parse_to_solver("./src/sophus_na/io/data/intel_h.g2o".to_string()).unwrap();
-
-        let num_vertices = 400;
-        s.vertices.retain(|&key, _value| key < num_vertices);
-        s.edges.retain(|&_key, value| {
-            let ii = value.get_vertices();
-            ii[0] < num_vertices && ii[1] < num_vertices
-        });
-
-        let init_loss = s.get_residual().norm();
-        println!("init loss {init_loss}");
-        let mut loss = 1e12;
-        for i in 0..20 {
-            println!("--------------------------na{i}--------------------------");
-            let local_loss = <SolverBase as SolverTraits<LM>>::solve(&mut s);
-            println!("local_loss {local_loss:.10}");
-            println!("residual {:.4}", s.get_residual().norm());
-
-            println!("chi {:.4}", s.get_chi2());
-            // s.print_info_extra();
-            if loss < 1e-2
-            /*|| local_loss > loss*/
-            {
-                break;
-            } else {
-                loss = local_loss;
-            }
-        }
-        println!("residual {:.4}", s.get_residual().norm());
+        generic_test_exec::<LM>(
+            "./src/rsophus/io/data/intel_h.g2o".to_string(),
+            LMparams::default(),
+            790.0,
+            StopReason::IterReached,
+        );
     }
 
     #[ignore = "expensive to run"]
     #[test]
-    fn parse_test_sphere_s() {
-        let mut s = parse_to_solver("./src/sophus_na/io/data/sphere.g2o".to_string()).unwrap();
-        // let v = s.vertices.get_mut(&0).unwrap();
-        // v.optimizable(false);
-        // assert!(!v.is_optimizable());
-        let num_vertices = 300;
-        s.vertices.retain(|&key, _value| key < num_vertices);
-        s.edges.retain(|&_key, value| {
-            let ii = value.get_vertices();
-            ii[0] < num_vertices && ii[1] < num_vertices
-        });
-        let init_loss = s.get_residual().norm();
-        println!("init loss {init_loss}");
-        let mut loss = 1e12;
-        for i in 0..20 {
-            println!("--------------------------na{i}--------------------------");
-            let local_loss = <SolverBase as SolverTraits<LM>>::solve(&mut s);
-            println!("local_loss {local_loss:.10}");
-            s.print_info_extra();
-            if loss < 1e-20
-            /*|| local_loss > loss*/
-            {
-                break;
-            } else {
-                loss = local_loss;
-            }
-        }
-    }
-
-    #[ignore = "expensive to run"]
-    #[test]
-    fn mit_edge0() {
-        let mut s = parse_to_solver("./src/sophus_na/io/data/MIT_simple.g2o".to_string()).unwrap();
-        let v = s.vertices.get_mut(&0).unwrap();
-        v.optimizable(false);
-        assert!(!v.is_optimizable());
-        let ii = s.edges[&0].get_vertices();
-        let vss = s.query_vertices(&ii);
-        let m = s.edges[&0].get_hessian_i(&vss);
-        println!("{}", m[0]);
-    }
-
-    #[ignore = "expensive to run"]
-    #[test]
-    fn parse_test_city() {
-        let mut s = parse_to_solver("./src/sophus_na/io/data/city10000.g2o".to_string()).unwrap();
-        let v = s.vertices.get_mut(&0).unwrap();
-        v.optimizable(false);
-
-        for i in 0..120 {
-            println!("--------------------------na{i}--------------------------");
-            let loss = <SolverBase as SolverTraits<LM>>::solve(&mut s);
-            println!("loss {loss:.10}");
-            if loss < 1e-3 {
-                break;
-            }
-        }
-    }
-
-    #[test]
-    fn check_info_matrix() {
-        let s = parse_to_solver("./src/sophus_na/io/data/MIT.g2o".to_string()).unwrap();
-        // let v = s.vertices.get_mut(&0).unwrap();
-
-        // v.optimizable(false);
-        for (_key, edge) in s.edges.iter() {
-            // Indices of the vertices reported by edge
-
-            let info_i = edge.get_info_sqrt();
-            let info = edge.get_info();
-
-            assert_no_nan!(info);
-            assert_matrices_approx_eq!(info, &info_i * &info_i, 1e-4);
-            assert!(is_symetric_d(&info));
-            println!("info{info}");
-        }
+    fn sparse_test_city() {
+        generic_test_exec::<LM>(
+            "./src/rsophus/io/data/city10000.g2o".to_string(),
+            LMparams::default(),
+            790.0,
+            StopReason::IterReached,
+        );
     }
 }

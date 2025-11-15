@@ -30,10 +30,10 @@ impl SE2 {
         let x1 = skew_symmetric(1.0);
 
         if theta.abs() < SE2::EPS {
-            return I;
+            I
+        } else {
+            theta.sin() / theta * I + (1.0 - theta.cos()) / theta * x1
         }
-
-        theta.sin() / theta * I + (1.0 - theta.cos()) / theta * x1
     }
 }
 
@@ -76,12 +76,14 @@ impl LieTrait for SE2 {
     fn exp(inpt: &AlgebraW<Self>) -> ManifoldW<Self> {
         //TODO: copy not needed but used
         let t = inpt.vee().into_inner();
+        // println!("inexp {}", t);
 
         let cos_th = t[2].cos();
         let sin_th = t[2].sin();
 
 
         let V = Self::get_v(t[2]);
+        // println!("dgb p {}", t.fixed_view::<2, 1>(0, 0));
         let Vp = V * t.fixed_view::<2, 1>(0, 0);
 
         na::SMatrix::<f64,3,3>::new(
@@ -109,19 +111,21 @@ impl LieTrait for SE2 {
     }
     fn left_jacobian(a: &TangentW<Self>) -> JacobianW<Self> {
         let t = a.as_inner();
+        let p1 = t[0];
+        let p2 = t[1];
         let theta: f64 = t[2];
 
         if theta.abs() < SE2::EPS {
             na::SMatrix::<f64, 3, 3>::new(
                 1.0,
                 0.0,
-                -t[1] / 2.0, // REview
+                -t[1] / 2.0, // Col 1: (1, 0, 0)
                 0.0,
                 1.0,
-                t[0] / 2.0, // REview
+                t[0] / 2.0, // Col 2: (0, 1, 0)
                 0.0,
                 0.0,
-                1.0,
+                1.0, // Col 3: (-p2/2, p1/2, 1)
             )
             .into()
         } else {
@@ -130,10 +134,10 @@ impl LieTrait for SE2 {
             let theta_sq = theta * theta;
 
             let f1 = sin_t / theta;
-            let f2 = (1.0 - cos_t) / theta;
+            let f2 = (cos_t - 1.0) / theta;
 
-            let cx = (theta * t[0] - t[1] + t[1] * cos_t - t[0] * sin_t) / theta_sq;
-            let cy = (t[0] + theta * t[1] - t[0] * cos_t - t[1] * sin_t) / theta_sq;
+            let cx = (theta * p1 + p2 - p2 * cos_t - p1 * sin_t) / theta_sq;
+            let cy = (-p1 + theta * p2 + p1 * cos_t - p2 * sin_t) / theta_sq;
 
             SMatrix::<f64, 3, 3>::new(
                 //
@@ -155,6 +159,9 @@ impl LieTrait for SE2 {
             m[(1, 2)] = -x;
             m
         };
+        // println!("adj{m}");
+        // println!("og{}", a.into_inner());
+        // println!("----------");
 
         m.into()
     }

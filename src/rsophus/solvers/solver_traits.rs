@@ -10,6 +10,25 @@ use crate::rsophus::edges::rsophus_edge::EdgeTrait;
 use crate::rsophus::solvers::sparse_workspace::*;
 use crate::rsophus::vertices::rsophus_vertex::VertexTrait;
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum StopReason {
+    IterReached,
+    GradientThresh,
+    MaxLambda,
+    ChiThresh,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct SolveResult {
+    pub chi: f64,
+    pub err: f64,
+    pub stop_reason: StopReason,
+}
+
+pub trait SolverAlgTrait {
+    type Opts: Default;
+}
+
 pub trait SolverTraitsInterface {
     fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize;
     fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> usize;
@@ -31,6 +50,9 @@ pub trait SolverTraitsInterface {
     fn linearize(&mut self);
 }
 
-pub trait SolverTraits<SolverType> {
-    fn solve(&mut self) -> f64;
+pub trait SolverTraits<SolverType: SolverAlgTrait> {
+    fn solve(&mut self, param: SolverType::Opts) -> SolveResult;
+    fn solve_default(&mut self) -> SolveResult {
+        self.solve(SolverType::Opts::default())
+    }
 }
