@@ -38,20 +38,35 @@ pub trait Iter {
     fn from_iterator(i: &[f64]) -> Self;
 }
 
+fn wrap_to_pi(angle: f64) -> f64 {
+    const TWO_PI: f64 = 2.0 * std::f64::consts::PI;
+    const PI: f64 = std::f64::consts::PI;
+    let mut result = angle.rem_euclid(TWO_PI);
+    if result > PI {
+        result -= TWO_PI;
+    }
+    result
+}
 impl Iter for ManifoldW<SE2> {
     #[rustfmt::skip]
     fn from_iterator(i: &[f64]) -> Self {
         let tang = TangentW::<SE2>::new(<SE2 as LieTrait>::TangentT::from_column_slice(i));
-        tang.Exp()
-        // let t = tang.as_inner();
-        // let cos_th = t[2].cos();
-        // let sin_th = t[2].sin();
-        // // tang.Exp()
-        // na::SMatrix::<f64,3,3>::new(
-        //     cos_th, -sin_th, t[0],
-        //     sin_th, cos_th, t[1],
-        //     0.0, 0.0, 1.0,
-        // ).into()
+        // tang.Exp()
+        let t = tang.as_inner();
+        let theta = wrap_to_pi(t[2]);
+        let cos_th = theta.cos();
+        let sin_th = theta.sin();
+
+        println!("{}", tang.as_inner());
+        // tang.Exp()
+        let m = na::SMatrix::<f64,3,3>::new(
+            cos_th, -sin_th, t[0],
+            sin_th, cos_th, t[1],
+            0.0, 0.0, 1.0,
+        );
+        println!("{}", m);
+
+        m.into()
     }
 }
 
@@ -103,7 +118,11 @@ pub fn parse_to_solver(path: String) -> Result<SolverBase, ParseError> {
             s.add_vertex_i(i, v);
         } else if se2_re.is_match(&line_v) {
             let (i, v) = SE2Vertex::read(line_v.as_str())?;
-            s.add_vertex_i(i, v);
+            s.add_vertex_i(i, v.clone());
+            // if (i == 1) {
+            //     println!("vdata {}", v.data.as_inner());
+            //     panic!();
+            // }
         } else if se3se3edge_re.is_match(&line_v) {
             let (_i, e) = EdgeSE3SE3::read(line_v.as_str())?;
             s.add_edge(*e);

@@ -9,6 +9,8 @@ use std::convert::From;
 extern crate nalgebra;
 use nalgebra as na;
 
+use crate::rsophus::utils::is_symetric;
+
 // Prelude: Matrix properties that we will need boilerplate
 //
 
@@ -284,6 +286,7 @@ impl<LieType: LieTrait> ManifoldW<LieType> {
     where
         Self: std::ops::MulAssign<Self>,
     {
+        // panic!();
         //TODO Wrong, needs to call comp_assign
         *self *= d.Exp();
     }

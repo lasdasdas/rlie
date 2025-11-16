@@ -21,7 +21,7 @@ use crate::assert_is_symetric_d;
 pub struct BaseEdge<T: Copy, I: Copy, const V: usize, ImplMarkerT: Copy> {
     pub data: T,
     info_m: I,
-    vertices: [usize; V],
+    pub vertices: [usize; V],
     _pd1: PhantomData<ImplMarkerT>,
 }
 

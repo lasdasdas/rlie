@@ -10,11 +10,22 @@
 extern crate nalgebra;
 use crate::rsophus::lie_types::ops::*;
 use crate::rsophus::lie_types::rsophus_lie::*;
+use crate::rsophus::utils::is_symetric;
 use nalgebra::{self as na, SMatrix};
 
 // Finally, we start implementing, first a marker for the SE2 lie group
 #[derive(Debug, Copy, Clone)]
 pub struct SE2;
+
+fn wrap_to_pi(angle: f64) -> f64 {
+    const TWO_PI: f64 = 2.0 * std::f64::consts::PI;
+    const PI: f64 = std::f64::consts::PI;
+    let mut result = angle.rem_euclid(TWO_PI);
+    if result > PI {
+        result -= TWO_PI;
+    }
+    result
+}
 
 #[rustfmt::skip]
 fn skew_symmetric(th: f64) -> na::SMatrix<f64, 2, 2> {
@@ -30,7 +41,7 @@ impl SE2 {
         let x1 = skew_symmetric(1.0);
 
         if theta.abs() < SE2::EPS {
-            I
+            I + (theta / 2.0) * x1
         } else {
             theta.sin() / theta * I + (1.0 - theta.cos()) / theta * x1
         }
@@ -61,8 +72,8 @@ impl LieTrait for SE2 {
     fn log(inpt: &ManifoldW<Self>) -> AlgebraW<Self> {
         let M = inpt.as_inner();
 
-        let cos_th = M[(0, 0)].clamp(-1.0, 1.0);
-        let sin_th = M[(1, 0)].clamp(-1.0, 1.0);
+        let cos_th = wrap_to_pi(M[(0, 0)]);
+        let sin_th = wrap_to_pi(M[(1, 0)]);
 
         let theta = f64::atan2(sin_th, cos_th);
 
@@ -78,8 +89,9 @@ impl LieTrait for SE2 {
         let t = inpt.vee().into_inner();
         // println!("inexp {}", t);
 
-        let cos_th = t[2].cos();
-        let sin_th = t[2].sin();
+        let theta = wrap_to_pi(t[2]);
+        let cos_th = theta.cos();
+        let sin_th = theta.sin();
 
 
         let V = Self::get_v(t[2]);
@@ -103,66 +115,103 @@ impl LieTrait for SE2 {
     #[rustfmt::skip]
     fn hat(inpt: &TangentW<Self>) -> AlgebraW<Self> {
         let t = inpt.as_inner();
+        let ang = wrap_to_pi(t[2]);
+
         na::SMatrix::<f64,3,3>::new(
-            0.0, -t[2], t[0],
-            t[2], 0.0, t[1],
+            0.0, -ang, t[0],
+            ang, 0.0, t[1],
             0.0, 0.0, 0.0,
         ).into()
     }
     fn left_jacobian(a: &TangentW<Self>) -> JacobianW<Self> {
+        panic!();
         let t = a.as_inner();
         let p1 = t[0];
         let p2 = t[1];
-        let theta: f64 = t[2];
-
+        let theta: f64 = wrap_to_pi(t[2]);
+        let cos_theta = theta.cos();
+        let sin_theta = theta.sin();
         if theta.abs() < SE2::EPS {
-            na::SMatrix::<f64, 3, 3>::new(
+            // Taylor expansion for very small rotations and L'Hopital's rule
+            // Until maximum 3rd order Taylor expansion, to smooth a bit
+            <SE2 as LieTrait>::JacobianT::new(
+                1.0 - theta * theta / 6.0,
+                -theta / 2.0,
+                (p2 / 2.0) + p1 * (theta / 6.0),
+                -theta / 2.0,
+                1.0 - theta * theta / 6.0,
+                -(p1 / 2.0) + p2 * (theta / 6.0),
+                0.0,
+                0.0,
                 1.0,
-                0.0,
-                -t[1] / 2.0, // Col 1: (1, 0, 0)
-                0.0,
-                1.0,
-                t[0] / 2.0, // Col 2: (0, 1, 0)
-                0.0,
-                0.0,
-                1.0, // Col 3: (-p2/2, p1/2, 1)
             )
             .into()
         } else {
-            let sin_t = theta.sin();
-            let cos_t = theta.cos();
-            let theta_sq = theta * theta;
-
-            let f1 = sin_t / theta;
-            let f2 = (cos_t - 1.0) / theta;
-
-            let cx = (theta * p1 + p2 - p2 * cos_t - p1 * sin_t) / theta_sq;
-            let cy = (-p1 + theta * p2 + p1 * cos_t - p2 * sin_t) / theta_sq;
-
-            SMatrix::<f64, 3, 3>::new(
-                //
-                f1, f2, cx, //
-                -f2, f1, cy, //
-                0.0, 0.0, 1.0,
+            <SE2 as LieTrait>::JacobianT::new(
+                sin_theta / theta,
+                (cos_theta - 1.0) / theta,
+                (theta * p1 + p2 - p2 * cos_theta - p1 * sin_theta) / (theta * theta),
+                (1.0 - cos_theta) / theta,
+                sin_theta / theta,
+                (-p1 + theta * p2 + p1 * cos_theta - p2 * sin_theta) / (theta * theta),
+                0.0,
+                0.0,
+                1.0,
             )
             .into()
         }
     }
 
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {
-        let m = {
+        let mut m = {
             let mut m = a.into_inner();
             let x = m[(0, 2)];
             let y = m[(1, 2)];
 
-            m[(0, 2)] = y;
-            m[(1, 2)] = -x;
             m
         };
-        // println!("adj{m}");
-        // println!("og{}", a.into_inner());
-        // println!("----------");
+
+        let t = a.get_translation();
+        let Ix = skew_symmetric(1.0);
+
+        let Ixt = Ix * t;
+        m.fixed_view_mut::<2, 1>(0, 2).copy_from(&Ixt);
 
         m.into()
+    }
+}
+
+#[cfg(test)]
+mod test_se2 {
+
+    #![allow(unused_variables)]
+    use crate::{
+        assert_matrices_approx_eq,
+        rsophus::utils::{is_symetric, is_symetric_d},
+    };
+
+    use super::*;
+    #[test]
+    fn se2_vee_hat() {
+        let t1: TangentW<SE2> = <SE2 as LieTrait>::TangentT::new(1.0, 1.0, 3.0).into();
+        let t2 = t1.hat().vee();
+        assert_matrices_approx_eq!(t1.as_inner(), t2.as_inner(), 1e-6);
+    }
+    #[test]
+    fn se2_exp_log() {
+        let t1: TangentW<SE2> = <SE2 as LieTrait>::TangentT::new(1.0, 1.0, 1e-10).into();
+        let t2 = t1.Exp().Log();
+        assert_matrices_approx_eq!(t1.as_inner(), t2.as_inner(), 1e-13);
+    }
+
+    #[test]
+    fn se2_adj() {
+        let t1: TangentW<SE2> = <SE2 as LieTrait>::TangentT::new(1.0, 1.0, 1.0).into();
+        let t2 = t1.Exp();
+        println!("{}", t2.as_inner());
+
+        let t2 = t1.Exp().adjoint();
+        println!("{}", t2.as_inner());
+        // assert_matrices_approx_eq!(t1.as_inner(), t2.as_inner(), 1e-13);
     }
 }

@@ -53,9 +53,9 @@ mod test_io {
     use super::*;
     #[test]
     fn sparse_test_mit() {
-        generic_test_exec::<LM>(
+        generic_test_exec::<GN>(
             "./src/rsophus/io/data/MIT.g2o".to_string(),
-            LMparams::default(),
+            GNparams::default(),
             790.0,
             StopReason::IterReached,
         );

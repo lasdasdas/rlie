@@ -102,7 +102,7 @@ impl Default for LMparams {
         }
     }
 }
-#[derive(Debug, Copy, Clone)]
+#[derive(Default, Debug, Copy, Clone)]
 pub struct GN;
 
 impl SolverAlgTrait for LM {
@@ -143,7 +143,6 @@ impl SolverTraits<GN> for SolverBase {
 
         for iter in 0..gn.max_iter {
             self.sparse_ws.as_mut().unwrap().reset_val();
-
             self.linearize();
 
             // Stop condition 1: Gradient norm small enough
@@ -172,7 +171,7 @@ impl SolverTraits<GN> for SolverBase {
             let sparse_ws = self.sparse_ws.as_ref().unwrap();
             let mut nm = self.vertices.clone();
             self.faux_update_delta(&mut nm, &sparse_ws.neg_grad);
-            let new_chi2 = self.faux_get_chi2(&mut nm);
+            let new_chi2 = self.faux_get_chi2(&nm);
 
             if new_chi2 < curr_chi2 {
                 if curr_chi2 - new_chi2 < gn.chi2_tol {
@@ -308,6 +307,9 @@ impl SolverTraitsInterface for SolverBase {
 
             acc += (r.transpose() * i * r)[(0, 0)];
         }
+        println!("acc {acc}");
+        // panic!();
+
         acc / 2.0
     }
     fn get_mahalobis(&self) -> f64 {
@@ -323,6 +325,7 @@ impl SolverTraitsInterface for SolverBase {
         acc
     }
     fn add_vertex_i(&mut self, i: usize, in_: Box<dyn VertexTrait>) -> usize {
+        assert!(!self.vertices.contains_key(&i));
         self.vertices.insert(i, in_);
         i
     }
@@ -549,6 +552,22 @@ impl SolverBase {
             let i = edge.get_info();
 
             acc += (r.transpose() * i * r)[(0, 0)];
+        }
+        acc / 2.0
+    }
+
+    pub fn faux_get_residual(&self, vertices: &BTreeMap<usize, Box<dyn VertexTrait>>) -> f64 {
+        let mut acc = 0.0;
+        for (_key, edge) in self.edges.iter() {
+            let ii = (edge).get_vertices();
+            let vvec: Vec<&dyn VertexTrait> = ii
+                .iter()
+                .map(|x| vertices.get(x).unwrap().as_ref())
+                .collect();
+            let r = edge.get_residual(vvec.as_slice());
+            // let i = edge.get_info();
+
+            acc += (r.transpose() * r)[(0, 0)];
         }
         acc / 2.0
     }

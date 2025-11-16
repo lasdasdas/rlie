@@ -1,8 +1,10 @@
 use crate::rsophus::lie_types::rsophus_lie::*;
 use std::ops::Mul;
+extern crate nalgebra;
 /// Implements multiplication for all manifold types,
 /// accorting to the spec of `CompositinT`.
 impl<T: LieTrait> std::ops::Mul<Self> for ManifoldW<T> {
+    //TODO add mulassign
     type Output = Self;
     fn mul(self, rhs: Self) -> Self {
         <T::CompositionT as CompositionTrait<T>>::comp(self, rhs)
@@ -13,9 +15,8 @@ impl<T: LieTrait> std::ops::Mul<Self> for ManifoldW<T> {
 /// accorting to the spec of `CompositinT`.
 impl<T: LieTrait> std::ops::MulAssign<Self> for ManifoldW<T> {
     fn mul_assign(&mut self, rhs: Self) {
-        // TODO wrong, compositiontrait should have a
         // Mulassign
-        self.inner *= rhs.inner;
+        self.inner = self.inner * rhs.inner;
     }
 }
 

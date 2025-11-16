@@ -24,6 +24,7 @@ pub type EdgeSE2SE2 = BaseEdge<ManifoldW<SE2>, JacobianW<SE2>, 2, BinaryLieEdgeB
 // Blanket implementation for all Edges 'alla' BetweenJacobian on using manifolds as their internal
 // representation
 type Vertex<LieTypeHere> = BaseVertex<ManifoldW<LieTypeHere>, LieTypeHere>;
+
 impl<LieType, const S1: usize, const S2: usize, const S3: usize> EdgeTrait
     for BaseEdge<ManifoldW<LieType>, JacobianW<LieType>, 2, BinaryLieEdgeBetween>
 where
@@ -46,14 +47,6 @@ where
             .unwrap_or_else(|| panic!("{} vertex failed to cast", type_name::<Vertex<LieType>>()));
 
         let Z = self.data;
-        let Xi = v1.data;
-        let Xj = v2.data;
-
-        let E = Z.inverse() * Xi.inverse() * Xj;
-        let e = E.Log();
-        let Jr_inv = e.right_jacobian_inv();
-
-        let Z = self.data;
         let z_inv = Z.inverse();
         let Xi = v1.data;
         let Xj = v2.data;
@@ -61,9 +54,22 @@ where
         let A = -z_inv.adjoint();
         let B = (z_inv * Xi.inverse() * Xj).adjoint();
 
+        // if self.vertices[0] == 0 && self.vertices[1] == 1 {
+        //     println!("Xi{}", Xi.into_inner());
+        //     println!("Xj{}", Xj.into_inner());
+        //     println!("zinv{}", z_inv.into_inner());
+        //     println!("z_inv-adj{}", z_inv.adjoint().into_inner());
+        //     let r = self.get_residual(v);
+        //     println!("r{}", r);
+        //     println!("A{}", A.into_inner());
+        //     println!("B{}", B.into_inner());
+        //
+        //     panic!();
+        // }
+
         vec![
-            smatrix_to_dmatrix(A.as_inner()),
-            smatrix_to_dmatrix(B.as_inner()),
+            smatrix_to_dmatrix(&A.as_inner()),
+            smatrix_to_dmatrix(&B.as_inner()),
         ]
 
         // // TODO: adjoint().inverse() =! inverse.adjoint() due to stability issues
