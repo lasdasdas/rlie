@@ -101,3 +101,50 @@ where
         svec_to_dvec(e.as_inner())
     }
 }
+
+impl EdgeTrait for BaseEdge<ManifoldW<SE2>, JacobianW<SE2>, 2, BinaryLieEdgeBetween>
+where
+    BaseVertex<ManifoldW<SE2>, SE2>: VertexTrait,
+{
+    fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
+        let v1 = v[0]
+            .as_any()
+            .downcast_ref::<Vertex<SE2>>()
+            .unwrap_or_else(|| panic!("{} vertex failed to cast", type_name::<Vertex<SE2>>()));
+
+        let v2 = v[1]
+            .as_any()
+            .downcast_ref::<Vertex<SE2>>()
+            .unwrap_or_else(|| panic!("{} vertex failed to cast", type_name::<Vertex<SE2>>()));
+
+        // TODO: adjoint().inverse() =! inverse.adjoint() due to stability issues
+        let Z = self.data;
+        let z_inv = Z.inverse();
+        let Xi = v1.data;
+        let Xj = v2.data;
+
+        let A = -z_inv.adjoint();
+        let B = (z_inv * Xi.inverse() * Xj).adjoint();
+
+        vec![
+            smatrix_to_dmatrix(&A.as_inner()),
+            smatrix_to_dmatrix(&B.as_inner()),
+        ]
+    }
+
+    fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
+        let v1 = v[0]
+            .as_any()
+            .downcast_ref::<Vertex<SE2>>()
+            .unwrap_or_else(|| panic!("{} vertex failed to cast", type_name::<Vertex<SE2>>()));
+
+        let v2 = v[1]
+            .as_any()
+            .downcast_ref::<Vertex<SE2>>()
+            .unwrap_or_else(|| panic!("{} vertex failed to cast", type_name::<Vertex<SE2>>()));
+
+        let E = self.data.inverse() * v1.data.inverse() * v2.data;
+        let e = E.Log();
+        svec_to_dvec(e.as_inner())
+    }
+}

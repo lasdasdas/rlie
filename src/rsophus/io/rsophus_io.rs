@@ -50,23 +50,18 @@ fn wrap_to_pi(angle: f64) -> f64 {
 impl Iter for ManifoldW<SE2> {
     #[rustfmt::skip]
     fn from_iterator(i: &[f64]) -> Self {
-        let tang = TangentW::<SE2>::new(<SE2 as LieTrait>::TangentT::from_column_slice(i));
-        // tang.Exp()
-        let t = tang.as_inner();
-        let theta = wrap_to_pi(t[2]);
-        let cos_th = theta.cos();
-        let sin_th = theta.sin();
 
-        println!("{}", tang.as_inner());
-        // tang.Exp()
-        let m = na::SMatrix::<f64,3,3>::new(
-            cos_th, -sin_th, t[0],
-            sin_th, cos_th, t[1],
-            0.0, 0.0, 1.0,
-        );
-        println!("{}", m);
+        let theta = wrap_to_pi(i[2]);
+        let t = na::geometry::Translation2::new(i[0], i[1]);
+        let r = na::geometry::UnitComplex::from_angle(theta);
 
-        m.into()
+        println!("homo");
+        println!("costheea{}", theta.cos());
+        println!("sintheta{}", theta.sin());
+        let g = na::geometry::Isometry2::from_parts(t, r);
+        println!("{}", g.to_matrix());
+        ManifoldW::<SE2>::new(g.into())
+
     }
 }
 
@@ -118,7 +113,7 @@ pub fn parse_to_solver(path: String) -> Result<SolverBase, ParseError> {
             s.add_vertex_i(i, v);
         } else if se2_re.is_match(&line_v) {
             let (i, v) = SE2Vertex::read(line_v.as_str())?;
-            s.add_vertex_i(i, v.clone());
+            s.add_vertex_i(i, v);
             // if (i == 1) {
             //     println!("vdata {}", v.data.as_inner());
             //     panic!();
@@ -131,9 +126,9 @@ pub fn parse_to_solver(path: String) -> Result<SolverBase, ParseError> {
             s.add_edge(*e);
         } else {
             println!("In line:{} {}", count, line_v.as_str());
-            panic!(
-                "if you see this, probably there are types that are uncovered and your program will fail"
-            );
+            // panic!(
+            //     "if you see this, probably there are types that are uncovered and your program will fail"
+            // );
         }
     }
 
@@ -200,6 +195,50 @@ where
         let mut info = T::JacobianT::zeros();
         for i in 0..T::OSIZE {
             for j in i..T::OSIZE {
+                let local = info_f.next().unwrap();
+                info[(i, j)] = local;
+                if i != j {
+                    info[(j, i)] = local;
+                }
+            }
+        }
+        assert_no_nan!(info);
+        Ok((
+            1,
+            Box::<Self>::new(Self::new(liemeas, vertices, info.into())),
+        ))
+    }
+}
+
+impl<const V: usize, MarkerT> IO for BaseEdge<ManifoldW<SE2>, JacobianW<SE2>, V, MarkerT>
+where
+    MarkerT: Copy,
+{
+    fn write(&self, _index: &usize) -> String {
+        unimplemented!()
+    }
+    fn read(_s: &str) -> Result<(usize, Box<Self>), ParseError> {
+        let mut c = _s.split(" ").filter(|s| !s.is_empty());
+        let _tag = c.next().unwrap().to_string();
+
+        let vertices: [usize; V] = (0..V)
+            .map(|_| c.next().unwrap().parse::<usize>().unwrap())
+            .collect::<Vec<usize>>()
+            .try_into()
+            .unwrap();
+
+        let meas_f: Vec<f64> = (0..SE2::USIZE)
+            .map(|_| c.next().unwrap().parse::<f64>().unwrap())
+            .collect();
+
+        let liemeas = ManifoldW::<SE2>::from_iterator(&meas_f);
+
+        let info_size = (SE2::OSIZE * (SE2::OSIZE + 1)) / 2;
+        let mut info_f = (0..info_size).map(|_| c.next().unwrap().parse::<f64>().expect(_s));
+
+        let mut info = <SE2 as LieTrait>::JacobianT::zeros();
+        for i in 0..SE2::OSIZE {
+            for j in i..SE2::OSIZE {
                 let local = info_f.next().unwrap();
                 info[(i, j)] = local;
                 if i != j {

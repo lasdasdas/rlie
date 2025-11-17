@@ -112,6 +112,29 @@ where
     }
 }
 
+impl<MarkerT> VertexTrait for BaseVertex<ManifoldW<SE2>, MarkerT>
+where
+    MarkerT: 'static + Clone,
+{
+    fn get_optim_size(&self) -> usize {
+        SE2::OSIZE
+    }
+    fn is_optimizable(&self) -> bool {
+        self.optimizable
+    }
+    fn optimizable(&mut self, optimizable: bool) {
+        self.optimizable = optimizable;
+    }
+    fn delta_update(&mut self, delta: &na::DVector<f64>) {
+        let deltastatic = delta.fixed_view::<3, 1>(0, 0).into_owned();
+        self.data.delta_update(deltastatic.into());
+    }
+    fn print(&self) {
+        unimplemented!();
+        // self.data.print();
+    }
+}
+
 //
 // ------------------ CUSTOM IMPLEMENTATIONS ------------------
 //

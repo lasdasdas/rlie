@@ -52,6 +52,23 @@ impl<T: na::ComplexField, const M: usize> SqMatrixTrait for na::SMatrix<T, M, M>
 }
 
 /// Blankent implementation for any na\:\:\SMatrix.
+impl MatrixTrait for na::geometry::Isometry2<f64> {
+    fn zeros() -> Self {
+        unimplemented!()
+    }
+}
+
+/// Blankent implementation for any square na\:\:\SMatrix.
+impl SqMatrixTrait for na::geometry::Isometry2<f64> {
+    fn identity() -> Self {
+        Self::identity()
+    }
+    fn inverse(&self) -> Self {
+        self.clone().inverse()
+    }
+}
+
+/// Blankent implementation for any na\:\:\SMatrix.
 impl<T: na::ComplexField, const M: usize, const N: usize> MatrixTrait for na::SMatrix<T, M, N> {
     fn zeros() -> Self {
         Self::zeros()
@@ -212,8 +229,9 @@ pub trait LieTrait: Sized + Copy + Clone {
         TangentW::<Self>::new(a)
     }
 
-    fn new_a(a: Self::AlgebraT) -> AlgebraW<Self> {
-        AlgebraW::<Self>::new(a)
+    fn delta_update_impl(self_: &ManifoldW<Self>, a: TangentW<Self>) -> ManifoldW<Self> {
+        // panic!();
+        Self::CompositionT::comp(self_.clone(), a.Exp())
     }
 }
 
@@ -282,13 +300,8 @@ impl<LieType: LieTrait> ManifoldW<LieType> {
     }
 
     // Oboxplus
-    pub fn delta_update(&mut self, d: TangentW<LieType>)
-    where
-        Self: std::ops::MulAssign<Self>,
-    {
-        // panic!();
-        //TODO Wrong, needs to call comp_assign
-        *self *= d.Exp();
+    pub fn delta_update(&mut self, d: TangentW<LieType>) {
+        *self = LieType::delta_update_impl(self, d);
     }
 }
 
