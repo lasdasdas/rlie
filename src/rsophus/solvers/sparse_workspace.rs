@@ -67,7 +67,7 @@ impl SparseWorkspace {
         let hessian = self.mat.as_dyn_mut();
 
         hessian
-            .sp_cholesky(faer::Side::Lower)
+            .sp_cholesky(faer::Side::Upper)
             .expect("Failed to create sp_cholesky")
             .solve_in_place(dm_faer);
     }
@@ -324,7 +324,7 @@ impl SparseWorkspace {
 
     // Insert a matrix block into the offset position
     // Used on each LM loop to load the linearized system.
-    pub fn insert_matrix(
+    pub fn insert_matrix_optim(
         &mut self,
         offset: (usize, usize),
         size: (usize, usize),
@@ -338,6 +338,25 @@ impl SparseWorkspace {
                     }
                     let val_mut = self.mat.val_mut();
                     val_mut[addr + j] += m[(i, j)];
+                }
+            } else {
+                panic!("bad insert");
+            }
+        }
+    }
+    pub fn insert_matrix(
+        &mut self,
+        offset: (usize, usize),
+        size: (usize, usize),
+        m: &na::DMatrix<f64>,
+    ) {
+        for i in 0..size.0 {
+            for j in 0..size.1 {
+                if let Some(addr) = self.get_value_index_k(j + offset.1, i + offset.0) {
+                    let val_mut = self.mat.val_mut();
+                    val_mut[addr] += m[(i, j)];
+                } else {
+                    panic!("bad insert");
                 }
             }
         }

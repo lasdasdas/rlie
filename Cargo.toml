@@ -5,6 +5,7 @@ edition = "2024"
 
 [lib]
 name = "rsophus"
+crate-type = ["cdylib"]
 
 [dependencies]
 nalgebra = { version = "0.34.1", features = ["rand"] }

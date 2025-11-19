@@ -1,4 +1,3 @@
-import enum
 import rophus as rph
 import numpy as np
 import gtsam

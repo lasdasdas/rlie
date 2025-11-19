@@ -54,35 +54,10 @@ where
         let A = -z_inv.adjoint();
         let B = (z_inv * Xi.inverse() * Xj).adjoint();
 
-        // if self.vertices[0] == 0 && self.vertices[1] == 1 {
-        //     println!("Xi{}", Xi.into_inner());
-        //     println!("Xj{}", Xj.into_inner());
-        //     println!("zinv{}", z_inv.into_inner());
-        //     println!("z_inv-adj{}", z_inv.adjoint().into_inner());
-        //     let r = self.get_residual(v);
-        //     println!("r{}", r);
-        //     println!("A{}", A.into_inner());
-        //     println!("B{}", B.into_inner());
-        //
-        //     panic!();
-        // }
-
         vec![
             smatrix_to_dmatrix(&A.as_inner()),
             smatrix_to_dmatrix(&B.as_inner()),
         ]
-
-        // // TODO: adjoint().inverse() =! inverse.adjoint() due to stability issues
-        // let A = -Jr_inv * (Xi.inverse() * Xj).adjoint().inverse();
-        // let B = Jr_inv;
-        //
-        // assert_no_nan!(A.as_inner());
-        // assert_no_nan!(B.as_inner());
-        //
-        // vec![
-        //     smatrix_to_dmatrix(A.as_inner()),
-        //     smatrix_to_dmatrix(B.as_inner()),
-        // ]
     }
 
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {

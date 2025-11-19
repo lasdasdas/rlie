@@ -51,15 +51,16 @@ impl Iter for ManifoldW<SE2> {
     #[rustfmt::skip]
     fn from_iterator(i: &[f64]) -> Self {
 
-        let theta = wrap_to_pi(i[2]);
+        // let theta = wrap_to_pi(i[2]);
+        let theta = i[2];
         let t = na::geometry::Translation2::new(i[0], i[1]);
         let r = na::geometry::UnitComplex::from_angle(theta);
 
-        println!("homo");
-        println!("costheea{}", theta.cos());
-        println!("sintheta{}", theta.sin());
+        // println!("homo");
+        // println!("costheea{}", theta.cos());
+        // println!("sintheta{}", theta.sin());
         let g = na::geometry::Isometry2::from_parts(t, r);
-        println!("{}", g.to_matrix());
+        // println!("{}", g.to_matrix());
         ManifoldW::<SE2>::new(g.into())
 
     }
@@ -114,10 +115,6 @@ pub fn parse_to_solver(path: String) -> Result<SolverBase, ParseError> {
         } else if se2_re.is_match(&line_v) {
             let (i, v) = SE2Vertex::read(line_v.as_str())?;
             s.add_vertex_i(i, v);
-            // if (i == 1) {
-            //     println!("vdata {}", v.data.as_inner());
-            //     panic!();
-            // }
         } else if se3se3edge_re.is_match(&line_v) {
             let (_i, e) = EdgeSE3SE3::read(line_v.as_str())?;
             s.add_edge(*e);
@@ -126,6 +123,7 @@ pub fn parse_to_solver(path: String) -> Result<SolverBase, ParseError> {
             s.add_edge(*e);
         } else {
             println!("In line:{} {}", count, line_v.as_str());
+            // TODO
             // panic!(
             //     "if you see this, probably there are types that are uncovered and your program will fail"
             // );

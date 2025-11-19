@@ -28,12 +28,14 @@ fn generic_test_exec<T: SolverAlgTrait>(
     params: T::Opts,
     chi_lt: f64,
     stop_reason: StopReason,
-) {
+) where
+    SolverBase: SolverTraits<T>,
+{
     let mut s = parse_to_solver(path).unwrap();
     let v = s.vertices.get_mut(&0).unwrap();
     v.optimizable(false);
 
-    let opt_res = <SolverBase as SolverTraits<LM>>::solve_default(&mut s);
+    let opt_res = <SolverBase as SolverTraits<T>>::solve_default(&mut s);
 
     dbg!(&opt_res);
 
@@ -53,9 +55,9 @@ mod test_io {
     use super::*;
     #[test]
     fn sparse_test_mit_full() {
-        generic_test_exec::<GN>(
+        generic_test_exec::<LM>(
             "./src/rsophus/io/data/MIT.g2o".to_string(),
-            GNparams::default(),
+            LMparams::default(),
             790.0,
             StopReason::IterReached,
         );

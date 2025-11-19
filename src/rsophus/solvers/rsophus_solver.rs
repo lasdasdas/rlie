@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 
+use faer::linalg::solvers::Solve;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
@@ -15,6 +16,8 @@ use crate::rsophus::edges::rsophus_edge::EdgeTrait;
 use crate::rsophus::solvers::solver_traits::*;
 use crate::rsophus::solvers::sparse_workspace::SparseWorkspace;
 use crate::rsophus::utils::SillyTimer;
+use crate::rsophus::utils::is_symetric;
+use crate::rsophus::utils::is_symetric_d;
 use crate::rsophus::vertices::rsophus_vertex::VertexTrait;
 
 #[derive(Default)]
@@ -137,6 +140,8 @@ impl SolverAlgTrait for GN {
 
 impl SolverTraits<GN> for SolverBase {
     fn solve(&mut self, opts: GNparams) -> SolveResult {
+        self.build_ws();
+
         let gn = opts;
         let mut curr_chi2 = self.get_chi2();
         self.build_ws();
@@ -181,6 +186,7 @@ impl SolverTraits<GN> for SolverBase {
                 }
 
                 self.vertices = nm;
+                self.print_info_extra();
                 curr_chi2 = new_chi2;
 
                 println!("{iter}, {curr_chi2}");
@@ -307,11 +313,9 @@ impl SolverTraitsInterface for SolverBase {
 
             acc += (r.transpose() * i * r)[(0, 0)];
         }
-        println!("acc {acc}");
-        // panic!();
-
         acc / 2.0
     }
+
     fn get_mahalobis(&self) -> f64 {
         let mut acc = 0.0;
         for (_key, edge) in self.edges.iter() {
@@ -499,9 +503,15 @@ impl SolverTraitsInterface for SolverBase {
                 for j in i..ii.len() {
                     let j_at_j = &j_vec[j];
                     let h = &j_at_i_t_info * j_at_j;
+                    // println!("info{info}");
+                    // println!("h{h}");
+                    // assert!(is_symetric_d(&h));
                     // Copy into global hessian
                     let offset_j = vertex_map.get(&ii[j]).unwrap();
                     sparse_ws.insert_matrix((*offset_i, *offset_j), h.shape(), &h);
+                    if (i != j) {
+                        sparse_ws.insert_matrix((*offset_j, *offset_i), h.shape(), &h.transpose());
+                    }
                 }
             }
         }
@@ -610,7 +620,7 @@ impl SolverBase {
             // Actual vertices
             let vvec = self.query_vertices(&ii);
             println!(
-                "-------edge: {_key} from: {} to {} {}",
+                "-------edge: {_key} from: {} to {} {} ",
                 edge.get_vertices()[0],
                 edge.get_vertices()[1],
                 edge.get_residual(&vvec).norm()
