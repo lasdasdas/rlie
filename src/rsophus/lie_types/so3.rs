@@ -86,8 +86,8 @@ impl LieTrait for SO3 {
     type TangentT = na::SMatrix<f64, 3, 1>;
     type AlgebraT = na::SMatrix<f64, 3, 3>;
     type JacobianT = na::SMatrix<f64, 3, 3>;
-    type PointT = na::SMatrix<f64, 3, 1>;
-    type CompositionT =  CompositionProduct;
+    type PointT = na::SMatrix<f64, 4, 1>;
+    type CompositionT =  CompositionProductRotation;
 
     const OSIZE: usize = 3;
     const USIZE: usize = 3;
@@ -395,6 +395,7 @@ mod tests {
 
         let R_small = t_small.Exp();
         let R_normal = t_normal.Exp();
+        let qq = R_normal * PointW::<SO3>::new(na::SVector::<f64, 4>::zeros());
 
         assert_matrices_approx_eq!(R_small.as_inner(), R_normal.as_inner(), CMP_E);
     }

@@ -127,8 +127,9 @@ where
 pub type SE3Vertex = BaseVertex<ManifoldW<SE3>, SE3>;
 pub type SE2Vertex = BaseVertex<ManifoldW<SE2>, SE2>;
 pub type SO3Vertex = BaseVertex<ManifoldW<SO3>, SO3>;
-pub type Pt31Vertex = BaseVertex<na::SMatrix<f64, 4, 1>, na::SMatrix<f64, 4, 1>>;
-pub type Pt3Vertex = BaseVertex<na::SMatrix<f64, 3, 1>, na::SMatrix<f64, 3, 1>>;
-pub type Pt2Vertex = BaseVertex<na::SMatrix<f64, 2, 1>, na::SMatrix<f64, 2, 1>>;
+
+pub type Pt2Vertex = BaseVertex<PointW<SE2>, PointW<SE2>>;
+pub type Pt3Vertex = BaseVertex<PointW<SO3>, PointW<SO3>>;
+pub type Pt4Vertex = BaseVertex<PointW<SE3>, PointW<SE3>>;
 // // pub type SE2Vertex = BaseVertex<ManifoldW<SE2>, 3, 3, SE2>;
 // // pub type QuaternionVertex = BaseVertex<Quaternion, 6, 4, Quaternion>;

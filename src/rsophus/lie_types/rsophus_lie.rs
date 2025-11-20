@@ -34,9 +34,7 @@ pub trait CompositionTrait<T: LieTrait>: Sized {
     fn comp_assign(rhs: ManifoldW<T>) -> ManifoldW<T> {
         todo!();
     }
-    fn comp_pt(rhs: ManifoldW<T>, lhs: PointW<T>) -> ManifoldW<T> {
-        todo!();
-    }
+    fn comp_pt(rhs: ManifoldW<T>, lhs: PointW<T>) -> PointW<T>;
 }
 
 /// Blankent implementation for any square na\:\:\SMatrix.
