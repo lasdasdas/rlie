@@ -1,10 +1,7 @@
 #![allow(dead_code)]
 
-use faer::linalg::solvers::Solve;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
-
-use timed::timed;
 
 extern crate nalgebra;
 use nalgebra as na;
@@ -16,8 +13,6 @@ use crate::rsophus::edges::rsophus_edge::EdgeTrait;
 use crate::rsophus::solvers::solver_traits::*;
 use crate::rsophus::solvers::sparse_workspace::SparseWorkspace;
 use crate::rsophus::utils::SillyTimer;
-use crate::rsophus::utils::is_symetric;
-use crate::rsophus::utils::is_symetric_d;
 use crate::rsophus::vertices::rsophus_vertex::VertexTrait;
 
 #[derive(Default)]
@@ -503,13 +498,10 @@ impl SolverTraitsInterface for SolverBase {
                 for j in i..ii.len() {
                     let j_at_j = &j_vec[j];
                     let h = &j_at_i_t_info * j_at_j;
-                    // println!("info{info}");
-                    // println!("h{h}");
-                    // assert!(is_symetric_d(&h));
                     // Copy into global hessian
                     let offset_j = vertex_map.get(&ii[j]).unwrap();
                     sparse_ws.insert_matrix((*offset_i, *offset_j), h.shape(), &h);
-                    if (i != j) {
+                    if i != j {
                         sparse_ws.insert_matrix((*offset_j, *offset_i), h.shape(), &h.transpose());
                     }
                 }

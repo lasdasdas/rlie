@@ -112,43 +112,23 @@ where
     }
 }
 
-impl<MarkerT> VertexTrait for BaseVertex<ManifoldW<SE2>, MarkerT>
-where
-    MarkerT: 'static + Clone,
-{
-    fn get_optim_size(&self) -> usize {
-        SE2::OSIZE
-    }
-    fn is_optimizable(&self) -> bool {
-        self.optimizable
-    }
-    fn optimizable(&mut self, optimizable: bool) {
-        self.optimizable = optimizable;
-    }
-    fn delta_update(&mut self, delta: &na::DVector<f64>) {
-        let deltastatic = delta.fixed_view::<3, 1>(0, 0).into_owned();
-        self.data.delta_update(deltastatic.into());
-    }
-    fn print(&self) {
-        unimplemented!();
-        // self.data.print();
-    }
-}
-
+// //
+// // ------------------ CUSTOM IMPLEMENTATIONS ------------------
+// //
 //
-// ------------------ CUSTOM IMPLEMENTATIONS ------------------
+// // #[derive(Default, PartialEq, Clone)]
+// // pub struct PointXYZVertexMarker;
+// // pub type PointXYZVertex = BaseVertex<na::SMatrix<f64, 3, 1>, PointXYZVertexMarker>;
+// //
+// // #[derive(Default, PartialEq, Clone)]
+// // pub struct Point2dVertexMarker;
+// // pub type PointXYVertex = BaseVertex<na::SMatrix<f64, 2, 1>, Point2dVertexMarker>;
 //
-
-// #[derive(Default, PartialEq, Clone)]
-// pub struct PointXYZVertexMarker;
-// pub type PointXYZVertex = BaseVertex<na::SMatrix<f64, 3, 1>, PointXYZVertexMarker>;
-//
-// #[derive(Default, PartialEq, Clone)]
-// pub struct Point2dVertexMarker;
-// pub type PointXYVertex = BaseVertex<na::SMatrix<f64, 2, 1>, Point2dVertexMarker>;
-
 pub type SE3Vertex = BaseVertex<ManifoldW<SE3>, SE3>;
 pub type SE2Vertex = BaseVertex<ManifoldW<SE2>, SE2>;
 pub type SO3Vertex = BaseVertex<ManifoldW<SO3>, SO3>;
-// pub type SE2Vertex = BaseVertex<ManifoldW<SE2>, 3, 3, SE2>;
-// pub type QuaternionVertex = BaseVertex<Quaternion, 6, 4, Quaternion>;
+pub type Pt31Vertex = BaseVertex<na::SMatrix<f64, 4, 1>, na::SMatrix<f64, 4, 1>>;
+pub type Pt3Vertex = BaseVertex<na::SMatrix<f64, 3, 1>, na::SMatrix<f64, 3, 1>>;
+pub type Pt2Vertex = BaseVertex<na::SMatrix<f64, 2, 1>, na::SMatrix<f64, 2, 1>>;
+// // pub type SE2Vertex = BaseVertex<ManifoldW<SE2>, 3, 3, SE2>;
+// // pub type QuaternionVertex = BaseVertex<Quaternion, 6, 4, Quaternion>;

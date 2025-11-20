@@ -2,6 +2,7 @@ mod utils;
 mod edges {
     // pub mod action;
     pub mod binary_lie_between;
+    pub mod pt_lie;
     pub mod rsophus_edge;
     pub mod unary_lie;
 }

@@ -11,7 +11,6 @@ extern crate nalgebra;
 use crate::nalgebra_lie::lie::*;
 use crate::rsophus::lie_types::ops::*;
 use crate::rsophus::lie_types::rsophus_lie::*;
-use crate::rsophus::utils::is_symetric;
 use nalgebra::{self as na};
 
 // Finally, we start implementing, first a marker for the SE2 lie group
@@ -35,29 +34,34 @@ fn skew_symmetric(th: f64) -> na::SMatrix<f64, 2, 2> {
         th, 0.0,
     )
 }
+impl SE2 {
+    fn get_v(theta: f64) -> na::SMatrix<f64, 2, 2> {
+        let I = na::SMatrix::<f64, 2, 2>::identity();
+        let x1 = skew_symmetric(1.0);
+
+        if theta.abs() < SE2::EPS {
+            return I;
+        }
+
+        theta.sin() / theta * I + (1.0 - theta.cos()) / theta * x1
+    }
+}
 
 impl ManifoldW<SE2> {
     pub fn from_x(a: na::SMatrix<f64, 3, 3>) -> Self {
-        let r = na::geometry::UnitComplex::from_matrix(&a.fixed_view::<2, 2>(0, 0).into());
-        let t = na::geometry::Translation2::new(a[(0, 2)], a[(1, 2)]);
-
-        ManifoldW::<SE2>::new(na::geometry::Isometry2::from_parts(t, r))
+        a.into()
     }
     fn get_rotation(&self) -> na::SMatrix<f64, 2, 2> {
         // TODO implement into for views
-        self.into_inner()
-            .rotation
-            .to_rotation_matrix()
-            .matrix()
-            .clone()
+        self.into_inner().fixed_view::<2, 2>(0, 0).into()
     }
     fn get_translation(&self) -> na::SMatrix<f64, 2, 1> {
-        self.as_inner().translation.vector
+        self.into_inner().fixed_view::<2, 1>(0, 2).into()
     }
 }
 
 impl LieTrait for SE2 {
-    type ManifoldT = na::geometry::Isometry2<f64>;
+    type ManifoldT = na::SMatrix<f64, 3, 3>;
     type TangentT = na::SMatrix<f64, 3, 1>;
     type AlgebraT = na::SMatrix<f64, 3, 3>;
     type JacobianT = na::SMatrix<f64, 3, 3>;
@@ -68,25 +72,42 @@ impl LieTrait for SE2 {
     const USIZE: usize = 3;
 
     fn log(inpt: &ManifoldW<Self>) -> AlgebraW<Self> {
-        let M = inpt.as_inner().to_matrix();
-        generic_log(&M).into()
+        let M = inpt.as_inner();
+
+        let cos_th = M[(0, 0)].clamp(-1.0, 1.0);
+        let sin_th = M[(1, 0)].clamp(-1.0, 1.0);
+
+        let theta = f64::atan2(sin_th, cos_th);
+
+        let Vinv = SE2::get_v(theta).try_inverse().unwrap();
+        let Vinvp = Vinv * inpt.get_translation();
+
+        SE2::new_t(Self::TangentT::new(Vinvp[0], Vinvp[1], theta)).hat()
     }
 
     #[rustfmt::skip]
     fn exp(inpt: &AlgebraW<Self>) -> ManifoldW<Self> {
-        let M = inpt.into_inner();
-        let exp = generic_exp(&M).into();
-        ManifoldW::<Self>::from_x(exp)
+                //TODO: copy not needed but used
+        let t = inpt.vee().into_inner();
+
+        let cos_th = t[2].cos();
+        let sin_th = t[2].sin();
+
+
+        let V = Self::get_v(t[2]);
+        let Vp = V * t.fixed_view::<2, 1>(0, 0);
+
+        na::SMatrix::<f64,3,3>::new(
+            cos_th, -sin_th, Vp[0],
+            sin_th, cos_th, Vp[1],
+            0.0, 0.0, 1.0,
+        ).into()
+
 
     }
 
     fn delta_update_impl(self_: &ManifoldW<Self>, a: TangentW<Self>) -> ManifoldW<Self> {
-        let update_mat = self_.as_inner().to_matrix() * a.Exp().into_inner().to_matrix();
-        let t_x = update_mat[(0, 2)];
-        let t_y = update_mat[(1, 2)];
-        let theta = update_mat[(1, 0)].atan2(update_mat[(0, 0)]);
-        let new_iso = na::Isometry2::new(na::Vector2::new(t_x, t_y), theta);
-        ManifoldW::<SE2>::from_x(new_iso.into())
+        self_.clone() * a.Exp()
     }
 
     fn vee(inpt: &AlgebraW<Self>) -> TangentW<Self> {
@@ -106,9 +127,6 @@ impl LieTrait for SE2 {
         ).into()
     }
     fn left_jacobian(a: &TangentW<Self>) -> JacobianW<Self> {
-        // LJ will not be used so I am putting it in panic
-        // just to make sure it is not used at the moment
-        panic!();
         let t = a.as_inner();
         let p1 = t[0];
         let p2 = t[1];
@@ -167,10 +185,7 @@ impl LieTrait for SE2 {
 mod test_se2 {
 
     #![allow(unused_variables)]
-    use crate::{
-        assert_matrices_approx_eq,
-        rsophus::utils::{is_symetric, is_symetric_d},
-    };
+    use crate::assert_matrices_approx_eq;
 
     use super::*;
     #[test]

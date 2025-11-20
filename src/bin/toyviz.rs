@@ -1,6 +1,6 @@
 #[cfg(feature = "viz")]
 use bevy::{input::mouse::MouseWheel, prelude::*};
-use nalgebra::{self as na, SMatrix};
+use nalgebra::{self as na};
 
 const DARK_GREY: Color = Color::srgb_from_array([0.62, 0.62, 0.62]);
 fn main() {
@@ -118,7 +118,7 @@ impl Axis3d {
                     original_material: original_material.clone(),
                     highlight_material: highlight_material.clone(),
                 },))
-                .observe(|over: On<Pointer<Over>>| {
+                .observe(|_over: On<Pointer<Over>>| {
                     dbg!("adfads");
                 })
                 .id();
@@ -164,8 +164,8 @@ impl Axis3d {
 }
 
 // Add this new component definition near your other component definitions
-#[derive(Component)]
-struct GridMesh(pub Handle<Mesh>);
+// #[derive(Component)]
+// struct GridMesh(pub Handle<Mesh>);
 
 fn create_grid_mesh(size: f32, subdivisions: u32, meshes: &mut Assets<Mesh>) -> Handle<Mesh> {
     let half_size = size / 2.0;
@@ -277,7 +277,7 @@ fn setup(
                     font_size: 28.0,
                     ..default()
                 },
-                TextColor(Color::BLACK.into()),
+                TextColor(Color::BLACK),
                 Texter,
             ));
         });
@@ -335,7 +335,7 @@ fn on_hover_out(
 }
 
 fn orbit_camera_drag(
-    mut drag_events: EventReader<Pointer<Drag>>,
+    mut drag_events: MessageReader<Pointer<Drag>>,
     mut query: Query<(&mut OrbitCamera, &mut Transform)>,
 ) {
     for drag in drag_events.read() {
@@ -358,7 +358,7 @@ fn orbit_camera_drag(
 }
 
 fn pan_camera_drag(
-    mut drag_events: EventReader<Pointer<Drag>>,
+    mut drag_events: MessageReader<Pointer<Drag>>,
     mut query: Query<(&mut OrbitCamera, &mut Transform)>,
 ) {
     for drag in drag_events.read() {
@@ -403,7 +403,7 @@ fn zoom_camera_scroll(
 }
 
 fn set_orbit_center_on_click(
-    mut click_events: EventReader<Pointer<Click>>,
+    mut click_events: MessageReader<Pointer<Click>>,
     mut query: Query<&mut OrbitCamera>,
 ) {
     for click in click_events.read() {

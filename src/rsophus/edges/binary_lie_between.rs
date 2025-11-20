@@ -7,7 +7,6 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use super::super::utils::{smatrix_to_dmatrix, svec_to_dvec};
-use crate::assert_no_nan;
 use crate::rsophus::edges::rsophus_edge::{BaseEdge, EdgeTrait};
 use crate::rsophus::vertices::rsophus_vertex::{BaseVertex, VertexTrait};
 
@@ -23,7 +22,7 @@ pub type EdgeSE2SE2 = BaseEdge<ManifoldW<SE2>, JacobianW<SE2>, 2, BinaryLieEdgeB
 
 // Blanket implementation for all Edges 'alla' BetweenJacobian on using manifolds as their internal
 // representation
-type Vertex<LieTypeHere> = BaseVertex<ManifoldW<LieTypeHere>, LieTypeHere>;
+type LieVertex<LieTypeHere> = BaseVertex<ManifoldW<LieTypeHere>, LieTypeHere>;
 
 impl<LieType, const S1: usize, const S2: usize, const S3: usize> EdgeTrait
     for BaseEdge<ManifoldW<LieType>, JacobianW<LieType>, 2, BinaryLieEdgeBetween>
@@ -38,13 +37,23 @@ where
     fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
         let v1 = v[0]
             .as_any()
-            .downcast_ref::<Vertex<LieType>>()
-            .unwrap_or_else(|| panic!("{} vertex failed to cast", type_name::<Vertex<LieType>>()));
+            .downcast_ref::<LieVertex<LieType>>()
+            .unwrap_or_else(|| {
+                panic!(
+                    "{} vertex failed to cast",
+                    type_name::<LieVertex<LieType>>()
+                )
+            });
 
         let v2 = v[1]
             .as_any()
-            .downcast_ref::<Vertex<LieType>>()
-            .unwrap_or_else(|| panic!("{} vertex failed to cast", type_name::<Vertex<LieType>>()));
+            .downcast_ref::<LieVertex<LieType>>()
+            .unwrap_or_else(|| {
+                panic!(
+                    "{} vertex failed to cast",
+                    type_name::<LieVertex<LieType>>()
+                )
+            });
 
         let Z = self.data;
         let z_inv = Z.inverse();
@@ -55,68 +64,31 @@ where
         let B = (z_inv * Xi.inverse() * Xj).adjoint();
 
         vec![
-            smatrix_to_dmatrix(&A.as_inner()),
-            smatrix_to_dmatrix(&B.as_inner()),
+            smatrix_to_dmatrix(A.as_inner()),
+            smatrix_to_dmatrix(B.as_inner()),
         ]
     }
 
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         let v1 = v[0]
             .as_any()
-            .downcast_ref::<Vertex<LieType>>()
-            .unwrap_or_else(|| panic!("{} vertex failed to cast", type_name::<Vertex<LieType>>()));
+            .downcast_ref::<LieVertex<LieType>>()
+            .unwrap_or_else(|| {
+                panic!(
+                    "{} vertex failed to cast",
+                    type_name::<LieVertex<LieType>>()
+                )
+            });
 
         let v2 = v[1]
             .as_any()
-            .downcast_ref::<Vertex<LieType>>()
-            .unwrap_or_else(|| panic!("{} vertex failed to cast", type_name::<Vertex<LieType>>()));
-
-        let E = self.data.inverse() * v1.data.inverse() * v2.data;
-        let e = E.Log();
-        svec_to_dvec(e.as_inner())
-    }
-}
-
-impl EdgeTrait for BaseEdge<ManifoldW<SE2>, JacobianW<SE2>, 2, BinaryLieEdgeBetween>
-where
-    BaseVertex<ManifoldW<SE2>, SE2>: VertexTrait,
-{
-    fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
-        let v1 = v[0]
-            .as_any()
-            .downcast_ref::<Vertex<SE2>>()
-            .unwrap_or_else(|| panic!("{} vertex failed to cast", type_name::<Vertex<SE2>>()));
-
-        let v2 = v[1]
-            .as_any()
-            .downcast_ref::<Vertex<SE2>>()
-            .unwrap_or_else(|| panic!("{} vertex failed to cast", type_name::<Vertex<SE2>>()));
-
-        // TODO: adjoint().inverse() =! inverse.adjoint() due to stability issues
-        let Z = self.data;
-        let z_inv = Z.inverse();
-        let Xi = v1.data;
-        let Xj = v2.data;
-
-        let A = -z_inv.adjoint();
-        let B = (z_inv * Xi.inverse() * Xj).adjoint();
-
-        vec![
-            smatrix_to_dmatrix(&A.as_inner()),
-            smatrix_to_dmatrix(&B.as_inner()),
-        ]
-    }
-
-    fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        let v1 = v[0]
-            .as_any()
-            .downcast_ref::<Vertex<SE2>>()
-            .unwrap_or_else(|| panic!("{} vertex failed to cast", type_name::<Vertex<SE2>>()));
-
-        let v2 = v[1]
-            .as_any()
-            .downcast_ref::<Vertex<SE2>>()
-            .unwrap_or_else(|| panic!("{} vertex failed to cast", type_name::<Vertex<SE2>>()));
+            .downcast_ref::<LieVertex<LieType>>()
+            .unwrap_or_else(|| {
+                panic!(
+                    "{} vertex failed to cast",
+                    type_name::<LieVertex<LieType>>()
+                )
+            });
 
         let E = self.data.inverse() * v1.data.inverse() * v2.data;
         let e = E.Log();

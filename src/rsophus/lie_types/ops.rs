@@ -10,6 +10,13 @@ impl<T: LieTrait> std::ops::Mul<Self> for ManifoldW<T> {
         <T::CompositionT as CompositionTrait<T>>::comp(self, rhs)
     }
 }
+impl<T: LieTrait> std::ops::Mul<PointW<T>> for ManifoldW<T> {
+    //TODO add mulassign
+    type Output = Self;
+    fn mul(self, rhs: PointW<T>) -> Self {
+        <T::CompositionT as CompositionTrait<T>>::comp_pt(self, rhs)
+    }
+}
 
 /// Implements mul assign for all manifold types,
 /// accorting to the spec of `CompositinT`.

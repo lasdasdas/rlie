@@ -9,8 +9,6 @@ use std::convert::From;
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::rsophus::utils::is_symetric;
-
 // Prelude: Matrix properties that we will need boilerplate
 //
 
@@ -36,7 +34,7 @@ pub trait CompositionTrait<T: LieTrait>: Sized {
     fn comp_assign(rhs: ManifoldW<T>) -> ManifoldW<T> {
         todo!();
     }
-    fn pt_assign() {
+    fn comp_pt(rhs: ManifoldW<T>, lhs: PointW<T>) -> ManifoldW<T> {
         todo!();
     }
 }
@@ -162,12 +160,14 @@ wrappertype!(ManifoldW, ManifoldT);
 wrappertype!(AlgebraW, AlgebraT);
 wrappertype!(TangentW, TangentT);
 wrappertype!(JacobianW, JacobianT);
+wrappertype!(PointW, PointT);
 
 // Enable basic tools for all underlying nalgebra SMatrix types
 wrappertype_na!(ManifoldW, ManifoldT);
 wrappertype_na!(AlgebraW, AlgebraT);
 wrappertype_na!(TangentW, TangentT);
 wrappertype_na!(JacobianW, JacobianT);
+wrappertype_na!(PointW, PointT);
 
 // LieTrait defines the fundamental types of a LieGroup.
 // Types are meant to be defined as the unerlying types,
@@ -231,7 +231,7 @@ pub trait LieTrait: Sized + Copy + Clone {
 
     fn delta_update_impl(self_: &ManifoldW<Self>, a: TangentW<Self>) -> ManifoldW<Self> {
         // panic!();
-        Self::CompositionT::comp(self_.clone(), a.Exp())
+        Self::CompositionT::comp(*self_, a.Exp())
     }
 }
 

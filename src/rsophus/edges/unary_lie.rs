@@ -7,7 +7,6 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use super::super::utils::{smatrix_to_dmatrix, svec_to_dvec};
-use crate::assert_no_nan;
 use crate::rsophus::edges::rsophus_edge::{BaseEdge, EdgeTrait};
 use crate::rsophus::vertices::rsophus_vertex::{BaseVertex, VertexTrait};
 
