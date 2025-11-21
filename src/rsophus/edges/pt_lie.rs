@@ -23,7 +23,7 @@ pub type EdgeSE2SE2 = BaseEdge<ManifoldW<SE2>, JacobianW<SE2>, 2, BinaryLieEdgeB
 // Blanket implementation for all Edges 'alla' BetweenJacobian on using manifolds as their internal
 // representation
 type LieVertex<LieType> = BaseVertex<ManifoldW<LieType>, LieType>;
-// type LieVertex<LieType> = BaseVertex<ManifoldW<LieType>, LieType>;
+type PtVertex<LieType> = BaseVertex<PointW<LieType>, PointW<LieType>>;
 
 impl<LieType, const S1: usize, const S2: usize, const S3: usize> EdgeTrait
     for BaseEdge<ManifoldW<LieType>, JacobianW<LieType>, 2, BinaryLieEdgeBetween>
@@ -49,12 +49,7 @@ where
         let v2 = v[1]
             .as_any()
             .downcast_ref::<LieVertex<LieType>>()
-            .unwrap_or_else(|| {
-                panic!(
-                    "{} vertex failed to cast",
-                    type_name::<LieVertex<LieType>>()
-                )
-            });
+            .unwrap_or_else(|| panic!("{} vertex failed to cast", type_name::<PointW<LieType>>()));
 
         let Z = self.data;
         let z_inv = Z.inverse();
@@ -84,12 +79,7 @@ where
         let v2 = v[1]
             .as_any()
             .downcast_ref::<LieVertex<LieType>>()
-            .unwrap_or_else(|| {
-                panic!(
-                    "{} vertex failed to cast",
-                    type_name::<LieVertex<LieType>>()
-                )
-            });
+            .unwrap_or_else(|| panic!("{} vertex failed to cast", type_name::<PointW<LieType>>()));
 
         let E = self.data.inverse() * v1.data.inverse() * v2.data;
         let e = E.Log();
