@@ -12,8 +12,9 @@ use core::f64;
 
 use nalgebra as na;
 
-use crate::rsophus::lie_types::rsophus_lie::*;
+use crate::rsophus::lie_types::lie::*;
 use crate::rsophus::lie_types::ops::*;
+use crate::rsophus::lie_types::ops_na::*;
 
 #[derive(Copy, Clone)]
 pub struct SO3;
@@ -39,21 +40,6 @@ pub fn rotation_matrix(n: na::Vector3<f64>, theta: f64) -> na::SMatrix<f64, 3, 3
     )
 }
 
-pub trait Standard {
-    fn standard(&self) -> Self;
-}
-
-impl Standard for na::Quaternion<f64> {
-    fn standard(&self) -> na::Quaternion<f64> {
-        let qtns1 = if self[self.coords.map(|e| e.abs()).argmax().0] > 0.0 {
-            1.0
-        } else {
-            -1.0
-        };
-
-        self * qtns1
-    }
-}
 
 impl TangentW<SO3> {
     pub fn to_qtn(&self) -> na::UnitQuaternion<f64> {
@@ -103,6 +89,7 @@ impl LieTrait for SO3 {
         let ret = if theta.abs() < SO3::EPS {
             0.5 * (M - M.transpose())
         } else if (theta.abs() - f64::consts::PI).abs() < SO3::EPS {
+            // TODO: source
             let m_div = (M + M.transpose() + (1.0 - tr) * Self::AlgebraT::identity()) / (3.0 - tr);
             let (axis_max_index, _axis_max_val) = m_div.diagonal().argmax();
 
@@ -186,6 +173,21 @@ mod tests {
     use crate::assert_matrices_approx_eq;
     use nalgebra as na;
 
+    pub trait Standard {
+        fn standard(&self) -> Self;
+    }
+
+    impl Standard for na::Quaternion<f64> {
+        fn standard(&self) -> na::Quaternion<f64> {
+            let qtns1 = if self[self.coords.map(|e| e.abs()).argmax().0] > 0.0 {
+                1.0
+            } else {
+                -1.0
+            };
+
+            self * qtns1
+        }
+    }
 
     #[test]
     fn edge_cases_so3() {

@@ -15,13 +15,13 @@ use nalgebra as na;
 
 use crate::assert_no_nan;
 use crate::rsophus::edges::binary_lie_between::{EdgeSE2SE2, EdgeSE3SE3};
-use crate::rsophus::edges::rsophus_edge::BaseEdge;
-use crate::rsophus::io::rsophus_io::*;
+use crate::rsophus::edges::edge::BaseEdge;
+use crate::rsophus::io::io::*;
 use crate::rsophus::lie_types::se3::SE3;
-use crate::rsophus::solvers::rsophus_solver::*;
+use crate::rsophus::solvers::solver::*;
 use crate::rsophus::solvers::solver_traits::*;
 use crate::rsophus::utils::{is_symetric, produceNoise, produceNoiseB};
-use crate::rsophus::vertices::rsophus_vertex::{BaseVertex, SE2Vertex, SE3Vertex};
+use crate::rsophus::vertices::vertex::{BaseVertex, SE2Vertex, SE3Vertex};
 
 fn generic_test_exec<T: SolverAlgTrait>(
     path: String,

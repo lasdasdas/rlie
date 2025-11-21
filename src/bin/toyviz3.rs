@@ -1,4 +1,6 @@
 #[cfg(feature = "viz")]
+#[allow(clippy::all)]
+#[allow(warnings)]
 use bevy::color::palettes::css::WHITE;
 use bevy::{
     camera::Viewport, light::CascadeShadowConfigBuilder, prelude::*, window::WindowResized,

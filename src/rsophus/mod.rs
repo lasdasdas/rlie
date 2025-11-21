@@ -2,24 +2,25 @@ mod utils;
 mod edges {
     // pub mod action;
     pub mod binary_lie_between;
+    pub mod edge;
     pub mod pt_lie;
-    pub mod rsophus_edge;
     pub mod unary_lie;
 }
 mod vertices {
-    pub mod rsophus_vertex;
+    pub mod vertex;
 }
 
 pub mod lie_types {
+    pub mod lie;
     pub mod ops;
-    pub mod rsophus_lie;
+    pub mod ops_na;
     pub mod se2;
     pub mod se3;
     pub mod so3;
 }
 
 mod solvers {
-    pub mod rsophus_solver;
+    pub mod solver;
     pub mod solver_traits;
     pub mod sparse_utils;
     pub mod sparse_workspace;
@@ -27,7 +28,7 @@ mod solvers {
 }
 
 mod io {
-    pub mod rsophus_io;
+    pub mod io;
 }
 
 pub mod py {

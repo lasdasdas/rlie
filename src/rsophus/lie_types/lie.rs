@@ -171,12 +171,7 @@ wrappertype_na!(PointW, PointT);
 // Types are meant to be defined as the unerlying types,
 // but they will be handled as wrappers using LieTrait properties.
 pub trait LieTrait: Sized + Copy + Clone {
-    type ManifoldT: Copy
-        + fmt::Display
-        + SqMatrixTrait
-        // Needed for composition
-        + std::ops::Mul<Self::ManifoldT, Output = Self::ManifoldT>
-        + std::ops::MulAssign<Self::ManifoldT>;
+    type ManifoldT: Copy + fmt::Display + SqMatrixTrait;
 
     type TangentT: Copy
         + fmt::Display

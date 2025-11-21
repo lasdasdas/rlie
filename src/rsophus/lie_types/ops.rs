@@ -1,11 +1,10 @@
-use crate::rsophus::lie_types::rsophus_lie::*;
+use crate::rsophus::lie_types::lie::*;
+use std::ops::Add;
 use std::ops::Mul;
-extern crate nalgebra;
-use nalgebra as na;
-/// Implements multiplication for all manifold types,
+
+/// Implements multiplication as composition for all manifold types,
 /// accorting to the spec of `CompositinT`.
 impl<T: LieTrait> std::ops::Mul<Self> for ManifoldW<T> {
-    //TODO add mulassign
     type Output = Self;
     fn mul(self, rhs: Self) -> Self {
         <T::CompositionT as CompositionTrait<T>>::comp(self, rhs)
@@ -13,7 +12,6 @@ impl<T: LieTrait> std::ops::Mul<Self> for ManifoldW<T> {
 }
 
 impl<T: LieTrait> std::ops::Mul<PointW<T>> for ManifoldW<T> {
-    //TODO add mulassign
     type Output = PointW<T>;
     fn mul(self, rhs: PointW<T>) -> PointW<T> {
         <T::CompositionT as CompositionTrait<T>>::comp_pt(self, rhs)
@@ -21,27 +19,40 @@ impl<T: LieTrait> std::ops::Mul<PointW<T>> for ManifoldW<T> {
 }
 
 /// Implements mul assign for all manifold types,
-/// accorting to the spec of `CompositinT`.
 impl<T: LieTrait> std::ops::MulAssign<Self> for ManifoldW<T> {
+    //TODO add mulassign in trait
     fn mul_assign(&mut self, rhs: Self) {
-        // Mulassign
-        self.inner = self.inner * rhs.inner;
+        // Mulassign uses Mul (or now)
+        *self = *self * rhs;
+    }
+}
+// TODO is this needed at all?
+/// Implements mul assign for all manifold-pt types,
+impl<T: LieTrait> std::ops::MulAssign<ManifoldW<T>> for PointW<T> {
+    //TODO add mulassign in trait
+    fn mul_assign(&mut self, rhs: ManifoldW<T>) {
+        // Mulassign uses Mul (or now)
+        *self = rhs * (*self);
     }
 }
 
 // There are three Composition methods implemented as a default by this library.
-pub struct CompositionAdditive;
 pub struct CompositionProductSpecial;
+pub struct CompositionAdditive;
 pub struct CompositionProductRotation;
 pub struct CompositoinQuaternion;
 
 /// Implementation for `CompositionTrait` for additive groups
-impl<T: LieTrait> CompositionTrait<T> for CompositionAdditive {
-    fn comp(_rhs: ManifoldW<T>, _lhs: ManifoldW<T>) -> ManifoldW<T> {
-        unimplemented!();
+impl<T: LieTrait> CompositionTrait<T> for CompositionAdditive
+where
+    T::ManifoldT: std::ops::Add<T::ManifoldT, Output = T::ManifoldT>,
+    T::ManifoldT: std::ops::Add<T::PointT, Output = T::PointT>,
+{
+    fn comp(rhs: ManifoldW<T>, lhs: ManifoldW<T>) -> ManifoldW<T> {
+        ManifoldW::<T>::new(rhs.inner + lhs.inner)
     }
     fn comp_pt(rhs: ManifoldW<T>, lhs: PointW<T>) -> PointW<T> {
-        todo!();
+        PointW::<T>::new(rhs.inner + lhs.inner)
     }
 }
 
@@ -59,33 +70,9 @@ where
     }
 }
 
-struct DimensionGuard<const M: usize, const Q: usize>;
-
-impl<const M: usize, const Q: usize> DimensionGuard<M, Q> {
-    const CHECK: () = assert!(
-        Q == M + 1,
-        "CompositionProductRotation is designed for Points padded with a 1 at the end e.g [x0, x1, x2, 1]. Your dimensions do not match"
-    );
-}
-
-/// Implementation for `CompositionTrait` for multiplicative groups
-impl<T, const M: usize, const Q: usize> CompositionTrait<T> for CompositionProductRotation
-where
-    T: LieTrait<ManifoldT = na::SMatrix<f64, M, M>, PointT = na::SVector<f64, Q>>,
-    T::ManifoldT: std::ops::Mul<T::ManifoldT, Output = T::ManifoldT>,
-    // T::ManifoldT: std::ops::Mul<T::PointT, Output = T::PointT>,
-{
-    fn comp(rhs: ManifoldW<T>, lhs: ManifoldW<T>) -> ManifoldW<T> {
-        ManifoldW::<T>::new(rhs.inner * lhs.inner)
-    }
-    fn comp_pt(rhs: ManifoldW<T>, lhs: PointW<T>) -> PointW<T> {
-        let _ = DimensionGuard::<M, Q>::CHECK;
-        unimplemented!();
-        // PointW::<T>::new(rhs.inner * lhs.inner)
-    }
-}
-
-// impl CompositionTrait for CompositionProductSpecial {}
+//
+// NON composition operations
+//
 
 /// Blanket implementation for jacobians,
 /// this is *not* composition, this is matrix multiplication
@@ -146,10 +133,7 @@ impl<T: LieTrait> std::ops::Neg for TangentW<T> {
 
 /// automatically implement Neg for `JacobianW` where underlying
 // allows it.
-impl<T: LieTrait> std::ops::Neg for JacobianW<T>
-where
-    T::JacobianT: std::ops::Neg<Output = T::JacobianT>,
-{
+impl<T: LieTrait> std::ops::Neg for JacobianW<T> {
     type Output = Self;
 
     fn neg(self) -> Self::Output {

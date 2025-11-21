@@ -6,9 +6,9 @@ use std::collections::BTreeMap;
 
 use nalgebra as na;
 
-use crate::rsophus::edges::rsophus_edge::EdgeTrait;
+use crate::rsophus::edges::edge::EdgeTrait;
 use crate::rsophus::solvers::sparse_workspace::*;
-use crate::rsophus::vertices::rsophus_vertex::VertexTrait;
+use crate::rsophus::vertices::vertex::VertexTrait;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum StopReason {

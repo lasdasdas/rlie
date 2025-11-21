@@ -8,10 +8,10 @@
 // )]
 
 extern crate nalgebra;
-use crate::rsophus::lie_types::rsophus_lie::*;
+use crate::rsophus::lie_types::lie::*;
 use crate::rsophus::lie_types::ops::*;
 use crate::rsophus::lie_types::so3::SO3;
-use crate::rsophus::io::rsophus_io::Iter;
+use crate::rsophus::io::io::Iter;
 use nalgebra as na;
 
 #[derive(Debug, Copy, Clone)]

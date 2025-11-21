@@ -9,11 +9,11 @@ use nalgebra as na;
 use faer::sparse::SymbolicSparseColMat;
 
 use crate::assert_no_nan;
-use crate::rsophus::edges::rsophus_edge::EdgeTrait;
+use crate::rsophus::edges::edge::EdgeTrait;
 use crate::rsophus::solvers::solver_traits::*;
 use crate::rsophus::solvers::sparse_workspace::SparseWorkspace;
 use crate::rsophus::utils::SillyTimer;
-use crate::rsophus::vertices::rsophus_vertex::VertexTrait;
+use crate::rsophus::vertices::vertex::VertexTrait;
 
 #[derive(Default)]
 pub struct SolverBase {
