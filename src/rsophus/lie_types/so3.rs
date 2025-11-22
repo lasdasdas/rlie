@@ -9,7 +9,6 @@
 
 use core::f64;
 
-
 use nalgebra as na;
 
 use crate::rsophus::lie_types::lie::*;
@@ -38,7 +37,6 @@ pub fn rotation_matrix(n: na::Vector3<f64>, theta: f64) -> na::SMatrix<f64, 3, 3
         cos_theta + n3 * n3 * (1.0 - cos_theta),
     )
 }
-
 
 impl TangentW<SO3> {
     pub fn to_qtn(&self) -> na::UnitQuaternion<f64> {
@@ -72,7 +70,7 @@ impl LieTrait for SO3 {
     type AlgebraT = na::SMatrix<f64, 3, 3>;
     type JacobianT = na::SMatrix<f64, 3, 3>;
     type PointT = na::SMatrix<f64, 4, 1>;
-    type CompositionT =  CompositionProductRotation;
+    type CompositionT = CompositionProductRotation;
 
     const OSIZE: usize = 3;
     const USIZE: usize = 3;
@@ -96,7 +94,6 @@ impl LieTrait for SO3 {
 
             n.try_normalize_mut(SO3::EPS);
             f64::consts::PI * SO3::hat(&(n).into()).as_inner()
-
         } else {
             theta / (2.0 * sin_th) * (M - M.transpose())
         };
@@ -112,7 +109,7 @@ impl LieTrait for SO3 {
         #[rustfmt::skip]
         let ret = if theta.abs() < SO3::EPS {
             Self::ManifoldT::identity()
-                + M 
+                + M
                 + 0.5 * M * M
 
         } else {
@@ -139,27 +136,26 @@ impl LieTrait for SO3 {
         r.into()
     }
 
-    fn left_jacobian(a: &TangentW<Self>) -> JacobianW<Self>{
+    fn left_jacobian(a: &TangentW<Self>) -> JacobianW<Self> {
         let theta_vec = a.as_inner();
-        let theta_norm = theta_vec.norm(); 
+        let theta_norm = theta_vec.norm();
 
         //TODO: copy not needed but used
         let that = a.hat().into_inner();
         let that_sq = that * that;
 
-        if theta_norm < SO3::EPS  {
+        if theta_norm < SO3::EPS {
             Self::JacobianT::identity() + 0.5 * that + (1.0 / 6.0) * that_sq
         } else {
-            Self::JacobianT::identity() + 
-            (1.0 - theta_norm.cos()) / theta_norm.powi(2) * that + 
-            (theta_norm - theta_norm.sin()) / (theta_norm.powi(3)) *that_sq
-        }.into()
-
+            Self::JacobianT::identity()
+                + (1.0 - theta_norm.cos()) / theta_norm.powi(2) * that
+                + (theta_norm - theta_norm.sin()) / (theta_norm.powi(3)) * that_sq
+        }
+        .into()
     }
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {
         a.into_inner().into()
     }
-
 }
 
 #[cfg(test)]

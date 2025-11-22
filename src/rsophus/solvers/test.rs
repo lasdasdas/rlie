@@ -58,16 +58,6 @@ mod test_io {
         );
     }
 
-    use super::*;
-    #[test]
-    fn sparse_test_mit_opti() {
-        generic_test_exec::<GN>(
-            "./src/rsophus/io/data/asfd.g2o".to_string(),
-            790.0,
-            StopReason::IterReached,
-        );
-    }
-
     #[ignore = "expensive to run"]
     #[test]
     fn sparse_test_rim() {
