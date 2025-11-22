@@ -15,14 +15,15 @@ use crate::rsophus::lie_types::se2::SE2;
 use crate::rsophus::lie_types::se3::SE3;
 
 #[derive(Clone, Copy)]
-pub struct UnaryEdge;
+pub struct UnaryEdgeMarker;
 
-pub type EdgeSE3Unary = BaseEdge<ManifoldW<SE3>, JacobianW<SE3>, 1, UnaryEdge>;
-pub type EdgeSE2Unary = BaseEdge<ManifoldW<SE2>, JacobianW<SE2>, 1, UnaryEdge>;
+pub type UnaryLieEdge<T> = BaseEdge<ManifoldW<T>, JacobianW<T>, 1, UnaryEdgeMarker>;
+pub type EdgeSE3Unary = BaseEdge<ManifoldW<SE3>, JacobianW<SE3>, 1, UnaryEdgeMarker>;
+pub type EdgeSE2Unary = BaseEdge<ManifoldW<SE2>, JacobianW<SE2>, 1, UnaryEdgeMarker>;
 
 type Vertex<LieTypeHere> = BaseVertex<ManifoldW<LieTypeHere>, LieTypeHere>;
 impl<LieType, const S1: usize, const S2: usize, const S3: usize> EdgeTrait
-    for BaseEdge<ManifoldW<LieType>, JacobianW<LieType>, 1, UnaryEdge>
+    for BaseEdge<ManifoldW<LieType>, JacobianW<LieType>, 1, UnaryEdgeMarker>
 where
     LieType: LieTrait<
             ManifoldT = na::SMatrix<f64, S1, S1>,

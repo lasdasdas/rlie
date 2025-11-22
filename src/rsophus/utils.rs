@@ -283,6 +283,7 @@ pub fn produceNoise(nt: f64, nr: f64) -> na::SMatrix<f64, 1, 6> {
         normal_r.sample(&mut rng),
     )
 }
+
 pub fn produceNoiseB(bt: f64, nt: f64, br: f64, nr: f64) -> na::SMatrix<f64, 1, 6> {
     let mut rng = rand::rng();
     let normal_t = Normal::new(bt, nt).unwrap();

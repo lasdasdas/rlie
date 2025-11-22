@@ -124,6 +124,9 @@ where
 // // pub struct Point2dVertexMarker;
 // // pub type PointXYVertex = BaseVertex<na::SMatrix<f64, 2, 1>, Point2dVertexMarker>;
 //
+
+pub type LieVertex<LieTypeHere> = BaseVertex<ManifoldW<LieTypeHere>, LieTypeHere>;
+//TODO change to Betweeen
 pub type SE3Vertex = BaseVertex<ManifoldW<SE3>, SE3>;
 pub type SE2Vertex = BaseVertex<ManifoldW<SE2>, SE2>;
 pub type SO3Vertex = BaseVertex<ManifoldW<SO3>, SO3>;

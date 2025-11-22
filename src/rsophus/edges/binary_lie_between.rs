@@ -8,24 +8,24 @@ use nalgebra as na;
 
 use super::super::utils::{smatrix_to_dmatrix, svec_to_dvec};
 use crate::rsophus::edges::edge::{BaseEdge, EdgeTrait};
-use crate::rsophus::vertices::vertex::{BaseVertex, VertexTrait};
+use crate::rsophus::vertices::vertex::{BaseVertex, LieVertex, VertexTrait};
 
 use crate::rsophus::lie_types::lie::*;
 use crate::rsophus::lie_types::se2::SE2;
 use crate::rsophus::lie_types::se3::SE3;
 
 #[derive(Clone, Copy)]
-pub struct BinaryLieEdgeBetween;
+pub struct BinaryEdgeMarker;
 
-pub type EdgeSE3SE3 = BaseEdge<ManifoldW<SE3>, JacobianW<SE3>, 2, BinaryLieEdgeBetween>;
-pub type EdgeSE2SE2 = BaseEdge<ManifoldW<SE2>, JacobianW<SE2>, 2, BinaryLieEdgeBetween>;
+pub type BinaryLieEdge<T> = BaseEdge<ManifoldW<T>, JacobianW<T>, 2, BinaryEdgeMarker>;
+pub type EdgeSE3SE3 = BaseEdge<ManifoldW<SE3>, JacobianW<SE3>, 2, BinaryEdgeMarker>;
+pub type EdgeSE2SE2 = BaseEdge<ManifoldW<SE2>, JacobianW<SE2>, 2, BinaryEdgeMarker>;
 
 // Blanket implementation for all Edges 'alla' BetweenJacobian on using manifolds as their internal
 // representation
-type LieVertex<LieTypeHere> = BaseVertex<ManifoldW<LieTypeHere>, LieTypeHere>;
 
 impl<LieType, const S1: usize, const S2: usize, const S3: usize> EdgeTrait
-    for BaseEdge<ManifoldW<LieType>, JacobianW<LieType>, 2, BinaryLieEdgeBetween>
+    for BaseEdge<ManifoldW<LieType>, JacobianW<LieType>, 2, BinaryEdgeMarker>
 where
     LieType: LieTrait<
             ManifoldT = na::SMatrix<f64, S1, S1>,
