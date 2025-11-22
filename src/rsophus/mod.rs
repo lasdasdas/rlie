@@ -30,10 +30,8 @@ mod solvers {
 
 pub mod io;
 
-pub mod py {
-    #[cfg(feature = "pymodule")]
-    pub mod rsophus_py;
-}
+#[cfg(feature = "pymodule")]
+pub mod py;
 
 // pub mod viz {
 //     #[cfg(feature = "viz1")]

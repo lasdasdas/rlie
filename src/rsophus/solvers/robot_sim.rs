@@ -22,7 +22,7 @@ use crate::assert_no_nan;
 use crate::rsophus::edges::binary_lie_between::{BinaryLieEdge, EdgeSE2SE2, EdgeSE3SE3};
 use crate::rsophus::edges::edge::*;
 use crate::rsophus::edges::unary_lie::*;
-use crate::rsophus::io::io::*;
+use crate::rsophus::io::*;
 use crate::rsophus::lie_types::lie::*;
 use crate::rsophus::lie_types::se2::SE2;
 use crate::rsophus::lie_types::se3::SE3;
