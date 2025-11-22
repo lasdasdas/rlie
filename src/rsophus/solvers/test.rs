@@ -23,12 +23,8 @@ use crate::rsophus::solvers::solver_traits::*;
 use crate::rsophus::utils::{is_symetric, produceNoise, produceNoiseB};
 use crate::rsophus::vertices::vertex::{BaseVertex, SE2Vertex, SE3Vertex};
 
-fn generic_test_exec<T: SolverAlgTrait>(
-    path: String,
-    params: T::Opts,
-    chi_lt: f64,
-    stop_reason: StopReason,
-) where
+fn generic_test_exec<T: SolverAlgTrait>(path: String, chi_lt: f64, stop_reason: StopReason)
+where
     SolverBase: SolverTraits<T>,
 {
     let mut s = parse_to_solver(path).unwrap();
@@ -57,7 +53,6 @@ mod test_io {
     fn sparse_test_mit_full() {
         generic_test_exec::<LM>(
             "./src/rsophus/io/data/MIT.g2o".to_string(),
-            LMparams::default(),
             790.0,
             StopReason::IterReached,
         );
@@ -68,7 +63,6 @@ mod test_io {
     fn sparse_test_mit_opti() {
         generic_test_exec::<GN>(
             "./src/rsophus/io/data/asfd.g2o".to_string(),
-            GNparams::default(),
             790.0,
             StopReason::IterReached,
         );
@@ -79,7 +73,6 @@ mod test_io {
     fn sparse_test_rim() {
         generic_test_exec::<LM>(
             "./src/rsophus/io/data/rim.g2o".to_string(),
-            LMparams::default(),
             790.0,
             StopReason::IterReached,
         );
@@ -89,7 +82,6 @@ mod test_io {
     fn sparse_test_sphere() {
         generic_test_exec::<LM>(
             "./src/rsophus/io/data/sphere.g2o".to_string(),
-            LMparams::default(),
             64500.0,
             StopReason::ChiThresh,
         );
@@ -100,7 +92,6 @@ mod test_io {
     fn sparse_test_grid_3d() {
         generic_test_exec::<LM>(
             "./src/rsophus/io/data/tinyGrid3D.g2o".to_string(),
-            LMparams::default(),
             790.0,
             StopReason::IterReached,
         );
@@ -111,7 +102,6 @@ mod test_io {
     fn sparse_test_intel() {
         generic_test_exec::<LM>(
             "./src/rsophus/io/data/intel_h.g2o".to_string(),
-            LMparams::default(),
             790.0,
             StopReason::IterReached,
         );
@@ -122,7 +112,6 @@ mod test_io {
     fn sparse_test_city() {
         generic_test_exec::<LM>(
             "./src/rsophus/io/data/city10000.g2o".to_string(),
-            LMparams::default(),
             790.0,
             StopReason::IterReached,
         );

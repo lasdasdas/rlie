@@ -14,7 +14,6 @@ use nalgebra as na;
 
 use crate::rsophus::lie_types::lie::*;
 use crate::rsophus::lie_types::ops::*;
-use crate::rsophus::lie_types::ops_na::*;
 
 #[derive(Copy, Clone)]
 pub struct SO3;

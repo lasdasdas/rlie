@@ -30,13 +30,13 @@ impl SolverBase {
         let (_edge_map, _edge_acc) = self.get_edge_map();
         let (vertex_map, _vertex_acc) = self.get_vertex_map();
         for (_key, edge) in self.edges.iter() {
-            let vi = (edge).get_vertices();
+            let vertices = (edge).get_vertices();
 
-            for i in 0..vi.len() {
-                let offset_i = vertex_map.get(&vi[i]).unwrap();
+            for vi in vertices.iter() {
+                let offset_i = vertex_map.get(vi).unwrap();
 
-                for j in 0..vi.len() {
-                    let offset_j = vertex_map.get(&vi[j]).unwrap();
+                for vj in vertices.iter() {
+                    let offset_j = vertex_map.get(vj).unwrap();
 
                     let info = edge.get_info();
                     for ii in 0..info.nrows() {
@@ -256,7 +256,7 @@ impl SolverTraits<LM> for SolverBase {
             s.now_and_reset("solve");
             let mut nm = self.vertices.clone();
             self.faux_update_delta(&mut nm, &sparse_ws.neg_grad);
-            let new_chi2 = self.faux_get_chi2(&mut nm);
+            let new_chi2 = self.faux_get_chi2(&nm);
             s.now_and_reset("system clone");
 
             if new_chi2 < curr_chi2 {

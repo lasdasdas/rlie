@@ -1,5 +1,4 @@
 use crate::rsophus::lie_types::lie::*;
-use std::ops::Add;
 use std::ops::Mul;
 
 /// Implements multiplication as composition for all manifold types,

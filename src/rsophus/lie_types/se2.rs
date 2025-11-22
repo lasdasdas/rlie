@@ -106,7 +106,7 @@ impl LieTrait for SE2 {
     }
 
     fn delta_update_impl(self_: &ManifoldW<Self>, a: TangentW<Self>) -> ManifoldW<Self> {
-        self_.clone() * a.Exp()
+        *self_ * a.Exp()
     }
 
     fn vee(inpt: &AlgebraW<Self>) -> TangentW<Self> {

@@ -48,23 +48,6 @@ impl<T: na::ComplexField, const M: usize> SqMatrixTrait for na::SMatrix<T, M, M>
 }
 
 /// Blankent implementation for any na\:\:\SMatrix.
-impl MatrixTrait for na::geometry::Isometry2<f64> {
-    fn zeros() -> Self {
-        unimplemented!()
-    }
-}
-
-/// Blankent implementation for any square na\:\:\SMatrix.
-impl SqMatrixTrait for na::geometry::Isometry2<f64> {
-    fn identity() -> Self {
-        Self::identity()
-    }
-    fn inverse(&self) -> Self {
-        self.clone().inverse()
-    }
-}
-
-/// Blankent implementation for any na\:\:\SMatrix.
 impl<T: na::ComplexField, const M: usize, const N: usize> MatrixTrait for na::SMatrix<T, M, N> {
     fn zeros() -> Self {
         Self::zeros()
@@ -210,9 +193,7 @@ pub trait LieTrait: Sized + Copy + Clone {
         Self::right_jacobian(a).inverse()
     }
 
-    fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {
-        unimplemented!();
-    }
+    fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self>;
 
     fn new_m(a: Self::ManifoldT) -> ManifoldW<Self> {
         ManifoldW::<Self>::new(a)

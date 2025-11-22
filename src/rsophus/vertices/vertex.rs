@@ -35,7 +35,6 @@ pub trait VertexTrait: CastAsAny + BoxCopyVertex {
     fn is_optimizable(&self) -> bool;
     fn optimizable(&mut self, optimizable: bool);
     fn delta_update(&mut self, d: &na::DVector<f64>);
-    fn print(&self);
 }
 
 pub trait BoxCopyVertex {
@@ -74,9 +73,6 @@ impl<const OSIZE: usize, MarkerT: 'static + Clone> VertexTrait
     fn delta_update(&mut self, d: &na::DVector<f64>) {
         self.data += d;
     }
-    fn print(&self) {
-        println!("{}", self.data);
-    }
 }
 
 // Implemntation where storage type is of LieTypes generic
@@ -105,10 +101,6 @@ where
     fn delta_update(&mut self, delta: &na::DVector<f64>) {
         let deltastatic = delta.fixed_view::<OSIZE, 1>(0, 0).into_owned();
         self.data.delta_update(deltastatic.into());
-    }
-    fn print(&self) {
-        unimplemented!();
-        // self.data.print();
     }
 }
 

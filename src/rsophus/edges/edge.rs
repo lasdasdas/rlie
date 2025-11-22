@@ -101,16 +101,4 @@ pub trait EdgeTrait: EdgeTraitBase + BoxCopyEdge {
         assert_is_symetric_d!(&self.get_info());
         self.get_info() * self.get_residual(v)
     }
-    // Equation 23 in g2o paper
-    fn get_hessian_i(&self, _v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
-        unimplemented!("I am not sure about this:");
-        // let js = self.get_jacobians(_v);
-        // let i = self.get_info();
-        // js.iter().map(|x| x.transpose() * &i * x).collect()
-    }
-
-    // Equation 23 in g2o paper
-    fn get_hessian_r(&self, _v: &[&dyn VertexTrait]) -> Vec<na::DVector<f64>> {
-        unimplemented!("I am not sure about this:");
-    }
 }

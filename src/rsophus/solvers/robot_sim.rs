@@ -135,13 +135,13 @@ where
             //x its SE3 representation in step
             //we update state_sbr
             let x_true = LieType::rand_tangent_0(1.4, 1e-1).Exp();
-            state_sbr = state_sbr * x_true;
+            state_sbr *= x_true;
             sbr.add_vertex(LieVertex::new(state_sbr, true));
 
             //We add noise to the noised measurement
             let x_meas = x_true * LieType::rand_tangent_0(0.1, 0.01).Exp();
 
-            state_s = state_s * x_meas;
+            state_s *= x_meas;
             s.add_vertex(LieVertex::new(state_s, true));
             let be = BinaryLieEdge::<LieType>::new(
                 x_meas,

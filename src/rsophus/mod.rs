@@ -28,9 +28,7 @@ mod solvers {
     pub mod test;
 }
 
-mod io {
-    pub mod io;
-}
+pub mod io;
 
 pub mod py {
     #[cfg(feature = "pymodule")]

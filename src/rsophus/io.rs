@@ -140,7 +140,7 @@ where
     MarkerT: Copy,
 {
     fn write(&self, _index: &usize) -> String {
-        unimplemented!()
+        todo!()
     }
 
     fn read(_s: &str) -> Result<(usize, Box<Self>), ParseError> {
@@ -169,7 +169,7 @@ where
     MarkerT: Copy,
 {
     fn write(&self, _index: &usize) -> String {
-        unimplemented!()
+        todo!()
     }
     fn read(_s: &str) -> Result<(usize, Box<Self>), ParseError> {
         let mut c = _s.split(" ").filter(|s| !s.is_empty());
