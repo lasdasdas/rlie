@@ -38,10 +38,9 @@ RUSTDOCFLAGS="--html-in-header markdown.html" cargo doc --lib --no-deps
 
 ## Python bindings
 
-```
+```bash
 python3 -m venv ./venv/ 
 source ~/cc/rsophus/venv/bin/activate
 maturin develop
 python test/jacobiantest.py
-
 ```
