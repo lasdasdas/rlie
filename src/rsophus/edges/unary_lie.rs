@@ -22,7 +22,7 @@ pub type EdgeSE2Unary = BaseEdge<ManifoldW<SE2>, JacobianW<SE2>, 1, UnaryEdge>;
 
 type Vertex<LieTypeHere> = BaseVertex<ManifoldW<LieTypeHere>, LieTypeHere>;
 impl<LieType, const S1: usize, const S2: usize, const S3: usize> EdgeTrait
-    for BaseEdge<ManifoldW<LieType>, JacobianW<LieType>, 2, UnaryEdge>
+    for BaseEdge<ManifoldW<LieType>, JacobianW<LieType>, 1, UnaryEdge>
 where
     LieType: LieTrait<
             ManifoldT = na::SMatrix<f64, S1, S1>,

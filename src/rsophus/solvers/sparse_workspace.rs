@@ -356,6 +356,7 @@ impl SparseWorkspace {
                     let val_mut = self.mat.val_mut();
                     val_mut[addr] += m[(i, j)];
                 } else {
+                    println!("{} {} ", i, j);
                     panic!("bad insert");
                 }
             }
