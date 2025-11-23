@@ -1,4 +1,5 @@
 use crate::rsophus::lie_types::lie::*;
+use std::ops::Add;
 use std::ops::Mul;
 
 /// Implements multiplication as composition for all manifold types,
@@ -137,5 +138,12 @@ impl<T: LieTrait> std::ops::Neg for JacobianW<T> {
 
     fn neg(self) -> Self::Output {
         Self::new(-self.into_inner())
+    }
+}
+
+impl<T: LieTrait> Add for PointW<T> {
+    type Output = PointW<T>;
+    fn add(self, rhs: Self) -> Self::Output {
+        Self::new(self.into_inner() + rhs.into_inner())
     }
 }

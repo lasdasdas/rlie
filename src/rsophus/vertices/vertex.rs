@@ -61,7 +61,6 @@ impl<const OSIZE: usize, MarkerT: 'static + Clone> VertexTrait
     for BaseVertex<na::SVector<f64, OSIZE>, MarkerT>
 {
     fn get_optim_size(&self) -> usize {
-        // x y theta
         OSIZE
     }
     fn optimizable(&mut self, optimizable: bool) {
@@ -75,22 +74,52 @@ impl<const OSIZE: usize, MarkerT: 'static + Clone> VertexTrait
     }
 }
 
-// Implemntation where storage type is of LieTypes generic
-// SVector of any size where the vector respresents the DOF
-impl<LieType, const OSIZE: usize, MarkerT, const M: usize> VertexTrait
-    for BaseVertex<ManifoldW<LieType>, MarkerT>
+// Blanket PointW implementation
+impl<T, MarkerT: 'static + Clone, const N: usize> VertexTrait for BaseVertex<PointW<T>, MarkerT>
+where
+    T: LieTrait<PointT = na::SMatrix<f64, N, 1>> + 'static,
+{
+    fn get_optim_size(&self) -> usize {
+        N - 1
+    }
+    fn optimizable(&mut self, optimizable: bool) {
+        self.optimizable = optimizable;
+    }
+    fn is_optimizable(&self) -> bool {
+        self.optimizable
+    }
+    fn delta_update(&mut self, delta: &na::DVector<f64>) {
+        let mut z = T::PointT::zeros();
+        z.view_mut((0, 0), delta.shape()).copy_from(delta);
+        let zt: PointW<T> = z.into();
+        self.data = self.data + zt;
+    }
+}
+
+// Blanket ManifoldW implementation
+impl<
+    LieType,
+    const S1: usize, //
+    const S2: usize,
+    const S3: usize,
+    const S4: usize,
+    const S5: usize, //
+    MarkerT,
+> VertexTrait for BaseVertex<ManifoldW<LieType>, MarkerT>
 where
     LieType: LieTrait<
-            TangentT = na::SMatrix<f64, OSIZE, 1>,
-            ManifoldT = na::SMatrix<f64, M, M>,
-            AlgebraT = na::SMatrix<f64, M, M>,
-            JacobianT = na::SMatrix<f64, OSIZE, OSIZE>,
-        > + Clone
-        + 'static,
+            ActJacobianManifoldT = na::SMatrix<f64, S5, S3>,
+            ActJacobianPointT = na::SMatrix<f64, S5, S5>,
+            JacobianT = na::SMatrix<f64, S2, S2>,
+            ManifoldT = na::SMatrix<f64, S1, S1>,
+            AlgebraT = na::SMatrix<f64, S1, S1>,
+            PointT = na::SVector<f64, S4>,
+            TangentT = na::SVector<f64, S3>,
+        > + 'static,
     MarkerT: 'static + Clone,
 {
     fn get_optim_size(&self) -> usize {
-        OSIZE
+        S3
     }
     fn is_optimizable(&self) -> bool {
         self.optimizable
@@ -99,7 +128,7 @@ where
         self.optimizable = optimizable;
     }
     fn delta_update(&mut self, delta: &na::DVector<f64>) {
-        let deltastatic = delta.fixed_view::<OSIZE, 1>(0, 0).into_owned();
+        let deltastatic = delta.fixed_view::<S3, 1>(0, 0).into_owned();
         self.data.delta_update(deltastatic.into());
     }
 }
@@ -108,23 +137,14 @@ where
 // // ------------------ CUSTOM IMPLEMENTATIONS ------------------
 // //
 //
-// // #[derive(Default, PartialEq, Clone)]
-// // pub struct PointXYZVertexMarker;
-// // pub type PointXYZVertex = BaseVertex<na::SMatrix<f64, 3, 1>, PointXYZVertexMarker>;
-// //
-// // #[derive(Default, PartialEq, Clone)]
-// // pub struct Point2dVertexMarker;
-// // pub type PointXYVertex = BaseVertex<na::SMatrix<f64, 2, 1>, Point2dVertexMarker>;
-//
 
-pub type LieVertex<LieTypeHere> = BaseVertex<ManifoldW<LieTypeHere>, LieTypeHere>;
-//TODO change to Betweeen
-pub type SE3Vertex = BaseVertex<ManifoldW<SE3>, SE3>;
-pub type SE2Vertex = BaseVertex<ManifoldW<SE2>, SE2>;
-pub type SO3Vertex = BaseVertex<ManifoldW<SO3>, SO3>;
+pub type LieVertex<LieType> = BaseVertex<ManifoldW<LieType>, LieType>;
+pub type PointLieVertex<LieType> = BaseVertex<PointW<LieType>, LieType>;
 
-pub type Pt2Vertex = BaseVertex<PointW<SE2>, PointW<SE2>>;
-pub type Pt3Vertex = BaseVertex<PointW<SO3>, PointW<SO3>>;
-pub type Pt4Vertex = BaseVertex<PointW<SE3>, PointW<SE3>>;
-// // pub type SE2Vertex = BaseVertex<ManifoldW<SE2>, 3, 3, SE2>;
-// // pub type QuaternionVertex = BaseVertex<Quaternion, 6, 4, Quaternion>;
+pub type SE2Vertex = LieVertex<SE2>;
+pub type SE3Vertex = LieVertex<SE3>;
+pub type SO3Vertex = LieVertex<SO3>;
+
+pub type SE2PtVertex = PointLieVertex<SE2>;
+pub type SE3PtVertex = PointLieVertex<SE3>;
+pub type SO3PtVertex = PointLieVertex<SO3>;

@@ -352,7 +352,7 @@ impl SparseWorkspace {
     ) {
         for i in 0..size.0 {
             for j in 0..size.1 {
-                if let Some(addr) = self.get_value_index_k(j + offset.1, i + offset.0) {
+                if let Some(addr) = self.get_value_index_k(i + offset.0, j + offset.1) {
                     let val_mut = self.mat.val_mut();
                     val_mut[addr] += m[(i, j)];
                 } else {

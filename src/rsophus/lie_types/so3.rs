@@ -70,6 +70,8 @@ impl LieTrait for SO3 {
     type AlgebraT = na::SMatrix<f64, 3, 3>;
     type JacobianT = na::SMatrix<f64, 3, 3>;
     type PointT = na::SMatrix<f64, 4, 1>;
+    type ActJacobianManifoldT = na::SMatrix<f64, 3, 3>;
+    type ActJacobianPointT = na::SMatrix<f64, 3, 3>;
     type CompositionT = CompositionProductRotation;
 
     const OSIZE: usize = 3;
@@ -155,6 +157,16 @@ impl LieTrait for SO3 {
     }
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {
         a.into_inner().into()
+    }
+    fn point_jacobian_wrt_manifold(
+        a: &ManifoldW<Self>,
+        pt: &PointW<Self>,
+    ) -> ActJacobianManifoldW<Self> {
+        todo!();
+    }
+
+    fn point_jacobian_wrt_point(a: &ManifoldW<Self>) -> ActJacobianPointW<Self> {
+        todo!();
     }
 }
 
