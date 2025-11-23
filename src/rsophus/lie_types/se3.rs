@@ -8,10 +8,10 @@
 // )]
 
 extern crate nalgebra;
+use crate::rsophus::io::Iter;
 use crate::rsophus::lie_types::lie::*;
 use crate::rsophus::lie_types::ops::*;
 use crate::rsophus::lie_types::so3::SO3;
-use crate::rsophus::io::Iter;
 use nalgebra as na;
 
 #[derive(Debug, Copy, Clone)]
@@ -54,8 +54,8 @@ fn skew_symmetric(v: na::SVector<f64, 3>) -> na::SMatrix<f64, 3, 3> {
 
 //JLBlanco 2.20
 // quaternion is in  x y z w
-// // EDGE_SE3:QUAT ID_a ID_b x_ab y_ab z_ab q_x_ab q_y_ab q_z_ab q_w_ab I_11 I_12 I_13 ... I_16 I_22 I_23 ... I_26 ... I_66 
-fn xyzquat_to_manifold(a: &na::SVector<f64, 7>) -> ManifoldW<SE3>{
+// // EDGE_SE3:QUAT ID_a ID_b x_ab y_ab z_ab q_x_ab q_y_ab q_z_ab q_w_ab I_11 I_12 I_13 ... I_16 I_22 I_23 ... I_26 ... I_66
+fn xyzquat_to_manifold(a: &na::SVector<f64, 7>) -> ManifoldW<SE3> {
     let x = a[0];
     let y = a[1];
     let z = a[2];
@@ -76,7 +76,7 @@ fn xyzquat_to_manifold(a: &na::SVector<f64, 7>) -> ManifoldW<SE3>{
     let qwqx = qw * qx;
     let qwqy = qw * qy;
     let qwqz = qw * qz;
-    
+
     #[rustfmt::skip]
     let ret = <SE3 as LieTrait>::ManifoldT::new(
         qw2 + qx2 - qy2 - qz2 , 2.0 * (qxqy - qwqz)   , 2.0 * (qxqz + qwqy)   , x,    //
@@ -85,7 +85,6 @@ fn xyzquat_to_manifold(a: &na::SVector<f64, 7>) -> ManifoldW<SE3>{
         0.0                   , 0.0                   , 0.0                   , 1.0,  //
     );
     ret.into()
-
 }
 impl Iter for ManifoldW<SE3> {
     fn from_iterator(i: &[f64]) -> Self {
@@ -94,17 +93,15 @@ impl Iter for ManifoldW<SE3> {
     }
 }
 
-
-
 impl SE3 {
-    fn get_q(inpt: TangentW<Self>) ->na::SMatrix<f64,3,3>{
+    fn get_q(inpt: TangentW<Self>) -> na::SMatrix<f64, 3, 3> {
         let p: na::SVector<f64, 3> = inpt.as_inner().fixed_view::<3, 1>(0, 0).into();
         let theta: na::SVector<f64, 3> = inpt.as_inner().fixed_view::<3, 1>(3, 0).into();
 
         let p_x = skew_symmetric(p);
         let t_x = skew_symmetric(theta);
         let t_x_2 = t_x * t_x;
-        let t_p_t = t_x * p_x *  t_x;
+        let t_p_t = t_x * p_x * t_x;
 
         let t_norm = theta.norm();
 
@@ -114,10 +111,9 @@ impl SE3 {
         let d_arg;
 
         if t_norm < Self::EPS {
-            b_arg = 1.0/6.0 - t_norm.powi(2) / 120.0; 
-            c_arg = -(1.0/24.0 - t_norm.powi(2) / 720.0); 
-            d_arg = -(1.0/120.0 - t_norm.powi(2) / 5040.0); 
-
+            b_arg = 1.0 / 6.0 - t_norm.powi(2) / 120.0;
+            c_arg = -(1.0 / 24.0 - t_norm.powi(2) / 720.0);
+            d_arg = -(1.0 / 120.0 - t_norm.powi(2) / 5040.0);
         } else {
             let t2 = t_norm.powi(2);
             let t3 = t_norm.powi(3);
@@ -128,21 +124,19 @@ impl SE3 {
 
             c_arg = -((1.0 - t2 / 2.0 - t_norm.cos()) / t4);
 
-            d_arg = -0.5 * (
-                (1.0 - t2 / 2.0 - t_norm.cos()) / t4 
-                - 3.0 * (t_norm - t_norm.sin() - t3 / 6.0) / t5
-            );
+            d_arg = -0.5
+                * ((1.0 - t2 / 2.0 - t_norm.cos()) / t4
+                    - 3.0 * (t_norm - t_norm.sin() - t3 / 6.0) / t5);
         }
 
         #[rustfmt::skip]
-        let ret = 
+        let ret =
             a_arg * (p_x) +
             b_arg * (t_x * p_x + p_x * t_x + t_p_t) +
             c_arg * (t_x_2 * p_x + p_x * t_x_2 - 3.0 * t_p_t ) +
             d_arg * (t_p_t * t_x + t_x * t_p_t);
 
         ret
-
     }
 }
 
@@ -153,7 +147,6 @@ impl LieTrait for SE3 {
     type AlgebraT = na::SMatrix<f64, 4, 4>;
     type JacobianT = na::SMatrix<f64, 6, 6>;
     type PointT = na::SVector<f64, 4>;
-
 
     const OSIZE: usize = 6; // Optimization parameters
     const USIZE: usize = 7; // Underlying representation size (parsing)
@@ -178,13 +171,11 @@ impl LieTrait for SE3 {
 
         ret.fixed_view_mut::<3, 1>(0, 0).copy_from(&Vinvpt);
 
-
         TangentW::<Self>::new(ret).hat()
     }
     fn exp(inpt: &AlgebraW<Self>) -> ManifoldW<Self> {
         let m = inpt.get_rotation();
         let t = inpt.get_translation();
-
 
         let Vp = m.vee().left_jacobian().as_inner() * t;
         let exp_theta = m.exp();
@@ -222,27 +213,20 @@ impl LieTrait for SE3 {
         )
         .into()
     }
-    fn left_jacobian(a: &TangentW<Self>) -> JacobianW<Self>
-    {
+    fn left_jacobian(a: &TangentW<Self>) -> JacobianW<Self> {
         let thetas = a.get_rotation();
         let Jl = thetas.left_jacobian();
         let Ql = Self::get_q(*a);
 
         let mut J = Self::JacobianT::zeros();
 
-        J.fixed_view_mut::<3, 3>(0, 0)
-            .copy_from(Jl.as_inner());
+        J.fixed_view_mut::<3, 3>(0, 0).copy_from(Jl.as_inner());
 
-        J.fixed_view_mut::<3, 3>(3, 3)
-            .copy_from(Jl.as_inner());
+        J.fixed_view_mut::<3, 3>(3, 3).copy_from(Jl.as_inner());
 
-        J.fixed_view_mut::<3, 3>(0, 3)
-            .copy_from(&Ql);
-
-
+        J.fixed_view_mut::<3, 3>(0, 3).copy_from(&Ql);
 
         J.into()
-
     }
 
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {
@@ -254,25 +238,18 @@ impl LieTrait for SE3 {
 
         let mut adj = Self::JacobianT::zeros();
 
-        adj.fixed_view_mut::<3, 3>(0, 0)
-            .copy_from(&r);
+        adj.fixed_view_mut::<3, 3>(0, 0).copy_from(&r);
 
-        adj.fixed_view_mut::<3, 3>(3, 3)
-            .copy_from(&r);
+        adj.fixed_view_mut::<3, 3>(3, 3).copy_from(&r);
 
-        adj.fixed_view_mut::<3, 3>(0, 3)
-            .copy_from(&(t_sk * r));
-
-
+        adj.fixed_view_mut::<3, 3>(0, 3).copy_from(&(t_sk * r));
 
         adj.into()
-
-
     }
 }
 
 impl SE3 {
-    #[must_use] 
+    #[must_use]
     pub fn from_xyzrpy(x: f64, y: f64, z: f64, roll: f64, pitch: f64, yaw: f64) -> ManifoldW<Self> {
         TangentW::<Self>::new(<Self as LieTrait>::TangentT::new(x, y, z, roll, pitch, yaw)).Exp()
     }
