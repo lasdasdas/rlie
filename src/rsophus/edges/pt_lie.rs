@@ -14,14 +14,16 @@ use crate::rsophus::lie_types::lie::*;
 
 #[derive(Clone, Copy)]
 pub struct PointLieEdgeMarker;
+pub type PointLieEdge<T> = BaseEdge<PointW<T>, JacobianW<T>, 2, PointLieEdgeMarker>;
 
-impl<LieType, const S1: usize, const S2: usize, const S3: usize> EdgeTrait
+impl<LieType, const S1: usize, const S2: usize, const S3: usize, const S4: usize> EdgeTrait
     for BaseEdge<PointW<LieType>, JacobianW<LieType>, 2, PointLieEdgeMarker>
 where
     LieType: LieTrait<
             ManifoldT = na::SMatrix<f64, S1, S1>,
             JacobianT = na::SMatrix<f64, S2, S2>,
             TangentT = na::SVector<f64, S3>,
+            PointT = na::SVector<f64, S4>,
         > + 'static,
     BaseVertex<ManifoldW<LieType>, LieType>: VertexTrait,
 {
@@ -40,8 +42,6 @@ where
             .as_any()
             .downcast_ref::<PointLieVertex<LieType>>()
             .unwrap_or_else(|| panic!("{} vertex failed to cast", type_name::<PointW<LieType>>()));
-
-        unimplemented!();
 
         // let Z = self.data;
         // let z_inv = Z.inverse();
@@ -73,7 +73,6 @@ where
             .downcast_ref::<PointLieVertex<LieType>>()
             .unwrap_or_else(|| panic!("{} vertex failed to cast", type_name::<PointW<LieType>>()));
 
-        unimplemented!();
         // let E = self.data.inverse() * v1.data.inverse() * v2.data;
         // let e = E.Log();
         // svec_to_dvec(e.as_inner())

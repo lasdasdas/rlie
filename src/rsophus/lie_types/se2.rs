@@ -64,6 +64,7 @@ impl LieTrait for SE2 {
     type TangentT = na::SMatrix<f64, 3, 1>;
     type AlgebraT = na::SMatrix<f64, 3, 3>;
     type JacobianT = na::SMatrix<f64, 3, 3>;
+    type PointJacobianT = na::SMatrix<f64, 3, 2>;
     type PointT = na::SVector<f64, 3>;
 
     type CompositionT = CompositionProductSpecial;

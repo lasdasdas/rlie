@@ -169,7 +169,9 @@ pub trait LieTrait: Sized + Copy + Clone {
         + std::ops::Mul<Self::JacobianT, Output = Self::JacobianT>
         + std::ops::Mul<Self::JacobianT, Output = Self::JacobianT>;
 
-    type PointT: Copy;
+    type PointJacobianT: Copy;
+
+    type PointT: Copy + std::ops::Add<Self::PointT, Output = Self::PointT> + MatrixTrait;
 
     type CompositionT: CompositionTrait<Self>;
 
@@ -317,6 +319,10 @@ impl<LieType: LieTrait> TangentW<LieType> {
     }
 
     pub fn right_jacobian_inv(&self) -> JacobianW<LieType> {
+        LieType::right_jacobian(self).inverse()
+    }
+
+    pub fn point_jacobian(&self) -> JacobianW<LieType> {
         LieType::right_jacobian(self).inverse()
     }
 }

@@ -75,6 +75,29 @@ impl<const OSIZE: usize, MarkerT: 'static + Clone> VertexTrait
     }
 }
 
+// Blanket euclidean implementation
+impl<T, MarkerT: 'static + Clone, const N: usize> VertexTrait for BaseVertex<PointW<T>, MarkerT>
+where
+    T: LieTrait<PointT = na::SMatrix<f64, N, 1>> + 'static,
+{
+    fn get_optim_size(&self) -> usize {
+        // x y theta
+        T::OSIZE
+    }
+    fn optimizable(&mut self, optimizable: bool) {
+        self.optimizable = optimizable;
+    }
+    fn is_optimizable(&self) -> bool {
+        self.optimizable
+    }
+    fn delta_update(&mut self, delta: &na::DVector<f64>) {
+        let mut z = T::PointT::zeros();
+        z.view_mut((0, 0), delta.shape()).copy_from(delta);
+        let zt: PointW<T> = z.into();
+        self.data = self.data + zt;
+    }
+}
+
 // Implemntation where storage type is of LieTypes generic
 // SVector of any size where the vector respresents the DOF
 impl<LieType, const OSIZE: usize, MarkerT, const M: usize> VertexTrait

@@ -21,33 +21,39 @@ use nalgebra as na;
 use crate::assert_no_nan;
 use crate::rsophus::edges::binary_lie_between::{BinaryLieEdge, EdgeSE2SE2, EdgeSE3SE3};
 use crate::rsophus::edges::edge::*;
+use crate::rsophus::edges::pt_lie::*;
 use crate::rsophus::edges::unary_lie::*;
 use crate::rsophus::io::*;
 use crate::rsophus::lie_types::lie::*;
+use crate::rsophus::lie_types::ops::*;
+use crate::rsophus::lie_types::ops_na::*;
 use crate::rsophus::lie_types::se2::SE2;
 use crate::rsophus::lie_types::se3::SE3;
 use crate::rsophus::lie_types::so3::SO3;
 use crate::rsophus::solvers::solver::*;
 use crate::rsophus::solvers::solver_traits::*;
 use crate::rsophus::utils::{is_symetric, produceNoise, produceNoiseB};
-use crate::rsophus::vertices::vertex::{BaseVertex, LieVertex, SE2Vertex, SE3Vertex};
+use crate::rsophus::vertices::vertex::{
+    BaseVertex, LieVertex, PointLieVertex, SE2Vertex, SE3Vertex,
+};
 
-pub fn get_rand_point() -> PointW<SE3> {
-    let mut rng = StdRng::seed_from_u64(0);
-    <SE3 as LieTrait>::PointT::new(
-        rng.random_range(0.0..10.0),
-        rng.random_range(0.0..10.0),
-        rng.random_range(0.0..10.0),
-        1.0,
-    )
-    .into()
-}
+// pub fn get_rand_point() -> PointW<SE3> {
+//     let mut rng = StdRng::seed_from_u64(0);
+//     <SE3 as LieTrait>::PointT::new(
+//         rng.random_range(0.0..10.0),
+//         rng.random_range(0.0..10.0),
+//         rng.random_range(0.0..10.0),
+//         1.0,
+//     )
+//     .into()
+// }
 
 trait RandTangentProvider<T: LieTrait> {
     fn rand_tangent_0(sigma_t: f64, sigma_r: f64) -> TangentW<T> {
         Self::rand_tangent(0.0, 0.0, sigma_t, sigma_r)
     }
-    fn rand_tangent(mean_t: f64, mean_t: f64, sigma_t: f64, sigma_r: f64) -> TangentW<T>;
+    fn rand_tangent(mean_t: f64, mean_r: f64, sigma_t: f64, sigma_r: f64) -> TangentW<T>;
+    fn rand_pt(mean_t: f64, sigma_t: f64) -> PointW<T>;
 }
 impl RandTangentProvider<SE3> for SE3 {
     fn rand_tangent(mean_t: f64, mean_r: f64, sigma_t: f64, sigma_r: f64) -> TangentW<Self> {
@@ -62,6 +68,18 @@ impl RandTangentProvider<SE3> for SE3 {
             normal_r.sample(&mut rng),
             normal_r.sample(&mut rng),
             normal_r.sample(&mut rng),
+        )
+        .into()
+    }
+    fn rand_pt(mean_t: f64, sigma_t: f64) -> PointW<Self> {
+        let mut rng = rand::rng();
+        let normal_t = Normal::new(mean_t, sigma_t).unwrap();
+
+        na::SMatrix::<f64, 4, 1>::new(
+            normal_t.sample(&mut rng),
+            normal_t.sample(&mut rng),
+            normal_t.sample(&mut rng),
+            1.0,
         )
         .into()
     }
@@ -80,6 +98,13 @@ impl RandTangentProvider<SE2> for SE2 {
         )
         .into()
     }
+    fn rand_pt(mean_t: f64, sigma_t: f64) -> PointW<Self> {
+        let mut rng = rand::rng();
+        let normal_t = Normal::new(mean_t, sigma_t).unwrap();
+
+        na::SMatrix::<f64, 3, 1>::new(normal_t.sample(&mut rng), normal_t.sample(&mut rng), 1.0)
+            .into()
+    }
 }
 
 impl RandTangentProvider<SO3> for SO3 {
@@ -94,6 +119,18 @@ impl RandTangentProvider<SO3> for SO3 {
         )
         .into()
     }
+    fn rand_pt(mean_t: f64, sigma_t: f64) -> PointW<Self> {
+        let mut rng = rand::rng();
+        let normal_t = Normal::new(mean_t, sigma_t).unwrap();
+
+        na::SMatrix::<f64, 4, 1>::new(
+            normal_t.sample(&mut rng),
+            normal_t.sample(&mut rng),
+            normal_t.sample(&mut rng),
+            1.0,
+        )
+        .into()
+    }
 }
 
 struct SolverContainer {
@@ -105,13 +142,14 @@ struct SolverFactory<T: LieTrait> {
     sc: SolverContainer,
     _ph: PhantomData<T>,
 }
-impl<LieType, const OSIZE: usize, const M: usize> SolverFactory<LieType>
+impl<LieType, const OSIZE: usize, const M: usize, const R: usize> SolverFactory<LieType>
 where
     LieType: LieTrait<
             TangentT = na::SMatrix<f64, OSIZE, 1>,
             ManifoldT = na::SMatrix<f64, M, M>,
             AlgebraT = na::SMatrix<f64, M, M>,
             JacobianT = na::SMatrix<f64, OSIZE, OSIZE>,
+            PointT = na::SMatrix<f64, R, 1>,
         > + Clone
         + 'static,
     LieType: RandTangentProvider<LieType>, // MarkerT: 'static + Clone,
@@ -244,6 +282,66 @@ where
             self.sc.s.add_edge(edge);
         }
     }
+    fn get_pose_vertices(&self) -> Vec<usize> {
+        let all_vertices: Vec<usize> = self.sc.sbr.vertices.keys().cloned().collect();
+        let mut pose_vertices = Vec::<usize>::default();
+        for idx in all_vertices {
+            let v = self
+                .sc
+                .sbr
+                .vertices
+                .get(&idx)
+                .expect("Vertex ID from keys must exist")
+                .as_any()
+                .downcast_ref::<LieVertex<LieType>>();
+
+            if v.is_some() {
+                pose_vertices.push(idx);
+            }
+        }
+        pose_vertices
+    }
+    fn get_manifold(&self, id: usize) -> ManifoldW<LieType> {
+        self.sc
+            .sbr
+            .vertices
+            .get(&id)
+            .expect("Vertex ID from keys must exist")
+            .as_any()
+            .downcast_ref::<LieVertex<LieType>>()
+            .expect("Failed to downcast vertex to SE3 type")
+            .data
+    }
+    fn add_vertex_observations(&mut self, n_landmarks: usize) {
+        let pose_vertices = self.get_pose_vertices();
+        let mut rng = rand::rng();
+
+        for _ in 0..n_landmarks {
+            let pivot_i = rng.random_range(0..pose_vertices.len());
+            let idx = pose_vertices[pivot_i];
+
+            let pt = LieType::rand_pt(0.1, 0.01);
+            let pose = self.get_manifold(idx);
+            let pt_global = pose * pt;
+
+            self.sc.sbr.add_vertex(PointLieVertex::new(pt_global, true));
+            let vertex_id = self.sc.s.add_vertex(PointLieVertex::new(pt_global, true));
+
+            for j in pivot_i.saturating_sub(5)..(pivot_i + 5).min(pose_vertices.len()) {
+                let local_idx = pose_vertices[j];
+
+                let pose_neighbor = self.get_manifold(local_idx);
+                let pt_local = pose_neighbor.inverse() * pt_global;
+
+                let be = PointLieEdge::<LieType>::new(
+                    pt_local,
+                    [local_idx, vertex_id],
+                    LieType::JacobianT::identity().into(),
+                );
+                self.sc.s.add_edge(be);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -258,9 +356,10 @@ mod test_io {
     use super::*;
     #[test]
     fn robot_se3() {
-        let mut sf = SolverFactory::<SE3>::new_trajectory(5000);
+        let mut sf = SolverFactory::<SE3>::new_trajectory(500);
         sf.add_random_loop_closures(50);
         sf.add_unary_for_all();
+        sf.add_vertex_observations(50);
         let opt_res = <SolverBase as SolverTraits<LM>>::solve_default(&mut sf.sc.s);
     }
     #[test]
@@ -268,6 +367,7 @@ mod test_io {
         let mut sf = SolverFactory::<SE2>::new_trajectory(5000);
         sf.add_random_loop_closures(50);
         sf.add_unary_for_all();
+        sf.add_vertex_observations(50);
         let opt_res = <SolverBase as SolverTraits<LM>>::solve_default(&mut sf.sc.s);
     }
 }
