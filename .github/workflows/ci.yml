@@ -43,7 +43,7 @@ jobs:
 # -----------------------
   cov:
     name: coverage
-    if: ${{ github.event_name == 'workflow_dispatch' }}
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
 
     steps:
