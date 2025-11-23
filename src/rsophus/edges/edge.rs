@@ -69,12 +69,11 @@ pub trait EdgeTraitBase: Any + CastAsAny {
 // Blanket implementation for any LieType with underlying square SMatrix types
 // No need to have special impls as these are meant to be struct
 // properties.
-impl<LieType, const S1: usize, const S2: usize, const V: usize, ImplMarkerT> EdgeTraitBase
-    for BaseEdge<ManifoldW<LieType>, JacobianW<LieType>, V, ImplMarkerT>
+
+impl<LieType, T: Copy + 'static, const S2: usize, const V: usize, ImplMarkerT> EdgeTraitBase
+    for BaseEdge<T, JacobianW<LieType>, V, ImplMarkerT>
 where
-    LieType: LieTrait<ManifoldT = na::SMatrix<f64, S1, S1>, JacobianT = na::SMatrix<f64, S2, S2>>
-        + 'static
-        + Copy,
+    LieType: LieTrait<JacobianT = na::SMatrix<f64, S2, S2>> + 'static + Copy,
     ImplMarkerT: 'static + Copy,
 {
     fn get_vertices(&self) -> Vec<usize> {

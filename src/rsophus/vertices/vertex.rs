@@ -108,23 +108,14 @@ where
 // // ------------------ CUSTOM IMPLEMENTATIONS ------------------
 // //
 //
-// // #[derive(Default, PartialEq, Clone)]
-// // pub struct PointXYZVertexMarker;
-// // pub type PointXYZVertex = BaseVertex<na::SMatrix<f64, 3, 1>, PointXYZVertexMarker>;
-// //
-// // #[derive(Default, PartialEq, Clone)]
-// // pub struct Point2dVertexMarker;
-// // pub type PointXYVertex = BaseVertex<na::SMatrix<f64, 2, 1>, Point2dVertexMarker>;
-//
 
-pub type LieVertex<LieTypeHere> = BaseVertex<ManifoldW<LieTypeHere>, LieTypeHere>;
-//TODO change to Betweeen
-pub type SE3Vertex = BaseVertex<ManifoldW<SE3>, SE3>;
-pub type SE2Vertex = BaseVertex<ManifoldW<SE2>, SE2>;
-pub type SO3Vertex = BaseVertex<ManifoldW<SO3>, SO3>;
+pub type LieVertex<LieType> = BaseVertex<ManifoldW<LieType>, LieType>;
+pub type PointLieVertex<LieType> = BaseVertex<PointW<LieType>, LieType>;
 
-pub type Pt2Vertex = BaseVertex<PointW<SE2>, PointW<SE2>>;
-pub type Pt3Vertex = BaseVertex<PointW<SO3>, PointW<SO3>>;
-pub type Pt4Vertex = BaseVertex<PointW<SE3>, PointW<SE3>>;
-// // pub type SE2Vertex = BaseVertex<ManifoldW<SE2>, 3, 3, SE2>;
-// // pub type QuaternionVertex = BaseVertex<Quaternion, 6, 4, Quaternion>;
+pub type SE2Vertex = LieVertex<SE2>;
+pub type SE3Vertex = LieVertex<SE3>;
+pub type SO3Vertex = LieVertex<SO3>;
+
+pub type SE2PtVertex = PointLieVertex<SE2>;
+pub type SE3PtVertex = PointLieVertex<SE3>;
+pub type SO3PtVertex = PointLieVertex<SO3>;
