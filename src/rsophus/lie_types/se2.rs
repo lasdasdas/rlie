@@ -195,7 +195,7 @@ impl LieTrait for SE2 {
         ret.fixed_view_mut::<2, 2>(0, 0).copy_from(&R);
 
         let col = R * sk * pt.into_inner().fixed_view::<2, 1>(0, 0);
-        ret.fixed_view_mut::<2, 1>(2, 0).copy_from(&col);
+        ret.fixed_view_mut::<2, 1>(0, 2).copy_from(&col);
         ret.into()
     }
 
