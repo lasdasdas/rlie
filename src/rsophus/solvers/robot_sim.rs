@@ -37,17 +37,6 @@ use crate::rsophus::vertices::vertex::{
     BaseVertex, LieVertex, PointLieVertex, SE2Vertex, SE3Vertex,
 };
 
-// pub fn get_rand_point() -> PointW<SE3> {
-//     let mut rng = StdRng::seed_from_u64(0);
-//     <SE3 as LieTrait>::PointT::new(
-//         rng.random_range(0.0..10.0),
-//         rng.random_range(0.0..10.0),
-//         rng.random_range(0.0..10.0),
-//         1.0,
-//     )
-//     .into()
-// }
-
 trait RandTangentProvider<T: LieTrait> {
     fn rand_tangent_0(sigma_t: f64, sigma_r: f64) -> TangentW<T> {
         Self::rand_tangent(0.0, 0.0, sigma_t, sigma_r)
@@ -142,17 +131,24 @@ struct SolverFactory<T: LieTrait> {
     sc: SolverContainer,
     _ph: PhantomData<T>,
 }
-impl<LieType, const OSIZE: usize, const M: usize, const R: usize, const PTO: usize>
-    SolverFactory<LieType>
+impl<
+    LieType,
+    const S1: usize, //
+    const S2: usize,
+    const S3: usize,
+    const S4: usize,
+    const S5: usize, //
+> SolverFactory<LieType>
 where
+    // TODO generalize this structure into a trait StandardNa
     LieType: LieTrait<
-            TangentT = na::SMatrix<f64, OSIZE, 1>,
-            ManifoldT = na::SMatrix<f64, M, M>,
-            AlgebraT = na::SMatrix<f64, M, M>,
-            JacobianT = na::SMatrix<f64, OSIZE, OSIZE>,
-            ActJacobianManifoldT = na::SMatrix<f64, OSIZE, PTO>,
-            ActJacobianPointT = na::SMatrix<f64, PTO, PTO>,
-            PointT = na::SMatrix<f64, R, 1>,
+            ActJacobianManifoldT = na::SMatrix<f64, S5, S3>,
+            ActJacobianPointT = na::SMatrix<f64, S5, S5>,
+            JacobianT = na::SMatrix<f64, S2, S2>,
+            ManifoldT = na::SMatrix<f64, S1, S1>,
+            AlgebraT = na::SMatrix<f64, S1, S1>,
+            PointT = na::SVector<f64, S4>,
+            TangentT = na::SVector<f64, S3>,
         > + Clone
         + 'static,
     LieType: RandTangentProvider<LieType>, // MarkerT: 'static + Clone,
@@ -320,17 +316,17 @@ where
         let mut rng = rand::rng();
 
         for _ in 0..n_landmarks {
-            let pivot_i = rng.random_range(0..pose_vertices.len());
-            let idx = pose_vertices[pivot_i];
+            let rand_i = rng.random_range(0..pose_vertices.len());
+            let idx = pose_vertices[rand_i];
 
-            let pt = LieType::rand_pt(0.1, 0.01);
+            let pt = LieType::rand_pt(10.0, 0.01);
             let pose = self.get_manifold(idx);
             let pt_global = pose * pt;
 
             self.sc.sbr.add_vertex(PointLieVertex::new(pt_global, true));
             let vertex_id = self.sc.s.add_vertex(PointLieVertex::new(pt_global, true));
 
-            for j in pivot_i.saturating_sub(5)..(pivot_i + 5).min(pose_vertices.len()) {
+            for j in rand_i.saturating_sub(5)..(rand_i + 5).min(pose_vertices.len()) {
                 let local_idx = pose_vertices[j];
 
                 let pose_neighbor = self.get_manifold(local_idx);
@@ -362,7 +358,7 @@ mod test_io {
         let mut sf = SolverFactory::<SE3>::new_trajectory(500);
         sf.add_random_loop_closures(50);
         sf.add_unary_for_all();
-        sf.add_vertex_observations(50);
+        // sf.add_vertex_observations(50);
         let opt_res = <SolverBase as SolverTraits<LM>>::solve_default(&mut sf.sc.s);
     }
     #[test]

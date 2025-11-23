@@ -142,13 +142,13 @@ impl SE3 {
 
 // Fundamental conversions are left unimplemented for now sorry
 impl LieTrait for SE3 {
-    type ManifoldT = na::SMatrix<f64, 4, 4>;
-    type TangentT = na::SMatrix<f64, 6, 1>;
+    type ActJacobianManifoldT = na::SMatrix<f64, 3, 6>;
+    type ActJacobianPointT = na::SMatrix<f64, 3, 3>;
     type AlgebraT = na::SMatrix<f64, 4, 4>;
     type JacobianT = na::SMatrix<f64, 6, 6>;
-    type ActJacobianManifoldT = na::SMatrix<f64, 6, 3>;
-    type ActJacobianPointT = na::SMatrix<f64, 3, 3>;
+    type ManifoldT = na::SMatrix<f64, 4, 4>;
     type PointT = na::SVector<f64, 4>;
+    type TangentT = na::SMatrix<f64, 6, 1>;
 
     const OSIZE: usize = 6; // Optimization parameters
     const USIZE: usize = 7; // Underlying representation size (parsing)
@@ -260,7 +260,7 @@ impl LieTrait for SE3 {
         let sk = skew_symmetric(pt3);
 
         ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&R);
-        ret.fixed_view_mut::<3, 3>(3, 0).copy_from(&(-R * sk));
+        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&(-R * sk));
 
         ret.into()
     }

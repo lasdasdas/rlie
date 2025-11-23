@@ -158,6 +158,16 @@ impl LieTrait for SO3 {
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {
         a.into_inner().into()
     }
+    fn point_jacobian_wrt_manifold(
+        a: &ManifoldW<Self>,
+        pt: &PointW<Self>,
+    ) -> ActJacobianManifoldW<Self> {
+        todo!();
+    }
+
+    fn point_jacobian_wrt_point(a: &ManifoldW<Self>) -> ActJacobianPointW<Self> {
+        todo!();
+    }
 }
 
 #[cfg(test)]

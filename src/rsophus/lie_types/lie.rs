@@ -197,13 +197,9 @@ pub trait LieTrait: Sized + Copy + Clone {
     fn point_jacobian_wrt_manifold(
         a: &ManifoldW<Self>,
         pt: &PointW<Self>,
-    ) -> ActJacobianManifoldW<Self> {
-        todo!();
-    }
+    ) -> ActJacobianManifoldW<Self>;
 
-    fn point_jacobian_wrt_point(a: &ManifoldW<Self>) -> ActJacobianPointW<Self> {
-        todo!();
-    }
+    fn point_jacobian_wrt_point(a: &ManifoldW<Self>) -> ActJacobianPointW<Self>;
 
     fn left_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self> {
         Self::left_jacobian(a).inverse()

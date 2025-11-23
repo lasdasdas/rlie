@@ -1,8 +1,7 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
-// #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
-use std::any::type_name;
 
+use std::any::type_name;
 extern crate nalgebra;
 use nalgebra as na;
 
@@ -20,12 +19,12 @@ impl<LieType, const S1: usize, const S2: usize, const S3: usize, const S4: usize
     EdgeTrait for BaseEdge<PointW<LieType>, ActJacobianPointW<LieType>, 2, PointLieEdgeMarker>
 where
     LieType: LieTrait<
-            ManifoldT = na::SMatrix<f64, S1, S1>,
-            JacobianT = na::SMatrix<f64, S2, S2>,
-            ActJacobianManifoldT = na::SMatrix<f64, S2, S5>,
+            ActJacobianManifoldT = na::SMatrix<f64, S5, S3>,
             ActJacobianPointT = na::SMatrix<f64, S5, S5>,
-            TangentT = na::SVector<f64, S3>,
+            JacobianT = na::SMatrix<f64, S2, S2>,
+            ManifoldT = na::SMatrix<f64, S1, S1>,
             PointT = na::SVector<f64, S4>,
+            TangentT = na::SVector<f64, S3>,
         > + 'static,
     BaseVertex<ManifoldW<LieType>, LieType>: VertexTrait,
 {
@@ -33,39 +32,52 @@ where
         let v1 = v[0]
             .as_any()
             .downcast_ref::<LieVertex<LieType>>()
-            .expect("Vertex 0 cast failed");
+            .unwrap_or_else(|| {
+                panic!(
+                    "{} vertex failed to cast",
+                    type_name::<LieVertex<LieType>>()
+                )
+            });
 
-        let v2 = v[1]
-            .as_any()
-            .downcast_ref::<PointLieVertex<LieType>>()
-            .expect("Vertex 1 cast failed");
+        // let v2 = v[1]
+        //     .as_any()
+        //     .downcast_ref::<PointLieVertex<LieType>>()
+        //     .unwrap_or_else(|| {
+        //         panic!(
+        //             "{} vertex failed to cast",
+        //             type_name::<LieVertex<LieType>>()
+        //         )
+        //     });
 
-        let pose_inv = v1.data.inverse();
-        let pt_global = v2.data;
-        let pt_local = pose_inv * pt_global;
+        let j1 = -v1.data.point_jacobian_wrt_manifold(&self.data).into_inner();
+        let j2 = LieType::ActJacobianPointT::identity();
 
-        let j1 = v1.data.point_jacobian_wrt_manifold(&pt_local);
-        let j2 = v1.data.point_jacobian_wrt_point();
-
-        vec![
-            smatrix_to_dmatrix(j1.as_inner()),
-            smatrix_to_dmatrix(j2.as_inner()),
-        ]
+        vec![smatrix_to_dmatrix(&j1), smatrix_to_dmatrix(&j2)]
     }
 
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         let v1 = v[0]
             .as_any()
             .downcast_ref::<LieVertex<LieType>>()
-            .expect("Vertex 0 cast failed");
+            .unwrap_or_else(|| {
+                panic!(
+                    "{} vertex failed to cast",
+                    type_name::<LieVertex<LieType>>()
+                )
+            });
 
         let v2 = v[1]
             .as_any()
             .downcast_ref::<PointLieVertex<LieType>>()
-            .expect("Vertex 1 cast failed");
+            .unwrap_or_else(|| {
+                panic!(
+                    "{} vertex failed to cast",
+                    type_name::<LieVertex<LieType>>()
+                )
+            });
 
-        let prediction = v1.data.inverse() * v2.data;
-        let error = (prediction.into_inner() - self.data.into_inner())
+        let prediction = v1.data * self.data;
+        let error = (v2.data.into_inner() - prediction.into_inner())
             .fixed_view::<S5, 1>(0, 0)
             .into_owned();
         svec_to_dvec(&error)

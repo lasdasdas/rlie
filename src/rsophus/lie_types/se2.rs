@@ -27,7 +27,7 @@ fn wrap_to_pi(angle: f64) -> f64 {
 }
 
 #[rustfmt::skip]
-//TODO: inconsisten functions
+//TODO: inconsistent skew functions across the codebase
 fn skew_symmetric(th: f64) -> na::SMatrix<f64, 2, 2> {
     na::SMatrix::<f64,2,2>::new(
         0.0, -th,
@@ -65,7 +65,7 @@ impl LieTrait for SE2 {
     type TangentT = na::SMatrix<f64, 3, 1>;
     type AlgebraT = na::SMatrix<f64, 3, 3>;
     type JacobianT = na::SMatrix<f64, 3, 3>;
-    type ActJacobianManifoldT = na::SMatrix<f64, 3, 2>;
+    type ActJacobianManifoldT = na::SMatrix<f64, 2, 3>;
     type ActJacobianPointT = na::SMatrix<f64, 2, 2>;
     type PointT = na::SVector<f64, 3>;
 

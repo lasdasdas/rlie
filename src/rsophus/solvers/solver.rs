@@ -23,26 +23,40 @@ pub struct SolverBase {
 }
 
 impl SolverBase {
-    // TODO break up
+    // TODO: review non optimizable
     fn create_symbolic(&self) -> SymbolicSparseColMat<usize> {
         // Part 1: find the sparsity pattern in tree format
         let mut bt = BTreeSet::<(usize, usize)>::new();
         let (_edge_map, _edge_acc) = self.get_edge_map();
         let (vertex_map, _vertex_acc) = self.get_vertex_map();
         for (_key, edge) in self.edges.iter() {
-            let vertices = (edge).get_vertices();
+            let ii = (edge).get_vertices();
+            let vvec = self.query_vertices(&ii);
+            let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
 
-            for vi in vertices.iter() {
-                let offset_i = vertex_map.get(vi).unwrap();
+            let info = edge.get_info();
+            for i in 0..ii.len() {
+                let j_at_i = &j_vec[i];
+                let j_at_i_t_info = j_at_i.transpose() * &info;
+                let offset_i = vertex_map.get(&ii[i]).unwrap();
 
-                for vj in vertices.iter() {
-                    let offset_j = vertex_map.get(vj).unwrap();
+                for j in i..ii.len() {
+                    let j_at_j = &j_vec[j]; // 
+                    let h = &j_at_i_t_info * j_at_j;
 
-                    let info = edge.get_info();
-                    for ii in 0..info.nrows() {
-                        for jj in 0..info.ncols() {
-                            bt.insert((*offset_j + jj, *offset_i + ii));
-                            bt.insert((*offset_i + ii, *offset_j + jj));
+                    let offset_j = vertex_map.get(&ii[j]).unwrap();
+                    for hi in 0..h.nrows() {
+                        for hj in 0..h.ncols() {
+                            bt.insert((*offset_j + hj, *offset_i + hi));
+                        }
+                    }
+
+                    if i != j {
+                        let h = h.transpose();
+                        for hi in 0..h.nrows() {
+                            for hj in 0..h.ncols() {
+                                bt.insert((*offset_i + hj, *offset_j + hi));
+                            }
                         }
                     }
                 }
@@ -306,9 +320,6 @@ impl SolverTraitsInterface for SolverBase {
             let r = edge.get_residual(vvec.as_slice());
             let i = edge.get_info();
 
-            println!("residual{r}");
-            println!("info{i}");
-
             acc += (r.transpose() * i * r)[(0, 0)];
         }
         acc / 2.0
@@ -479,6 +490,7 @@ impl SolverTraitsInterface for SolverBase {
 
             // Actual vertices
             let vvec = self.query_vertices(&ii);
+            let is_optimizable: Vec<bool> = vvec.iter().map(|v| v.is_optimizable()).collect();
             let residual = edge.get_residual(vvec.as_slice());
             let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
 
@@ -486,27 +498,39 @@ impl SolverTraitsInterface for SolverBase {
 
             let sparse_ws = self.sparse_ws.as_mut().unwrap();
             for i in 0..ii.len() {
-                // Common
+                if !is_optimizable[i] {
+                    continue;
+                }
+                // common
                 let j_at_i = &j_vec[i];
 
                 let j_at_i_t_info = j_at_i.transpose() * &info;
-                // Resudial
+
+                // resudial
                 let r = &j_at_i_t_info * &residual;
+
                 let offset_i = vertex_map.get(&ii[i]).unwrap();
                 let mut grad_view = sparse_ws.neg_grad.view_mut((*offset_i, 0), (r.nrows(), 1));
                 grad_view -= r;
 
-                // Hessian
+                // hessian
                 let offset_i = vertex_map.get(&ii[i]).unwrap();
 
                 for j in i..ii.len() {
-                    let j_at_j = &j_vec[j];
+                    if !is_optimizable[j] {
+                        continue;
+                    }
+                    let j_at_j = &j_vec[j]; // 
                     let h = &j_at_i_t_info * j_at_j;
-                    // Copy into global hessian
+                    // copy into global hessian
                     let offset_j = vertex_map.get(&ii[j]).unwrap();
                     sparse_ws.insert_matrix((*offset_i, *offset_j), h.shape(), &h);
                     if i != j {
-                        sparse_ws.insert_matrix((*offset_j, *offset_i), h.shape(), &h.transpose());
+                        sparse_ws.insert_matrix(
+                            (*offset_j, *offset_i),
+                            h.transpose().shape(),
+                            &h.transpose(),
+                        );
                     }
                 }
             }
@@ -520,6 +544,8 @@ impl SolverTraitsInterface for SolverBase {
                 let offset_v = *vertex_map.get(key).unwrap();
                 let h = na::DMatrix::<f64>::identity(s, s);
                 sparse_ws.insert_matrix((offset_v, offset_v), h.shape(), &h);
+                let mut grad_view = sparse_ws.neg_grad.view_mut((offset_v, 0), (s, 1));
+                grad_view.fill(0.0);
             }
         }
     }

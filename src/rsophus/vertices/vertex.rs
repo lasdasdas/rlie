@@ -61,7 +61,6 @@ impl<const OSIZE: usize, MarkerT: 'static + Clone> VertexTrait
     for BaseVertex<na::SVector<f64, OSIZE>, MarkerT>
 {
     fn get_optim_size(&self) -> usize {
-        // x y theta
         OSIZE
     }
     fn optimizable(&mut self, optimizable: bool) {
@@ -75,14 +74,13 @@ impl<const OSIZE: usize, MarkerT: 'static + Clone> VertexTrait
     }
 }
 
-// Blanket euclidean implementation
+// Blanket PointW implementation
 impl<T, MarkerT: 'static + Clone, const N: usize> VertexTrait for BaseVertex<PointW<T>, MarkerT>
 where
     T: LieTrait<PointT = na::SMatrix<f64, N, 1>> + 'static,
 {
     fn get_optim_size(&self) -> usize {
-        // x y theta
-        T::OSIZE
+        N - 1
     }
     fn optimizable(&mut self, optimizable: bool) {
         self.optimizable = optimizable;
@@ -98,22 +96,30 @@ where
     }
 }
 
-// Implemntation where storage type is of LieTypes generic
-// SVector of any size where the vector respresents the DOF
-impl<LieType, const OSIZE: usize, MarkerT, const M: usize> VertexTrait
-    for BaseVertex<ManifoldW<LieType>, MarkerT>
+// Blanket ManifoldW implementation
+impl<
+    LieType,
+    const S1: usize, //
+    const S2: usize,
+    const S3: usize,
+    const S4: usize,
+    const S5: usize, //
+    MarkerT,
+> VertexTrait for BaseVertex<ManifoldW<LieType>, MarkerT>
 where
     LieType: LieTrait<
-            TangentT = na::SMatrix<f64, OSIZE, 1>,
-            ManifoldT = na::SMatrix<f64, M, M>,
-            AlgebraT = na::SMatrix<f64, M, M>,
-            JacobianT = na::SMatrix<f64, OSIZE, OSIZE>,
-        > + Clone
-        + 'static,
+            ActJacobianManifoldT = na::SMatrix<f64, S5, S3>,
+            ActJacobianPointT = na::SMatrix<f64, S5, S5>,
+            JacobianT = na::SMatrix<f64, S2, S2>,
+            ManifoldT = na::SMatrix<f64, S1, S1>,
+            AlgebraT = na::SMatrix<f64, S1, S1>,
+            PointT = na::SVector<f64, S4>,
+            TangentT = na::SVector<f64, S3>,
+        > + 'static,
     MarkerT: 'static + Clone,
 {
     fn get_optim_size(&self) -> usize {
-        OSIZE
+        S3
     }
     fn is_optimizable(&self) -> bool {
         self.optimizable
@@ -122,7 +128,7 @@ where
         self.optimizable = optimizable;
     }
     fn delta_update(&mut self, delta: &na::DVector<f64>) {
-        let deltastatic = delta.fixed_view::<OSIZE, 1>(0, 0).into_owned();
+        let deltastatic = delta.fixed_view::<S3, 1>(0, 0).into_owned();
         self.data.delta_update(deltastatic.into());
     }
 }
