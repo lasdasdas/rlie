@@ -70,6 +70,8 @@ impl LieTrait for SO3 {
     type AlgebraT = na::SMatrix<f64, 3, 3>;
     type JacobianT = na::SMatrix<f64, 3, 3>;
     type PointT = na::SMatrix<f64, 4, 1>;
+    type ActJacobianManifoldT = na::SMatrix<f64, 3, 3>;
+    type ActJacobianPointT = na::SMatrix<f64, 3, 3>;
     type CompositionT = CompositionProductRotation;
 
     const OSIZE: usize = 3;

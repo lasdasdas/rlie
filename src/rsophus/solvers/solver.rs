@@ -306,6 +306,9 @@ impl SolverTraitsInterface for SolverBase {
             let r = edge.get_residual(vvec.as_slice());
             let i = edge.get_info();
 
+            println!("residual{r}");
+            println!("info{i}");
+
             acc += (r.transpose() * i * r)[(0, 0)];
         }
         acc / 2.0
@@ -485,6 +488,7 @@ impl SolverTraitsInterface for SolverBase {
             for i in 0..ii.len() {
                 // Common
                 let j_at_i = &j_vec[i];
+
                 let j_at_i_t_info = j_at_i.transpose() * &info;
                 // Resudial
                 let r = &j_at_i_t_info * &residual;

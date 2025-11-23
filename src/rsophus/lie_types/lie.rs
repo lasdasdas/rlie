@@ -142,6 +142,8 @@ wrappertype!(AlgebraW, AlgebraT);
 wrappertype!(TangentW, TangentT);
 wrappertype!(JacobianW, JacobianT);
 wrappertype!(PointW, PointT);
+wrappertype!(ActJacobianPointW, ActJacobianPointT);
+wrappertype!(ActJacobianManifoldW, ActJacobianManifoldT);
 
 // Enable basic tools for all underlying nalgebra SMatrix types
 wrappertype_na!(ManifoldW, ManifoldT);
@@ -149,6 +151,8 @@ wrappertype_na!(AlgebraW, AlgebraT);
 wrappertype_na!(TangentW, TangentT);
 wrappertype_na!(JacobianW, JacobianT);
 wrappertype_na!(PointW, PointT);
+wrappertype_na!(ActJacobianPointW, ActJacobianPointT);
+wrappertype_na!(ActJacobianManifoldW, ActJacobianManifoldT);
 
 // LieTrait defines the fundamental types of a LieGroup.
 // Types are meant to be defined as the unerlying types,
@@ -169,7 +173,8 @@ pub trait LieTrait: Sized + Copy + Clone {
         + std::ops::Mul<Self::JacobianT, Output = Self::JacobianT>
         + std::ops::Mul<Self::JacobianT, Output = Self::JacobianT>;
 
-    type PointJacobianT: Copy;
+    type ActJacobianManifoldT: Copy;
+    type ActJacobianPointT: Copy;
 
     type PointT: Copy + std::ops::Add<Self::PointT, Output = Self::PointT> + MatrixTrait;
 
@@ -188,9 +193,22 @@ pub trait LieTrait: Sized + Copy + Clone {
     fn right_jacobian(a: &TangentW<Self>) -> JacobianW<Self> {
         Self::left_jacobian(&-*a)
     }
+
+    fn point_jacobian_wrt_manifold(
+        a: &ManifoldW<Self>,
+        pt: &PointW<Self>,
+    ) -> ActJacobianManifoldW<Self> {
+        todo!();
+    }
+
+    fn point_jacobian_wrt_point(a: &ManifoldW<Self>) -> ActJacobianPointW<Self> {
+        todo!();
+    }
+
     fn left_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self> {
         Self::left_jacobian(a).inverse()
     }
+
     fn right_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self> {
         Self::right_jacobian(a).inverse()
     }
@@ -206,48 +224,10 @@ pub trait LieTrait: Sized + Copy + Clone {
     }
 
     fn delta_update_impl(self_: &ManifoldW<Self>, a: TangentW<Self>) -> ManifoldW<Self> {
-        // panic!();
         Self::CompositionT::comp(*self_, a.Exp())
     }
 }
 
-// These traits are meant to implement a manual
-// conversion from unerlying to wrapper type all wrapper types.
-pub trait ToTraitT {
-    fn to_manifold<LieType>(&self) -> ManifoldW<LieType>
-    where
-        LieType: LieTrait<ManifoldT = Self>,
-        Self: Sized + Copy,
-    {
-        ManifoldW::<LieType>::new(*self)
-    }
-
-    fn to_algebra<LieType>(&self) -> AlgebraW<LieType>
-    where
-        LieType: LieTrait<AlgebraT = Self>,
-        Self: Sized + Copy,
-    {
-        AlgebraW::<LieType>::new(*self)
-    }
-
-    fn to_tangent<LieType>(&self) -> TangentW<LieType>
-    where
-        LieType: LieTrait<TangentT = Self>,
-        Self: Sized + Copy,
-    {
-        TangentW::<LieType>::new(*self)
-    }
-
-    fn to_jacobian<LieType>(&self) -> JacobianW<LieType>
-    where
-        LieType: LieTrait<JacobianT = Self>,
-        Self: Sized + Copy,
-    {
-        JacobianW::<LieType>::new(*self)
-    }
-}
-
-impl<T> ToTraitT for T {}
 // impl<const M: usize> FromTraitT for na::SMatrix<f64, M, M> {}
 
 // Because I dont want to use the trait functions of the Lie Group to
@@ -278,6 +258,16 @@ impl<LieType: LieTrait> ManifoldW<LieType> {
     // Oboxplus
     pub fn delta_update(&mut self, d: TangentW<LieType>) {
         *self = LieType::delta_update_impl(self, d);
+    }
+    pub fn point_jacobian_wrt_manifold(
+        &self,
+        pt: &PointW<LieType>,
+    ) -> ActJacobianManifoldW<LieType> {
+        LieType::point_jacobian_wrt_manifold(self, pt)
+    }
+
+    pub fn point_jacobian_wrt_point(&self) -> ActJacobianPointW<LieType> {
+        LieType::point_jacobian_wrt_point(self)
     }
 }
 
@@ -319,10 +309,6 @@ impl<LieType: LieTrait> TangentW<LieType> {
     }
 
     pub fn right_jacobian_inv(&self) -> JacobianW<LieType> {
-        LieType::right_jacobian(self).inverse()
-    }
-
-    pub fn point_jacobian(&self) -> JacobianW<LieType> {
         LieType::right_jacobian(self).inverse()
     }
 }

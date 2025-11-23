@@ -142,13 +142,16 @@ struct SolverFactory<T: LieTrait> {
     sc: SolverContainer,
     _ph: PhantomData<T>,
 }
-impl<LieType, const OSIZE: usize, const M: usize, const R: usize> SolverFactory<LieType>
+impl<LieType, const OSIZE: usize, const M: usize, const R: usize, const PTO: usize>
+    SolverFactory<LieType>
 where
     LieType: LieTrait<
             TangentT = na::SMatrix<f64, OSIZE, 1>,
             ManifoldT = na::SMatrix<f64, M, M>,
             AlgebraT = na::SMatrix<f64, M, M>,
             JacobianT = na::SMatrix<f64, OSIZE, OSIZE>,
+            ActJacobianManifoldT = na::SMatrix<f64, OSIZE, PTO>,
+            ActJacobianPointT = na::SMatrix<f64, PTO, PTO>,
             PointT = na::SMatrix<f64, R, 1>,
         > + Clone
         + 'static,
@@ -336,7 +339,7 @@ where
                 let be = PointLieEdge::<LieType>::new(
                     pt_local,
                     [local_idx, vertex_id],
-                    LieType::JacobianT::identity().into(),
+                    LieType::ActJacobianPointT::identity().into(),
                 );
                 self.sc.s.add_edge(be);
             }

@@ -146,7 +146,8 @@ impl LieTrait for SE3 {
     type TangentT = na::SMatrix<f64, 6, 1>;
     type AlgebraT = na::SMatrix<f64, 4, 4>;
     type JacobianT = na::SMatrix<f64, 6, 6>;
-    type PointJacobianT = na::SMatrix<f64, 6, 3>;
+    type ActJacobianManifoldT = na::SMatrix<f64, 6, 3>;
+    type ActJacobianPointT = na::SMatrix<f64, 3, 3>;
     type PointT = na::SVector<f64, 4>;
 
     const OSIZE: usize = 6; // Optimization parameters
@@ -246,6 +247,27 @@ impl LieTrait for SE3 {
         adj.fixed_view_mut::<3, 3>(0, 3).copy_from(&(t_sk * r));
 
         adj.into()
+    }
+    fn point_jacobian_wrt_manifold(
+        a: &ManifoldW<Self>,
+        pt: &PointW<Self>,
+    ) -> ActJacobianManifoldW<Self> {
+        let mut ret = Self::ActJacobianManifoldT::zeros();
+        let R = a.get_rotation().into_inner();
+
+        let pt3 = pt.into_inner().fixed_view::<3, 1>(0, 0).into_owned();
+
+        let sk = skew_symmetric(pt3);
+
+        ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&R);
+        ret.fixed_view_mut::<3, 3>(3, 0).copy_from(&(-R * sk));
+
+        ret.into()
+    }
+
+    fn point_jacobian_wrt_point(a: &ManifoldW<Self>) -> ActJacobianPointW<Self> {
+        // Micro Lie Theory 166.
+        a.get_rotation().into_inner().into()
     }
 }
 

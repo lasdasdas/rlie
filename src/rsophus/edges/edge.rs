@@ -11,7 +11,7 @@ use nalgebra as na;
 
 use crate::nalgebra_lie::lie::matrixsqroot;
 // use crate::nalgebra_lie::lie::{matrixsqroot, matrixsqroot_pd};
-use crate::rsophus::lie_types::lie::{JacobianW, LieTrait, ManifoldW};
+use crate::rsophus::lie_types::lie::{ActJacobianPointW, JacobianW, LieTrait, ManifoldW};
 use crate::rsophus::utils::{CastAsAny, smatrix_to_dmatrix};
 use crate::rsophus::vertices::vertex::VertexTrait;
 
@@ -81,6 +81,27 @@ where
     }
     fn get_residual_size(&self) -> usize {
         <LieType as LieTrait>::OSIZE
+    }
+    fn get_info(&self) -> na::DMatrix<f64> {
+        smatrix_to_dmatrix(self.info_m.as_inner())
+    }
+    fn get_info_sqrt(&self) -> na::DMatrix<f64> {
+        // TODO switch to PD impl
+        smatrix_to_dmatrix(&matrixsqroot(self.info_m.as_inner()))
+    }
+}
+
+impl<LieType, T: Copy + 'static, const S2: usize, const V: usize, ImplMarkerT> EdgeTraitBase
+    for BaseEdge<T, ActJacobianPointW<LieType>, V, ImplMarkerT>
+where
+    LieType: LieTrait<ActJacobianPointT = na::SMatrix<f64, S2, S2>> + 'static + Copy,
+    ImplMarkerT: 'static + Copy,
+{
+    fn get_vertices(&self) -> Vec<usize> {
+        self.vertices.to_vec()
+    }
+    fn get_residual_size(&self) -> usize {
+        S2
     }
     fn get_info(&self) -> na::DMatrix<f64> {
         smatrix_to_dmatrix(self.info_m.as_inner())
