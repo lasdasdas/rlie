@@ -9,6 +9,8 @@ use std::convert::From;
 extern crate nalgebra;
 use nalgebra as na;
 
+use crate::nalgebra_lie::lie::matrixsqroot;
+
 // Prelude: Matrix properties that we will need boilerplate
 //
 
@@ -24,6 +26,14 @@ pub trait SqMatrixTrait: MatrixTrait {
     fn identity() -> Self;
     #[must_use]
     fn inverse(&self) -> Self;
+    fn sq_root(&self) -> Self;
+}
+
+pub trait ToDMatrix {
+    fn to_dm(&self) -> na::DMatrix<f64>;
+    fn to_dv(&self) -> na::DVector<f64> {
+        self.to_dm().column(0).into()
+    }
 }
 
 /// Composition trait defines the interactions on a Lie Group over itself,
@@ -37,13 +47,26 @@ pub trait CompositionTrait<T: LieTrait>: Sized {
     fn comp_pt(rhs: ManifoldW<T>, lhs: PointW<T>) -> PointW<T>;
 }
 
+pub trait LieWrapperTrait {
+    type LieType: LieTrait;
+}
+
+impl<const N: usize, const M: usize> ToDMatrix for na::SMatrix<f64, N, M> {
+    fn to_dm(&self) -> na::DMatrix<f64> {
+        na::DMatrix::<f64>::from_iterator(M, N, self.iter().cloned())
+    }
+}
+
 /// Blankent implementation for any square na\:\:\SMatrix.
-impl<T: na::ComplexField, const M: usize> SqMatrixTrait for na::SMatrix<T, M, M> {
+impl<T: na::ComplexField + Copy, const M: usize> SqMatrixTrait for na::SMatrix<T, M, M> {
     fn identity() -> Self {
         Self::identity()
     }
     fn inverse(&self) -> Self {
-        self.clone().try_inverse().unwrap()
+        self.try_inverse().unwrap()
+    }
+    fn sq_root(&self) -> Self {
+        matrixsqroot(self)
     }
 }
 
@@ -67,6 +90,9 @@ macro_rules! wrappertype_na {
             }
             fn inverse(&self) -> Self {
                 $wrapper_name::<LieType>::new(self.as_inner().inverse())
+            }
+            fn sq_root(&self) -> Self {
+                $wrapper_name::<LieType>::new(self.as_inner().sq_root())
             }
         }
 
@@ -101,9 +127,16 @@ macro_rules! wrappertype_na {
         {
             #[inline]
             fn from(inner: &'a na::SMatrix<T, M, N>) -> Self {
-                // SAFETY: #[repr(transparent)] ensures Wrapper and inner type
-                // have identical memory layout and alignment.
                 unsafe { &*(inner as *const _ as *const $wrapper_name<LieType>) }
+            }
+        }
+
+        impl<LieType: LieTrait> ToDMatrix for $wrapper_name<LieType>
+        where
+            LieType::$wrapped_type: ToDMatrix,
+        {
+            fn to_dm(&self) -> na::DMatrix<f64> {
+                self.inner.to_dm()
             }
         }
     };
@@ -132,6 +165,9 @@ macro_rules! wrappertype {
             pub const fn as_inner(&self) -> &LieType::$wrapped_type {
                 &self.inner
             }
+        }
+        impl<LieType: LieTrait > LieWrapperTrait for $wrapper_name<LieType>{
+            type LieType = LieType;
         }
     };
 }
@@ -163,7 +199,8 @@ pub trait LieTrait: Sized + Copy + Clone {
     type TangentT: Copy
         + fmt::Display
         // Needed for left-right jacobian trick
-        + std::ops::Neg<Output = Self::TangentT>;
+        + std::ops::Neg<Output = Self::TangentT>
+        + ToDMatrix;
 
     type AlgebraT: Copy + fmt::Display + SqMatrixTrait;
     type JacobianT: Copy
@@ -171,12 +208,21 @@ pub trait LieTrait: Sized + Copy + Clone {
         // Needed for jacobian composition
         + std::ops::Neg<Output = Self::JacobianT>
         + std::ops::Mul<Self::JacobianT, Output = Self::JacobianT>
-        + std::ops::Mul<Self::JacobianT, Output = Self::JacobianT>;
+        + std::ops::Mul<Self::JacobianT, Output = Self::JacobianT>
+        + ToDMatrix;
 
-    type ActJacobianManifoldT: Copy;
-    type ActJacobianPointT: Copy;
+    type ActJacobianManifoldT: Copy + std::ops::Neg<Output = Self::ActJacobianManifoldT> + ToDMatrix;
 
-    type PointT: Copy + std::ops::Add<Self::PointT, Output = Self::PointT> + MatrixTrait;
+    type ActJacobianPointT: Copy
+        + SqMatrixTrait
+        + ToDMatrix
+        + std::ops::Neg<Output = Self::ActJacobianPointT>;
+
+    type PointT: Copy
+        + std::ops::Add<Self::PointT, Output = Self::PointT>
+        + std::ops::Sub<Self::PointT, Output = Self::PointT>
+        + MatrixTrait
+        + ToDMatrix;
 
     type CompositionT: CompositionTrait<Self>;
 

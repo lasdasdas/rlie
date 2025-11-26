@@ -97,25 +97,11 @@ where
 }
 
 // Blanket ManifoldW implementation
-impl<
-    LieType,
-    const S1: usize, //
-    const S2: usize,
-    const S3: usize,
-    const S4: usize,
-    const S5: usize, //
-    MarkerT,
-> VertexTrait for BaseVertex<ManifoldW<LieType>, MarkerT>
+impl<LieType, const S1: usize, const S3: usize, MarkerT> VertexTrait
+    for BaseVertex<ManifoldW<LieType>, MarkerT>
 where
-    LieType: LieTrait<
-            ActJacobianManifoldT = na::SMatrix<f64, S5, S3>,
-            ActJacobianPointT = na::SMatrix<f64, S5, S5>,
-            JacobianT = na::SMatrix<f64, S2, S2>,
-            ManifoldT = na::SMatrix<f64, S1, S1>,
-            AlgebraT = na::SMatrix<f64, S1, S1>,
-            PointT = na::SVector<f64, S4>,
-            TangentT = na::SVector<f64, S3>,
-        > + 'static,
+    LieType:
+        LieTrait<ManifoldT = na::SMatrix<f64, S1, S1>, TangentT = na::SVector<f64, S3>> + 'static,
     MarkerT: 'static + Clone,
 {
     fn get_optim_size(&self) -> usize {
