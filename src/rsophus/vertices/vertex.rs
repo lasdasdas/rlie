@@ -75,12 +75,14 @@ impl<const OSIZE: usize, MarkerT: 'static + Clone> VertexTrait
 }
 
 // Blanket PointW implementation
-impl<T, MarkerT: 'static + Clone, const N: usize> VertexTrait for BaseVertex<PointW<T>, MarkerT>
+impl<LieType, MarkerT: 'static + Clone> VertexTrait for BaseVertex<PointW<LieType>, MarkerT>
 where
-    T: LieTrait<PointT = na::SMatrix<f64, N, 1>> + 'static,
+    LieType: LieTrait,
+    PointW<LieType>: FromDMatrix,
 {
     fn get_optim_size(&self) -> usize {
-        N - 1
+        //TODO PTOSIZE
+        unimplemented!();
     }
     fn optimizable(&mut self, optimizable: bool) {
         self.optimizable = optimizable;
@@ -89,23 +91,25 @@ where
         self.optimizable
     }
     fn delta_update(&mut self, delta: &na::DVector<f64>) {
-        let mut z = T::PointT::zeros();
-        z.view_mut((0, 0), delta.shape()).copy_from(delta);
-        let zt: PointW<T> = z.into();
-        self.data = self.data + zt;
+        unimplemented!();
+        // let a = PointW::<LieType>.from_dv(delta);
+        // let mut z = T::PointT::zeros();
+        // z.view_mut((0, 0), delta.shape()).copy_from(delta);
+        // let zt: PointW<T> = z.into();
+        // self.data = self.data + zt;
     }
 }
 
 // Blanket ManifoldW implementation
-impl<LieType, const S1: usize, const S3: usize, MarkerT> VertexTrait
-    for BaseVertex<ManifoldW<LieType>, MarkerT>
+impl<LieType, MarkerT> VertexTrait for BaseVertex<ManifoldW<LieType>, MarkerT>
 where
-    LieType:
-        LieTrait<ManifoldT = na::SMatrix<f64, S1, S1>, TangentT = na::SVector<f64, S3>> + 'static,
+    LieType: LieTrait,
+    ManifoldW<LieType>: FromDMatrix,
     MarkerT: 'static + Clone,
 {
     fn get_optim_size(&self) -> usize {
-        S3
+        unimplemented!();
+        // S3
     }
     fn is_optimizable(&self) -> bool {
         self.optimizable
@@ -114,8 +118,9 @@ where
         self.optimizable = optimizable;
     }
     fn delta_update(&mut self, delta: &na::DVector<f64>) {
-        let deltastatic = delta.fixed_view::<S3, 1>(0, 0).into_owned();
-        self.data.delta_update(deltastatic.into());
+        unimplemented!();
+        // let deltastatic = delta.fixed_view::<S3, 1>(0, 0).into_owned();
+        // self.data.delta_update(deltastatic.into());
     }
 }
 

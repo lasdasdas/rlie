@@ -14,13 +14,15 @@ pub mod lie_types {
     pub mod lie;
     pub mod ops;
     pub mod ops_na;
+    pub mod playground;
+    pub mod playground2;
     pub mod se2;
     pub mod se3;
     pub mod so3;
 }
 
 mod solvers {
-    pub mod robot_sim;
+    // pub mod robot_sim;
     pub mod solver;
     pub mod solver_traits;
     pub mod sparse_utils;

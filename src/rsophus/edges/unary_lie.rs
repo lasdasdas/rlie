@@ -21,9 +21,8 @@ pub type EdgeSE3Unary = BaseEdge<ManifoldW<SE3>, JacobianW<SE3>, 1, UnaryEdgeMar
 pub type EdgeSE2Unary = BaseEdge<ManifoldW<SE2>, JacobianW<SE2>, 1, UnaryEdgeMarker>;
 
 type Vertex<LieTypeHere> = BaseVertex<ManifoldW<LieTypeHere>, LieTypeHere>;
-impl<LieType> EdgeTrait for BaseEdge<ManifoldW<LieType>, JacobianW<LieType>, 1, UnaryEdgeMarker>
-where
-    LieType: 'static + LieTrait,
+impl<LieType: LieTrait> EdgeTrait
+    for BaseEdge<ManifoldW<LieType>, JacobianW<LieType>, 1, UnaryEdgeMarker>
 {
     fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
         let v1 = v[0]

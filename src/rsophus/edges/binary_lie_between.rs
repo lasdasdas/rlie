@@ -22,9 +22,8 @@ pub type EdgeSE2SE2 = BaseEdge<ManifoldW<SE2>, JacobianW<SE2>, 2, BinaryEdgeMark
 
 // Blanket implementation for all Edges 'alla' BetweenJacobian on using manifolds as their internal
 // representation
-impl<LieType> EdgeTrait for BaseEdge<ManifoldW<LieType>, JacobianW<LieType>, 2, BinaryEdgeMarker>
-where
-    LieType: 'static + LieTrait,
+impl<LieType: LieTrait> EdgeTrait
+    for BaseEdge<ManifoldW<LieType>, JacobianW<LieType>, 2, BinaryEdgeMarker>
 {
     fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
         let v1 = v[0]

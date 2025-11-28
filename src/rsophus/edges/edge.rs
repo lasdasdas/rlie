@@ -12,7 +12,7 @@ use nalgebra as na;
 use crate::nalgebra_lie::lie::matrixsqroot;
 // use crate::nalgebra_lie::lie::{matrixsqroot, matrixsqroot_pd};
 use crate::rsophus::lie_types::lie::{
-    ActJacobianPointW, JacobianW, LieTrait, LieWrapperTrait, ManifoldW, SqMatrixTrait, ToDMatrix,
+    ActJacobianPointW, JacobianW, LieTrait, ManifoldW, SqMatrixTrait, ToDMatrix, Wrapper,
 };
 use crate::rsophus::utils::{CastAsAny, smatrix_to_dmatrix};
 use crate::rsophus::vertices::vertex::VertexTrait;
@@ -71,17 +71,20 @@ pub trait EdgeTraitBase: Any + CastAsAny {
 // Blanket implementation for any LieType with underlying square SMatrix types
 // No need to have special impls as these are meant to be struct
 // properties.
-impl<T, Info, const V: usize, ImplMarkerT> EdgeTraitBase for BaseEdge<T, Info, V, ImplMarkerT>
+impl<T, Marker: LieTrait, Info, const M: usize, const V: usize, ImplMarkerT> EdgeTraitBase
+    for BaseEdge<Wrapper<T, Marker, M>, Info, V, ImplMarkerT>
 where
-    T: Copy + 'static + LieWrapperTrait,
-    Info: ToDMatrix + SqMatrixTrait + Copy + 'static + LieWrapperTrait,
+    Marker: Copy + 'static,
+    T: Copy + 'static,
+    Info: ToDMatrix + SqMatrixTrait + Copy + 'static,
     ImplMarkerT: 'static + Copy,
 {
     fn get_vertices(&self) -> Vec<usize> {
         self.vertices.to_vec()
     }
     fn get_residual_size(&self) -> usize {
-        Info::LieType::OSIZE
+        unimplemented!();
+        // Info::LieType::OSIZE
     }
     fn get_info(&self) -> na::DMatrix<f64> {
         self.info_m.to_dm()

@@ -1,6 +1,7 @@
 #![allow(non_snake_case)]
 #![allow(dead_code)]
 #![allow(unused_variables)]
+use std::marker::PhantomData;
 // #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 use core::fmt;
@@ -34,6 +35,11 @@ pub trait ToDMatrix {
     fn to_dv(&self) -> na::DVector<f64> {
         self.to_dm().column(0).into()
     }
+}
+
+pub trait FromDMatrix: Sized {
+    fn from_dm(dmatrix: na::DMatrix<f64>) -> Self;
+    fn from_dv(vector: na::DVector<f64>) -> Self;
 }
 
 /// Composition trait defines the interactions on a Lie Group over itself,
@@ -77,152 +83,149 @@ impl<T: na::ComplexField, const M: usize, const N: usize> MatrixTrait for na::SM
     }
 }
 
-macro_rules! wrappertype_na {
-    ($wrapper_name:ident, $wrapped_type:ident) => {
-        /// Implements all square matrix traits for all wrappers methods
-        ///    underlying type implements  \SqMatrixTrait.
-        impl<LieType: LieTrait> SqMatrixTrait for $wrapper_name<LieType>
-        where
-            LieType::$wrapped_type: SqMatrixTrait,
-        {
-            fn identity() -> Self {
-                $wrapper_name::<LieType>::new(LieType::$wrapped_type::identity())
-            }
-            fn inverse(&self) -> Self {
-                $wrapper_name::<LieType>::new(self.as_inner().inverse())
-            }
-            fn sq_root(&self) -> Self {
-                $wrapper_name::<LieType>::new(self.as_inner().sq_root())
-            }
-        }
+struct LieWrapComponent;
 
-        /*
-            Implements all matrix traits for all wrappers that use
-            SMatrix
-        */
-        impl<LieType: LieTrait> MatrixTrait for $wrapper_name<LieType>
-        where
-            LieType::$wrapped_type: MatrixTrait,
-        {
-            fn zeros() -> Self {
-                $wrapper_name::<LieType>::new(LieType::$wrapped_type::zeros())
-            }
-        }
-
-        impl<LieType: LieTrait, T: na::ComplexField, const M: usize, const N: usize>
-            From<na::SMatrix<T, M, N>> for $wrapper_name<LieType>
-        where
-            LieType: LieTrait<$wrapped_type = na::SMatrix<T, M, N>>,
-        {
-            fn from(inner: LieType::$wrapped_type) -> Self {
-                $wrapper_name::new(inner)
-            }
-        }
-
-        // Reference view of the wrapper
-        impl<'a, LieType, T, const M: usize, const N: usize> From<&'a na::SMatrix<T, M, N>>
-            for &'a $wrapper_name<LieType>
-        where
-            LieType: LieTrait<$wrapped_type = na::SMatrix<T, M, N>>,
-        {
-            #[inline]
-            fn from(inner: &'a na::SMatrix<T, M, N>) -> Self {
-                unsafe { &*(inner as *const _ as *const $wrapper_name<LieType>) }
-            }
-        }
-
-        impl<LieType: LieTrait> ToDMatrix for $wrapper_name<LieType>
-        where
-            LieType::$wrapped_type: ToDMatrix,
-        {
-            fn to_dm(&self) -> na::DMatrix<f64> {
-                self.inner.to_dm()
-            }
-        }
-    };
-}
-macro_rules! wrappertype {
-    ($wrapper_name:ident, $wrapped_type:ident) => {
-        #[doc = concat!(
-            "A structure named `", stringify!($wrapper_name), "` that wraps the associated type `",
-            stringify!($wrapped_type),"` from the `LieTrait`.\n\n ",
-        )]
-        #[derive(Debug, Copy, Clone)]
-        #[repr(transparent)]
-        pub struct $wrapper_name<LieType: LieTrait> {
-            pub inner: LieType::$wrapped_type,
-        }
-
-        impl<LieType: LieTrait + Sized> $wrapper_name<LieType> {
-            pub const fn new(inner: LieType::$wrapped_type) -> Self {
-                $wrapper_name { inner }
-            }
-
-            pub const fn into_inner(self) -> LieType::$wrapped_type {
-                self.inner
-            }
-
-            pub const fn as_inner(&self) -> &LieType::$wrapped_type {
-                &self.inner
-            }
-        }
-        impl<LieType: LieTrait > LieWrapperTrait for $wrapper_name<LieType>{
-            type LieType = LieType;
-        }
-    };
+impl LieWrapComponent {
+    pub const ACTJACOBIANMANIFOLD: usize = 0;
+    pub const ACTJACOBIANPOINT: usize = 1;
+    pub const ALGEBRA: usize = 2;
+    pub const JACOBIAN: usize = 3;
+    pub const MANIFOLD: usize = 4;
+    pub const POINT: usize = 5;
+    pub const TANGENT: usize = 6;
 }
 
-// Declare each Lie type wrapper and their basic functions
-wrappertype!(ManifoldW, ManifoldT);
-wrappertype!(AlgebraW, AlgebraT);
-wrappertype!(TangentW, TangentT);
-wrappertype!(JacobianW, JacobianT);
-wrappertype!(PointW, PointT);
-wrappertype!(ActJacobianPointW, ActJacobianPointT);
-wrappertype!(ActJacobianManifoldW, ActJacobianManifoldT);
+#[repr(transparent)]
+#[derive(Default, PartialEq, Clone, Copy)]
+pub struct Wrapper<T, M, const LFT: usize> {
+    pub inner: T,
+    _pd1: PhantomData<M>,
+}
 
-// Enable basic tools for all underlying nalgebra SMatrix types
-wrappertype_na!(ManifoldW, ManifoldT);
-wrappertype_na!(AlgebraW, AlgebraT);
-wrappertype_na!(TangentW, TangentT);
-wrappertype_na!(JacobianW, JacobianT);
-wrappertype_na!(PointW, PointT);
-wrappertype_na!(ActJacobianPointW, ActJacobianPointT);
-wrappertype_na!(ActJacobianManifoldW, ActJacobianManifoldT);
+impl<T, M, const LFT: usize> Wrapper<T, M, LFT> {
+    pub const fn new(inner: T) -> Self {
+        Self {
+            inner,
+            _pd1: PhantomData,
+        }
+    }
+    pub fn into_inner(self) -> T {
+        self.inner
+    }
+
+    pub fn as_inner(&self) -> &T {
+        &self.inner
+    }
+}
+
+pub type ActJacobianManifoldW<T> =
+    Wrapper<<T as LieTrait>::ActJacobianManifoldT, T, { LieWrapComponent::ACTJACOBIANMANIFOLD }>;
+pub type ActJacobianPointW<T> =
+    Wrapper<<T as LieTrait>::ActJacobianPointT, T, { LieWrapComponent::ACTJACOBIANPOINT }>;
+pub type AlgebraW<T> = Wrapper<<T as LieTrait>::AlgebraT, T, { LieWrapComponent::ALGEBRA }>;
+pub type JacobianW<T> = Wrapper<<T as LieTrait>::JacobianT, T, { LieWrapComponent::JACOBIAN }>;
+pub type ManifoldW<T> = Wrapper<<T as LieTrait>::ManifoldT, T, { LieWrapComponent::MANIFOLD }>;
+pub type PointW<T> = Wrapper<<T as LieTrait>::PointT, T, { LieWrapComponent::POINT }>;
+pub type TangentW<T> = Wrapper<<T as LieTrait>::TangentT, T, { LieWrapComponent::TANGENT }>;
+
+impl<M: LieTrait, T, const LFT: usize> From<T> for Wrapper<T, M, LFT> {
+    fn from(value: T) -> Self {
+        Wrapper {
+            inner: value,
+            _pd1: PhantomData,
+        }
+    }
+}
+
+impl<T, M, const LFT: usize> MatrixTrait for Wrapper<T, M, LFT>
+where
+    T: MatrixTrait,
+{
+    fn zeros() -> Self {
+        Self::new(T::zeros())
+    }
+}
+
+impl<T, M, const LFT: usize> SqMatrixTrait for Wrapper<T, M, LFT>
+where
+    T: SqMatrixTrait,
+{
+    fn identity() -> Self {
+        Self::new(T::identity())
+    }
+    fn inverse(&self) -> Self {
+        Self::new(self.as_inner().inverse())
+    }
+    fn sq_root(&self) -> Self {
+        Self::new(self.as_inner().sq_root())
+    }
+}
+
+impl<T, M, const LFT: usize> ToDMatrix for Wrapper<T, M, LFT>
+where
+    T: ToDMatrix,
+{
+    fn to_dm(&self) -> na::DMatrix<f64> {
+        self.inner.to_dm()
+    }
+}
+
+impl<M, const LFT: usize, const MZ: usize, const NZ: usize> FromDMatrix
+    for Wrapper<na::SMatrix<f64, MZ, NZ>, M, LFT>
+{
+    fn from_dm(dmatrix: na::DMatrix<f64>) -> Self {
+        unimplemented!();
+    }
+    fn from_dv(vector: na::DVector<f64>) -> Self {
+        unimplemented!();
+    }
+}
+
+trait ForceFrom<T>: Sized {
+    fn finto(self) -> T;
+}
+
+impl<M: LieTrait, T, const LFT: usize, const LFT2: usize> ForceFrom<Wrapper<T, M, LFT2>>
+    for Wrapper<T, M, LFT>
+{
+    fn finto(self) -> Wrapper<T, M, LFT2> {
+        self.inner.into()
+    }
+}
 
 // LieTrait defines the fundamental types of a LieGroup.
 // Types are meant to be defined as the unerlying types,
 // but they will be handled as wrappers using LieTrait properties.
-pub trait LieTrait: Sized + Copy + Clone {
-    type ManifoldT: Copy + fmt::Display + SqMatrixTrait;
-
-    type TangentT: Copy
-        + fmt::Display
-        // Needed for left-right jacobian trick
-        + std::ops::Neg<Output = Self::TangentT>
-        + ToDMatrix;
-
-    type AlgebraT: Copy + fmt::Display + SqMatrixTrait;
-    type JacobianT: Copy
-        + SqMatrixTrait
-        // Needed for jacobian composition
-        + std::ops::Neg<Output = Self::JacobianT>
-        + std::ops::Mul<Self::JacobianT, Output = Self::JacobianT>
-        + std::ops::Mul<Self::JacobianT, Output = Self::JacobianT>
-        + ToDMatrix;
-
-    type ActJacobianManifoldT: Copy + std::ops::Neg<Output = Self::ActJacobianManifoldT> + ToDMatrix;
-
-    type ActJacobianPointT: Copy
-        + SqMatrixTrait
-        + ToDMatrix
-        + std::ops::Neg<Output = Self::ActJacobianPointT>;
-
-    type PointT: Copy
+pub trait LieTrait: Sized + Copy + Clone + 'static
+where
+    Self::ActJacobianManifoldT: Copy + MatrixTrait + fmt::Display + 'static + ToDMatrix,
+    Self::ActJacobianPointT: Copy + SqMatrixTrait + fmt::Display + 'static + ToDMatrix,
+    Self::AlgebraT: Copy + SqMatrixTrait + fmt::Display + 'static + ToDMatrix,
+    Self::JacobianT: Copy + SqMatrixTrait + fmt::Display + 'static + ToDMatrix,
+    Self::ManifoldT: Copy + SqMatrixTrait + fmt::Display + 'static + ToDMatrix,
+    Self::PointT: Copy + MatrixTrait + ToDMatrix + fmt::Display + 'static + ToDMatrix,
+    Self::TangentT: Copy + MatrixTrait + fmt::Display + 'static + ToDMatrix,
+    //
+    // Operations
+    //
+    Self::ActJacobianManifoldT: std::ops::Neg<Output = Self::ActJacobianManifoldT>,
+    Self::ActJacobianPointT: std::ops::Neg<Output = Self::ActJacobianPointT>,
+    Self::AlgebraT: Copy,
+    Self::JacobianT: std::ops::Neg<Output = Self::JacobianT>
+        + std::ops::Mul<Self::JacobianT, Output = Self::JacobianT>,
+    Self::ManifoldT: Copy,
+    Self::PointT: Copy
         + std::ops::Add<Self::PointT, Output = Self::PointT>
-        + std::ops::Sub<Self::PointT, Output = Self::PointT>
-        + MatrixTrait
-        + ToDMatrix;
+        + std::ops::Sub<Self::PointT, Output = Self::PointT>,
+    Self::TangentT: std::ops::Neg<Output = Self::TangentT>,
+{
+    type ActJacobianManifoldT;
+    type ActJacobianPointT;
+    type AlgebraT;
+    type JacobianT;
+    type ManifoldT;
+    type PointT;
+    type TangentT;
 
     type CompositionT: CompositionTrait<Self>;
 
