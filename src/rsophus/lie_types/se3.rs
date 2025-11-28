@@ -152,6 +152,8 @@ impl LieTrait for SE3 {
 
     const OSIZE: usize = 6; // Optimization parameters
     const USIZE: usize = 7; // Underlying representation size (parsing)
+    const PTSIZE: usize = 4; // Optimization parameters
+    const PTOSIZE: usize = 3; // Underlying representation size (parsing)
 
     type CompositionT = CompositionProductSpecial;
 

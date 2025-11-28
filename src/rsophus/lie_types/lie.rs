@@ -33,7 +33,8 @@ pub trait SqMatrixTrait: MatrixTrait {
 pub trait ToDMatrix {
     fn to_dm(&self) -> na::DMatrix<f64>;
     fn to_dv(&self) -> na::DVector<f64> {
-        self.to_dm().column(0).into()
+        // dbg!(self.to_dm());
+        self.to_dm().row(0).transpose().into()
     }
 }
 
@@ -170,14 +171,16 @@ where
     }
 }
 
-impl<M, const LFT: usize, const MZ: usize, const NZ: usize> FromDMatrix
+impl<M: LieTrait, const LFT: usize, const MZ: usize, const NZ: usize> FromDMatrix
     for Wrapper<na::SMatrix<f64, MZ, NZ>, M, LFT>
 {
     fn from_dm(dmatrix: na::DMatrix<f64>) -> Self {
-        unimplemented!();
+        let m = na::SMatrix::<f64, MZ, NZ>::from_column_slice(dmatrix.as_slice());
+        m.into()
     }
     fn from_dv(vector: na::DVector<f64>) -> Self {
-        unimplemented!();
+        let m = na::SMatrix::<f64, MZ, NZ>::from_column_slice(vector.as_slice());
+        m.into()
     }
 }
 
@@ -233,6 +236,8 @@ where
 
     const OSIZE: usize; // Optimization parameters
     const USIZE: usize; // Underlying representation size
+    const PTSIZE: usize; //Size of a point
+    const PTOSIZE: usize; // Optimizable parameters of point
 
     fn log(a: &ManifoldW<Self>) -> AlgebraW<Self>;
     fn exp(a: &AlgebraW<Self>) -> ManifoldW<Self>;

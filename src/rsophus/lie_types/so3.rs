@@ -76,6 +76,8 @@ impl LieTrait for SO3 {
 
     const OSIZE: usize = 3;
     const USIZE: usize = 3;
+    const PTSIZE: usize = 4;
+    const PTOSIZE: usize = 3;
 
     fn log(a: &ManifoldW<Self>) -> AlgebraW<Self> {
         let M = a.as_inner();
@@ -449,7 +451,7 @@ mod tests {
         let t_above = axis_angle([0.0, 0.0, 1.0], std::f64::consts::PI + EPS_DOUBLE);
         let R_above = t_above.Exp();
         let R_underlying = t_above.Exp().into_inner();
-        let R_view: &ManifoldW<SO3> = (&R_underlying).into();
+        // let R_view: &ManifoldW<SO3> = (&R_underlying).into();
 
         // assert_matrices_approx_eq!(R_above.as_inner(), R_pi.as_inner(), CMP_E);
     }

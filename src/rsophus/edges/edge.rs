@@ -71,10 +71,10 @@ pub trait EdgeTraitBase: Any + CastAsAny {
 // Blanket implementation for any LieType with underlying square SMatrix types
 // No need to have special impls as these are meant to be struct
 // properties.
-impl<T, Marker: LieTrait, Info, const M: usize, const V: usize, ImplMarkerT> EdgeTraitBase
-    for BaseEdge<Wrapper<T, Marker, M>, Info, V, ImplMarkerT>
+impl<T, LieType, Info, const M: usize, const V: usize, ImplMarkerT> EdgeTraitBase
+    for BaseEdge<Wrapper<T, LieType, M>, Info, V, ImplMarkerT>
 where
-    Marker: Copy + 'static,
+    LieType: LieTrait + Copy + 'static,
     T: Copy + 'static,
     Info: ToDMatrix + SqMatrixTrait + Copy + 'static,
     ImplMarkerT: 'static + Copy,
@@ -83,8 +83,7 @@ where
         self.vertices.to_vec()
     }
     fn get_residual_size(&self) -> usize {
-        unimplemented!();
-        // Info::LieType::OSIZE
+        LieType::OSIZE
     }
     fn get_info(&self) -> na::DMatrix<f64> {
         self.info_m.to_dm()

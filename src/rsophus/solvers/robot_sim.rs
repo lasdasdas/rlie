@@ -132,32 +132,13 @@ struct SolverFactory<T: LieTrait> {
     _ph: PhantomData<T>,
 }
 
-trait MyTrait {
-    type Type;
-}
-
-#[repr(transparent)]
-struct Wrapper<T: MyTrait> {
-    inner: T::Type,
-}
-
-impl<T> From<T::Type> for Wrapper<T>
-where
-    T: MyTrait,
-{
-    fn from(inner: T::Type) -> Self {
-        Self { inner }
-    }
-}
-
-trait CanonicalNa<const S1: usize, const S2: usize, const S3: usize, const S4: usize> {}
-impl CanonicalNa<1, 1, 1, 1> for SE3 {}
-
 impl<LieType> SolverFactory<LieType>
 where
     LieType: LieTrait,
     LieType: RandTangentProvider<LieType>,
     ManifoldW<LieType>: FromDMatrix,
+    PointW<LieType>: FromDMatrix,
+    TangentW<LieType>: FromDMatrix,
 {
     fn new_trajectory(num_poses: usize) -> Self {
         // type LieVertex<U> = BaseVertex<ManifoldW<U>, U>;
@@ -349,15 +330,6 @@ where
     }
 }
 
-fn test<LieType: LieTrait>()
-where
-    ManifoldW<LieType>: FromDMatrix,
-{
-    let mut s = SolverBase::default();
-    let x0 = ManifoldW::<LieType>::identity();
-    let mut state_s = x0;
-    let start = s.add_vertex(LieVertex::new(x0, false)) + 1;
-}
 #[cfg(test)]
 mod test_io {
 
@@ -367,23 +339,23 @@ mod test_io {
         rsophus::utils::{is_symetric, is_symetric_d},
     };
 
-    // use super::*;
-    // #[test]
-    // fn robot_se3() {
-    //     let mut sf = SolverFactory::<SE3>::new_trajectory(500);
-    //     sf.add_random_loop_closures(50);
-    //     sf.add_unary_for_all();
-    //     // sf.add_vertex_observations(50);
-    //     let opt_res = <SolverBase as SolverTraits<LM>>::solve_default(&mut sf.sc.s);
-    // }
-    // #[test]
-    // fn robot_se2() {
-    //     let mut sf = SolverFactory::<SE2>::new_trajectory(5000);
-    //     sf.add_random_loop_closures(50);
-    //     sf.add_unary_for_all();
-    //     sf.add_vertex_observations(50);
-    //     let opt_res = <SolverBase as SolverTraits<LM>>::solve_default(&mut sf.sc.s);
-    // }
+    use super::*;
+    #[test]
+    fn robot_se3() {
+        let mut sf = SolverFactory::<SE3>::new_trajectory(500);
+        sf.add_random_loop_closures(50);
+        sf.add_unary_for_all();
+        // sf.add_vertex_observations(50);
+        let opt_res = <SolverBase as SolverTraits<LM>>::solve_default(&mut sf.sc.s);
+    }
+    #[test]
+    fn robot_se2() {
+        let mut sf = SolverFactory::<SE2>::new_trajectory(5000);
+        sf.add_random_loop_closures(50);
+        sf.add_unary_for_all();
+        sf.add_vertex_observations(50);
+        let opt_res = <SolverBase as SolverTraits<LM>>::solve_default(&mut sf.sc.s);
+    }
     #[test]
     fn constructest() {}
 }

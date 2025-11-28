@@ -37,6 +37,9 @@ impl SolverBase {
             let info = edge.get_info();
             for i in 0..ii.len() {
                 let j_at_i = &j_vec[i];
+                dbg!("..........");
+                dbg!(j_at_i.transpose().shape());
+                dbg!(info.shape());
                 let j_at_i_t_info = j_at_i.transpose() * &info;
                 let offset_i = vertex_map.get(&ii[i]).unwrap();
 
@@ -319,6 +322,10 @@ impl SolverTraitsInterface for SolverBase {
             let vvec = self.query_vertices(&ii);
             let r = edge.get_residual(vvec.as_slice());
             let i = edge.get_info();
+
+            // dbg!(ii);
+            // dbg!(r.shape());
+            // dbg!(i.shape());
 
             acc += (r.transpose() * i * r)[(0, 0)];
         }

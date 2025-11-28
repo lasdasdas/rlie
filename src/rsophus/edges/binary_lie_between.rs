@@ -80,6 +80,7 @@ impl<LieType: LieTrait> EdgeTrait
 
         let E = self.data.inverse() * v1.data.inverse() * v2.data;
         let e = E.Log();
+        // dbg!(e.to_dv());
         e.to_dv()
     }
 }

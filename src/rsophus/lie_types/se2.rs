@@ -61,17 +61,19 @@ impl ManifoldW<SE2> {
 }
 
 impl LieTrait for SE2 {
-    type ManifoldT = na::SMatrix<f64, 3, 3>;
-    type TangentT = na::SMatrix<f64, 3, 1>;
-    type AlgebraT = na::SMatrix<f64, 3, 3>;
-    type JacobianT = na::SMatrix<f64, 3, 3>;
     type ActJacobianManifoldT = na::SMatrix<f64, 2, 3>;
     type ActJacobianPointT = na::SMatrix<f64, 2, 2>;
+    type AlgebraT = na::SMatrix<f64, 3, 3>;
+    type JacobianT = na::SMatrix<f64, 3, 3>;
+    type ManifoldT = na::SMatrix<f64, 3, 3>;
     type PointT = na::SVector<f64, 3>;
+    type TangentT = na::SMatrix<f64, 3, 1>;
 
     type CompositionT = CompositionProductSpecial;
     const OSIZE: usize = 3;
     const USIZE: usize = 3;
+    const PTSIZE: usize = 3;
+    const PTOSIZE: usize = 2;
 
     fn log(inpt: &ManifoldW<Self>) -> AlgebraW<Self> {
         let M = inpt.as_inner();

@@ -22,7 +22,7 @@ pub mod lie_types {
 }
 
 mod solvers {
-    // pub mod robot_sim;
+    pub mod robot_sim;
     pub mod solver;
     pub mod solver_traits;
     pub mod sparse_utils;

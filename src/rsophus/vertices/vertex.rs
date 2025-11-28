@@ -81,8 +81,7 @@ where
     PointW<LieType>: FromDMatrix,
 {
     fn get_optim_size(&self) -> usize {
-        //TODO PTOSIZE
-        unimplemented!();
+        LieType::PTOSIZE
     }
     fn optimizable(&mut self, optimizable: bool) {
         self.optimizable = optimizable;
@@ -91,12 +90,8 @@ where
         self.optimizable
     }
     fn delta_update(&mut self, delta: &na::DVector<f64>) {
-        unimplemented!();
-        // let a = PointW::<LieType>.from_dv(delta);
-        // let mut z = T::PointT::zeros();
-        // z.view_mut((0, 0), delta.shape()).copy_from(delta);
-        // let zt: PointW<T> = z.into();
-        // self.data = self.data + zt;
+        //TODO: addassing
+        self.data = self.data + PointW::<LieType>::from_dv(delta.clone());
     }
 }
 
@@ -105,11 +100,11 @@ impl<LieType, MarkerT> VertexTrait for BaseVertex<ManifoldW<LieType>, MarkerT>
 where
     LieType: LieTrait,
     ManifoldW<LieType>: FromDMatrix,
+    TangentW<LieType>: FromDMatrix,
     MarkerT: 'static + Clone,
 {
     fn get_optim_size(&self) -> usize {
-        unimplemented!();
-        // S3
+        LieType::OSIZE
     }
     fn is_optimizable(&self) -> bool {
         self.optimizable
@@ -118,9 +113,8 @@ where
         self.optimizable = optimizable;
     }
     fn delta_update(&mut self, delta: &na::DVector<f64>) {
-        unimplemented!();
-        // let deltastatic = delta.fixed_view::<S3, 1>(0, 0).into_owned();
-        // self.data.delta_update(deltastatic.into());
+        let t = TangentW::<LieType>::from_dv(delta.clone());
+        self.data.delta_update(t);
     }
 }
 
