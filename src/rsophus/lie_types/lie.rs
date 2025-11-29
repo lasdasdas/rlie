@@ -35,7 +35,6 @@ pub trait SqMatrixTrait: MatrixTrait {
 pub trait ToDMatrix {
     fn to_dm(&self) -> na::DMatrix<f64>;
     fn to_dv(&self) -> na::DVector<f64> {
-        // dbg!(self.to_dm());
         self.to_dm().column(0).into()
     }
 }

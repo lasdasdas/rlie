@@ -36,9 +36,8 @@ impl SolverBase {
 
             let info = edge.get_info();
             for i in 0..ii.len() {
-                let j_at_i = &j_vec[i]; //<- then this is of size na::Matrix <f64 2,3>
-                //// info is of size 2x2
-                let j_at_i_t_info = j_at_i.transpose() * &info; //<- this fails
+                let j_at_i = &j_vec[i];
+                let j_at_i_t_info = j_at_i.transpose() * &info;
                 let offset_i = vertex_map.get(&ii[i]).unwrap();
 
                 for j in i..ii.len() {
@@ -567,7 +566,6 @@ impl SolverBase {
             let vtx_size = vertex.get_optim_size();
             let mut curr = na::DVector::<f64>::zeros(vtx_size);
             curr.copy_from(&delta.view((*offset, 0), (vtx_size, 1)));
-            // dbg!(vtx_size);
             assert_no_nan!(curr);
             vertex.delta_update(&curr);
         }
