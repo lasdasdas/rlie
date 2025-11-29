@@ -68,14 +68,11 @@ impl<LieType: LieTrait> EdgeTrait
         let prediction = v1.data * self.data;
         let error = (v2.data - prediction).to_dv();
 
-        dbg!(&error);
-        dbg!(LieType::PTOSIZE);
-        let e = error
+        // Clipping the trailing 1
+        // TODO: not ideal
+        error
             .view((0, 0), (LieType::PTOSIZE, 1))
             .column(0)
-            .into_owned();
-        dbg!(&e);
-        e.into()
-        // svec_to_dvec(&error)
+            .into_owned()
     }
 }

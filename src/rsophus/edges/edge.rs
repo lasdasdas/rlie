@@ -9,12 +9,8 @@ use std::marker::PhantomData;
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::nalgebra_lie::lie::matrixsqroot;
-// use crate::nalgebra_lie::lie::{matrixsqroot, matrixsqroot_pd};
-use crate::rsophus::lie_types::lie::{
-    ActJacobianPointW, JacobianW, LieTrait, ManifoldW, SqMatrixTrait, ToDMatrix, Wrapper,
-};
-use crate::rsophus::utils::{CastAsAny, smatrix_to_dmatrix};
+use crate::rsophus::lie_types::lie::{LieTrait, SqMatrixTrait, ToDMatrix, Wrapper};
+use crate::rsophus::utils::CastAsAny;
 use crate::rsophus::vertices::vertex::VertexTrait;
 
 use crate::assert_is_symetric_d;
@@ -83,7 +79,8 @@ where
         self.vertices.to_vec()
     }
     fn get_residual_size(&self) -> usize {
-        LieType::OSIZE
+        //TODO not ideal
+        Info::nrows()
     }
     fn get_info(&self) -> na::DMatrix<f64> {
         self.info_m.to_dm()

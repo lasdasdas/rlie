@@ -43,6 +43,8 @@ trait RandTangentProvider<T: LieTrait> {
     }
     fn rand_tangent(mean_t: f64, mean_r: f64, sigma_t: f64, sigma_r: f64) -> TangentW<T>;
     fn rand_pt(mean_t: f64, sigma_t: f64) -> PointW<T>;
+    fn info(mean_t: f64, sigma_t: f64) -> JacobianW<T>;
+    fn info_pt(mean_t: f64, sigma_t: f64) -> ActJacobianPointW<T>;
 }
 impl RandTangentProvider<SE3> for SE3 {
     fn rand_tangent(mean_t: f64, mean_r: f64, sigma_t: f64, sigma_r: f64) -> TangentW<Self> {
@@ -72,6 +74,18 @@ impl RandTangentProvider<SE3> for SE3 {
         )
         .into()
     }
+
+    fn info(sigma_t: f64, sigma_r: f64) -> JacobianW<Self> {
+        let diagonal_elements =
+            na::SVector::<f64, 6>::new(sigma_t, sigma_t, sigma_t, sigma_r, sigma_r, sigma_r);
+        let diagonal_matrix = na::SMatrix::<f64, 6, 6>::from_diagonal(&diagonal_elements);
+        diagonal_matrix.into()
+    }
+    fn info_pt(sigma_t: f64, _sigma_r: f64) -> ActJacobianPointW<Self> {
+        let diagonal_elements = na::SVector::<f64, 3>::new(sigma_t, sigma_t, sigma_t);
+        let diagonal_matrix = na::SMatrix::<f64, 3, 3>::from_diagonal(&diagonal_elements);
+        diagonal_matrix.into()
+    }
 }
 
 impl RandTangentProvider<SE2> for SE2 {
@@ -93,6 +107,16 @@ impl RandTangentProvider<SE2> for SE2 {
 
         na::SMatrix::<f64, 3, 1>::new(normal_t.sample(&mut rng), normal_t.sample(&mut rng), 1.0)
             .into()
+    }
+    fn info(sigma_t: f64, sigma_r: f64) -> JacobianW<Self> {
+        let diagonal_elements = na::SVector::<f64, 3>::new(sigma_t, sigma_t, sigma_r);
+        let diagonal_matrix = na::SMatrix::<f64, 3, 3>::from_diagonal(&diagonal_elements);
+        diagonal_matrix.into()
+    }
+    fn info_pt(sigma_t: f64, _sigma_r: f64) -> ActJacobianPointW<Self> {
+        let diagonal_elements = na::SVector::<f64, 2>::new(sigma_t, sigma_t);
+        let diagonal_matrix = na::SMatrix::<f64, 2, 2>::from_diagonal(&diagonal_elements);
+        diagonal_matrix.into()
     }
 }
 
@@ -119,6 +143,16 @@ impl RandTangentProvider<SO3> for SO3 {
             1.0,
         )
         .into()
+    }
+    fn info(_sigma_t: f64, sigma_r: f64) -> JacobianW<Self> {
+        let diagonal_elements = na::SVector::<f64, 3>::new(sigma_r, sigma_r, sigma_r);
+        let diagonal_matrix = na::SMatrix::<f64, 3, 3>::from_diagonal(&diagonal_elements);
+        diagonal_matrix.into()
+    }
+    fn info_pt(sigma_t: f64, _sigma_r: f64) -> ActJacobianPointW<Self> {
+        let diagonal_elements = na::SVector::<f64, 3>::new(sigma_t, sigma_t, sigma_t);
+        let diagonal_matrix = na::SMatrix::<f64, 3, 3>::from_diagonal(&diagonal_elements);
+        diagonal_matrix.into()
     }
 }
 
@@ -163,7 +197,7 @@ where
             sbr.add_vertex(LieVertex::new(state_sbr, true));
 
             //We add noise to the noised measurement
-            let x_meas = x_true * LieType::rand_tangent_0(0.1, 0.01).Exp();
+            let x_meas = x_true * LieType::rand_tangent_0(1e-10, 1e-10).Exp();
 
             state_s *= x_meas;
             s.add_vertex(LieVertex::new(state_s, true));
@@ -183,6 +217,9 @@ where
 
     /// Add num_loop_closures of loop closure events
     fn add_random_loop_closures(&mut self, num_loop_closures: usize) {
+        let sigma_t = 1e-1;
+        let sigma_r = 1e-2;
+
         let mut rng = rand::rng();
 
         let vertex_ids: Vec<usize> = self.sc.sbr.vertices.keys().cloned().collect();
@@ -230,11 +267,11 @@ where
 
             let relative_pose_true = pose_a.inverse() * pose_b;
 
-            let noise_exp = LieType::rand_tangent_0(0.1, 0.01).Exp();
+            let noise_exp = LieType::rand_tangent_0(sigma_t, sigma_r).Exp();
             let measurement = relative_pose_true * noise_exp;
-            let information = LieType::JacobianT::identity();
+            let information = LieType::info(sigma_t, sigma_r);
 
-            let edge = BinaryLieEdge::new(measurement, [idx_a, idx_b], information.into());
+            let edge = BinaryLieEdge::new(measurement, [idx_a, idx_b], information);
 
             self.sc.s.add_edge(edge);
             inserted_lp_edges += 1;
@@ -242,6 +279,9 @@ where
     }
     /// Add a INS measurement for all vertices in our trajetory.
     fn add_unary_for_all(&mut self) {
+        let sigma_t = 1e-1;
+        let sigma_r = 1e-2;
+
         let vertex_ids: Vec<usize> = self.sc.sbr.vertices.keys().cloned().collect();
 
         type LieVertex<LieTypeHere> = BaseVertex<ManifoldW<LieTypeHere>, LieTypeHere>;
@@ -258,12 +298,12 @@ where
                 .expect("Failed to downcast vertex to SE3 type")
                 .data;
 
-            let noise_exp = LieType::rand_tangent_0(0.1, 0.01).Exp();
+            let noise_exp = LieType::rand_tangent_0(sigma_t, sigma_r).Exp();
 
             let measurement = true_pose * noise_exp;
 
-            let information = LieType::JacobianT::identity();
-            let edge = UnaryLieEdge::new(measurement, [idx], information.into());
+            let information = LieType::info(sigma_t, sigma_r);
+            let edge = UnaryLieEdge::new(measurement, [idx], information);
 
             self.sc.s.add_edge(edge);
         }
@@ -299,6 +339,9 @@ where
             .data
     }
     fn add_vertex_observations(&mut self, n_landmarks: usize) {
+        let sigma_t = 1e-1;
+        let sigma_r = 1e-2;
+
         let pose_vertices = self.get_pose_vertices();
         let mut rng = rand::rng();
 
@@ -310,19 +353,32 @@ where
             let pose = self.get_manifold(idx);
             let pt_global = pose * pt;
 
-            self.sc.sbr.add_vertex(PointLieVertex::new(pt_global, true));
-            let vertex_id = self.sc.s.add_vertex(PointLieVertex::new(pt_global, true));
+            // We insert the point as if we observed it
+            let pt_global_meas = pt_global + LieType::rand_pt(sigma_t, sigma_r);
 
+            // Insert ground truth to solver base reference
+            self.sc.sbr.add_vertex(PointLieVertex::new(pt_global, true));
+            // Insert simulated value in solver
+            let vertex_id = self
+                .sc
+                .s
+                .add_vertex(PointLieVertex::new(pt_global_meas, true));
+
+            #[allow(clippy::needless_range_loop)] // I am not doing iterator magic for this
             for j in rand_i.saturating_sub(5)..(rand_i + 5).min(pose_vertices.len()) {
                 let local_idx = pose_vertices[j];
 
                 let pose_neighbor = self.get_manifold(local_idx);
+                //TODO insert local measurement to base reference
                 let pt_local = pose_neighbor.inverse() * pt_global;
+                // We insert the point as if we observed it
+                let pt_local_meas = pt_local + LieType::rand_pt(sigma_t, sigma_r);
+                let information = LieType::info_pt(sigma_t, sigma_r);
 
                 let be = PointLieEdge::<LieType>::new(
-                    pt_local,
+                    pt_local_meas,
                     [local_idx, vertex_id],
-                    LieType::ActJacobianPointT::identity().into(),
+                    information,
                 );
                 self.sc.s.add_edge(be);
             }
@@ -353,7 +409,8 @@ mod test_io {
         let mut sf = SolverFactory::<SE2>::new_trajectory(5000);
         sf.add_random_loop_closures(50);
         sf.add_unary_for_all();
-        sf.add_vertex_observations(50);
+        sf.add_vertex_observations(20);
+        println!("init noise is: {}", sf.sc.s.get_chi2());
         let opt_res = <SolverBase as SolverTraits<LM>>::solve_default(&mut sf.sc.s);
     }
     #[test]

@@ -1,7 +1,6 @@
 use crate::rsophus::lie_types::lie::*;
 extern crate nalgebra;
 use crate::rsophus::lie_types::ops::*;
-use crate::rsophus::utils::smatrix_to_dmatrix;
 use nalgebra as na;
 
 struct DimensionGuardRotation<const M: usize, const Q: usize>;

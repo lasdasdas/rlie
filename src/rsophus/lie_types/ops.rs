@@ -151,6 +151,6 @@ impl<T: LieTrait> Add for PointW<T> {
 impl<T: LieTrait> Sub for PointW<T> {
     type Output = PointW<T>;
     fn sub(self, rhs: Self) -> Self::Output {
-        Self::new(self.into_inner() + rhs.into_inner())
+        Self::new(self.into_inner() - rhs.into_inner())
     }
 }

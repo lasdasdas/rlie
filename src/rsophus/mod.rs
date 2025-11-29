@@ -14,8 +14,6 @@ pub mod lie_types {
     pub mod lie;
     pub mod ops;
     pub mod ops_na;
-    pub mod playground;
-    pub mod playground2;
     pub mod se2;
     pub mod se3;
     pub mod so3;

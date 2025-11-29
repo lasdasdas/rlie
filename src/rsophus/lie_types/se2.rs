@@ -237,4 +237,31 @@ mod test_se2 {
         println!("{}", t2.as_inner());
         // assert_matrices_approx_eq!(t1.as_inner(), t2.as_inner(), 1e-13);
     }
+    #[test]
+    fn dimtest() {
+        let t1 = <SE2 as LieTrait>::TangentT::new(1.0, 1.2, 1.3);
+        let t1w: TangentW<SE2> = t1.into();
+
+        dbg!(t1);
+        dbg!(&t1w.as_inner());
+        dbg!(&t1w.to_dm());
+
+        let shape = t1w.as_inner().shape();
+        let dshape = t1w.to_dm().shape();
+
+        dbg!(shape);
+        dbg!(dshape);
+        let t1fdm = TangentW::<SE2>::from_dm(t1w.to_dm());
+        dbg!(&t1fdm.to_dm());
+        assert!(shape == dshape);
+
+        let mut a = na::DVector::<f64>::zeros(2);
+        a[0] = 4.0;
+        a[1] = 5.0;
+
+        dbg!(&a);
+
+        let ptfdm = PointW::<SE2>::from_dv(a);
+        dbg!(&ptfdm.as_inner());
+    }
 }

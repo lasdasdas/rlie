@@ -19,6 +19,8 @@ use crate::nalgebra_lie::lie::matrixsqroot;
 // M: Matrix type itself
 pub trait MatrixTrait {
     fn zeros() -> Self;
+    fn nrows() -> usize;
+    fn ncols() -> usize;
 }
 
 // Square matrix properties
@@ -34,7 +36,7 @@ pub trait ToDMatrix {
     fn to_dm(&self) -> na::DMatrix<f64>;
     fn to_dv(&self) -> na::DVector<f64> {
         // dbg!(self.to_dm());
-        self.to_dm().row(0).transpose().into()
+        self.to_dm().column(0).into()
     }
 }
 
@@ -60,7 +62,7 @@ pub trait LieWrapperTrait {
 
 impl<const N: usize, const M: usize> ToDMatrix for na::SMatrix<f64, N, M> {
     fn to_dm(&self) -> na::DMatrix<f64> {
-        na::DMatrix::<f64>::from_iterator(M, N, self.iter().cloned())
+        na::DMatrix::<f64>::from_iterator(N, M, self.iter().cloned())
     }
 }
 
@@ -81,6 +83,12 @@ impl<T: na::ComplexField + Copy, const M: usize> SqMatrixTrait for na::SMatrix<T
 impl<T: na::ComplexField, const M: usize, const N: usize> MatrixTrait for na::SMatrix<T, M, N> {
     fn zeros() -> Self {
         Self::zeros()
+    }
+    fn nrows() -> usize {
+        M
+    }
+    fn ncols() -> usize {
+        N
     }
 }
 
@@ -145,6 +153,12 @@ where
     fn zeros() -> Self {
         Self::new(T::zeros())
     }
+    fn nrows() -> usize {
+        T::nrows()
+    }
+    fn ncols() -> usize {
+        T::ncols()
+    }
 }
 
 impl<T, M, const LFT: usize> SqMatrixTrait for Wrapper<T, M, LFT>
@@ -171,6 +185,7 @@ where
     }
 }
 
+// TODO impl for na::SMatrix first
 impl<M: LieTrait, const LFT: usize, const MZ: usize, const NZ: usize> FromDMatrix
     for Wrapper<na::SMatrix<f64, MZ, NZ>, M, LFT>
 {
@@ -179,8 +194,23 @@ impl<M: LieTrait, const LFT: usize, const MZ: usize, const NZ: usize> FromDMatri
         m.into()
     }
     fn from_dv(vector: na::DVector<f64>) -> Self {
-        let m = na::SMatrix::<f64, MZ, NZ>::from_column_slice(vector.as_slice());
-        m.into()
+        let expected_len = MZ * NZ;
+        let input_len = vector.len();
+
+        if input_len == expected_len {
+            return na::SMatrix::<f64, MZ, NZ>::from_column_slice(vector.as_slice()).into();
+        }
+        // TODO
+        // This is designed to deal with Point N / N-1 missmatch,
+        // not ideal here
+        if input_len == expected_len - 1 {
+            let mut data: Vec<f64> = vector.as_slice().to_vec();
+            data.push(1.0);
+
+            return na::SMatrix::<f64, MZ, NZ>::from_column_slice(&data).into();
+        }
+
+        panic!("Vector length mismatch: {} vs {}", input_len, expected_len);
     }
 }
 
@@ -232,7 +262,7 @@ where
 
     type CompositionT: CompositionTrait<Self>;
 
-    const EPS: f64 = 1e-6;
+    const EPS: f64 = 1e-8;
 
     const OSIZE: usize; // Optimization parameters
     const USIZE: usize; // Underlying representation size
