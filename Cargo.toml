@@ -30,6 +30,7 @@ rustdoc-args = [ "--html-in-header", "markdown.html" ]
 pymodule = [
     "dep:pyo3",
     "dep:numpy",
+    "dep:paste",
 ]
 
 viz = [
