@@ -78,7 +78,7 @@ jobs:
   build:
     name: build
     runs-on: ubuntu-24.04
-    # Test should do the trick
+    # test should be enough check compilation on MR
     if: github.event_name == 'workflow_dispatch'
     strategy:
       matrix:
@@ -108,6 +108,6 @@ jobs:
         run: |
           python3 -m venv ./venv/
           source ./venv/bin/activate
-          pip install maturin  # You might need to install maturin first
+          pip install maturin
           maturin develop
           python3 test/pipeline.py

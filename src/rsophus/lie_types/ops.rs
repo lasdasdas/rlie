@@ -1,4 +1,5 @@
 use crate::rsophus::lie_types::lie::*;
+
 use std::ops::Add;
 use std::ops::Mul;
 use std::ops::Sub;
@@ -43,6 +44,11 @@ pub struct CompositionAdditive;
 pub struct CompositionProductRotation;
 pub struct CompositoinQuaternion;
 
+pub trait CompositionProductSpecialExtra<T: LieTrait> {
+    fn get_rotation(rhs: ManifoldW<T>) -> ActJacobianPointW<T>;
+    fn get_translation(rhs: ManifoldW<T>) -> PointW<T>;
+}
+
 /// Implementation for `CompositionTrait` for additive groups
 impl<T: LieTrait> CompositionTrait<T> for CompositionAdditive
 where
@@ -58,16 +64,29 @@ where
 }
 
 /// Implementation for `CompositionTraitSpecial` for multiplicative groups
-impl<T: LieTrait> CompositionTrait<T> for CompositionProductSpecial
+impl<T> CompositionTrait<T> for CompositionProductSpecial
 where
     T::ManifoldT: std::ops::Mul<T::ManifoldT, Output = T::ManifoldT>,
-    T::ManifoldT: std::ops::Mul<T::PointT, Output = T::PointT>,
+    T::ActJacobianPointT: std::ops::Mul<T::PointT, Output = T::PointT>,
+    T::PointT: std::ops::Add<T::PointT, Output = T::PointT> + std::fmt::Debug,
+    T: LieTrait + CompositionProductSpecialExtra<T> + std::fmt::Debug,
 {
     fn comp(rhs: ManifoldW<T>, lhs: ManifoldW<T>) -> ManifoldW<T> {
         ManifoldW::<T>::new(rhs.inner * lhs.inner)
     }
+
+    //TODO this is garbage
     fn comp_pt(rhs: ManifoldW<T>, lhs: PointW<T>) -> PointW<T> {
-        PointW::<T>::new(rhs.inner * lhs.inner)
+        dbg!(rhs);
+        let r = T::get_rotation(rhs);
+        dbg!(r);
+        let t: PointW<T> = T::get_translation(rhs);
+        dbg!(t);
+        dbg!((*r.as_inner() * *lhs.as_inner()));
+
+        let temp = (*r.as_inner() * *lhs.as_inner()) + t.into_inner();
+        dbg!(temp);
+        temp.into()
     }
 }
 

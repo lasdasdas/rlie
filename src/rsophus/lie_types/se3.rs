@@ -17,6 +17,20 @@ use nalgebra as na;
 #[derive(Debug, Copy, Clone)]
 pub struct SE3;
 
+impl CompositionProductSpecialExtra<SE3> for SE3 {
+    fn get_rotation(rhs: ManifoldW<SE3>) -> ActJacobianPointW<SE3> {
+        rhs.into_inner()
+            .fixed_view::<3, 3>(0, 0)
+            .into_owned()
+            .into()
+    }
+    fn get_translation(rhs: ManifoldW<SE3>) -> PointW<SE3> {
+        rhs.into_inner()
+            .fixed_view::<3, 1>(0, 3)
+            .into_owned()
+            .into()
+    }
+}
 impl ManifoldW<SE3> {
     fn get_rotation(&self) -> ManifoldW<SO3> {
         self.as_inner().fixed_view::<3, 3>(0, 0).into_owned().into()
@@ -147,7 +161,7 @@ impl LieTrait for SE3 {
     type AlgebraT = na::SMatrix<f64, 4, 4>;
     type JacobianT = na::SMatrix<f64, 6, 6>;
     type ManifoldT = na::SMatrix<f64, 4, 4>;
-    type PointT = na::SVector<f64, 4>;
+    type PointT = na::SVector<f64, 3>;
     type TangentT = na::SMatrix<f64, 6, 1>;
 
     const OSIZE: usize = 6; // Optimization parameters
@@ -361,4 +375,31 @@ mod tests {
 
     #[test]
     fn cvt_test() {}
+
+    #[test]
+    fn compositiontest() {
+        let t: TangentW<SE3> =
+            <SE3 as LieTrait>::TangentT::new(1.1, 1.2, 1.3, 0.1, 0.2, 0.3).into();
+        let x = t.Exp();
+
+        // Original point
+        let pt_us: PointW<SE3> = <SE3 as LieTrait>::PointT::new(2.0, 3.0, 1.3).into();
+
+        // Original point in na
+        let mut pt_na = na::SMatrix::<f64, 4, 1>::zeros();
+        pt_na.fixed_rows_mut::<3>(0).copy_from(pt_us.as_inner());
+        pt_na[(3, 0)] = 1.0;
+
+        // Transformed points
+        let ptr_us = x * pt_us;
+
+        let ptr_us_inner = ptr_us.into_inner();
+        let ptr_na = x.into_inner() * pt_na;
+        dbg!(ptr_na);
+
+        let epsilon = 1e-4;
+        assert!((ptr_us_inner[0] - ptr_na[0]).abs() < epsilon);
+        assert!((ptr_us_inner[1] - ptr_na[1]).abs() < epsilon);
+        assert!((ptr_us_inner[2] - ptr_na[2]).abs() < epsilon);
+    }
 }

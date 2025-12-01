@@ -47,16 +47,30 @@ impl SE2 {
     }
 }
 
+impl CompositionProductSpecialExtra<SE2> for SE2 {
+    fn get_rotation(rhs: ManifoldW<SE2>) -> ActJacobianPointW<SE2> {
+        rhs.into_inner()
+            .fixed_view::<2, 2>(0, 0)
+            .into_owned()
+            .into()
+    }
+    fn get_translation(rhs: ManifoldW<SE2>) -> PointW<SE2> {
+        rhs.into_inner()
+            .fixed_view::<2, 1>(0, 2)
+            .into_owned()
+            .into()
+    }
+}
+
 impl ManifoldW<SE2> {
     pub fn from_x(a: na::SMatrix<f64, 3, 3>) -> Self {
         a.into()
     }
-    fn get_rotation(&self) -> na::SMatrix<f64, 2, 2> {
-        // TODO implement into for views
-        self.into_inner().fixed_view::<2, 2>(0, 0).into()
+    fn get_rotation(&self) -> ActJacobianPointW<SE2> {
+        SE2::get_rotation(*self)
     }
-    fn get_translation(&self) -> na::SMatrix<f64, 2, 1> {
-        self.into_inner().fixed_view::<2, 1>(0, 2).into()
+    fn get_translation(&self) -> PointW<SE2> {
+        SE2::get_translation(*self)
     }
 }
 
@@ -66,7 +80,7 @@ impl LieTrait for SE2 {
     type AlgebraT = na::SMatrix<f64, 3, 3>;
     type JacobianT = na::SMatrix<f64, 3, 3>;
     type ManifoldT = na::SMatrix<f64, 3, 3>;
-    type PointT = na::SVector<f64, 3>;
+    type PointT = na::SVector<f64, 2>;
     type TangentT = na::SMatrix<f64, 3, 1>;
 
     type CompositionT = CompositionProductSpecial;
@@ -84,7 +98,7 @@ impl LieTrait for SE2 {
         let theta = f64::atan2(sin_th, cos_th);
 
         let Vinv = SE2::get_v(theta).try_inverse().unwrap();
-        let Vinvp = Vinv * inpt.get_translation();
+        let Vinvp = Vinv * inpt.get_translation().into_inner();
 
         SE2::new_t(Self::TangentT::new(Vinvp[0], Vinvp[1], theta)).hat()
     }
@@ -171,8 +185,8 @@ impl LieTrait for SE2 {
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {
         let mut ret = na::SMatrix::<f64, 3, 3>::zeros();
 
-        let R = a.get_rotation();
-        let t = a.get_translation();
+        let R = a.get_rotation().into_inner();
+        let t = a.get_translation().into_inner();
 
         ret.fixed_view_mut::<2, 2>(0, 0).copy_from(&R);
 
@@ -188,7 +202,7 @@ impl LieTrait for SE2 {
         pt: &PointW<Self>,
     ) -> ActJacobianManifoldW<Self> {
         let mut ret = Self::ActJacobianManifoldT::zeros();
-        let R = a.get_rotation();
+        let R = a.get_rotation().into_inner();
         let mut ones = na::Vector2::<f64>::default();
         ones.fill(1.0);
 

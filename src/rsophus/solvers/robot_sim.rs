@@ -13,6 +13,7 @@ use std::path::Path;
 
 use rand::Rng;
 use rand::prelude::*;
+use rand_distr::num_traits::Inv;
 use rand_distr::{Distribution, Normal};
 use regex::Regex;
 
@@ -66,23 +67,29 @@ impl RandTangentProvider<SE3> for SE3 {
         let mut rng = rand::rng();
         let normal_t = Normal::new(mean_t, sigma_t).unwrap();
 
-        na::SMatrix::<f64, 4, 1>::new(
+        na::SMatrix::<f64, 3, 1>::new(
             normal_t.sample(&mut rng),
             normal_t.sample(&mut rng),
             normal_t.sample(&mut rng),
-            1.0,
         )
         .into()
     }
 
     fn info(sigma_t: f64, sigma_r: f64) -> JacobianW<Self> {
-        let diagonal_elements =
-            na::SVector::<f64, 6>::new(sigma_t, sigma_t, sigma_t, sigma_r, sigma_r, sigma_r);
+        let diagonal_elements = na::SVector::<f64, 6>::new(
+            sigma_t.inv(),
+            sigma_t.inv(),
+            sigma_t.inv(),
+            sigma_r.inv(),
+            sigma_r.inv(),
+            sigma_r.inv(),
+        );
         let diagonal_matrix = na::SMatrix::<f64, 6, 6>::from_diagonal(&diagonal_elements);
         diagonal_matrix.into()
     }
     fn info_pt(sigma_t: f64, _sigma_r: f64) -> ActJacobianPointW<Self> {
-        let diagonal_elements = na::SVector::<f64, 3>::new(sigma_t, sigma_t, sigma_t);
+        let diagonal_elements =
+            na::SVector::<f64, 3>::new(sigma_t.inv(), sigma_t.inv(), sigma_t.inv());
         let diagonal_matrix = na::SMatrix::<f64, 3, 3>::from_diagonal(&diagonal_elements);
         diagonal_matrix.into()
     }
@@ -105,16 +112,16 @@ impl RandTangentProvider<SE2> for SE2 {
         let mut rng = rand::rng();
         let normal_t = Normal::new(mean_t, sigma_t).unwrap();
 
-        na::SMatrix::<f64, 3, 1>::new(normal_t.sample(&mut rng), normal_t.sample(&mut rng), 1.0)
-            .into()
+        na::SMatrix::<f64, 2, 1>::new(normal_t.sample(&mut rng), normal_t.sample(&mut rng)).into()
     }
     fn info(sigma_t: f64, sigma_r: f64) -> JacobianW<Self> {
-        let diagonal_elements = na::SVector::<f64, 3>::new(sigma_t, sigma_t, sigma_r);
+        let diagonal_elements =
+            na::SVector::<f64, 3>::new(sigma_t.inv(), sigma_t.inv(), sigma_r.inv());
         let diagonal_matrix = na::SMatrix::<f64, 3, 3>::from_diagonal(&diagonal_elements);
         diagonal_matrix.into()
     }
     fn info_pt(sigma_t: f64, _sigma_r: f64) -> ActJacobianPointW<Self> {
-        let diagonal_elements = na::SVector::<f64, 2>::new(sigma_t, sigma_t);
+        let diagonal_elements = na::SVector::<f64, 2>::new(sigma_t.inv(), sigma_t.inv());
         let diagonal_matrix = na::SMatrix::<f64, 2, 2>::from_diagonal(&diagonal_elements);
         diagonal_matrix.into()
     }
@@ -145,12 +152,14 @@ impl RandTangentProvider<SO3> for SO3 {
         .into()
     }
     fn info(_sigma_t: f64, sigma_r: f64) -> JacobianW<Self> {
-        let diagonal_elements = na::SVector::<f64, 3>::new(sigma_r, sigma_r, sigma_r);
+        let diagonal_elements =
+            na::SVector::<f64, 3>::new(sigma_r.inv(), sigma_r.inv(), sigma_r.inv());
         let diagonal_matrix = na::SMatrix::<f64, 3, 3>::from_diagonal(&diagonal_elements);
         diagonal_matrix.into()
     }
     fn info_pt(sigma_t: f64, _sigma_r: f64) -> ActJacobianPointW<Self> {
-        let diagonal_elements = na::SVector::<f64, 3>::new(sigma_t, sigma_t, sigma_t);
+        let diagonal_elements =
+            na::SVector::<f64, 3>::new(sigma_t.inv(), sigma_t.inv(), sigma_t.inv());
         let diagonal_matrix = na::SMatrix::<f64, 3, 3>::from_diagonal(&diagonal_elements);
         diagonal_matrix.into()
     }
@@ -217,8 +226,9 @@ where
 
     /// Add num_loop_closures of loop closure events
     fn add_random_loop_closures(&mut self, num_loop_closures: usize) {
-        let sigma_t = 1e-1;
-        let sigma_r = 1e-2;
+        let scale = 4.0;
+        let sigma_t = scale * 1e-1;
+        let sigma_r = scale * 1e-2;
 
         let mut rng = rand::rng();
 
@@ -252,7 +262,7 @@ where
                 .unwrap()
                 .as_any()
                 .downcast_ref::<LieVertex<LieType>>()
-                .expect("asdf")
+                .expect("Failed to cast lie vertex")
                 .data;
             let pose_b = self
                 .sc
@@ -262,7 +272,7 @@ where
                 .unwrap()
                 .as_any()
                 .downcast_ref::<LieVertex<LieType>>()
-                .expect("asdf")
+                .expect("Failed to cast lie vertex")
                 .data;
 
             let relative_pose_true = pose_a.inverse() * pose_b;
@@ -279,8 +289,9 @@ where
     }
     /// Add a INS measurement for all vertices in our trajetory.
     fn add_unary_for_all(&mut self) {
-        let sigma_t = 1e-1;
-        let sigma_r = 1e-2;
+        let scale = 4.0;
+        let sigma_t = scale * 1e-1;
+        let sigma_r = scale * 1e-2;
 
         let vertex_ids: Vec<usize> = self.sc.sbr.vertices.keys().cloned().collect();
 
@@ -398,10 +409,11 @@ mod test_io {
     use super::*;
     #[test]
     fn robot_se3() {
-        let mut sf = SolverFactory::<SE3>::new_trajectory(500);
+        let mut sf = SolverFactory::<SE3>::new_trajectory(5000);
         sf.add_random_loop_closures(50);
         sf.add_unary_for_all();
-        // sf.add_vertex_observations(50);
+        sf.add_vertex_observations(50);
+        println!("init noise is: {}", sf.sc.s.get_chi2());
         let opt_res = <SolverBase as SolverTraits<LM>>::solve_default(&mut sf.sc.s);
     }
     #[test]

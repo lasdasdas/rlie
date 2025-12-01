@@ -110,6 +110,18 @@ pub struct Wrapper<T, M, const LFT: usize> {
     _pd1: PhantomData<M>,
 }
 
+impl<T, M, const LFT: usize> fmt::Debug for Wrapper<T, M, LFT>
+where
+    T: fmt::Debug,
+{
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Wrapper")
+            .field("inner", &self.inner)
+            .field("LFT", &LFT)
+            .finish()
+    }
+}
+
 impl<T, M, const LFT: usize> Wrapper<T, M, LFT> {
     pub const fn new(inner: T) -> Self {
         Self {
@@ -195,21 +207,8 @@ impl<M: LieTrait, const LFT: usize, const MZ: usize, const NZ: usize> FromDMatri
     fn from_dv(vector: na::DVector<f64>) -> Self {
         let expected_len = MZ * NZ;
         let input_len = vector.len();
-
-        if input_len == expected_len {
-            return na::SMatrix::<f64, MZ, NZ>::from_column_slice(vector.as_slice()).into();
-        }
-        // TODO
-        // This is designed to deal with Point N / N-1 missmatch,
-        // not ideal here
-        if input_len == expected_len - 1 {
-            let mut data: Vec<f64> = vector.as_slice().to_vec();
-            data.push(1.0);
-
-            return na::SMatrix::<f64, MZ, NZ>::from_column_slice(&data).into();
-        }
-
-        panic!("Vector length mismatch: {} vs {}", input_len, expected_len);
+        assert!(input_len == expected_len);
+        na::SMatrix::<f64, MZ, NZ>::from_column_slice(vector.as_slice()).into()
     }
 }
 
@@ -230,13 +229,16 @@ impl<M: LieTrait, T, const LFT: usize, const LFT2: usize> ForceFrom<Wrapper<T, M
 // but they will be handled as wrappers using LieTrait properties.
 pub trait LieTrait: Sized + Copy + Clone + 'static
 where
-    Self::ActJacobianManifoldT: Copy + MatrixTrait + fmt::Display + 'static + ToDMatrix,
-    Self::ActJacobianPointT: Copy + SqMatrixTrait + fmt::Display + 'static + ToDMatrix,
-    Self::AlgebraT: Copy + SqMatrixTrait + fmt::Display + 'static + ToDMatrix,
-    Self::JacobianT: Copy + SqMatrixTrait + fmt::Display + 'static + ToDMatrix,
-    Self::ManifoldT: Copy + SqMatrixTrait + fmt::Display + 'static + ToDMatrix,
-    Self::PointT: Copy + MatrixTrait + ToDMatrix + fmt::Display + 'static + ToDMatrix,
-    Self::TangentT: Copy + MatrixTrait + fmt::Display + 'static + ToDMatrix,
+    Self::ActJacobianManifoldT:
+        Copy + MatrixTrait + fmt::Display + 'static + ToDMatrix + std::fmt::Debug,
+    Self::ActJacobianPointT:
+        Copy + SqMatrixTrait + fmt::Display + 'static + ToDMatrix + std::fmt::Debug,
+    Self::AlgebraT: Copy + SqMatrixTrait + fmt::Display + 'static + ToDMatrix + std::fmt::Debug,
+    Self::JacobianT: Copy + SqMatrixTrait + fmt::Display + 'static + ToDMatrix + std::fmt::Debug,
+    Self::ManifoldT: Copy + SqMatrixTrait + fmt::Display + 'static + ToDMatrix + std::fmt::Debug,
+    Self::PointT:
+        Copy + MatrixTrait + ToDMatrix + fmt::Display + 'static + ToDMatrix + std::fmt::Debug,
+    Self::TangentT: Copy + MatrixTrait + fmt::Display + 'static + ToDMatrix + std::fmt::Debug,
     //
     // Operations
     //
