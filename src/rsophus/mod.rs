@@ -1,12 +1,12 @@
 mod utils;
-mod edges {
+pub mod edges {
     // pub mod action;
     pub mod binary_lie_between;
     pub mod edge;
     pub mod pt_lie;
     pub mod unary_lie;
 }
-mod vertices {
+pub mod vertices {
     pub mod vertex;
 }
 
