@@ -38,7 +38,7 @@ impl<LieType: LieTrait> EdgeTrait
         //         )
         //     });
 
-        let j1 = -v1.data.point_jacobian_wrt_manifold(&self.data).into_inner();
+        let j1 = -v1.data.point_jacobian_wrt_manifold(&self.data);
         let j2 = LieType::ActJacobianPointT::identity();
 
         vec![j1.to_dm(), j2.to_dm()]

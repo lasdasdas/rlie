@@ -91,7 +91,7 @@ impl<T: na::ComplexField, const M: usize, const N: usize> MatrixTrait for na::SM
     }
 }
 
-struct LieWrapComponent;
+pub struct LieWrapComponent;
 
 impl LieWrapComponent {
     pub const ACTJACOBIANMANIFOLD: usize = 0;
@@ -212,14 +212,14 @@ impl<M: LieTrait, const LFT: usize, const MZ: usize, const NZ: usize> FromDMatri
     }
 }
 
-trait ForceFrom<T>: Sized {
+pub trait ForceFrom<T>: Sized {
     fn finto(self) -> T;
 }
 
-impl<M: LieTrait, T, const LFT: usize, const LFT2: usize> ForceFrom<Wrapper<T, M, LFT2>>
-    for Wrapper<T, M, LFT>
+impl<M1: LieTrait, M2: LieTrait, T, const LFT1: usize, const LFT2: usize>
+    ForceFrom<Wrapper<T, M1, LFT1>> for Wrapper<T, M2, LFT2>
 {
-    fn finto(self) -> Wrapper<T, M, LFT2> {
+    fn finto(self) -> Wrapper<T, M1, LFT1> {
         self.inner.into()
     }
 }

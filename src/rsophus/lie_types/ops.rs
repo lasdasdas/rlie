@@ -1,4 +1,5 @@
 use crate::rsophus::lie_types::lie::*;
+use std::marker::PhantomData;
 
 use std::ops::Add;
 use std::ops::Mul;
@@ -77,16 +78,9 @@ where
 
     //TODO this is garbage
     fn comp_pt(rhs: ManifoldW<T>, lhs: PointW<T>) -> PointW<T> {
-        dbg!(rhs);
         let r = T::get_rotation(rhs);
-        dbg!(r);
         let t: PointW<T> = T::get_translation(rhs);
-        dbg!(t);
-        dbg!((*r.as_inner() * *lhs.as_inner()));
-
-        let temp = (*r.as_inner() * *lhs.as_inner()) + t.into_inner();
-        dbg!(temp);
-        temp.into()
+        ((*r.as_inner() * *lhs.as_inner()) + t.into_inner()).into()
     }
 }
 
@@ -94,56 +88,10 @@ where
 // NON composition operations
 //
 
-/// Blanket implementation for jacobians,
-/// this is *not* composition, this is matrix multiplication
-/// as composition is for only manifold members of the group.
-impl<T, M> Mul for JacobianW<T>
+impl<U, T: LieTrait, const E: usize> std::ops::Neg for Wrapper<U, T, E>
 where
-    T: LieTrait<JacobianT = M>,
-    for<'a> M: Mul<&'a M, Output = M> + Clone,
+    U: std::ops::Neg<Output = U>,
 {
-    type Output = Self;
-    fn mul(self, rhs: Self) -> Self::Output {
-        Self::new(self.into_inner() * rhs.as_inner())
-    }
-}
-
-impl<T, M> Mul<&JacobianW<T>> for JacobianW<T>
-where
-    T: LieTrait<JacobianT = M>,
-    for<'a> M: Mul<&'a M, Output = M>,
-{
-    type Output = Self;
-    fn mul(self, rhs: &JacobianW<T>) -> Self::Output {
-        Self::new(self.into_inner() * rhs.as_inner())
-    }
-}
-
-impl<T, M> Mul<JacobianW<T>> for &JacobianW<T>
-where
-    T: LieTrait<JacobianT = M>,
-    for<'a> &'a M: Mul<&'a M, Output = M>,
-{
-    type Output = JacobianW<T>;
-    fn mul(self, rhs: JacobianW<T>) -> Self::Output {
-        JacobianW::new(self.as_inner() * rhs.as_inner())
-    }
-}
-
-impl<T, M> Mul<&JacobianW<T>> for &JacobianW<T>
-where
-    T: LieTrait<JacobianT = M>,
-    for<'a> &'a M: Mul<&'a M, Output = M>,
-{
-    type Output = JacobianW<T>;
-    fn mul(self, rhs: &JacobianW<T>) -> Self::Output {
-        JacobianW::new(self.as_inner() * rhs.as_inner())
-    }
-}
-
-// automatically implement Neg `TangentW` where underlying
-// allows it.
-impl<T: LieTrait> std::ops::Neg for TangentW<T> {
     type Output = Self;
 
     fn neg(self) -> Self::Output {
@@ -151,25 +99,91 @@ impl<T: LieTrait> std::ops::Neg for TangentW<T> {
     }
 }
 
-/// automatically implement Neg for `JacobianW` where underlying
-// allows it.
-impl<T: LieTrait> std::ops::Neg for JacobianW<T> {
+impl<U, T: LieTrait, const E: usize> Add for Wrapper<U, T, E>
+where
+    U: std::ops::Add<Output = U>,
+{
     type Output = Self;
-
-    fn neg(self) -> Self::Output {
-        Self::new(-self.into_inner())
-    }
-}
-
-impl<T: LieTrait> Add for PointW<T> {
-    type Output = PointW<T>;
     fn add(self, rhs: Self) -> Self::Output {
         Self::new(self.into_inner() + rhs.into_inner())
     }
 }
-impl<T: LieTrait> Sub for PointW<T> {
-    type Output = PointW<T>;
+
+impl<U, T: LieTrait, const E: usize> Sub for Wrapper<U, T, E>
+where
+    U: std::ops::Sub<Output = U>,
+{
+    type Output = Self;
     fn sub(self, rhs: Self) -> Self::Output {
         Self::new(self.into_inner() - rhs.into_inner())
     }
 }
+
+macro_rules! auto_impl_mult {
+    ($NA:expr, $NB:expr, $NC:expr) => {
+        // value * value
+        impl<A, B, M> Mul<Wrapper<B, M, $NB>> for Wrapper<A, M, $NA>
+        where
+            A: Mul<B>,
+        {
+            type Output = Wrapper<<A as Mul<B>>::Output, M, $NC>;
+
+            fn mul(self, rhs: Wrapper<B, M, $NB>) -> Self::Output {
+                Wrapper::new(self.inner * rhs.inner)
+            }
+        }
+
+        //ref * value
+        impl<'a, A, B, M> Mul<Wrapper<B, M, $NB>> for &'a Wrapper<A, M, $NA>
+        where
+            &'a A: Mul<B>,
+        {
+            type Output = Wrapper<<&'a A as Mul<B>>::Output, M, $NC>;
+
+            fn mul(self, rhs: Wrapper<B, M, $NB>) -> Self::Output {
+                Wrapper::new(&self.inner * rhs.inner)
+            }
+        }
+
+        //value * ref
+        impl<'b, A, B, M> Mul<&'b Wrapper<B, M, $NB>> for Wrapper<A, M, $NA>
+        where
+            A: Mul<&'b B>,
+        {
+            type Output = Wrapper<<A as Mul<&'b B>>::Output, M, $NC>;
+
+            fn mul(self, rhs: &'b Wrapper<B, M, $NB>) -> Self::Output {
+                Wrapper::new(self.inner * &rhs.inner)
+            }
+        }
+
+        // 4. Ref * Ref
+        impl<'a, 'b, A, B, M> Mul<&'b Wrapper<B, M, $NB>> for &'a Wrapper<A, M, $NA>
+        where
+            &'a A: Mul<&'b B>,
+        {
+            type Output = Wrapper<<&'a A as Mul<&'b B>>::Output, M, $NC>;
+
+            fn mul(self, rhs: &'b Wrapper<B, M, $NB>) -> Self::Output {
+                Wrapper::new(&self.inner * &rhs.inner)
+            }
+        }
+    };
+}
+
+/// Blanket implementation for jacobians,
+/// this is *not* composition, this is matrix multiplication
+/// as composition is for only manifold members of the group.
+
+auto_impl_mult!(
+    { LieWrapComponent::JACOBIAN },
+    { LieWrapComponent::JACOBIAN },
+    { LieWrapComponent::JACOBIAN }
+);
+
+auto_impl_mult!(
+    { LieWrapComponent::ACTJACOBIANMANIFOLD },
+    { LieWrapComponent::ACTJACOBIANPOINT },
+    { LieWrapComponent::ACTJACOBIANPOINT }
+);
+auto_impl_mult!(3, 5, 3);

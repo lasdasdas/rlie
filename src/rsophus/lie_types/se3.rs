@@ -32,11 +32,11 @@ impl CompositionProductSpecialExtra<SE3> for SE3 {
     }
 }
 impl ManifoldW<SE3> {
-    fn get_rotation(&self) -> ManifoldW<SO3> {
-        self.as_inner().fixed_view::<3, 3>(0, 0).into_owned().into()
+    fn get_rotation(&self) -> ActJacobianPointW<SE3> {
+        SE3::get_rotation(*self)
     }
-    fn get_translation(&self) -> na::SMatrix<f64, 3, 1> {
-        self.as_inner().fixed_view::<3, 1>(0, 3).into()
+    fn get_translation(&self) -> PointW<SE3> {
+        SE3::get_translation(*self)
     }
 }
 
@@ -172,8 +172,8 @@ impl LieTrait for SE3 {
     type CompositionT = CompositionProductSpecial;
 
     fn log(inpt: &ManifoldW<Self>) -> AlgebraW<Self> {
-        let R = inpt.get_rotation();
-        let t = inpt.get_translation();
+        let R: ManifoldW<SO3> = inpt.get_rotation().finto();
+        let t = inpt.get_translation().into_inner();
 
         let thetas = R.Log();
 
@@ -239,29 +239,24 @@ impl LieTrait for SE3 {
         let mut J = Self::JacobianT::zeros();
 
         J.fixed_view_mut::<3, 3>(0, 0).copy_from(Jl.as_inner());
-
         J.fixed_view_mut::<3, 3>(3, 3).copy_from(Jl.as_inner());
-
         J.fixed_view_mut::<3, 3>(0, 3).copy_from(&Ql);
-
         J.into()
     }
 
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {
-        let t = a.get_translation();
+        let t = a.get_translation().into_inner();
 
         //TODO: copy not needed.
-        let r = a.get_rotation().into_inner();
+        let R: ManifoldW<SO3> = a.get_rotation().finto();
+        let R = R.into_inner();
         let t_sk = skew_symmetric(t);
 
         let mut adj = Self::JacobianT::zeros();
 
-        adj.fixed_view_mut::<3, 3>(0, 0).copy_from(&r);
-
-        adj.fixed_view_mut::<3, 3>(3, 3).copy_from(&r);
-
-        adj.fixed_view_mut::<3, 3>(0, 3).copy_from(&(t_sk * r));
-
+        adj.fixed_view_mut::<3, 3>(0, 0).copy_from(&R);
+        adj.fixed_view_mut::<3, 3>(3, 3).copy_from(&R);
+        adj.fixed_view_mut::<3, 3>(0, 3).copy_from(&(t_sk * R));
         adj.into()
     }
     fn point_jacobian_wrt_manifold(
@@ -283,7 +278,7 @@ impl LieTrait for SE3 {
 
     fn point_jacobian_wrt_point(a: &ManifoldW<Self>) -> ActJacobianPointW<Self> {
         // Micro Lie Theory 166.
-        a.get_rotation().into_inner().into()
+        a.get_rotation().finto()
     }
 }
 
