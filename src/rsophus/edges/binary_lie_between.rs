@@ -78,7 +78,12 @@ impl<LieType: LieTrait> EdgeTrait
                 )
             });
 
-        let E = self.data.inverse() * v1.data.inverse() * v2.data;
+        let E = self.data.inverse() * (v1.data.inverse() * v2.data);
+        // medicion.inv() * X = I
+        // SE3 -> 4x4
+        // [ 0
+        //
+        // ]
         let e = E.Log();
         e.to_dv()
     }

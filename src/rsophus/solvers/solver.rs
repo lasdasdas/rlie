@@ -20,6 +20,7 @@ pub struct SolverBase {
     pub edges: BTreeMap<usize, Box<dyn EdgeTrait>>,
     pub vertices: BTreeMap<usize, Box<dyn VertexTrait>>,
     pub sparse_ws: Option<SparseWorkspace>,
+    pub jacobian_ws: JacobianWorkspace,
 }
 
 impl SolverBase {
@@ -154,10 +155,11 @@ impl SolverTraits<GN> for SolverBase {
         let gn = opts;
         let mut curr_chi2 = self.get_chi2();
         self.build_ws();
+        self.fill_jacobian_ws();
 
         for iter in 0..gn.max_iter {
             self.sparse_ws.as_mut().unwrap().reset_val();
-            self.linearize();
+            self.linearize_lut();
 
             // Stop condition 1: Gradient norm small enough
             let max_abs_gradient = self
@@ -221,6 +223,7 @@ impl SolverTraits<LM> for SolverBase {
 
         let mut curr_chi2 = self.get_chi2();
         self.build_ws();
+        self.fill_jacobian_ws();
 
         let mut sf = SillyTimer::new("full loop----------------");
         for n in 0..lm.max_iter {
@@ -231,7 +234,7 @@ impl SolverTraits<LM> for SolverBase {
             s.now_and_reset("reset");
 
             // Linearize for current state
-            self.linearize();
+            self.linearize_lut();
             s.now_and_reset("linearize");
 
             // Stop condition 1: Gradient is not fine enough
@@ -307,6 +310,23 @@ impl SolverTraits<LM> for SolverBase {
             chi: curr_chi2,
             err: self.get_residual().norm(),
             stop_reason: StopReason::IterReached,
+        }
+    }
+}
+
+impl SolverBase {
+    fn calc_adjacency(&mut self) {
+        let mut a = BTreeMap::<usize, usize>::default();
+
+        for key in self.vertices.keys() {
+            a.insert(*key, 0);
+        }
+        for (key, e) in self.edges.iter() {
+            let ii = e.get_vertices();
+
+            for i in ii {
+                *a.get_mut(&i).unwrap() += 1;
+            }
         }
     }
 }
@@ -479,6 +499,58 @@ impl SolverTraitsInterface for SolverBase {
     fn build_ws(&mut self) {
         self.sparse_ws = Some(SparseWorkspace::new(self.create_symbolic()));
     }
+
+    fn linearize_lut(&mut self) {
+        let (_edge_map, _edge_acc) = self.get_edge_map();
+        let (vertex_map, _vertex_acc) = self.get_vertex_map();
+
+        for (key, edge) in self.edges.iter() {
+            // Indices of the vertices reported by edge
+            let ii = (edge).get_vertices();
+
+            // Actual vertices
+            let vvec = self.query_vertices(&ii);
+            let is_optimizable: Vec<bool> = vvec.iter().map(|v| v.is_optimizable()).collect();
+            let residual = edge.get_residual(vvec.as_slice());
+            let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
+
+            let info = edge.get_info();
+
+            let sparse_ws = self.sparse_ws.as_mut().unwrap();
+
+            let jac_lut = self.jacobian_ws.data.get(key).unwrap();
+            let mut count = 0;
+            for i in 0..ii.len() {
+                if !is_optimizable[i] {
+                    continue;
+                }
+                // common
+                let j_at_i = &j_vec[i];
+
+                let j_at_i_t_info = j_at_i.transpose() * &info;
+
+                // resudial
+                let r = &j_at_i_t_info * &residual;
+
+                let offset_i = vertex_map.get(&ii[i]).unwrap();
+                let mut grad_view = sparse_ws.neg_grad.view_mut((*offset_i, 0), (r.nrows(), 1));
+                grad_view -= r;
+
+                for j in i..ii.len() {
+                    let offset_j = vertex_map.get(&ii[j]).unwrap();
+                    if !is_optimizable[j] {
+                        continue;
+                    }
+                    let j_at_j = &j_vec[j]; // 
+                    let h = &j_at_i_t_info * j_at_j;
+                    // copy into global hessian
+                    sparse_ws.insert_matrix_lut(&h, &jac_lut.data_j[count]);
+                    // sparse_ws.insert_matrix_optim((*offset_i, *offset_j), h.shape(), &h);
+                    count += 1;
+                }
+            }
+        }
+    }
     fn linearize(&mut self) {
         let (_edge_map, _edge_acc) = self.get_edge_map();
         let (vertex_map, _vertex_acc) = self.get_vertex_map();
@@ -512,9 +584,6 @@ impl SolverTraitsInterface for SolverBase {
                 let mut grad_view = sparse_ws.neg_grad.view_mut((*offset_i, 0), (r.nrows(), 1));
                 grad_view -= r;
 
-                // hessian
-                let offset_i = vertex_map.get(&ii[i]).unwrap();
-
                 for j in i..ii.len() {
                     if !is_optimizable[j] {
                         continue;
@@ -523,13 +592,13 @@ impl SolverTraitsInterface for SolverBase {
                     let h = &j_at_i_t_info * j_at_j;
                     // copy into global hessian
                     let offset_j = vertex_map.get(&ii[j]).unwrap();
-                    sparse_ws.insert_matrix((*offset_i, *offset_j), h.shape(), &h);
+                    sparse_ws.insert_matrix_optim((*offset_i, *offset_j), h.shape(), &h);
                     if i != j {
-                        sparse_ws.insert_matrix(
-                            (*offset_j, *offset_i),
-                            h.transpose().shape(),
-                            &h.transpose(),
-                        );
+                        // sparse_ws.insert_matrix_optim(
+                        //     (*offset_j, *offset_i),
+                        //     h.transpose().shape(),
+                        //     &h.transpose(),
+                        // );
                     }
                 }
             }
@@ -551,6 +620,90 @@ impl SolverTraitsInterface for SolverBase {
 }
 
 impl SolverBase {
+    fn fill_jacobian_ws(&mut self) {
+        self.jacobian_ws = self.new_jacobian_ws();
+    }
+    fn new_jacobian_ws(&self) -> JacobianWorkspace {
+        let mut jws = JacobianWorkspace::default();
+        let mut a = BTreeMap::<usize, usize>::default();
+
+        for key in self.vertices.keys() {
+            a.insert(*key, 0);
+        }
+        for (_key, e) in self.edges.iter() {
+            let ii = e.get_vertices();
+
+            for i in ii {
+                *a.get_mut(&i).unwrap() += 1;
+            }
+        }
+
+        ///////---------------------------------------------------------------
+        // Indices of the vertices reported by edge
+        let (_edge_map, _edge_acc) = self.get_edge_map();
+        let (vertex_map, _vertex_acc) = self.get_vertex_map();
+
+        for (key, edge) in self.edges.iter() {
+            let ii = (edge).get_vertices();
+
+            // Actual vertices
+            let vvec = self.query_vertices(&ii);
+            let is_optimizable: Vec<bool> = vvec.iter().map(|v| v.is_optimizable()).collect();
+            // let residual = edge.get_residual(vvec.as_slice());
+            let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
+
+            let info = edge.get_info();
+
+            let sparse_ws = self.sparse_ws.as_ref().unwrap();
+            // let sparse_ws = self.sparse_ws.as_mut().unwrap();
+            let mut j_v = Vec::<na::DMatrix<usize>>::default();
+            for i in 0..ii.len() {
+                if !is_optimizable[i] {
+                    continue;
+                }
+                // common
+                let j_at_i = &j_vec[i];
+
+                let j_at_i_t_info = j_at_i.transpose() * &info;
+
+                // resudial
+                // TODO: just actual size
+                // let r = &j_at_i_t_info * &residual;
+                let offset_i = vertex_map.get(&ii[i]).unwrap();
+
+                for j in i..ii.len() {
+                    if !is_optimizable[j] {
+                        continue;
+                    }
+                    let j_at_j = &j_vec[j]; // 
+                    // TODO: just actual size
+                    let h = &j_at_i_t_info * j_at_j;
+                    // copy into global hessian
+                    let offset_j = vertex_map.get(&ii[j]).unwrap();
+                    let (c, r) = h.shape();
+                    let mut jac_d = na::DMatrix::<usize>::zeros(c, r);
+
+                    for i_idx in 0..c {
+                        for j_idx in 0..r {
+                            // jac_d[(i_idx, j_idx)] =
+                            //     sparse_ws.get_value_index_k(*offset_i + i_idx, *offset_j + j_idx);
+                            jac_d[(i_idx, j_idx)] =
+                                sparse_ws.get_value_index_k(*offset_j + j_idx, *offset_i + i_idx);
+                        }
+                    }
+                    // dbg!(&jac_d);
+                    // println!("{jac_d}");
+                    j_v.push(jac_d);
+                }
+            }
+            let jcv = JacobianElement {
+                data_j: j_v.clone(),
+                data_r: j_v,
+            };
+            jws.data.insert(*key, jcv);
+        }
+        jws
+    }
     pub fn faux_update_delta(
         &self,
         vertices: &mut BTreeMap<usize, Box<dyn VertexTrait>>,
@@ -648,4 +801,15 @@ impl SolverBase {
             );
         }
     }
+}
+
+#[derive(Default, Debug, Clone)]
+pub struct JacobianWorkspace {
+    data: BTreeMap<usize, JacobianElement>,
+}
+
+#[derive(Default, Debug, Clone)]
+struct JacobianElement {
+    data_j: Vec<na::DMatrix<usize>>,
+    data_r: Vec<na::DMatrix<usize>>,
 }

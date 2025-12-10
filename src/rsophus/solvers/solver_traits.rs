@@ -48,6 +48,7 @@ pub trait SolverTraitsInterface {
     fn get_ws(&mut self) -> &mut SparseWorkspace;
     fn build_ws(&mut self);
     fn linearize(&mut self);
+    fn linearize_lut(&mut self);
 }
 
 pub trait SolverTraits<SolverType: SolverAlgTrait> {

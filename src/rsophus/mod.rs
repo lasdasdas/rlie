@@ -19,7 +19,7 @@ pub mod lie_types {
     pub mod so3;
 }
 
-mod solvers {
+pub mod solvers {
     pub mod robot_sim;
     pub mod solver;
     pub mod solver_traits;

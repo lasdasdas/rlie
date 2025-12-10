@@ -66,3 +66,7 @@ required-features = ["viz"]
 name = "orbview"
 path = "src/bin/orb.rs"
 required-features = ["orb"]
+
+[[bin]]
+name = "sphere"
+path = "src/bin/sphere.rs"

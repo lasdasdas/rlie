@@ -358,6 +358,14 @@ mod tests {
         test_log_exp(z, 5, CMP_E);
     }
 
+    #[test]
+    fn camilo() {
+        let z: TangentW<SE3> =
+            <SE3 as LieTrait>::TangentT::new(0.0, 0.0, 1.0, 0.0, 0.0, 3.14159).into();
+        let z_m = z.Exp();
+        println!("{}", z_m.as_inner());
+    }
+
     #[ignore = "incorrect_test"]
     #[test]
     fn test_around_pi() {

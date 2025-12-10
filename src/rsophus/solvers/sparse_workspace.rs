@@ -45,7 +45,8 @@ pub struct SparseWorkspace {
 
 impl SparseWorkspace {
     // TODO review order
-    pub fn get_value_index_k(&self, i: usize, j: usize) -> Option<usize> {
+    #[inline]
+    pub fn get_value_index_k(&self, i: usize, j: usize) -> usize {
         let col_ptrs = &self.mat.as_ref().col_ptr();
         let row_indices = &self.mat.as_ref().row_idx();
 
@@ -57,7 +58,10 @@ impl SparseWorkspace {
             end: col_end,
         };
 
-        search_range.into_iter().find(|&k| row_indices[k] == i)
+        search_range
+            .into_iter()
+            .find(|&k| row_indices[k] == i)
+            .unwrap()
     }
 
     pub fn solve_no_workspace(&mut self) {
@@ -331,16 +335,23 @@ impl SparseWorkspace {
         m: &na::DMatrix<f64>,
     ) {
         for i in 0..size.0 {
-            if let Some(addr) = self.get_value_index_k(offset.1, i + offset.0) {
-                for j in 0..size.1 {
-                    if i + offset.0 > j + offset.1 {
-                        continue;
-                    }
-                    let val_mut = self.mat.val_mut();
-                    val_mut[addr + j] += m[(i, j)];
+            let addr = self.get_value_index_k(offset.1, i + offset.0);
+            for j in 0..size.1 {
+                if i + offset.0 > j + offset.1 {
+                    continue;
                 }
-            } else {
-                panic!("bad insert");
+                let val_mut = self.mat.val_mut();
+                val_mut[addr + j] += m[(i, j)];
+            }
+        }
+    }
+
+    pub fn insert_matrix_lut(&mut self, m: &na::DMatrix<f64>, m_lut: &na::DMatrix<usize>) {
+        let size = m.shape();
+        let val_mut = self.mat.val_mut();
+        for i in 0..size.0 {
+            for j in 0..size.1 {
+                val_mut[m_lut[(i, j)]] += m[(i, j)];
             }
         }
     }
@@ -352,14 +363,241 @@ impl SparseWorkspace {
     ) {
         for i in 0..size.0 {
             for j in 0..size.1 {
-                if let Some(addr) = self.get_value_index_k(i + offset.0, j + offset.1) {
-                    let val_mut = self.mat.val_mut();
-                    val_mut[addr] += m[(i, j)];
-                } else {
-                    println!("{} {} ", i, j);
-                    panic!("bad insert");
-                }
+                let addr = self.get_value_index_k(i + offset.0, j + offset.1);
+                let val_mut = self.mat.val_mut();
+                val_mut[addr] += m[(i, j)];
             }
         }
+    }
+}
+
+#[test]
+fn tdpm() {
+    use faer::perm::PermRef;
+    use faer::sparse::{SparseColMat, SymbolicSparseColMat, Triplet};
+    use std::collections::HashMap;
+
+    // ----- Original matrix -----
+    let triplets = vec![
+        Triplet::new(0, 0, 10.0),
+        Triplet::new(1, 1, 11.0),
+        Triplet::new(2, 2, 12.0),
+        Triplet::new(0, 2, 1.5),
+    ];
+
+    let dim = 3;
+
+    // ----- Define a permutation -----
+    // forward = [2, 0, 1]
+    // inverse = [1, 2, 0]
+    let forward = vec![2usize, 0, 1].into_boxed_slice();
+    let inverse = vec![1usize, 2, 0].into_boxed_slice();
+
+    let perm = PermRef::new_checked(&forward, &inverse, dim);
+
+    // Get slices
+    let (fwd, _inv) = perm.arrays();
+
+    // ----- Build permuted symbolic CSC structure -----
+    let mut cols = vec![Vec::<usize>::new(); dim];
+
+    for t in &triplets {
+        let mut ip = fwd[t.row];
+        let mut jp = fwd[t.col];
+        if ip > jp {
+            std::mem::swap(&mut ip, &mut jp);
+        }
+        cols[jp].push(ip);
+    }
+
+    // Build col_ptrs + row_indices
+    let mut col_ptrs = vec![0usize];
+    for c in &cols {
+        col_ptrs.push(col_ptrs.last().unwrap() + c.len());
+    }
+
+    let mut row_indices = Vec::new();
+    for c in &mut cols {
+        c.sort_unstable();
+        row_indices.extend(c.iter().copied());
+    }
+
+    let nnz = row_indices.len();
+
+    // ----- Build lookup table for direct indexing -----
+    let mut value_pos = vec![HashMap::new(); dim];
+    for jp in 0..dim {
+        for idx in col_ptrs[jp]..col_ptrs[jp + 1] {
+            let ip = row_indices[idx];
+            value_pos[jp].insert(ip, idx);
+        }
+    }
+
+    // ----- Allocate value array -----
+    let mut values = vec![0.0f64; nnz];
+
+    // ----- Direct insert function -----
+    fn insert_direct(
+        fwd: &[usize],
+        i: usize,
+        j: usize,
+        val: f64,
+        value_pos: &Vec<HashMap<usize, usize>>,
+        values: &mut [f64],
+    ) {
+        let mut ip = fwd[i];
+        let mut jp = fwd[j];
+        if ip > jp {
+            std::mem::swap(&mut ip, &mut jp);
+        }
+        let idx = value_pos[jp][&ip];
+        values[idx] = val;
+    }
+
+    // Insert the values
+    for t in &triplets {
+        insert_direct(fwd, t.row, t.col, t.val, &value_pos, &mut values);
+    }
+
+    // ----- Build sparse matrix -----
+    let A_perm = SparseColMat::new(
+        unsafe { SymbolicSparseColMat::new_unchecked(dim, dim, col_ptrs, None, row_indices) },
+        values.clone(),
+    );
+
+    // ----- Assertions -----
+    for t in &triplets {
+        let mut ip = fwd[t.row];
+        let mut jp = fwd[t.col];
+        if ip > jp {
+            std::mem::swap(&mut ip, &mut jp);
+        }
+        let idx = value_pos[jp][&ip];
+        assert!(
+            (values[idx] - t.val).abs() < 1e-12,
+            "Incorrect direct insertion"
+        );
+    }
+}
+
+#[test]
+fn tdi() {
+    use faer::dyn_stack::{MemBuffer, MemStack};
+    use faer::{
+        perm::PermRef,
+        sparse::{SparseColMat, SymbolicSparseColMat, Triplet, linalg::amd},
+    };
+    use std::collections::HashMap;
+
+    let dim = 3;
+
+    // ----- Small symmetric matrix -----
+    // Upper triangle triplets:
+    let triplets = vec![
+        Triplet::new(0, 0, 10.0),
+        Triplet::new(1, 1, 11.0),
+        Triplet::new(2, 2, 12.0),
+        Triplet::new(0, 1, 1.5),
+    ];
+
+    let A = SparseColMat::<usize, f64>::try_new_from_triplets(dim, dim, &triplets).unwrap();
+    let nnz = A.compute_nnz();
+
+    // ----- 1. Run AMD to obtain permutation -----
+    let mut perm = vec![0usize; dim];
+    let mut perm_inv = vec![0usize; dim];
+
+    let mut mem = MemBuffer::new(amd::order_scratch::<usize>(dim, nnz));
+    amd::order(
+        &mut perm,
+        &mut perm_inv,
+        A.symbolic(),
+        amd::Control::default(),
+        MemStack::new(&mut mem),
+    )
+    .unwrap();
+
+    let perm = PermRef::new_checked(&perm, &perm_inv, dim);
+    let (fwd, _inv) = perm.arrays();
+
+    // ----- 2. Build the permuted symbolic CSC pattern -----
+    let mut cols = vec![Vec::<usize>::new(); dim];
+
+    for t in &triplets {
+        let mut ip = fwd[t.row];
+        let mut jp = fwd[t.col];
+        if ip > jp {
+            std::mem::swap(&mut ip, &mut jp);
+        }
+        cols[jp].push(ip);
+    }
+
+    // col_ptrs + row_indices
+    let mut col_ptrs = vec![0usize];
+    for c in &cols {
+        col_ptrs.push(col_ptrs.last().unwrap() + c.len());
+    }
+
+    let mut row_indices = Vec::new();
+    for c in &mut cols {
+        c.sort_unstable();
+        row_indices.extend(c.iter().copied());
+    }
+
+    let nnz_perm = row_indices.len();
+
+    // ----- 3. Build value_pos lookup -----
+    let mut value_pos = vec![HashMap::new(); dim];
+    for jp in 0..dim {
+        for idx in col_ptrs[jp]..col_ptrs[jp + 1] {
+            let ip = row_indices[idx];
+            value_pos[jp].insert(ip, idx);
+        }
+    }
+
+    // ----- 4. Allocate values -----
+    let mut values = vec![0.0f64; nnz_perm];
+
+    // ----- 5. Direct insertion helper -----
+    fn insert_direct(
+        fwd: &[usize],
+        i: usize,
+        j: usize,
+        val: f64,
+        pos: &Vec<HashMap<usize, usize>>,
+        values: &mut [f64],
+    ) {
+        let mut ip = fwd[i];
+        let mut jp = fwd[j];
+        if ip > jp {
+            std::mem::swap(&mut ip, &mut jp);
+        }
+        let idx = pos[jp][&ip];
+        values[idx] = val;
+    }
+
+    // Insert all matrix entries
+    for t in &triplets {
+        insert_direct(fwd, t.row, t.col, t.val, &value_pos, &mut values);
+    }
+
+    // ----- 6. Build actual permuted matrix -----
+    let A_perm = SparseColMat::new(
+        unsafe { SymbolicSparseColMat::new_unchecked(dim, dim, col_ptrs, None, row_indices) },
+        values.clone(),
+    );
+
+    // ----- 7. Assertion: every value must match -----
+    for t in &triplets {
+        let mut ip = fwd[t.row];
+        let mut jp = fwd[t.col];
+        if ip > jp {
+            std::mem::swap(&mut ip, &mut jp);
+        }
+        let idx = value_pos[jp][&ip];
+        assert!(
+            (values[idx] - t.val).abs() < 1e-12,
+            "Incorrect direct insertion"
+        );
     }
 }
