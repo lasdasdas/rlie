@@ -34,6 +34,7 @@ pub trait SqMatrixTrait: MatrixTrait {
 
 pub trait ToDMatrix {
     fn to_dm(&self) -> na::DMatrix<f64>;
+    fn to_dmv(&self) -> na::DMatrixView<f64>;
     fn to_dv(&self) -> na::DVector<f64> {
         self.to_dm().column(0).into()
     }
@@ -63,6 +64,12 @@ impl<const N: usize, const M: usize> ToDMatrix for na::SMatrix<f64, N, M> {
     fn to_dm(&self) -> na::DMatrix<f64> {
         na::DMatrix::<f64>::from_iterator(N, M, self.iter().cloned())
     }
+
+    // fn to_dmv(&self) -> na::DMatrixView<f64> {
+    //     let a = self.view((0, 0), (N, M)).into_dyn();
+    //     let b: na::MatrixView<'_, f64, na::Dyn, na::Dyn> = a;
+    //     b
+    // }
 }
 
 /// Blankent implementation for any square na\:\:\SMatrix.

@@ -26,6 +26,9 @@ paste = {version = "1.0.15", optional=true}
 opencv = {version="0.97.2", optional=true }
 
 
+[profile.release]
+debug = true
+strip = false
 
 [package.metadata.docs.rs]
 rustdoc-args = [ "--html-in-header", "markdown.html" ]

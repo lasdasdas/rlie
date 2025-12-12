@@ -9,26 +9,58 @@ use std::marker::PhantomData;
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::rsophus::lie_types::lie::{LieTrait, SqMatrixTrait, ToDMatrix, Wrapper};
+use crate::rsophus::lie_types::lie::{LieTrait, MatrixTrait, SqMatrixTrait, ToDMatrix, Wrapper};
 use crate::rsophus::utils::CastAsAny;
 use crate::rsophus::vertices::vertex::VertexTrait;
 
 use crate::assert_is_symetric_d;
+pub trait NewTupleJacobians {
+    fn new_empty() -> Self;
+}
+
+pub type DSMatrix<T, R, C> = na::Matrix<T, R, C, na::Owned<T, R, C>>;
+
+pub trait IsWrapper: MatrixTrait {}
+
+impl<T, M, const LFT: usize> IsWrapper for Wrapper<T, M, LFT> where Self: MatrixTrait {}
+
+//TODO add macro
+impl<T1: IsWrapper> NewTupleJacobians for (T1,) {
+    fn new_empty() -> Self {
+        (T1::zeros(),)
+    }
+}
+
+impl<T1: IsWrapper, T2: IsWrapper> NewTupleJacobians for (T1, T2) {
+    fn new_empty() -> Self {
+        (T1::zeros(), T2::zeros())
+    }
+}
 
 #[derive(Clone)]
-pub struct BaseEdge<T: Copy, I: Copy, const V: usize, ImplMarkerT: Copy> {
+pub struct BaseEdge<
+    T: Copy,
+    I: Copy,
+    const V: usize,
+    J: Copy + NewTupleJacobians,
+    ImplMarkerT: Copy,
+> {
     pub data: T,
     info_m: I,
     pub vertices: [usize; V],
+    pub jacobians: J,
     _pd1: PhantomData<ImplMarkerT>,
 }
 
-impl<T: Copy, I: Copy, const V: usize, ImplMarkerT: Copy> BaseEdge<T, I, V, ImplMarkerT> {
-    pub const fn new(d: T, v: [usize; V], info: I) -> Self {
+impl<T: Copy, I: Copy, const V: usize, ImplMarkerT: Copy, J: Copy + NewTupleJacobians>
+    BaseEdge<T, I, V, J, ImplMarkerT>
+{
+    pub fn new(d: T, v: [usize; V], info: I) -> Self {
         Self {
             data: d,
             info_m: info,
             vertices: v,
+            jacobians: <J as NewTupleJacobians>::new_empty(),
             _pd1: PhantomData,
         }
     }
@@ -67,11 +99,12 @@ pub trait EdgeTraitBase: Any + CastAsAny {
 // Blanket implementation for any LieType with underlying square SMatrix types
 // No need to have special impls as these are meant to be struct
 // properties.
-impl<T, LieType, Info, const M: usize, const V: usize, ImplMarkerT> EdgeTraitBase
-    for BaseEdge<Wrapper<T, LieType, M>, Info, V, ImplMarkerT>
+impl<T, LieType, Info, J, const M: usize, const V: usize, ImplMarkerT> EdgeTraitBase
+    for BaseEdge<Wrapper<T, LieType, M>, Info, V, J, ImplMarkerT>
 where
     LieType: LieTrait + Copy + 'static,
     T: Copy + 'static,
+    J: Copy + 'static + NewTupleJacobians,
     Info: ToDMatrix + SqMatrixTrait + Copy + 'static,
     ImplMarkerT: 'static + Copy,
 {
@@ -94,6 +127,7 @@ where
 // Only get_jacobians and get_residuals are mandatory
 pub trait EdgeTrait: EdgeTraitBase + BoxCopyEdge {
     fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>>;
+    fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]);
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64>;
     fn get_residual_i(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         assert_is_symetric_d!(&self.get_info());

@@ -20,7 +20,7 @@ use regex::Regex;
 use nalgebra as na;
 
 use crate::assert_no_nan;
-use crate::rsophus::edges::binary_lie_between::{BinaryLieEdge, EdgeSE2SE2, EdgeSE3SE3};
+use crate::rsophus::edges::binary_lie_between::{BinaryLieEdgeBetween, EdgeSE2SE2, EdgeSE3SE3};
 use crate::rsophus::edges::edge::*;
 use crate::rsophus::edges::pt_lie::*;
 use crate::rsophus::edges::unary_lie::*;
@@ -210,7 +210,7 @@ where
 
             state_s *= x_meas;
             s.add_vertex(LieVertex::new(state_s, true));
-            let be = BinaryLieEdge::<LieType>::new(
+            let be = BinaryLieEdgeBetween::<LieType>::new(
                 x_meas,
                 [i - 1, i],
                 LieType::JacobianT::identity().into(),
@@ -281,7 +281,7 @@ where
             let measurement = relative_pose_true * noise_exp;
             let information = LieType::info(sigma_t, sigma_r);
 
-            let edge = BinaryLieEdge::new(measurement, [idx_a, idx_b], information);
+            let edge = BinaryLieEdgeBetween::new(measurement, [idx_a, idx_b], information);
 
             self.sc.s.add_edge(edge);
             inserted_lp_edges += 1;
@@ -391,6 +391,7 @@ where
                     [local_idx, vertex_id],
                     information,
                 );
+
                 self.sc.s.add_edge(be);
             }
         }

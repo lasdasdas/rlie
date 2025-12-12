@@ -32,3 +32,11 @@ where
         pt.into()
     }
 }
+
+use na::{Dyn, Matrix, OMatrix, U2, ViewStorage};
+
+#[test]
+fn test_fixed_om_to_dynamic_view() {
+    let fixed_om: OMatrix<f64, U2, U2> = na::OMatrix::<f64, U2, U2>::identity();
+    let view_ref: na::DMatrixView<f64> = fixed_om.as_view();
+}

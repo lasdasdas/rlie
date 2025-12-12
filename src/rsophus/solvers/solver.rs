@@ -545,7 +545,6 @@ impl SolverTraitsInterface for SolverBase {
                     let h = &j_at_i_t_info * j_at_j;
                     // copy into global hessian
                     sparse_ws.insert_matrix_lut(&h, &jac_lut.data_j[count]);
-                    // sparse_ws.insert_matrix_optim((*offset_i, *offset_j), h.shape(), &h);
                     count += 1;
                 }
             }

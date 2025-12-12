@@ -16,15 +16,14 @@ use crate::rsophus::lie_types::se3::SE3;
 #[derive(Clone, Copy)]
 pub struct BinaryEdgeMarker;
 
-pub type BinaryLieEdge<T> = BaseEdge<ManifoldW<T>, JacobianW<T>, 2, BinaryEdgeMarker>;
-pub type EdgeSE3SE3 = BaseEdge<ManifoldW<SE3>, JacobianW<SE3>, 2, BinaryEdgeMarker>;
-pub type EdgeSE2SE2 = BaseEdge<ManifoldW<SE2>, JacobianW<SE2>, 2, BinaryEdgeMarker>;
+pub type BinaryLieEdgeBetween<T> =
+    BaseEdge<ManifoldW<T>, JacobianW<T>, 2, (JacobianW<T>, JacobianW<T>), BinaryEdgeMarker>;
+pub type EdgeSE3SE3 = BinaryLieEdgeBetween<SE3>;
+pub type EdgeSE2SE2 = BinaryLieEdgeBetween<SE2>;
 
 // Blanket implementation for all Edges 'alla' BetweenJacobian on using manifolds as their internal
 // representation
-impl<LieType: LieTrait> EdgeTrait
-    for BaseEdge<ManifoldW<LieType>, JacobianW<LieType>, 2, BinaryEdgeMarker>
-{
+impl<LieType: LieTrait> EdgeTrait for BinaryLieEdgeBetween<LieType> {
     fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
         let v1 = v[0]
             .as_any()
@@ -86,5 +85,38 @@ impl<LieType: LieTrait> EdgeTrait
         // ]
         let e = E.Log();
         e.to_dv()
+    }
+
+    fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
+        let v1 = v[0]
+            .as_any()
+            .downcast_ref::<LieVertex<LieType>>()
+            .unwrap_or_else(|| {
+                panic!(
+                    "{} vertex failed to cast",
+                    type_name::<LieVertex<LieType>>()
+                )
+            });
+
+        let v2 = v[1]
+            .as_any()
+            .downcast_ref::<LieVertex<LieType>>()
+            .unwrap_or_else(|| {
+                panic!(
+                    "{} vertex failed to cast",
+                    type_name::<LieVertex<LieType>>()
+                )
+            });
+
+        let Z = self.data;
+        let z_inv = Z.inverse();
+        let Xi = v1.data;
+        let Xj = v2.data;
+
+        let A = -z_inv.adjoint();
+        let B = (z_inv * Xi.inverse() * Xj).adjoint();
+
+        self.jacobians.0 = A.into();
+        self.jacobians.1 = B.into();
     }
 }
