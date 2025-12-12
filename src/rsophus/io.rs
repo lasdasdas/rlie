@@ -19,6 +19,7 @@ use crate::rsophus::edges::edge::{BaseEdge, NewTupleJacobians};
 use crate::rsophus::lie_types::lie::*;
 use crate::rsophus::lie_types::se2::SE2;
 use crate::rsophus::lie_types::se3::SE3;
+use crate::rsophus::na::types::*;
 use crate::rsophus::solvers::solver::*;
 use crate::rsophus::solvers::solver_traits::*;
 use crate::rsophus::utils::SillyTimer;
@@ -163,7 +164,7 @@ where
 impl<T, J, const V: usize, const R: usize, const S: usize, MarkerT> IO
     for BaseEdge<ManifoldW<T>, JacobianW<T>, V, J, MarkerT>
 where
-    T: LieTrait<ManifoldT = na::SMatrix<f64, S, S>, JacobianT = na::SMatrix<f64, R, R>> + Copy,
+    T: LieTrait<ManifoldT = OMatrixf<f64, S, S>, JacobianT = OMatrixf<f64, R, R>> + Copy,
     ManifoldW<T>: Iter,
     T::TangentT: std::fmt::Display,
     MarkerT: Copy,

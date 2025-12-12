@@ -11,6 +11,7 @@ use core::f64;
 
 use nalgebra as na;
 
+use crate::na::types::*;
 use crate::rsophus::lie_types::lie::*;
 use crate::rsophus::lie_types::ops::*;
 
@@ -18,14 +19,14 @@ use crate::rsophus::lie_types::ops::*;
 pub struct SO3;
 
 //Jblanco eq: TODO
-pub fn rotation_matrix(n: na::Vector3<f64>, theta: f64) -> na::SMatrix<f64, 3, 3> {
+pub fn rotation_matrix(n: na::Vector3<f64>, theta: f64) -> OMatrixf<f64, 3, 3> {
     let n = n.normalize();
     let (n1, n2, n3) = (n[0], n[1], n[2]);
 
     let cos_theta = theta.cos();
     let sin_theta = theta.sin();
 
-    na::SMatrix::<f64, 3, 3>::new(
+    OMatrixf::<f64, 3, 3>::new(
         cos_theta + n1 * n1 * (1.0 - cos_theta),
         n1 * n2 * (1.0 - cos_theta) - n3 * sin_theta,
         n1 * n3 * (1.0 - cos_theta) + n2 * sin_theta,
@@ -66,13 +67,13 @@ impl TangentW<SO3> {
 
 // TODO there is something wrong with epsilon = 1e-8
 impl LieTrait for SO3 {
-    type ManifoldT = na::SMatrix<f64, 3, 3>;
-    type TangentT = na::SMatrix<f64, 3, 1>;
-    type AlgebraT = na::SMatrix<f64, 3, 3>;
-    type JacobianT = na::SMatrix<f64, 3, 3>;
-    type PointT = na::SMatrix<f64, 4, 1>;
-    type ActJacobianManifoldT = na::SMatrix<f64, 3, 3>;
-    type ActJacobianPointT = na::SMatrix<f64, 3, 3>;
+    type ManifoldT = OMatrixf<f64, 3, 3>;
+    type TangentT = OMatrixf<f64, 3, 1>;
+    type AlgebraT = OMatrixf<f64, 3, 3>;
+    type JacobianT = OMatrixf<f64, 3, 3>;
+    type PointT = OMatrixf<f64, 4, 1>;
+    type ActJacobianManifoldT = OMatrixf<f64, 3, 3>;
+    type ActJacobianPointT = OMatrixf<f64, 3, 3>;
     type CompositionT = CompositionProductRotation;
 
     const OSIZE: usize = 3;
@@ -410,7 +411,7 @@ mod tests {
 
         let R_small = t_small.Exp();
         let R_normal = t_normal.Exp();
-        let qq = R_normal * PointW::<SO3>::new(na::SVector::<f64, 4>::zeros());
+        let qq = R_normal * PointW::<SO3>::new(OVectorf::<f64, 4>::zeros());
 
         assert_matrices_approx_eq!(R_small.as_inner(), R_normal.as_inner(), CMP_E);
     }

@@ -12,6 +12,7 @@ use crate::rsophus::io::Iter;
 use crate::rsophus::lie_types::lie::*;
 use crate::rsophus::lie_types::ops::*;
 use crate::rsophus::lie_types::so3::SO3;
+use crate::rsophus::na::types::*;
 use nalgebra as na;
 
 #[derive(Debug, Copy, Clone)]
@@ -45,7 +46,7 @@ impl AlgebraW<SE3> {
         // TODO implement into for views
         self.as_inner().fixed_view::<3, 3>(0, 0).into_owned().into()
     }
-    fn get_translation(&self) -> na::SMatrix<f64, 3, 1> {
+    fn get_translation(&self) -> OMatrixf<f64, 3, 1> {
         self.as_inner().fixed_view::<3, 1>(0, 3).into()
     }
 }
@@ -58,8 +59,8 @@ impl TangentW<SE3> {
 }
 
 #[rustfmt::skip]
-fn skew_symmetric(v: na::SVector<f64, 3>) -> na::SMatrix<f64, 3, 3> {
-    na::SMatrix::<f64,3,3>::new(
+fn skew_symmetric(v: OVectorf<f64, 3>) -> OMatrixf<f64, 3, 3> {
+    OMatrixf::<f64,3,3>::new(
         0.0, -v[2],  v[1],
         v[2], 0.0, -v[0],
         -v[1],  v[0], 0.0,
@@ -69,7 +70,7 @@ fn skew_symmetric(v: na::SVector<f64, 3>) -> na::SMatrix<f64, 3, 3> {
 //JLBlanco 2.20
 // quaternion is in  x y z w
 // // EDGE_SE3:QUAT ID_a ID_b x_ab y_ab z_ab q_x_ab q_y_ab q_z_ab q_w_ab I_11 I_12 I_13 ... I_16 I_22 I_23 ... I_26 ... I_66
-fn xyzquat_to_manifold(a: &na::SVector<f64, 7>) -> ManifoldW<SE3> {
+fn xyzquat_to_manifold(a: &OVectorf<f64, 7>) -> ManifoldW<SE3> {
     let x = a[0];
     let y = a[1];
     let z = a[2];
@@ -102,15 +103,15 @@ fn xyzquat_to_manifold(a: &na::SVector<f64, 7>) -> ManifoldW<SE3> {
 }
 impl Iter for ManifoldW<SE3> {
     fn from_iterator(i: &[f64]) -> Self {
-        let d = na::SVector::<f64, 7>::from_column_slice(i);
+        let d = OVectorf::<f64, 7>::from_column_slice(i);
         xyzquat_to_manifold(&d)
     }
 }
 
 impl SE3 {
-    fn get_q(inpt: TangentW<Self>) -> na::SMatrix<f64, 3, 3> {
-        let p: na::SVector<f64, 3> = inpt.as_inner().fixed_view::<3, 1>(0, 0).into();
-        let theta: na::SVector<f64, 3> = inpt.as_inner().fixed_view::<3, 1>(3, 0).into();
+    fn get_q(inpt: TangentW<Self>) -> OMatrixf<f64, 3, 3> {
+        let p: OVectorf<f64, 3> = inpt.as_inner().fixed_view::<3, 1>(0, 0).into();
+        let theta: OVectorf<f64, 3> = inpt.as_inner().fixed_view::<3, 1>(3, 0).into();
 
         let p_x = skew_symmetric(p);
         let t_x = skew_symmetric(theta);
@@ -156,13 +157,13 @@ impl SE3 {
 
 // Fundamental conversions are left unimplemented for now sorry
 impl LieTrait for SE3 {
-    type ActJacobianManifoldT = na::SMatrix<f64, 3, 6>;
-    type ActJacobianPointT = na::SMatrix<f64, 3, 3>;
-    type AlgebraT = na::SMatrix<f64, 4, 4>;
-    type JacobianT = na::SMatrix<f64, 6, 6>;
-    type ManifoldT = na::SMatrix<f64, 4, 4>;
-    type PointT = na::SVector<f64, 3>;
-    type TangentT = na::SMatrix<f64, 6, 1>;
+    type ActJacobianManifoldT = OMatrixf<f64, 3, 6>;
+    type ActJacobianPointT = OMatrixf<f64, 3, 3>;
+    type AlgebraT = OMatrixf<f64, 4, 4>;
+    type JacobianT = OMatrixf<f64, 6, 6>;
+    type ManifoldT = OMatrixf<f64, 4, 4>;
+    type PointT = OVectorf<f64, 3>;
+    type TangentT = OMatrixf<f64, 6, 1>;
 
     const OSIZE: usize = 6; // Optimization parameters
     const USIZE: usize = 7; // Underlying representation size (parsing)
@@ -389,7 +390,7 @@ mod tests {
         let pt_us: PointW<SE3> = <SE3 as LieTrait>::PointT::new(2.0, 3.0, 1.3).into();
 
         // Original point in na
-        let mut pt_na = na::SMatrix::<f64, 4, 1>::zeros();
+        let mut pt_na = OMatrixf::<f64, 4, 1>::zeros();
         pt_na.fixed_rows_mut::<3>(0).copy_from(pt_us.as_inner());
         pt_na[(3, 0)] = 1.0;
 

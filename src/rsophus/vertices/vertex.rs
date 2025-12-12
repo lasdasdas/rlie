@@ -10,6 +10,7 @@ use crate::rsophus::lie_types::lie::*;
 use crate::rsophus::lie_types::se2::SE2;
 use crate::rsophus::lie_types::se3::SE3;
 use crate::rsophus::lie_types::so3::SO3;
+use crate::rsophus::na::types::*;
 
 use super::super::utils::CastAsAny;
 
@@ -58,7 +59,7 @@ where
 
 // Blanket euclidean implementation
 impl<const OSIZE: usize, MarkerT: 'static + Clone> VertexTrait
-    for BaseVertex<na::SVector<f64, OSIZE>, MarkerT>
+    for BaseVertex<OVectorf<f64, OSIZE>, MarkerT>
 {
     fn get_optim_size(&self) -> usize {
         OSIZE

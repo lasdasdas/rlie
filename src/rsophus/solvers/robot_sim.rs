@@ -20,6 +20,7 @@ use regex::Regex;
 use nalgebra as na;
 
 use crate::assert_no_nan;
+use crate::na::types::*;
 use crate::rsophus::edges::binary_lie_between::{BinaryLieEdgeBetween, EdgeSE2SE2, EdgeSE3SE3};
 use crate::rsophus::edges::edge::*;
 use crate::rsophus::edges::pt_lie::*;
@@ -53,7 +54,7 @@ impl RandTangentProvider<SE3> for SE3 {
         let normal_t = Normal::new(mean_t, sigma_t).unwrap();
         let normal_r = Normal::new(mean_r, sigma_r).unwrap();
 
-        na::SMatrix::<f64, 6, 1>::new(
+        OMatrixf::<f64, 6, 1>::new(
             normal_t.sample(&mut rng),
             normal_t.sample(&mut rng),
             normal_t.sample(&mut rng),
@@ -67,7 +68,7 @@ impl RandTangentProvider<SE3> for SE3 {
         let mut rng = rand::rng();
         let normal_t = Normal::new(mean_t, sigma_t).unwrap();
 
-        na::SMatrix::<f64, 3, 1>::new(
+        OMatrixf::<f64, 3, 1>::new(
             normal_t.sample(&mut rng),
             normal_t.sample(&mut rng),
             normal_t.sample(&mut rng),
@@ -76,7 +77,7 @@ impl RandTangentProvider<SE3> for SE3 {
     }
 
     fn info(sigma_t: f64, sigma_r: f64) -> JacobianW<Self> {
-        let diagonal_elements = na::SVector::<f64, 6>::new(
+        let diagonal_elements = OVectorf::<f64, 6>::new(
             sigma_t.inv(),
             sigma_t.inv(),
             sigma_t.inv(),
@@ -84,13 +85,13 @@ impl RandTangentProvider<SE3> for SE3 {
             sigma_r.inv(),
             sigma_r.inv(),
         );
-        let diagonal_matrix = na::SMatrix::<f64, 6, 6>::from_diagonal(&diagonal_elements);
+        let diagonal_matrix = OMatrixf::<f64, 6, 6>::from_diagonal(&diagonal_elements);
         diagonal_matrix.into()
     }
     fn info_pt(sigma_t: f64, _sigma_r: f64) -> ActJacobianPointW<Self> {
         let diagonal_elements =
-            na::SVector::<f64, 3>::new(sigma_t.inv(), sigma_t.inv(), sigma_t.inv());
-        let diagonal_matrix = na::SMatrix::<f64, 3, 3>::from_diagonal(&diagonal_elements);
+            OVectorf::<f64, 3>::new(sigma_t.inv(), sigma_t.inv(), sigma_t.inv());
+        let diagonal_matrix = OMatrixf::<f64, 3, 3>::from_diagonal(&diagonal_elements);
         diagonal_matrix.into()
     }
 }
@@ -101,7 +102,7 @@ impl RandTangentProvider<SE2> for SE2 {
         let normal_t = Normal::new(mean_t, sigma_t).unwrap();
         let normal_r = Normal::new(mean_r, sigma_r).unwrap();
 
-        na::SMatrix::<f64, 3, 1>::new(
+        OMatrixf::<f64, 3, 1>::new(
             normal_t.sample(&mut rng),
             normal_t.sample(&mut rng),
             normal_r.sample(&mut rng),
@@ -112,17 +113,17 @@ impl RandTangentProvider<SE2> for SE2 {
         let mut rng = rand::rng();
         let normal_t = Normal::new(mean_t, sigma_t).unwrap();
 
-        na::SMatrix::<f64, 2, 1>::new(normal_t.sample(&mut rng), normal_t.sample(&mut rng)).into()
+        OMatrixf::<f64, 2, 1>::new(normal_t.sample(&mut rng), normal_t.sample(&mut rng)).into()
     }
     fn info(sigma_t: f64, sigma_r: f64) -> JacobianW<Self> {
         let diagonal_elements =
-            na::SVector::<f64, 3>::new(sigma_t.inv(), sigma_t.inv(), sigma_r.inv());
-        let diagonal_matrix = na::SMatrix::<f64, 3, 3>::from_diagonal(&diagonal_elements);
+            OVectorf::<f64, 3>::new(sigma_t.inv(), sigma_t.inv(), sigma_r.inv());
+        let diagonal_matrix = OMatrixf::<f64, 3, 3>::from_diagonal(&diagonal_elements);
         diagonal_matrix.into()
     }
     fn info_pt(sigma_t: f64, _sigma_r: f64) -> ActJacobianPointW<Self> {
-        let diagonal_elements = na::SVector::<f64, 2>::new(sigma_t.inv(), sigma_t.inv());
-        let diagonal_matrix = na::SMatrix::<f64, 2, 2>::from_diagonal(&diagonal_elements);
+        let diagonal_elements = OVectorf::<f64, 2>::new(sigma_t.inv(), sigma_t.inv());
+        let diagonal_matrix = OMatrixf::<f64, 2, 2>::from_diagonal(&diagonal_elements);
         diagonal_matrix.into()
     }
 }
@@ -132,7 +133,7 @@ impl RandTangentProvider<SO3> for SO3 {
         let mut rng = rand::rng();
         let normal_r = Normal::new(mean_r, sigma_r).unwrap();
 
-        na::SMatrix::<f64, 3, 1>::new(
+        OMatrixf::<f64, 3, 1>::new(
             normal_r.sample(&mut rng),
             normal_r.sample(&mut rng),
             normal_r.sample(&mut rng),
@@ -143,7 +144,7 @@ impl RandTangentProvider<SO3> for SO3 {
         let mut rng = rand::rng();
         let normal_t = Normal::new(mean_t, sigma_t).unwrap();
 
-        na::SMatrix::<f64, 4, 1>::new(
+        OMatrixf::<f64, 4, 1>::new(
             normal_t.sample(&mut rng),
             normal_t.sample(&mut rng),
             normal_t.sample(&mut rng),
@@ -153,14 +154,14 @@ impl RandTangentProvider<SO3> for SO3 {
     }
     fn info(_sigma_t: f64, sigma_r: f64) -> JacobianW<Self> {
         let diagonal_elements =
-            na::SVector::<f64, 3>::new(sigma_r.inv(), sigma_r.inv(), sigma_r.inv());
-        let diagonal_matrix = na::SMatrix::<f64, 3, 3>::from_diagonal(&diagonal_elements);
+            OVectorf::<f64, 3>::new(sigma_r.inv(), sigma_r.inv(), sigma_r.inv());
+        let diagonal_matrix = OMatrixf::<f64, 3, 3>::from_diagonal(&diagonal_elements);
         diagonal_matrix.into()
     }
     fn info_pt(sigma_t: f64, _sigma_r: f64) -> ActJacobianPointW<Self> {
         let diagonal_elements =
-            na::SVector::<f64, 3>::new(sigma_t.inv(), sigma_t.inv(), sigma_t.inv());
-        let diagonal_matrix = na::SMatrix::<f64, 3, 3>::from_diagonal(&diagonal_elements);
+            OVectorf::<f64, 3>::new(sigma_t.inv(), sigma_t.inv(), sigma_t.inv());
+        let diagonal_matrix = OMatrixf::<f64, 3, 3>::from_diagonal(&diagonal_elements);
         diagonal_matrix.into()
     }
 }

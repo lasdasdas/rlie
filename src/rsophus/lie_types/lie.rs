@@ -11,6 +11,7 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use crate::nalgebra_lie::lie::matrixsqroot;
+use crate::rsophus::na::types::*;
 
 // Prelude: Matrix properties that we will need boilerplate
 //
@@ -60,20 +61,18 @@ pub trait LieWrapperTrait {
     type LieType: LieTrait;
 }
 
-impl<const N: usize, const M: usize> ToDMatrix for na::SMatrix<f64, N, M> {
+impl<const N: usize, const M: usize> ToDMatrix for OMatrixf<f64, N, M> {
     fn to_dm(&self) -> na::DMatrix<f64> {
         na::DMatrix::<f64>::from_iterator(N, M, self.iter().cloned())
     }
 
-    // fn to_dmv(&self) -> na::DMatrixView<f64> {
-    //     let a = self.view((0, 0), (N, M)).into_dyn();
-    //     let b: na::MatrixView<'_, f64, na::Dyn, na::Dyn> = a;
-    //     b
-    // }
+    fn to_dmv(&self) -> na::DMatrixView<f64> {
+        unimplemented!();
+    }
 }
 
 /// Blankent implementation for any square na\:\:\SMatrix.
-impl<T: na::ComplexField + Copy, const M: usize> SqMatrixTrait for na::SMatrix<T, M, M> {
+impl<T: na::ComplexField + Copy, const M: usize> SqMatrixTrait for OMatrixf<T, M, M> {
     fn identity() -> Self {
         Self::identity()
     }
@@ -86,7 +85,7 @@ impl<T: na::ComplexField + Copy, const M: usize> SqMatrixTrait for na::SMatrix<T
 }
 
 /// Blankent implementation for any na\:\:\SMatrix.
-impl<T: na::ComplexField, const M: usize, const N: usize> MatrixTrait for na::SMatrix<T, M, N> {
+impl<T: na::ComplexField, const M: usize, const N: usize> MatrixTrait for OMatrixf<T, M, N> {
     fn zeros() -> Self {
         Self::zeros()
     }
@@ -201,21 +200,24 @@ where
     fn to_dm(&self) -> na::DMatrix<f64> {
         self.inner.to_dm()
     }
+    fn to_dmv(&self) -> na::DMatrixView<f64> {
+        unimplemented!();
+    }
 }
 
-// TODO impl for na::SMatrix first
+// TODO impl for OMatrixf first
 impl<M: LieTrait, const LFT: usize, const MZ: usize, const NZ: usize> FromDMatrix
-    for Wrapper<na::SMatrix<f64, MZ, NZ>, M, LFT>
+    for Wrapper<OMatrixf<f64, MZ, NZ>, M, LFT>
 {
     fn from_dm(dmatrix: na::DMatrix<f64>) -> Self {
-        let m = na::SMatrix::<f64, MZ, NZ>::from_column_slice(dmatrix.as_slice());
+        let m = OMatrixf::<f64, MZ, NZ>::from_column_slice(dmatrix.as_slice());
         m.into()
     }
     fn from_dv(vector: na::DVector<f64>) -> Self {
         let expected_len = MZ * NZ;
         let input_len = vector.len();
         assert!(input_len == expected_len);
-        na::SMatrix::<f64, MZ, NZ>::from_column_slice(vector.as_slice()).into()
+        OMatrixf::<f64, MZ, NZ>::from_column_slice(vector.as_slice()).into()
     }
 }
 
@@ -316,7 +318,7 @@ where
     }
 }
 
-// impl<const M: usize> FromTraitT for na::SMatrix<f64, M, M> {}
+// impl<const M: usize> FromTraitT for OMatrixf<f64, M, M> {}
 
 // Because I dont want to use the trait functions of the Lie Group to
 // convert, I am implementing methods for the wrappers to call them.

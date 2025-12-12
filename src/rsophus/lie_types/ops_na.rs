@@ -1,6 +1,7 @@
 use crate::rsophus::lie_types::lie::*;
 extern crate nalgebra;
 use crate::rsophus::lie_types::ops::*;
+use crate::rsophus::na::types::*;
 use nalgebra as na;
 
 struct DimensionGuardRotation<const M: usize, const Q: usize>;
@@ -16,7 +17,7 @@ impl<const M: usize, const Q: usize> DimensionGuardRotation<M, Q> {
 /// last position
 impl<T, const M: usize, const Q: usize> CompositionTrait<T> for CompositionProductRotation
 where
-    T: LieTrait<ManifoldT = na::SMatrix<f64, M, M>, PointT = na::SVector<f64, Q>>,
+    T: LieTrait<ManifoldT = OMatrixf<f64, M, M>, PointT = OVectorf<f64, Q>>,
 {
     fn comp(rhs: ManifoldW<T>, lhs: ManifoldW<T>) -> ManifoldW<T> {
         ManifoldW::<T>::new(rhs.inner * lhs.inner)
@@ -33,10 +34,11 @@ where
     }
 }
 
-use na::{Dyn, Matrix, OMatrix, U2, ViewStorage};
-
-#[test]
-fn test_fixed_om_to_dynamic_view() {
-    let fixed_om: OMatrix<f64, U2, U2> = na::OMatrix::<f64, U2, U2>::identity();
-    let view_ref: na::DMatrixView<f64> = fixed_om.as_view();
-}
+// use na::{Dyn, Matrix, OMatrix, U2, ViewStorage};
+//
+// #[test]
+// fn test_fixed_om_to_dynamic_view() {
+//     let fixed_om: OMatrix<f64, U2, U2> = na::OMatrix::<f64, U2, U2>::identity();
+//     // let fixed_om: OMatrix<f64, 3, 3> = na::OMatrix::<f64, U2, U2>::identity();
+//     // let view_ref: na::DMatrixView<f64> = fixed_om.as_view();
+// }

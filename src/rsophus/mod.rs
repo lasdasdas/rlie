@@ -19,6 +19,9 @@ pub mod lie_types {
     pub mod so3;
 }
 
+pub mod na {
+    pub mod types;
+}
 pub mod solvers {
     pub mod robot_sim;
     pub mod solver;

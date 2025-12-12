@@ -10,6 +10,7 @@
 extern crate nalgebra;
 use crate::rsophus::lie_types::lie::*;
 use crate::rsophus::lie_types::ops::*;
+use crate::rsophus::na::types::*;
 use nalgebra::{self as na};
 
 // Finally, we start implementing, first a marker for the SE2 lie group
@@ -28,15 +29,15 @@ fn wrap_to_pi(angle: f64) -> f64 {
 
 #[rustfmt::skip]
 //TODO: inconsistent skew functions across the codebase
-fn skew_symmetric(th: f64) -> na::SMatrix<f64, 2, 2> {
-    na::SMatrix::<f64,2,2>::new(
+fn skew_symmetric(th: f64) -> OMatrixf<f64, 2, 2> {
+    OMatrixf::<f64,2,2>::new(
         0.0, -th,
         th, 0.0,
     )
 }
 impl SE2 {
-    fn get_v(theta: f64) -> na::SMatrix<f64, 2, 2> {
-        let I = na::SMatrix::<f64, 2, 2>::identity();
+    fn get_v(theta: f64) -> OMatrixf<f64, 2, 2> {
+        let I = OMatrixf::<f64, 2, 2>::identity();
         let x1 = skew_symmetric(1.0);
 
         if theta.abs() < SE2::EPS {
@@ -63,7 +64,7 @@ impl CompositionProductSpecialExtra<SE2> for SE2 {
 }
 
 impl ManifoldW<SE2> {
-    pub fn from_x(a: na::SMatrix<f64, 3, 3>) -> Self {
+    pub fn from_x(a: OMatrixf<f64, 3, 3>) -> Self {
         a.into()
     }
     fn get_rotation(&self) -> ActJacobianPointW<SE2> {
@@ -75,13 +76,13 @@ impl ManifoldW<SE2> {
 }
 
 impl LieTrait for SE2 {
-    type ActJacobianManifoldT = na::SMatrix<f64, 2, 3>;
-    type ActJacobianPointT = na::SMatrix<f64, 2, 2>;
-    type AlgebraT = na::SMatrix<f64, 3, 3>;
-    type JacobianT = na::SMatrix<f64, 3, 3>;
-    type ManifoldT = na::SMatrix<f64, 3, 3>;
-    type PointT = na::SVector<f64, 2>;
-    type TangentT = na::SMatrix<f64, 3, 1>;
+    type ActJacobianManifoldT = OMatrixf<f64, 2, 3>;
+    type ActJacobianPointT = OMatrixf<f64, 2, 2>;
+    type AlgebraT = OMatrixf<f64, 3, 3>;
+    type JacobianT = OMatrixf<f64, 3, 3>;
+    type ManifoldT = OMatrixf<f64, 3, 3>;
+    type PointT = OVectorf<f64, 2>;
+    type TangentT = OMatrixf<f64, 3, 1>;
 
     type CompositionT = CompositionProductSpecial;
     const OSIZE: usize = 3;
@@ -115,7 +116,7 @@ impl LieTrait for SE2 {
         let V = Self::get_v(t[2]);
         let Vp = V * t.fixed_view::<2, 1>(0, 0);
 
-        na::SMatrix::<f64,3,3>::new(
+        OMatrixf::<f64,3,3>::new(
             cos_th, -sin_th, Vp[0],
             sin_th, cos_th, Vp[1],
             0.0, 0.0, 1.0,
@@ -130,7 +131,7 @@ impl LieTrait for SE2 {
 
     fn vee(inpt: &AlgebraW<Self>) -> TangentW<Self> {
         let m = inpt.as_inner();
-        na::SMatrix::<f64, 3, 1>::new(m[(0, 2)], m[(1, 2)], m[(1, 0)]).into()
+        OMatrixf::<f64, 3, 1>::new(m[(0, 2)], m[(1, 2)], m[(1, 0)]).into()
     }
 
     #[rustfmt::skip]
@@ -138,7 +139,7 @@ impl LieTrait for SE2 {
         let t = inpt.as_inner();
      let ang = wrap_to_pi(t[2]);
 
-        na::SMatrix::<f64,3,3>::new(
+        OMatrixf::<f64,3,3>::new(
             0.0, -ang, t[0],
             ang, 0.0, t[1],
             0.0, 0.0, 0.0,
@@ -183,7 +184,7 @@ impl LieTrait for SE2 {
     }
 
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {
-        let mut ret = na::SMatrix::<f64, 3, 3>::zeros();
+        let mut ret = OMatrixf::<f64, 3, 3>::zeros();
 
         let R = a.get_rotation().into_inner();
         let t = a.get_translation().into_inner();
