@@ -105,7 +105,7 @@ where
     LieType: LieTrait,
     ManifoldW<LieType>: FromDMatrix,
     TangentW<LieType>: FromDMatrix,
-    MarkerT: 'static + Clone,
+    MarkerT: 'static + Clone + Send + Sync,
 {
     fn get_optim_size(&self) -> usize {
         LieType::OSIZE

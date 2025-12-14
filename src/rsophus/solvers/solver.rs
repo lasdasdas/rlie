@@ -512,7 +512,7 @@ impl SolverTraitsInterface for SolverBase {
         self.sparse_ws = Some(SparseWorkspace::new(self.create_symbolic()));
     }
 
-    // fn compute_all_jacobians_st(&mut self) {
+    // fn compute_all_jacobians(&mut self) {
     //     for (key, edge) in self.edges.iter_mut() {
     //         let ii = (edge).get_vertices();
     //         let vvec = Self::query_vertices_static(&self.vertices, &ii);

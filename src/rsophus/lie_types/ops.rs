@@ -91,6 +91,8 @@ where
 impl<U, T: LieTrait, const E: usize> std::ops::Neg for Wrapper<U, T, E>
 where
     U: std::ops::Neg<Output = U>,
+    Self: Send + Sync,
+    U: Send + Sync,
 {
     type Output = Self;
 
@@ -102,6 +104,8 @@ where
 impl<U, T: LieTrait, const E: usize> Add for Wrapper<U, T, E>
 where
     U: std::ops::Add<Output = U>,
+    Self: Send + Sync,
+    U: Send + Sync,
 {
     type Output = Self;
     fn add(self, rhs: Self) -> Self::Output {
@@ -112,6 +116,8 @@ where
 impl<U, T: LieTrait, const E: usize> Sub for Wrapper<U, T, E>
 where
     U: std::ops::Sub<Output = U>,
+    Self: Send + Sync,
+    U: Send + Sync,
 {
     type Output = Self;
     fn sub(self, rhs: Self) -> Self::Output {
@@ -124,7 +130,10 @@ macro_rules! auto_impl_mult {
         // value * value
         impl<A, B, M> Mul<Wrapper<B, M, $NB>> for Wrapper<A, M, $NA>
         where
+            Self: Send + Sync,
+            A: Send + Sync,
             A: Mul<B>,
+            <A as Mul<B>>::Output: Send + Sync,
         {
             type Output = Wrapper<<A as Mul<B>>::Output, M, $NC>;
 
@@ -137,6 +146,10 @@ macro_rules! auto_impl_mult {
         impl<'a, A, B, M> Mul<Wrapper<B, M, $NB>> for &'a Wrapper<A, M, $NA>
         where
             &'a A: Mul<B>,
+            Self: Send + Sync,
+            A: Send + Sync,
+            A: Mul<B>,
+            <&'a A as Mul<B>>::Output: Send + Sync,
         {
             type Output = Wrapper<<&'a A as Mul<B>>::Output, M, $NC>;
 
@@ -149,6 +162,10 @@ macro_rules! auto_impl_mult {
         impl<'b, A, B, M> Mul<&'b Wrapper<B, M, $NB>> for Wrapper<A, M, $NA>
         where
             A: Mul<&'b B>,
+            Self: Send + Sync,
+            A: Send + Sync,
+            A: Mul<B>,
+            <A as Mul<&'b B>>::Output: Send + Sync,
         {
             type Output = Wrapper<<A as Mul<&'b B>>::Output, M, $NC>;
 
@@ -157,17 +174,17 @@ macro_rules! auto_impl_mult {
             }
         }
 
-        // 4. Ref * Ref
-        impl<'a, 'b, A, B, M> Mul<&'b Wrapper<B, M, $NB>> for &'a Wrapper<A, M, $NA>
-        where
-            &'a A: Mul<&'b B>,
-        {
-            type Output = Wrapper<<&'a A as Mul<&'b B>>::Output, M, $NC>;
-
-            fn mul(self, rhs: &'b Wrapper<B, M, $NB>) -> Self::Output {
-                Wrapper::new(&self.inner * &rhs.inner)
-            }
-        }
+        // // 4. Ref * Ref
+        // impl<'a, 'b, A, B, M> Mul<&'b Wrapper<B, M, $NB>> for &'a Wrapper<A, M, $NA>
+        // where
+        //     &'a A: Mul<&'b B>,
+        // {
+        //     type Output = Wrapper<<&'a A as Mul<&'b B>>::Output, M, $NC>;
+        //
+        //     fn mul(self, rhs: &'b Wrapper<B, M, $NB>) -> Self::Output {
+        //         Wrapper::new(&self.inner * &rhs.inner)
+        //     }
+        // }
     };
 }
 

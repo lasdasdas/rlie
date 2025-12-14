@@ -236,7 +236,7 @@ impl<M1: LieTrait, M2: LieTrait, T, const LFT1: usize, const LFT2: usize>
 // LieTrait defines the fundamental types of a LieGroup.
 // Types are meant to be defined as the unerlying types,
 // but they will be handled as wrappers using LieTrait properties.
-pub trait LieTrait: Sized + Copy + Clone + 'static
+pub trait LieTrait: Sized + Copy + Clone + 'static + Send + Sync
 where
     Self::ActJacobianManifoldT:
         Copy + MatrixTrait + fmt::Display + 'static + ToDMatrix + std::fmt::Debug,
@@ -261,6 +261,16 @@ where
         + std::ops::Add<Self::PointT, Output = Self::PointT>
         + std::ops::Sub<Self::PointT, Output = Self::PointT>,
     Self::TangentT: std::ops::Neg<Output = Self::TangentT>,
+    //
+    // Send sync
+    //
+    Self::ActJacobianManifoldT: Send + Sync,
+    Self::ActJacobianPointT: Send + Sync,
+    Self::AlgebraT: Send + Sync,
+    Self::JacobianT: Send + Sync,
+    Self::ManifoldT: Send + Sync,
+    Self::PointT: Send + Sync,
+    Self::TangentT: Send + Sync,
 {
     type ActJacobianManifoldT;
     type ActJacobianPointT;
