@@ -350,11 +350,26 @@ impl SparseWorkspace {
         let size = m.shape();
         let val_mut = self.mat.val_mut();
         for i in 0..size.0 {
-            for j in 0..size.1 {
-                val_mut[m_lut[(i, j)]] += m[(i, j)];
-            }
+            let index = m_lut[(i, 0)];
+            let m_row = m.row(i);
+            val_mut[index..index + size.1]
+                .iter_mut()
+                .zip(m_row.iter())
+                .for_each(|(dest, src)| {
+                    *dest += *src;
+                });
         }
     }
+    // pub fn insert_matrix_lut(&mut self, m: &na::DMatrix<f64>, m_lut: &na::DMatrix<usize>) {
+    //     let size = m.shape();
+    //     let val_mut = self.mat.val_mut();
+    //     for i in 0..size.0 {
+    //         let index = m_lut[(i, 0)];
+    //         for j in 0..size.1 {
+    //             val_mut[index + j] += m[(i, j)];
+    //         }
+    //     }
+    // }
     pub fn insert_matrix(
         &mut self,
         offset: (usize, usize),

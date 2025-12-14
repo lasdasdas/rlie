@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
-use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::collections::HashMap;
 
 extern crate nalgebra;
 use nalgebra as na;
@@ -19,19 +19,54 @@ use crate::rsophus::vertices::vertex::VertexTrait;
 
 #[derive(Default)]
 pub struct SolverBase {
-    pub edges: BTreeMap<usize, Box<dyn EdgeTrait>>,
-    pub vertices: BTreeMap<usize, Box<dyn VertexTrait>>,
+    pub edges: HashMap<usize, Box<dyn EdgeTrait>>,
+    pub vertices: HashMap<usize, Box<dyn VertexTrait>>,
     pub sparse_ws: Option<SparseWorkspace>,
     pub jacobian_ws: JacobianWorkspace,
+    pub edge_map: (HashMap<usize, usize>, usize),
+    pub vertex_map: (HashMap<usize, usize>, usize),
+    pub vertex_id: usize,
+    pub edge_id: usize,
 }
 
 impl SolverBase {
+    fn compute_vertex_map(&mut self) {
+        let mut vertex_map = HashMap::<usize, usize>::new();
+        let mut vertex_acc = 0;
+
+        let mut sorted_keys: Vec<&usize> = self.vertices.keys().collect();
+        sorted_keys.sort();
+
+        for key in sorted_keys {
+            let vertex = self.vertices.get(key).unwrap();
+            vertex_map.insert(*key, vertex_acc);
+            vertex_acc += vertex.get_optim_size();
+        }
+        self.vertex_map = (vertex_map, vertex_acc);
+    }
+
+    fn compute_edge_map(&mut self) {
+        let mut edge_map = HashMap::<usize, usize>::new();
+        let mut edge_acc = 0;
+
+        let mut sorted_keys: Vec<&usize> = self.edges.keys().collect();
+        sorted_keys.sort();
+
+        for key in sorted_keys {
+            // TODO, skip non optimizable?
+            let edge = self.edges.get(key).unwrap();
+            edge_map.insert(*key, edge_acc);
+            edge_acc += edge.get_residual_size();
+        }
+        self.edge_map = (edge_map, edge_acc);
+    }
+
     // TODO: review non optimizable
     fn create_symbolic(&self) -> SymbolicSparseColMat<usize> {
         // Part 1: find the sparsity pattern in tree format
         let mut bt = BTreeSet::<(usize, usize)>::new();
-        let (_edge_map, _edge_acc) = self.get_edge_map();
-        let (vertex_map, _vertex_acc) = self.get_vertex_map();
+        let (edge_map, edge_acc) = &self.edge_map;
+        let (vertex_map, _vertex_acc) = &self.vertex_map;
         for (_key, edge) in self.edges.iter() {
             let ii = (edge).get_vertices();
             let vvec = self.query_vertices(&ii);
@@ -83,13 +118,13 @@ impl SolverBase {
             row_i.push(row);
         }
 
-        while current_col < cols {
+        while current_col < *cols {
             col_i.push(row_i.len());
             current_col += 1;
         }
 
         // Part 3: Construct in parts
-        SymbolicSparseColMat::<usize>::new_checked(cols, rows, col_i, None, row_i)
+        SymbolicSparseColMat::<usize>::new_checked(*cols, *rows, col_i, None, row_i)
     }
 }
 
@@ -152,12 +187,14 @@ impl SolverAlgTrait for GN {
 
 impl SolverTraits<GN> for SolverBase {
     fn solve(&mut self, opts: GNparams) -> SolveResult {
+        self.compute_vertex_map();
+        self.compute_edge_map();
         self.build_ws();
 
         let gn = opts;
-        let mut curr_chi2 = self.get_chi2();
         self.build_ws();
         self.fill_jacobian_ws();
+        let mut curr_chi2 = self.get_chi2();
 
         for iter in 0..gn.max_iter {
             self.sparse_ws.as_mut().unwrap().reset_val();
@@ -223,9 +260,11 @@ impl SolverTraits<LM> for SolverBase {
         let lm = opts;
         let mut lambda = lm.init_lambda;
 
-        let mut curr_chi2 = self.get_chi2();
+        self.compute_vertex_map();
+        self.compute_edge_map();
         self.build_ws();
         self.fill_jacobian_ws();
+        let mut curr_chi2 = self.get_chi2();
 
         let mut sf = SillyTimer::new("full loop----------------");
         for n in 0..lm.max_iter {
@@ -318,7 +357,7 @@ impl SolverTraits<LM> for SolverBase {
 
 impl SolverBase {
     fn calc_adjacency(&mut self) {
-        let mut a = BTreeMap::<usize, usize>::default();
+        let mut a = HashMap::<usize, usize>::default();
 
         for key in self.vertices.keys() {
             a.insert(*key, 0);
@@ -361,27 +400,32 @@ impl SolverTraitsInterface for SolverBase {
     fn add_vertex_i(&mut self, i: usize, in_: Box<dyn VertexTrait>) -> usize {
         assert!(!self.vertices.contains_key(&i));
         self.vertices.insert(i, in_);
+        self.vertex_id = self.vertex_id.max(i);
         i
     }
 
     fn add_edge_i(&mut self, i: usize, in_: Box<dyn EdgeTrait>) -> usize {
+        assert!(!self.edges.contains_key(&i));
         self.edges.insert(i, in_);
+        self.edge_id = self.edge_id.max(i);
         i
     }
 
     fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize {
         let newid = self.get_vertex_id();
-        self.vertices.insert(newid, Box::new(in_));
+        self.vertex_id = self.vertex_id.max(newid);
+        self.add_vertex_i(newid, Box::new(in_));
         newid
     }
     fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> usize {
         let newid = self.get_edge_id();
-        self.edges.insert(newid, Box::new(in_));
+        self.edge_id = self.edge_id.max(newid);
+        self.add_edge_i(newid, Box::new(in_));
         newid
     }
-    // BTreeMap<usize, Box<dyn VertexTrait>>
+    // HashMap<usize, Box<dyn VertexTrait>>
     fn query_vertices_static<'a>(
-        vertices: &'a BTreeMap<usize, Box<dyn VertexTrait>>,
+        vertices: &'a HashMap<usize, Box<dyn VertexTrait>>,
         indices: &[usize],
     ) -> Vec<&'a dyn VertexTrait> {
         indices
@@ -400,45 +444,19 @@ impl SolverTraitsInterface for SolverBase {
     }
 
     fn get_vertex_id(&self) -> usize {
-        let findopt = self.vertices.iter().next_back();
-
-        match findopt {
-            None => 0,
-            _ => *findopt.unwrap().0 + 1,
-        }
+        // TODO CHECK IF EXISTS
+        dbg!(self.vertex_id);
+        self.vertex_id + 1
     }
 
     fn get_edge_id(&self) -> usize {
-        let findopt = self.edges.iter().next_back();
-
-        match findopt {
-            None => 0,
-            _ => *findopt.unwrap().0 + 1,
-        }
+        // TODO CHECK IF EXISTS
+        dbg!(self.edge_id);
+        self.edge_id + 1
     }
 
-    fn get_edge_map(&self) -> (BTreeMap<usize, usize>, usize) {
-        let mut edge_map = BTreeMap::<usize, usize>::new();
-        let mut edge_acc = 0;
-        // TODO, skip non optimizable?
-        for (_key, edge) in self.edges.iter() {
-            edge_map.insert(*_key, edge_acc);
-            edge_acc += edge.get_residual_size();
-        }
-        (edge_map, edge_acc)
-    }
-
-    fn get_vertex_map(&self) -> (BTreeMap<usize, usize>, usize) {
-        let mut vertex_map = BTreeMap::<usize, usize>::new();
-        let mut vertex_acc = 0;
-        for (_key, vertex) in self.vertices.iter() {
-            vertex_map.insert(*_key, vertex_acc);
-            vertex_acc += vertex.get_optim_size();
-        }
-        (vertex_map, vertex_acc)
-    }
     fn update_delta(&mut self, delta: &na::DVector<f64>) {
-        let (vertex_map, _vertex_acc) = self.get_vertex_map();
+        let (vertex_map, _vertex_acc) = &self.vertex_map;
 
         for (_key, vertex) in self.vertices.iter_mut() {
             if !vertex.is_optimizable() {
@@ -454,8 +472,8 @@ impl SolverTraitsInterface for SolverBase {
     }
 
     fn get_residual_i(&self) -> na::DVector<f64> {
-        let (edge_map, edge_acc) = self.get_edge_map();
-        let mut ret = na::DVector::<f64>::zeros(edge_acc);
+        let (edge_map, edge_acc) = &self.edge_map;
+        let mut ret = na::DVector::<f64>::zeros(*edge_acc);
 
         for (_key, edge) in self.edges.iter() {
             // Indices of the vertices reported by edge
@@ -475,8 +493,8 @@ impl SolverTraitsInterface for SolverBase {
     }
 
     fn get_residual(&self) -> na::DVector<f64> {
-        let (edge_map, edge_acc) = self.get_edge_map();
-        let mut ret = na::DVector::<f64>::zeros(edge_acc);
+        let (edge_map, edge_acc) = &self.edge_map;
+        let mut ret = na::DVector::<f64>::zeros(*edge_acc);
 
         for (_key, edge) in self.edges.iter() {
             // Indices of the vertices reported by edge
@@ -532,9 +550,9 @@ impl SolverTraitsInterface for SolverBase {
     }
 
     fn linearize_lut(&mut self) {
-        let (_edge_map, _edge_acc) = self.get_edge_map();
-        let (vertex_map, _vertex_acc) = self.get_vertex_map();
+        // let (edge_map, edge_acc) = &self.edge_map;
         self.compute_all_jacobians();
+        let (vertex_map, _vertex_acc) = &self.vertex_map;
 
         for (key, edge) in self.edges.iter() {
             // Indices of the vertices reported by edge
@@ -583,9 +601,9 @@ impl SolverTraitsInterface for SolverBase {
         }
     }
     fn linearize(&mut self) {
-        let (_edge_map, _edge_acc) = self.get_edge_map();
-        let (vertex_map, _vertex_acc) = self.get_vertex_map();
         self.compute_all_jacobians();
+        // let (edge_map, edge_acc) = &self.edge_map;
+        let (vertex_map, _vertex_acc) = &self.vertex_map;
 
         for (_key, edge) in self.edges.iter() {
             // Indices of the vertices reported by edge
@@ -657,7 +675,7 @@ impl SolverBase {
     }
     fn new_jacobian_ws(&self) -> JacobianWorkspace {
         let mut jws = JacobianWorkspace::default();
-        let mut a = BTreeMap::<usize, usize>::default();
+        let mut a = HashMap::<usize, usize>::default();
 
         for key in self.vertices.keys() {
             a.insert(*key, 0);
@@ -672,8 +690,8 @@ impl SolverBase {
 
         ///////---------------------------------------------------------------
         // Indices of the vertices reported by edge
-        let (_edge_map, _edge_acc) = self.get_edge_map();
-        let (vertex_map, _vertex_acc) = self.get_vertex_map();
+        let (edge_map, edge_acc) = &self.edge_map;
+        let (vertex_map, _vertex_acc) = &self.vertex_map;
 
         for (key, edge) in self.edges.iter() {
             let ii = (edge).get_vertices();
@@ -738,10 +756,10 @@ impl SolverBase {
     }
     pub fn faux_update_delta(
         &self,
-        vertices: &mut BTreeMap<usize, Box<dyn VertexTrait>>,
+        vertices: &mut HashMap<usize, Box<dyn VertexTrait>>,
         delta: &na::DVector<f64>,
     ) {
-        let (vertex_map, _vertex_acc) = self.get_vertex_map();
+        let (vertex_map, _vertex_acc) = &self.vertex_map;
 
         for (_key, vertex) in vertices.iter_mut() {
             if !vertex.is_optimizable() {
@@ -756,7 +774,7 @@ impl SolverBase {
         }
     }
 
-    pub fn faux_get_chi2(&self, vertices: &BTreeMap<usize, Box<dyn VertexTrait>>) -> f64 {
+    pub fn faux_get_chi2(&self, vertices: &HashMap<usize, Box<dyn VertexTrait>>) -> f64 {
         let mut acc = 0.0;
         for (_key, edge) in self.edges.iter() {
             let ii = (edge).get_vertices();
@@ -772,7 +790,7 @@ impl SolverBase {
         acc / 2.0
     }
 
-    pub fn faux_get_residual(&self, vertices: &BTreeMap<usize, Box<dyn VertexTrait>>) -> f64 {
+    pub fn faux_get_residual(&self, vertices: &HashMap<usize, Box<dyn VertexTrait>>) -> f64 {
         let mut acc = 0.0;
         for (_key, edge) in self.edges.iter() {
             let ii = (edge).get_vertices();
@@ -837,7 +855,7 @@ impl SolverBase {
 
 #[derive(Default, Debug, Clone)]
 pub struct JacobianWorkspace {
-    data: BTreeMap<usize, JacobianElement>,
+    data: HashMap<usize, JacobianElement>,
 }
 
 #[derive(Default, Debug, Clone)]
