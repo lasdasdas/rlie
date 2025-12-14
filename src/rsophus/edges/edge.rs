@@ -16,6 +16,7 @@ use crate::rsophus::vertices::vertex::VertexTrait;
 use crate::assert_is_symetric_d;
 pub trait NewTupleJacobians {
     fn new_empty() -> Self;
+    fn get_jacobian(&self, idx: usize) -> na::DMatrixView<f64>;
 }
 
 pub type DSMatrix<T, R, C> = na::Matrix<T, R, C, na::Owned<T, R, C>>;
@@ -25,15 +26,35 @@ pub trait IsWrapper: MatrixTrait {}
 impl<T, M, const LFT: usize> IsWrapper for Wrapper<T, M, LFT> where Self: MatrixTrait {}
 
 //TODO add macro
-impl<T1: IsWrapper> NewTupleJacobians for (T1,) {
+impl<T1: IsWrapper> NewTupleJacobians for (T1,)
+where
+    T1: ToDMatrix,
+{
     fn new_empty() -> Self {
         (T1::zeros(),)
     }
+    fn get_jacobian(&self, idx: usize) -> na::DMatrixView<f64> {
+        match idx {
+            0 => self.0.to_dmv(),
+            _ => panic!("Called out of range in get_jacobian"),
+        }
+    }
 }
 
-impl<T1: IsWrapper, T2: IsWrapper> NewTupleJacobians for (T1, T2) {
+impl<T1: IsWrapper, T2: IsWrapper> NewTupleJacobians for (T1, T2)
+where
+    T1: ToDMatrix,
+    T2: ToDMatrix,
+{
     fn new_empty() -> Self {
         (T1::zeros(), T2::zeros())
+    }
+    fn get_jacobian(&self, idx: usize) -> na::DMatrixView<f64> {
+        match idx {
+            0 => self.0.to_dmv(),
+            1 => self.1.to_dmv(),
+            _ => panic!("Called out of range in get_jacobian"),
+        }
     }
 }
 
@@ -92,8 +113,9 @@ impl Clone for Box<dyn EdgeTrait> {
 pub trait EdgeTraitBase: Any + CastAsAny {
     fn get_vertices(&self) -> Vec<usize>;
     fn get_residual_size(&self) -> usize;
-    fn get_info(&self) -> na::DMatrix<f64>;
+    fn get_info(&self) -> na::DMatrixView<f64>;
     fn get_info_sqrt(&self) -> na::DMatrix<f64>;
+    fn get_jacobian(&self, idx: usize) -> na::DMatrixView<f64>;
 }
 
 // Blanket implementation for any LieType with underlying square SMatrix types
@@ -115,17 +137,20 @@ where
         //TODO not ideal
         Info::nrows()
     }
-    fn get_info(&self) -> na::DMatrix<f64> {
-        self.info_m.to_dm()
+    fn get_info(&self) -> na::DMatrixView<f64> {
+        self.info_m.to_dmv()
     }
     fn get_info_sqrt(&self) -> na::DMatrix<f64> {
         self.info_m.sq_root().to_dm()
+    }
+    fn get_jacobian(&self, idx: usize) -> na::DMatrixView<f64> {
+        self.jacobians.get_jacobian(idx)
     }
 }
 
 // EdgeTrait will be implemented with different impl traits.
 // Only get_jacobians and get_residuals are mandatory
-pub trait EdgeTrait: EdgeTraitBase + BoxCopyEdge {
+pub trait EdgeTrait: EdgeTraitBase + BoxCopyEdge + Send + Sync {
     fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>>;
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]);
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64>;

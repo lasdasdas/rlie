@@ -6,6 +6,8 @@ use std::collections::BTreeSet;
 extern crate nalgebra;
 use nalgebra as na;
 
+use rayon::prelude::*;
+
 use faer::sparse::SymbolicSparseColMat;
 
 use crate::assert_no_nan;
@@ -377,6 +379,16 @@ impl SolverTraitsInterface for SolverBase {
         self.edges.insert(newid, Box::new(in_));
         newid
     }
+    // BTreeMap<usize, Box<dyn VertexTrait>>
+    fn query_vertices_static<'a>(
+        vertices: &'a BTreeMap<usize, Box<dyn VertexTrait>>,
+        indices: &[usize],
+    ) -> Vec<&'a dyn VertexTrait> {
+        indices
+            .iter()
+            .map(|x| vertices.get(x).unwrap().as_ref())
+            .collect()
+    }
 
     fn query_vertices(&self, indices: &[usize]) -> Vec<&dyn VertexTrait> {
         let q: Vec<&dyn VertexTrait> = indices
@@ -500,9 +512,29 @@ impl SolverTraitsInterface for SolverBase {
         self.sparse_ws = Some(SparseWorkspace::new(self.create_symbolic()));
     }
 
+    // fn compute_all_jacobians_st(&mut self) {
+    //     for (key, edge) in self.edges.iter_mut() {
+    //         let ii = (edge).get_vertices();
+    //         let vvec = Self::query_vertices_static(&self.vertices, &ii);
+    //         edge.compute_jacobians(&vvec);
+    //     }
+    // }
+
+    fn compute_all_jacobians(&mut self) {
+        let vertices = &self.vertices;
+
+        self.edges.par_iter_mut().for_each(|(_key, edge)| {
+            let ii = edge.get_vertices();
+
+            let vvec = Self::query_vertices_static(vertices, &ii);
+            edge.compute_jacobians(&vvec);
+        });
+    }
+
     fn linearize_lut(&mut self) {
         let (_edge_map, _edge_acc) = self.get_edge_map();
         let (vertex_map, _vertex_acc) = self.get_vertex_map();
+        self.compute_all_jacobians();
 
         for (key, edge) in self.edges.iter() {
             // Indices of the vertices reported by edge
@@ -512,7 +544,7 @@ impl SolverTraitsInterface for SolverBase {
             let vvec = self.query_vertices(&ii);
             let is_optimizable: Vec<bool> = vvec.iter().map(|v| v.is_optimizable()).collect();
             let residual = edge.get_residual(vvec.as_slice());
-            let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
+            // let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
 
             let info = edge.get_info();
 
@@ -525,7 +557,7 @@ impl SolverTraitsInterface for SolverBase {
                     continue;
                 }
                 // common
-                let j_at_i = &j_vec[i];
+                let j_at_i = edge.get_jacobian(i);
 
                 let j_at_i_t_info = j_at_i.transpose() * &info;
 
@@ -541,7 +573,7 @@ impl SolverTraitsInterface for SolverBase {
                     if !is_optimizable[j] {
                         continue;
                     }
-                    let j_at_j = &j_vec[j]; // 
+                    let j_at_j = edge.get_jacobian(j); //
                     let h = &j_at_i_t_info * j_at_j;
                     // copy into global hessian
                     sparse_ws.insert_matrix_lut(&h, &jac_lut.data_j[count]);
@@ -553,6 +585,7 @@ impl SolverTraitsInterface for SolverBase {
     fn linearize(&mut self) {
         let (_edge_map, _edge_acc) = self.get_edge_map();
         let (vertex_map, _vertex_acc) = self.get_vertex_map();
+        self.compute_all_jacobians();
 
         for (_key, edge) in self.edges.iter() {
             // Indices of the vertices reported by edge
@@ -562,7 +595,7 @@ impl SolverTraitsInterface for SolverBase {
             let vvec = self.query_vertices(&ii);
             let is_optimizable: Vec<bool> = vvec.iter().map(|v| v.is_optimizable()).collect();
             let residual = edge.get_residual(vvec.as_slice());
-            let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
+            // let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
 
             let info = edge.get_info();
 
@@ -572,9 +605,9 @@ impl SolverTraitsInterface for SolverBase {
                     continue;
                 }
                 // common
-                let j_at_i = &j_vec[i];
+                let j_at_i = edge.get_jacobian(i);
 
-                let j_at_i_t_info = j_at_i.transpose() * &info;
+                let j_at_i_t_info = j_at_i.transpose() * info;
 
                 // resudial
                 let r = &j_at_i_t_info * &residual;
@@ -587,7 +620,7 @@ impl SolverTraitsInterface for SolverBase {
                     if !is_optimizable[j] {
                         continue;
                     }
-                    let j_at_j = &j_vec[j]; // 
+                    let j_at_j = edge.get_jacobian(j); //
                     let h = &j_at_i_t_info * j_at_j;
                     // copy into global hessian
                     let offset_j = vertex_map.get(&ii[j]).unwrap();
@@ -674,7 +707,7 @@ impl SolverBase {
                     if !is_optimizable[j] {
                         continue;
                     }
-                    let j_at_j = &j_vec[j]; // 
+                    let j_at_j = edge.get_jacobian(j); //
                     // TODO: just actual size
                     let h = &j_at_i_t_info * j_at_j;
                     // copy into global hessian

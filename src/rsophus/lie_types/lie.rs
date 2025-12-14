@@ -67,7 +67,7 @@ impl<const N: usize, const M: usize> ToDMatrix for OMatrixf<f64, N, M> {
     }
 
     fn to_dmv(&self) -> na::DMatrixView<f64> {
-        unimplemented!();
+        self.as_view()
     }
 }
 
@@ -116,7 +116,7 @@ pub struct Wrapper<T, M, const LFT: usize> {
     _pd1: PhantomData<M>,
 }
 
-impl<T, M, const LFT: usize> fmt::Debug for Wrapper<T, M, LFT>
+impl<T: Send + Sync, M, const LFT: usize> fmt::Debug for Wrapper<T, M, LFT>
 where
     T: fmt::Debug,
 {
@@ -128,7 +128,7 @@ where
     }
 }
 
-impl<T, M, const LFT: usize> Wrapper<T, M, LFT> {
+impl<T: Send + Sync, M, const LFT: usize> Wrapper<T, M, LFT> {
     pub const fn new(inner: T) -> Self {
         Self {
             inner,
@@ -163,7 +163,7 @@ impl<M: LieTrait, T, const LFT: usize> From<T> for Wrapper<T, M, LFT> {
     }
 }
 
-impl<T, M, const LFT: usize> MatrixTrait for Wrapper<T, M, LFT>
+impl<T: Send + Sync, M, const LFT: usize> MatrixTrait for Wrapper<T, M, LFT>
 where
     T: MatrixTrait,
 {
@@ -178,7 +178,7 @@ where
     }
 }
 
-impl<T, M, const LFT: usize> SqMatrixTrait for Wrapper<T, M, LFT>
+impl<T: Send + Sync, M, const LFT: usize> SqMatrixTrait for Wrapper<T, M, LFT>
 where
     T: SqMatrixTrait,
 {
@@ -201,7 +201,7 @@ where
         self.inner.to_dm()
     }
     fn to_dmv(&self) -> na::DMatrixView<f64> {
-        unimplemented!();
+        self.inner.to_dmv()
     }
 }
 

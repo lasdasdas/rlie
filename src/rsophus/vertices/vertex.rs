@@ -31,7 +31,7 @@ impl<T: Clone, MarkerT: Clone> BaseVertex<T, MarkerT> {
     }
 }
 
-pub trait VertexTrait: CastAsAny + BoxCopyVertex {
+pub trait VertexTrait: CastAsAny + BoxCopyVertex + Send + Sync {
     fn get_optim_size(&self) -> usize;
     fn is_optimizable(&self) -> bool;
     fn optimizable(&mut self, optimizable: bool);
@@ -60,6 +60,8 @@ where
 // Blanket euclidean implementation
 impl<const OSIZE: usize, MarkerT: 'static + Clone> VertexTrait
     for BaseVertex<OVectorf<f64, OSIZE>, MarkerT>
+where
+    MarkerT: 'static + Clone + Send + Sync,
 {
     fn get_optim_size(&self) -> usize {
         OSIZE
@@ -78,7 +80,8 @@ impl<const OSIZE: usize, MarkerT: 'static + Clone> VertexTrait
 // Blanket PointW implementation
 impl<LieType, MarkerT: 'static + Clone> VertexTrait for BaseVertex<PointW<LieType>, MarkerT>
 where
-    LieType: LieTrait,
+    MarkerT: 'static + Clone + Send + Sync,
+    LieType: LieTrait + Send + Sync,
     PointW<LieType>: FromDMatrix,
 {
     fn get_optim_size(&self) -> usize {

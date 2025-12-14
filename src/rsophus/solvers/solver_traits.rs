@@ -38,6 +38,10 @@ pub trait SolverTraitsInterface {
     fn get_edge_id(&self) -> usize;
     fn get_edge_map(&self) -> (BTreeMap<usize, usize>, usize);
     fn query_vertices(&self, indices: &[usize]) -> Vec<&dyn VertexTrait>;
+    fn query_vertices_static<'a>(
+        vertices: &'a BTreeMap<usize, Box<dyn VertexTrait>>,
+        indices: &[usize],
+    ) -> Vec<&'a dyn VertexTrait>;
     fn get_vertex_map(&self) -> (BTreeMap<usize, usize>, usize);
     fn update_delta(&mut self, delta: &na::DVector<f64>);
     fn get_residual(&self) -> na::DVector<f64>;
@@ -49,6 +53,7 @@ pub trait SolverTraitsInterface {
     fn build_ws(&mut self);
     fn linearize(&mut self);
     fn linearize_lut(&mut self);
+    fn compute_all_jacobians(&mut self);
 }
 
 pub trait SolverTraits<SolverType: SolverAlgTrait> {
