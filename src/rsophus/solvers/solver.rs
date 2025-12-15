@@ -1,7 +1,8 @@
 #![allow(dead_code)]
 
 use std::collections::BTreeSet;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::usize;
 
 extern crate nalgebra;
 use nalgebra as na;
@@ -16,6 +17,14 @@ use crate::rsophus::solvers::solver_traits::*;
 use crate::rsophus::solvers::sparse_workspace::SparseWorkspace;
 use crate::rsophus::utils::SillyTimer;
 use crate::rsophus::vertices::vertex::VertexTrait;
+
+#[derive(Debug, Clone, Copy)]
+struct MatrixBlock {
+    col_start: usize,
+    col_end: usize,
+    row_start: usize,
+    row_count: usize,
+}
 
 #[derive(Default)]
 pub struct SolverBase {
@@ -61,70 +70,84 @@ impl SolverBase {
         self.edge_map = (edge_map, edge_acc);
     }
 
-    // TODO: review non optimizable
+    //TODO: garbage code:
     fn create_symbolic(&self) -> SymbolicSparseColMat<usize> {
-        // Part 1: find the sparsity pattern in tree format
-        let mut bt = BTreeSet::<(usize, usize)>::new();
-        let (edge_map, edge_acc) = &self.edge_map;
+        // Blocks of hessian fill in the matrix
+        let mut blocks = Vec::<MatrixBlock>::with_capacity(self.edges.len() * 2);
         let (vertex_map, _vertex_acc) = &self.vertex_map;
+
         for (_key, edge) in self.edges.iter() {
-            let ii = (edge).get_vertices();
+            let ii = edge.get_vertices();
             let vvec = self.query_vertices(&ii);
+
             let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
 
-            let info = edge.get_info();
-            for i in 0..ii.len() {
-                let j_at_i = &j_vec[i];
-                let j_at_i_t_info = j_at_i.transpose() * &info;
-                let offset_i = vertex_map.get(&ii[i]).unwrap();
+            for (i, &v_idx_i) in ii.iter().enumerate() {
+                let offset_i = *vertex_map.get(&v_idx_i).unwrap();
+                let dim_i = j_vec[i].ncols();
 
-                for j in i..ii.len() {
-                    let j_at_j = &j_vec[j]; // 
-                    let h = &j_at_i_t_info * j_at_j;
+                for (j, &v_idx_j) in ii.iter().enumerate().skip(i) {
+                    let offset_j = *vertex_map.get(&v_idx_j).unwrap();
+                    let dim_j = j_vec[j].ncols();
 
-                    let offset_j = vertex_map.get(&ii[j]).unwrap();
-                    for hi in 0..h.nrows() {
-                        for hj in 0..h.ncols() {
-                            bt.insert((*offset_j + hj, *offset_i + hi));
-                        }
-                    }
+                    blocks.push(MatrixBlock {
+                        col_start: offset_j,
+                        col_end: offset_j + dim_j,
+                        row_start: offset_i,
+                        row_count: dim_i,
+                    });
 
                     if i != j {
-                        let h = h.transpose();
-                        for hi in 0..h.nrows() {
-                            for hj in 0..h.ncols() {
-                                bt.insert((*offset_i + hj, *offset_j + hi));
-                            }
-                        }
+                        blocks.push(MatrixBlock {
+                            col_start: offset_i,
+                            col_end: offset_i + dim_i,
+                            row_start: offset_j,
+                            row_count: dim_j,
+                        });
                     }
                 }
             }
         }
 
-        // // Part 2: Construct col and row vectors
-        let cols = _vertex_acc;
-        let rows = _vertex_acc;
-        //
-        let mut row_i = Vec::<usize>::with_capacity(bt.len());
-        let mut col_i = Vec::<usize>::with_capacity(cols + 1);
-        col_i.push(0);
-        let mut current_col = 0;
+        blocks.sort_unstable_by_key(|b| b.col_start);
 
-        for &(col, row) in bt.iter() {
-            while current_col < col {
-                col_i.push(row_i.len());
-                current_col += 1;
+        let total_cols = *_vertex_acc;
+        let total_rows = *_vertex_acc;
+
+        let mut col_ptr = Vec::<usize>::with_capacity(total_cols + 1);
+        col_ptr.push(0);
+
+        //TODO: estimate size
+        let mut row_idx = Vec::<usize>::with_capacity(800000);
+
+        // TODO: this is too complex and unreliable
+        // bad solution
+        let mut block_cursor = 0;
+        let mut active_blocks: Vec<MatrixBlock> = Vec::with_capacity(32);
+        let mut current_col_rows: Vec<usize> = Vec::with_capacity(64);
+
+        for col in 0..total_cols {
+            active_blocks.retain(|b| b.col_end > col);
+
+            while block_cursor < blocks.len() && blocks[block_cursor].col_start == col {
+                active_blocks.push(blocks[block_cursor]);
+                block_cursor += 1;
             }
-            row_i.push(row);
-        }
 
-        while current_col < *cols {
-            col_i.push(row_i.len());
-            current_col += 1;
-        }
+            current_col_rows.clear();
+            for b in &active_blocks {
+                current_col_rows.extend(b.row_start..(b.row_start + b.row_count));
+            }
 
-        // Part 3: Construct in parts
-        SymbolicSparseColMat::<usize>::new_checked(*cols, *rows, col_i, None, row_i)
+            if !current_col_rows.is_empty() {
+                current_col_rows.sort_unstable();
+                current_col_rows.dedup();
+                row_idx.extend_from_slice(&current_col_rows);
+            }
+
+            col_ptr.push(row_idx.len());
+        }
+        SymbolicSparseColMat::<usize>::new_checked(total_cols, total_rows, col_ptr, None, row_idx)
     }
 }
 
@@ -187,6 +210,7 @@ impl SolverAlgTrait for GN {
 
 impl SolverTraits<GN> for SolverBase {
     fn solve(&mut self, opts: GNparams) -> SolveResult {
+        let mut s = SillyTimer::new("build time");
         self.compute_vertex_map();
         self.compute_edge_map();
         self.build_ws();
@@ -195,6 +219,7 @@ impl SolverTraits<GN> for SolverBase {
         self.build_ws();
         self.fill_jacobian_ws();
         let mut curr_chi2 = self.get_chi2();
+        s.now_and_reset("build_finished");
 
         for iter in 0..gn.max_iter {
             self.sparse_ws.as_mut().unwrap().reset_val();
@@ -257,6 +282,7 @@ impl SolverTraits<GN> for SolverBase {
 impl SolverTraits<LM> for SolverBase {
     fn solve(&mut self, opts: LMparams) -> SolveResult {
         //         // LM params
+        let mut s = SillyTimer::new("build time");
         let lm = opts;
         let mut lambda = lm.init_lambda;
 
@@ -265,6 +291,7 @@ impl SolverTraits<LM> for SolverBase {
         self.build_ws();
         self.fill_jacobian_ws();
         let mut curr_chi2 = self.get_chi2();
+        s.now_and_reset(">>>build stage");
 
         let mut sf = SillyTimer::new("full loop----------------");
         for n in 0..lm.max_iter {
@@ -451,7 +478,7 @@ impl SolverTraitsInterface for SolverBase {
 
     fn get_edge_id(&self) -> usize {
         // TODO CHECK IF EXISTS
-        dbg!(self.edge_id);
+        // dbg!(self.edge_id);
         self.edge_id + 1
     }
 
@@ -527,7 +554,8 @@ impl SolverTraitsInterface for SolverBase {
         self.sparse_ws.as_mut().unwrap()
     }
     fn build_ws(&mut self) {
-        self.sparse_ws = Some(SparseWorkspace::new(self.create_symbolic()));
+        let sym = self.create_symbolic();
+        self.sparse_ws = Some(SparseWorkspace::new(sym));
     }
 
     // fn compute_all_jacobians(&mut self) {
@@ -577,7 +605,7 @@ impl SolverTraitsInterface for SolverBase {
                 // common
                 let j_at_i = edge.get_jacobian(i);
 
-                let j_at_i_t_info = j_at_i.transpose() * &info;
+                let j_at_i_t_info = j_at_i.transpose() * info;
 
                 // resudial
                 let r = &j_at_i_t_info * &residual;
@@ -587,7 +615,7 @@ impl SolverTraitsInterface for SolverBase {
                 grad_view -= r;
 
                 for j in i..ii.len() {
-                    let offset_j = vertex_map.get(&ii[j]).unwrap();
+                    // let offset_j = vertex_map.get(&ii[j]).unwrap();
                     if !is_optimizable[j] {
                         continue;
                     }

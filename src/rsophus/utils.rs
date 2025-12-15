@@ -133,7 +133,7 @@ impl SillyTimer {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap();
         println!(
-            "Timer: {} in tag {} : {:.4} us",
+            "Timer: {} in tag {} : {:.4} ms",
             self.tag,
             tag_in,
             (t2 - self.t).as_micros() as f64 / 1000.0
@@ -158,7 +158,7 @@ impl Drop for SillyTimer {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap();
         println!(
-            "Timer: {} in : {:.4} us",
+            "Timer: {} in : {:.4} ms",
             self.tag,
             (t2 - self.t).as_micros() as f64 / 1000.0
         )

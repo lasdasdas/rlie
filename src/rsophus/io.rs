@@ -82,12 +82,10 @@ pub trait IO {
 
 pub fn parse_to_solver(path: String) -> Result<SolverBase, ParseError> {
     let mut s = SolverBase::default();
-    println!("lines pre");
     let lines = match read_lines(path) {
         Ok(lines) => lines,
         Err(_e) => return Err(ParseError::IncorrectFileParse),
     };
-    println!("lines post");
 
     let se3_re = Regex::new(r"^VERTEX_SE3:QUAT").unwrap();
     let se3se3edge_re = Regex::new(r"^EDGE_SE3:QUAT").unwrap();

@@ -77,6 +77,15 @@ mod test_io {
         );
     }
 
+    #[test]
+    fn sparse_test_sp2500() {
+        generic_test_exec::<LM>(
+            "./src/rsophus/io/data/sphere2500.g2o".to_string(),
+            64500.0,
+            StopReason::ChiThresh,
+        );
+    }
+
     #[ignore = "expensive to run"]
     #[test]
     fn sparse_test_grid_3d() {
