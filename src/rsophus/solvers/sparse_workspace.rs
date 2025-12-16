@@ -319,9 +319,13 @@ impl SparseWorkspace {
 
     // Clear cache after LM loop
     pub fn reset_val(&mut self) {
-        let values_slice: &mut [f64] = self.mat.val_mut();
-        values_slice.fill(0.0);
-        self.neg_grad.fill(0.0);
+        self.mat.val_mut().iter_mut().for_each(|f| {
+            *f = 0.0;
+        });
+
+        self.neg_grad.iter_mut().for_each(|f| {
+            *f = 0.0;
+        });
     }
 
     // Insert a matrix block into the offset position
@@ -343,7 +347,6 @@ impl SparseWorkspace {
             }
         }
     }
-
     pub fn insert_matrix_lut(&mut self, m: &na::DMatrix<f64>, m_lut: &na::DMatrix<usize>) {
         let size = m.shape();
         let val_mut = self.mat.val_mut();

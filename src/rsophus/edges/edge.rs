@@ -112,10 +112,13 @@ impl Clone for Box<dyn EdgeTrait> {
 
 pub trait EdgeTraitBase: Any + CastAsAny {
     fn get_vertices(&self) -> Vec<usize>;
+    fn get_vertices_size(&self) -> usize;
     fn get_residual_size(&self) -> usize;
     fn get_info(&self) -> na::DMatrixView<f64>;
     fn get_info_sqrt(&self) -> na::DMatrix<f64>;
     fn get_jacobian(&self, idx: usize) -> na::DMatrixView<f64>;
+    fn get_jacobian_shape(&self, idx: usize) -> (usize, usize);
+    fn get_hessian_shape(&self, idx_from: usize, idx_to: usize) -> (usize, usize);
 }
 
 // Blanket implementation for any LieType with underlying square SMatrix types
@@ -130,6 +133,9 @@ where
     Info: ToDMatrix + SqMatrixTrait + Copy + 'static,
     ImplMarkerT: 'static + Copy,
 {
+    fn get_vertices_size(&self) -> usize {
+        V
+    }
     fn get_vertices(&self) -> Vec<usize> {
         self.vertices.to_vec()
     }
@@ -145,6 +151,17 @@ where
     }
     fn get_jacobian(&self, idx: usize) -> na::DMatrixView<f64> {
         self.jacobians.get_jacobian(idx)
+    }
+
+    fn get_jacobian_shape(&self, idx: usize) -> (usize, usize) {
+        self.jacobians.get_jacobian(idx).shape()
+    }
+
+    fn get_hessian_shape(&self, idx_from: usize, idx_to: usize) -> (usize, usize) {
+        let sh1 = self.jacobians.get_jacobian(idx_from).shape();
+        let sh2 = self.jacobians.get_jacobian(idx_to).shape();
+        assert!(sh1.1 == sh2.0);
+        (sh1.0, sh2.1)
     }
 }
 

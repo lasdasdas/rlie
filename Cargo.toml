@@ -28,8 +28,12 @@ opencv = {version="0.97.2", optional=true }
 
 
 [profile.release]
-debug = true
-strip = false
+debug = true             # Keeps symbols so you see function names
+strip = false            # Prevents stripping symbols from the binary
+opt-level = 3            # Keeps full performance
+# # This next line is critical for accurate stack traces
+# split-debuginfo = "packed" # (Optional) Helps with large binaries on some OS
+# force-frame-pointers = true
 
 [package.metadata.docs.rs]
 rustdoc-args = [ "--html-in-header", "markdown.html" ]

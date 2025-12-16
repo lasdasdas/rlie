@@ -1,5 +1,5 @@
 #![allow(dead_code)]
-
+use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::collections::{HashMap, HashSet};
 use std::usize;
@@ -17,6 +17,14 @@ use crate::rsophus::solvers::solver_traits::*;
 use crate::rsophus::solvers::sparse_workspace::SparseWorkspace;
 use crate::rsophus::utils::SillyTimer;
 use crate::rsophus::vertices::vertex::VertexTrait;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Block {
+    col_start: usize,
+    row_start: usize,
+    width: usize,  // number of columns in this block
+    height: usize, // number of rows in this block
+}
 
 #[derive(Debug, Clone, Copy)]
 struct MatrixBlock {
@@ -70,10 +78,31 @@ impl SolverBase {
         self.edge_map = (edge_map, edge_acc);
     }
 
-    //TODO: garbage code:
+    fn count_nnz_blocks(&self) -> usize {
+        let mut nnz = 0;
+        for (_key, edge) in self.edges.iter() {
+            let n = edge.get_vertices_size();
+            nnz += n * n;
+        }
+        nnz
+    }
+
+    fn approx_nnz_alloc(&self) -> usize {
+        let mut nnz = 0;
+        for (_key, edge) in self.edges.iter() {
+            let n = edge.get_vertices_size();
+            for i in 0..n {
+                for j in i..n {
+                    let sh = edge.get_hessian_shape(i, j);
+                    nnz += sh.0 * sh.1;
+                }
+            }
+        }
+        nnz
+    }
+
     fn create_symbolic(&self) -> SymbolicSparseColMat<usize> {
-        // Blocks of hessian fill in the matrix
-        let mut blocks = Vec::<MatrixBlock>::with_capacity(self.edges.len() * 2);
+        let mut blocks = Vec::<Block>::with_capacity(self.count_nnz_blocks());
         let (vertex_map, _vertex_acc) = &self.vertex_map;
 
         for (_key, edge) in self.edges.iter() {
@@ -90,26 +119,27 @@ impl SolverBase {
                     let offset_j = *vertex_map.get(&v_idx_j).unwrap();
                     let dim_j = j_vec[j].ncols();
 
-                    blocks.push(MatrixBlock {
+                    blocks.push(Block {
                         col_start: offset_j,
-                        col_end: offset_j + dim_j,
                         row_start: offset_i,
-                        row_count: dim_i,
+                        width: dim_j,
+                        height: dim_i,
                     });
 
                     if i != j {
-                        blocks.push(MatrixBlock {
+                        blocks.push(Block {
                             col_start: offset_i,
-                            col_end: offset_i + dim_i,
                             row_start: offset_j,
-                            row_count: dim_j,
+                            width: dim_i,
+                            height: dim_j,
                         });
                     }
                 }
             }
         }
 
-        blocks.sort_unstable_by_key(|b| b.col_start);
+        blocks.sort_unstable();
+        blocks.dedup();
 
         let total_cols = *_vertex_acc;
         let total_rows = *_vertex_acc;
@@ -117,32 +147,26 @@ impl SolverBase {
         let mut col_ptr = Vec::<usize>::with_capacity(total_cols + 1);
         col_ptr.push(0);
 
-        //TODO: estimate size
-        let mut row_idx = Vec::<usize>::with_capacity(800000);
+        let estimated_nnz = self.approx_nnz_alloc();
+        let mut row_idx = Vec::<usize>::with_capacity(estimated_nnz);
 
-        // TODO: this is too complex and unreliable
-        // bad solution
-        let mut block_cursor = 0;
-        let mut active_blocks: Vec<MatrixBlock> = Vec::with_capacity(32);
-        let mut current_col_rows: Vec<usize> = Vec::with_capacity(64);
+        let mut block_idx = 0;
+        let mut active_blocks: Vec<Block> = Vec::with_capacity(16); // Usually small
 
-        for col in 0..total_cols {
-            active_blocks.retain(|b| b.col_end > col);
+        for c in 0..total_cols {
+            active_blocks.retain(|b| c < (b.col_start + b.width));
 
-            while block_cursor < blocks.len() && blocks[block_cursor].col_start == col {
-                active_blocks.push(blocks[block_cursor]);
-                block_cursor += 1;
+            while block_idx < blocks.len() && blocks[block_idx].col_start == c {
+                active_blocks.push(blocks[block_idx]);
+                block_idx += 1;
             }
 
-            current_col_rows.clear();
+            active_blocks.sort_unstable_by_key(|b| b.row_start);
+
             for b in &active_blocks {
-                current_col_rows.extend(b.row_start..(b.row_start + b.row_count));
-            }
-
-            if !current_col_rows.is_empty() {
-                current_col_rows.sort_unstable();
-                current_col_rows.dedup();
-                row_idx.extend_from_slice(&current_col_rows);
+                for r in 0..b.height {
+                    row_idx.push(b.row_start + r);
+                }
             }
 
             col_ptr.push(row_idx.len());
@@ -389,7 +413,7 @@ impl SolverBase {
         for key in self.vertices.keys() {
             a.insert(*key, 0);
         }
-        for (key, e) in self.edges.iter() {
+        for (_key, e) in self.edges.iter() {
             let ii = e.get_vertices();
 
             for i in ii {
