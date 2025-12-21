@@ -35,7 +35,7 @@ pub trait SqMatrixTrait: MatrixTrait {
 
 pub trait ToDMatrix {
     fn to_dm(&self) -> na::DMatrix<f64>;
-    fn to_dmv(&self) -> na::DMatrixView<f64>;
+    fn to_dmv(&self) -> na::DMatrixView<'_, f64>;
     fn to_dv(&self) -> na::DVector<f64> {
         self.to_dm().column(0).into()
     }
@@ -66,7 +66,7 @@ impl<const N: usize, const M: usize> ToDMatrix for OMatrixf<f64, N, M> {
         na::DMatrix::<f64>::from_iterator(N, M, self.iter().cloned())
     }
 
-    fn to_dmv(&self) -> na::DMatrixView<f64> {
+    fn to_dmv(&self) -> na::DMatrixView<'_, f64> {
         self.as_view()
     }
 }
@@ -200,7 +200,7 @@ where
     fn to_dm(&self) -> na::DMatrix<f64> {
         self.inner.to_dm()
     }
-    fn to_dmv(&self) -> na::DMatrixView<f64> {
+    fn to_dmv(&self) -> na::DMatrixView<'_, f64> {
         self.inner.to_dmv()
     }
 }

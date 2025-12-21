@@ -13,7 +13,6 @@ use crate::rsophus::lie_types::lie::*;
 use crate::rsophus::lie_types::ops::*;
 use crate::rsophus::lie_types::so3::SO3;
 use crate::rsophus::na::types::*;
-use nalgebra as na;
 
 #[derive(Debug, Copy, Clone)]
 pub struct SE3;
@@ -362,7 +361,7 @@ mod tests {
     #[test]
     fn camilo() {
         let z: TangentW<SE3> =
-            <SE3 as LieTrait>::TangentT::new(0.0, 0.0, 1.0, 0.0, 0.0, 3.14159).into();
+            <SE3 as LieTrait>::TangentT::new(0.0, 0.0, 1.0, 0.0, 0.0, f64::consts::PI).into();
         let z_m = z.Exp();
         println!("{}", z_m.as_inner());
     }

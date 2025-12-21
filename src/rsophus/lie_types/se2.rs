@@ -218,7 +218,7 @@ impl LieTrait for SE2 {
 
     fn point_jacobian_wrt_point(a: &ManifoldW<Self>) -> ActJacobianPointW<Self> {
         // Micro Lie Theory 166.
-        a.get_rotation().into()
+        a.get_rotation()
     }
 }
 

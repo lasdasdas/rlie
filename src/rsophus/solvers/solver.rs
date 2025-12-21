@@ -1,8 +1,5 @@
 #![allow(dead_code)]
-use std::cmp::Ordering;
-use std::collections::BTreeSet;
-use std::collections::{HashMap, HashSet};
-use std::usize;
+use std::collections::HashMap;
 
 extern crate nalgebra;
 use nalgebra as na;
@@ -22,16 +19,8 @@ use crate::rsophus::vertices::vertex::VertexTrait;
 struct Block {
     col_start: usize,
     row_start: usize,
-    width: usize,  // number of columns in this block
-    height: usize, // number of rows in this block
-}
-
-#[derive(Debug, Clone, Copy)]
-struct MatrixBlock {
-    col_start: usize,
-    col_end: usize,
-    row_start: usize,
-    row_count: usize,
+    width: usize,
+    height: usize,
 }
 
 #[derive(Default)]
@@ -115,8 +104,11 @@ impl SolverBase {
                 let offset_i = *vertex_map.get(&v_idx_i).unwrap();
                 let dim_i = j_vec[i].ncols();
 
-                for (j, &v_idx_j) in ii.iter().enumerate().skip(i) {
+                for (j, &v_idx_j) in ii.iter().enumerate() {
                     let offset_j = *vertex_map.get(&v_idx_j).unwrap();
+                    if offset_j > offset_i {
+                        continue;
+                    }
                     let dim_j = j_vec[j].ncols();
 
                     blocks.push(Block {
@@ -638,9 +630,14 @@ impl SolverTraitsInterface for SolverBase {
                 let mut grad_view = sparse_ws.neg_grad.view_mut((*offset_i, 0), (r.nrows(), 1));
                 grad_view -= r;
 
-                for j in i..ii.len() {
-                    // let offset_j = vertex_map.get(&ii[j]).unwrap();
+                #[allow(clippy::needless_range_loop)]
+                for j in 0..ii.len() {
                     if !is_optimizable[j] {
+                        continue;
+                    }
+                    let offset_j = vertex_map.get(&ii[j]).unwrap();
+
+                    if offset_j > offset_i {
                         continue;
                     }
                     let j_at_j = edge.get_jacobian(j); //
@@ -686,7 +683,7 @@ impl SolverTraitsInterface for SolverBase {
                 let mut grad_view = sparse_ws.neg_grad.view_mut((*offset_i, 0), (r.nrows(), 1));
                 grad_view -= r;
 
-                for j in i..ii.len() {
+                for j in 0..ii.len() {
                     if !is_optimizable[j] {
                         continue;
                     }
@@ -694,6 +691,9 @@ impl SolverTraitsInterface for SolverBase {
                     let h = &j_at_i_t_info * j_at_j;
                     // copy into global hessian
                     let offset_j = vertex_map.get(&ii[j]).unwrap();
+                    if offset_j > offset_i {
+                        continue;
+                    }
                     sparse_ws.insert_matrix_optim((*offset_i, *offset_j), h.shape(), &h);
                     if i != j {
                         // sparse_ws.insert_matrix_optim(
@@ -742,7 +742,7 @@ impl SolverBase {
 
         ///////---------------------------------------------------------------
         // Indices of the vertices reported by edge
-        let (edge_map, edge_acc) = &self.edge_map;
+        ///////---------------------------------------------------------------
         let (vertex_map, _vertex_acc) = &self.vertex_map;
 
         for (key, edge) in self.edges.iter() {
@@ -766,14 +766,14 @@ impl SolverBase {
                 // common
                 let j_at_i = &j_vec[i];
 
-                let j_at_i_t_info = j_at_i.transpose() * &info;
+                let j_at_i_t_info = j_at_i.transpose() * info;
 
                 // resudial
                 // TODO: just actual size
                 // let r = &j_at_i_t_info * &residual;
                 let offset_i = vertex_map.get(&ii[i]).unwrap();
 
-                for j in i..ii.len() {
+                for j in 0..ii.len() {
                     if !is_optimizable[j] {
                         continue;
                     }
@@ -782,6 +782,10 @@ impl SolverBase {
                     let h = &j_at_i_t_info * j_at_j;
                     // copy into global hessian
                     let offset_j = vertex_map.get(&ii[j]).unwrap();
+
+                    if offset_j > offset_i {
+                        continue;
+                    }
                     let (c, r) = h.shape();
                     let mut jac_d = na::DMatrix::<usize>::zeros(c, r);
 
@@ -790,7 +794,7 @@ impl SolverBase {
                             // jac_d[(i_idx, j_idx)] =
                             //     sparse_ws.get_value_index_k(*offset_i + i_idx, *offset_j + j_idx);
                             jac_d[(i_idx, j_idx)] =
-                                sparse_ws.get_value_index_k(*offset_j + j_idx, *offset_i + i_idx);
+                                sparse_ws.get_value_index_k(*offset_i + i_idx, *offset_j + j_idx);
                         }
                     }
                     // dbg!(&jac_d);

@@ -1,5 +1,4 @@
 use crate::rsophus::lie_types::lie::*;
-use std::marker::PhantomData;
 
 use std::ops::Add;
 use std::ops::Mul;
@@ -188,9 +187,9 @@ macro_rules! auto_impl_mult {
     };
 }
 
-/// Blanket implementation for jacobians,
-/// this is *not* composition, this is matrix multiplication
-/// as composition is for only manifold members of the group.
+// Blanket implementation for jacobians,
+// this is *not* composition, this is matrix multiplication
+// as composition is for only manifold members of the group.
 
 auto_impl_mult!(
     { LieWrapComponent::JACOBIAN },

@@ -116,7 +116,7 @@ impl<LieType: LieTrait> EdgeTrait for BinaryLieEdgeBetween<LieType> {
         let A = -z_inv.adjoint();
         let B = (z_inv * Xi.inverse() * Xj).adjoint();
 
-        self.jacobians.0 = A.into();
-        self.jacobians.1 = B.into();
+        self.jacobians.0 = A;
+        self.jacobians.1 = B;
     }
 }

@@ -2,7 +2,6 @@ use crate::rsophus::lie_types::lie::*;
 extern crate nalgebra;
 use crate::rsophus::lie_types::ops::*;
 use crate::rsophus::na::types::*;
-use nalgebra as na;
 
 struct DimensionGuardRotation<const M: usize, const Q: usize>;
 impl<const M: usize, const Q: usize> DimensionGuardRotation<M, Q> {

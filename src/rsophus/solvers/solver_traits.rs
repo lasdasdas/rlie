@@ -2,7 +2,6 @@
 #![allow(non_snake_case)]
 #![allow(unexpected_cfgs)]
 
-use std::collections::BTreeMap;
 use std::collections::HashMap;
 
 use nalgebra as na;
