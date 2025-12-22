@@ -236,8 +236,7 @@ where
         let vertex_ids: Vec<usize> = self.sc.sbr.vertices.keys().cloned().collect();
         let n_vertices = vertex_ids.len();
 
-        // Need at least more than 5 vertices to create the number of loops closures
-        assert!(n_vertices > 5 + num_loop_closures);
+        assert!(n_vertices > 2 * num_loop_closures);
 
         let mut inserted_lp_edges = 0;
         let max_attempts = num_loop_closures * 10;
@@ -429,4 +428,19 @@ mod test_io {
     }
     #[test]
     fn constructest() {}
+
+    #[test]
+    fn matrix_view() {
+        let mut sf = SolverFactory::<SE2>::new_trajectory(4);
+        sf.add_random_loop_closures(1);
+        sf.sc.s.compute_vertex_map();
+        sf.sc.s.compute_edge_map();
+        sf.sc.s.build_ws();
+
+        let mat = sf.sc.s.sparse_ws.unwrap().mat;
+        dbg!(&mat);
+        for t in mat.triplet_iter() {
+            assert!(t.row >= t.col)
+        }
+    }
 }

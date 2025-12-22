@@ -47,6 +47,9 @@ impl SparseWorkspace {
     // TODO review order
     #[inline]
     pub fn get_value_index_k(&self, i: usize, j: usize) -> usize {
+        if i < j {
+            panic!("not lower triangle.")
+        }
         let col_ptrs = &self.mat.as_ref().col_ptr();
         let row_indices = &self.mat.as_ref().row_idx();
 
@@ -337,7 +340,10 @@ impl SparseWorkspace {
         m: &na::DMatrix<f64>,
     ) {
         for i in 0..size.0 {
-            let addr = self.get_value_index_k(offset.1, i + offset.0);
+            if i + offset.0 > offset.1 {
+                continue;
+            }
+            let addr = self.get_value_index_k(offset.0 + i, offset.1);
             for j in 0..size.1 {
                 if i + offset.0 > j + offset.1 {
                     continue;
@@ -365,6 +371,10 @@ impl SparseWorkspace {
     ) {
         for i in 0..size.0 {
             for j in 0..size.1 {
+                if (offset.0 + i < offset.1 + j) {
+                    continue;
+                }
+
                 let addr = self.get_value_index_k(i + offset.0, j + offset.1);
                 let val_mut = self.mat.val_mut();
                 val_mut[addr] += m[(i, j)];

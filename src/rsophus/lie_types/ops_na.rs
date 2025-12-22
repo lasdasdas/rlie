@@ -33,11 +33,17 @@ where
     }
 }
 
-// use na::{Dyn, Matrix, OMatrix, U2, ViewStorage};
-//
-// #[test]
-// fn test_fixed_om_to_dynamic_view() {
-//     let fixed_om: OMatrix<f64, U2, U2> = na::OMatrix::<f64, U2, U2>::identity();
-//     // let fixed_om: OMatrix<f64, 3, 3> = na::OMatrix::<f64, U2, U2>::identity();
-//     // let view_ref: na::DMatrixView<f64> = fixed_om.as_view();
-// }
+#[cfg(test)]
+mod tests {
+
+    #![allow(unused_variables)]
+
+    use super::*;
+
+    #[test]
+    fn indexing() {
+        let mut a = nalgebra::SMatrix::<f64, 2, 2>::zeros();
+        a[(1, 0)] = 1.0;
+        println!("{a}");
+    }
+}

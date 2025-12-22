@@ -7,6 +7,7 @@ use nalgebra as na;
 use rayon::prelude::*;
 
 use faer::sparse::SymbolicSparseColMat;
+use std::collections::BTreeSet;
 
 use crate::assert_no_nan;
 use crate::rsophus::edges::edge::EdgeTrait;
@@ -36,7 +37,7 @@ pub struct SolverBase {
 }
 
 impl SolverBase {
-    fn compute_vertex_map(&mut self) {
+    pub fn compute_vertex_map(&mut self) {
         let mut vertex_map = HashMap::<usize, usize>::new();
         let mut vertex_acc = 0;
 
@@ -51,7 +52,7 @@ impl SolverBase {
         self.vertex_map = (vertex_map, vertex_acc);
     }
 
-    fn compute_edge_map(&mut self) {
+    pub fn compute_edge_map(&mut self) {
         let mut edge_map = HashMap::<usize, usize>::new();
         let mut edge_acc = 0;
 
@@ -89,82 +90,154 @@ impl SolverBase {
         }
         nnz
     }
-
     fn create_symbolic(&self) -> SymbolicSparseColMat<usize> {
-        let mut blocks = Vec::<Block>::with_capacity(self.count_nnz_blocks());
+        // Part 1: find the sparsity pattern in tree format
+        let mut bt = BTreeSet::<(usize, usize)>::new();
+        // let (_edge_map, _edge_acc) = &self.edge_map;
+        // let (vertex_map, _vertex_acc) = self.get_vertex_map();
         let (vertex_map, _vertex_acc) = &self.vertex_map;
-
         for (_key, edge) in self.edges.iter() {
-            let ii = edge.get_vertices();
+            let ii = (edge).get_vertices();
             let vvec = self.query_vertices(&ii);
-
             let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
 
-            for (i, &v_idx_i) in ii.iter().enumerate() {
-                let offset_i = *vertex_map.get(&v_idx_i).unwrap();
-                let dim_i = j_vec[i].ncols();
+            let info = edge.get_info();
+            for i in 0..ii.len() {
+                let j_at_i = &j_vec[i];
+                let j_at_i_t_info = j_at_i.transpose() * info;
+                let offset_i = vertex_map.get(&ii[i]).unwrap();
 
-                for (j, &v_idx_j) in ii.iter().enumerate() {
-                    let offset_j = *vertex_map.get(&v_idx_j).unwrap();
-                    if offset_j > offset_i {
-                        continue;
+                for j in 0..ii.len() {
+                    let j_at_j = &j_vec[j]; // 
+                    let h = &j_at_i_t_info * j_at_j;
+
+                    let offset_j = vertex_map.get(&ii[j]).unwrap();
+                    for hi in 0..h.nrows() {
+                        for hj in 0..h.ncols() {
+                            if offset_i + hi < offset_j + hj {
+                                continue;
+                            }
+                            // bt.insert((*offset_i + hi, *offset_j + hj));
+                            bt.insert((*offset_j + hj, *offset_i + hi));
+                        }
                     }
-                    let dim_j = j_vec[j].ncols();
 
-                    blocks.push(Block {
-                        col_start: offset_j,
-                        row_start: offset_i,
-                        width: dim_j,
-                        height: dim_i,
-                    });
-
-                    if i != j {
-                        blocks.push(Block {
-                            col_start: offset_i,
-                            row_start: offset_j,
-                            width: dim_i,
-                            height: dim_j,
-                        });
-                    }
+                    // if i != j {
+                    //     let h = h.transpose();
+                    //     for hi in 0..h.nrows() {
+                    //         for hj in 0..h.ncols() {
+                    //             bt.insert((*offset_i + hj, *offset_j + hi));
+                    //         }
+                    //     }
+                    // }
                 }
             }
         }
 
-        blocks.sort_unstable();
-        blocks.dedup();
+        // // Part 2: Construct col and row vectors
+        let cols = _vertex_acc;
+        let rows = _vertex_acc;
+        //
+        let mut row_i = Vec::<usize>::with_capacity(bt.len());
+        let mut col_i = Vec::<usize>::with_capacity(cols + 1);
+        col_i.push(0);
+        let mut current_col = 0;
 
-        let total_cols = *_vertex_acc;
-        let total_rows = *_vertex_acc;
-
-        let mut col_ptr = Vec::<usize>::with_capacity(total_cols + 1);
-        col_ptr.push(0);
-
-        let estimated_nnz = self.approx_nnz_alloc();
-        let mut row_idx = Vec::<usize>::with_capacity(estimated_nnz);
-
-        let mut block_idx = 0;
-        let mut active_blocks: Vec<Block> = Vec::with_capacity(16); // Usually small
-
-        for c in 0..total_cols {
-            active_blocks.retain(|b| c < (b.col_start + b.width));
-
-            while block_idx < blocks.len() && blocks[block_idx].col_start == c {
-                active_blocks.push(blocks[block_idx]);
-                block_idx += 1;
+        for &(col, row) in bt.iter() {
+            while current_col < col {
+                col_i.push(row_i.len());
+                current_col += 1;
             }
-
-            active_blocks.sort_unstable_by_key(|b| b.row_start);
-
-            for b in &active_blocks {
-                for r in 0..b.height {
-                    row_idx.push(b.row_start + r);
-                }
-            }
-
-            col_ptr.push(row_idx.len());
+            row_i.push(row);
         }
-        SymbolicSparseColMat::<usize>::new_checked(total_cols, total_rows, col_ptr, None, row_idx)
+
+        while current_col < *cols {
+            col_i.push(row_i.len());
+            current_col += 1;
+        }
+
+        // Part 3: Construct in parts
+        SymbolicSparseColMat::<usize>::new_checked(*cols, *rows, col_i, None, row_i)
     }
+
+    // fn create_symbolic(&self) -> SymbolicSparseColMat<usize> {
+    //     let mut blocks = Vec::<Block>::with_capacity(self.count_nnz_blocks());
+    //     let (vertex_map, _vertex_acc) = &self.vertex_map;
+    //
+    //     for (_key, edge) in self.edges.iter() {
+    //         let ii = edge.get_vertices();
+    //         let vvec = self.query_vertices(&ii);
+    //
+    //         let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
+    //
+    //         for (i, &v_idx_i) in ii.iter().enumerate() {
+    //             let offset_i = *vertex_map.get(&v_idx_i).unwrap();
+    //             let dim_i = j_vec[i].ncols();
+    //
+    //             for (j, &v_idx_j) in ii.iter().enumerate() {
+    //                 let offset_j = *vertex_map.get(&v_idx_j).unwrap();
+    //                 if offset_j > offset_i {
+    //                     continue;
+    //                 }
+    //                 let dim_j = j_vec[j].ncols();
+    //
+    //                 blocks.push(Block {
+    //                     col_start: offset_j,
+    //                     row_start: offset_i,
+    //                     width: dim_j,
+    //                     height: dim_i,
+    //                 });
+    //
+    //                 if i != j {
+    //                     blocks.push(Block {
+    //                         col_start: offset_i,
+    //                         row_start: offset_j,
+    //                         width: dim_i,
+    //                         height: dim_j,
+    //                     });
+    //                 }
+    //             }
+    //         }
+    //     }
+    //
+    //     blocks.sort_unstable();
+    //     blocks.dedup();
+    //
+    //     let total_cols = *_vertex_acc;
+    //     let total_rows = *_vertex_acc;
+    //
+    //     let mut col_ptr = Vec::<usize>::with_capacity(total_cols + 1);
+    //     col_ptr.push(0);
+    //
+    //     let estimated_nnz = self.approx_nnz_alloc();
+    //     let mut row_idx = Vec::<usize>::with_capacity(estimated_nnz);
+    //
+    //     let mut block_idx = 0;
+    //     let mut active_blocks: Vec<Block> = Vec::with_capacity(16); // Usually small
+    //
+    //     for c in 0..total_cols {
+    //         active_blocks.retain(|b| c < (b.col_start + b.width));
+    //
+    //         while block_idx < blocks.len() && blocks[block_idx].col_start == c {
+    //             active_blocks.push(blocks[block_idx]);
+    //             block_idx += 1;
+    //         }
+    //
+    //         active_blocks.sort_unstable_by_key(|b| b.row_start);
+    //
+    //         for b in &active_blocks {
+    //             for r in 0..b.height {
+    //                 if b.col_start + c > b.row_start + r {
+    //                     continue;
+    //                 }
+    //                 row_idx.push(b.row_start + r);
+    //             }
+    //         }
+    //
+    //         col_ptr.push(row_idx.len());
+    //     }
+    //     SymbolicSparseColMat::<usize>::new_checked(total_cols, total_rows, col_ptr, None, row_idx)
+    // }
 }
 
 #[derive(Debug, Copy, Clone)]
@@ -239,7 +312,7 @@ impl SolverTraits<GN> for SolverBase {
 
         for iter in 0..gn.max_iter {
             self.sparse_ws.as_mut().unwrap().reset_val();
-            self.linearize_lut();
+            self.linearize();
 
             // Stop condition 1: Gradient norm small enough
             let max_abs_gradient = self
@@ -318,7 +391,7 @@ impl SolverTraits<LM> for SolverBase {
             s.now_and_reset("reset");
 
             // Linearize for current state
-            self.linearize_lut();
+            self.linearize();
             s.now_and_reset("linearize");
 
             // Stop condition 1: Gradient is not fine enough
@@ -694,7 +767,7 @@ impl SolverTraitsInterface for SolverBase {
                     if offset_j > offset_i {
                         continue;
                     }
-                    sparse_ws.insert_matrix_optim((*offset_i, *offset_j), h.shape(), &h);
+                    sparse_ws.insert_matrix((*offset_i, *offset_j), h.shape(), &h);
                     if i != j {
                         // sparse_ws.insert_matrix_optim(
                         //     (*offset_j, *offset_i),
@@ -727,18 +800,6 @@ impl SolverBase {
     }
     fn new_jacobian_ws(&self) -> JacobianWorkspace {
         let mut jws = JacobianWorkspace::default();
-        let mut a = HashMap::<usize, usize>::default();
-
-        for key in self.vertices.keys() {
-            a.insert(*key, 0);
-        }
-        for (_key, e) in self.edges.iter() {
-            let ii = e.get_vertices();
-
-            for i in ii {
-                *a.get_mut(&i).unwrap() += 1;
-            }
-        }
 
         ///////---------------------------------------------------------------
         // Indices of the vertices reported by edge
@@ -789,10 +850,21 @@ impl SolverBase {
                     let (c, r) = h.shape();
                     let mut jac_d = na::DMatrix::<usize>::zeros(c, r);
 
-                    for i_idx in 0..c {
-                        for j_idx in 0..r {
+                    for i_idx in 0..h.nrows() {
+                        for j_idx in 0..h.ncols() {
                             // jac_d[(i_idx, j_idx)] =
                             //     sparse_ws.get_value_index_k(*offset_i + i_idx, *offset_j + j_idx);
+                            // dbg!(*offset_i + i_idx);
+                            // dbg!(*offset_j + j_idx);
+                            // dbg!(*offset_i + i_idx);
+                            // dbg!(*offset_j + j_idx);
+
+                            if *offset_i + i_idx < offset_j + j_idx {
+                                continue;
+                            }
+
+                            // dbg!(*offset_i + i_idx);
+                            // dbg!(*offset_j + j_idx);
                             jac_d[(i_idx, j_idx)] =
                                 sparse_ws.get_value_index_k(*offset_i + i_idx, *offset_j + j_idx);
                         }
