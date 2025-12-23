@@ -357,6 +357,11 @@ impl SparseWorkspace {
     }
     pub fn insert_matrix_lut(&mut self, m: &na::DMatrix<f64>, m_lut: &na::DMatrix<usize>) {
         let size = m.shape();
+        debug_assert_eq!(
+            size,
+            m_lut.shape(),
+            "LUT shape mismatch! Check loop order parity."
+        );
         let val_mut = self.mat.val_mut();
 
         for i in 0..size.0 {

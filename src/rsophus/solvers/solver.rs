@@ -835,37 +835,19 @@ impl SolverBase {
                         continue;
                     }
                     let (c, r) = h.shape();
-                    let mut jac_d = na::DMatrix::<usize>::zeros(r, c);
+                    let mut jac_d = na::DMatrix::<usize>::zeros(c, r);
                     jac_d.fill(usize::MAX);
-                    // dbg!(&j_at_i_t_info);
-                    // println!("jatj{j_at_j}");
-                    // println!("jd{jac_d}");
-                    // println!("h{h}");
-                    // panic!();
 
                     for i_idx in 0..h.nrows() {
                         for j_idx in 0..h.ncols() {
-                            // jac_d[(i_idx, j_idx)] =
-                            //     sparse_ws.get_value_index_k(*offset_i + i_idx, *offset_j + j_idx);
-                            // dbg!(*offset_i + i_idx);
-                            // dbg!(*offset_j + j_idx);
-                            // dbg!(*offset_i + i_idx);
-                            // dbg!(*offset_j + j_idx);
-
                             if *offset_i + i_idx < offset_j + j_idx {
                                 continue;
                             }
 
-                            // dbg!(*offset_i + i_idx);
-                            // dbg!(*offset_j + j_idx);
                             jac_d[(i_idx, j_idx)] =
                                 sparse_ws.get_value_index_k(*offset_i + i_idx, *offset_j + j_idx);
-                            // jac_d[(i_idx, j_idx)] =
-                            //     sparse_ws.get_value_index_k(*offset_j + j_idx, *offset_i + i_idx);
                         }
                     }
-                    // dbg!(&jac_d);
-                    // println!("{jac_d}");
                     j_v.push(jac_d);
                 }
             }
