@@ -47,9 +47,9 @@ impl SparseWorkspace {
     // TODO review order
     #[inline]
     pub fn get_value_index_k(&self, i: usize, j: usize) -> usize {
-        if i < j {
-            panic!("not lower triangle.")
-        }
+        // if i < j {
+        //     panic!("not lower triangle.")
+        // }
         let col_ptrs = &self.mat.as_ref().col_ptr();
         let row_indices = &self.mat.as_ref().row_idx();
 
@@ -343,6 +343,8 @@ impl SparseWorkspace {
             if i + offset.0 > offset.1 {
                 continue;
             }
+            // dbg!(offset.0 + i);
+            // dbg!(offset.1);
             let addr = self.get_value_index_k(offset.0 + i, offset.1);
             for j in 0..size.1 {
                 if i + offset.0 > j + offset.1 {
@@ -356,10 +358,13 @@ impl SparseWorkspace {
     pub fn insert_matrix_lut(&mut self, m: &na::DMatrix<f64>, m_lut: &na::DMatrix<usize>) {
         let size = m.shape();
         let val_mut = self.mat.val_mut();
+
         for i in 0..size.0 {
-            let index = m_lut[(i, 0)];
             for j in 0..size.1 {
-                val_mut[index + j] += m[(i, j)];
+                let index = m_lut[(i, j)];
+                if index != usize::MAX {
+                    val_mut[index] += m[(i, j)];
+                }
             }
         }
     }

@@ -93,8 +93,6 @@ impl SolverBase {
     fn create_symbolic(&self) -> SymbolicSparseColMat<usize> {
         // Part 1: find the sparsity pattern in tree format
         let mut bt = BTreeSet::<(usize, usize)>::new();
-        // let (_edge_map, _edge_acc) = &self.edge_map;
-        // let (vertex_map, _vertex_acc) = self.get_vertex_map();
         let (vertex_map, _vertex_acc) = &self.vertex_map;
         for (_key, edge) in self.edges.iter() {
             let ii = (edge).get_vertices();
@@ -117,22 +115,16 @@ impl SolverBase {
                             if offset_i + hi < offset_j + hj {
                                 continue;
                             }
-                            // bt.insert((*offset_i + hi, *offset_j + hj));
                             bt.insert((*offset_j + hj, *offset_i + hi));
+                            // bt.insert((*offset_i + hi, *offset_j + hj));
                         }
                     }
-
-                    // if i != j {
-                    //     let h = h.transpose();
-                    //     for hi in 0..h.nrows() {
-                    //         for hj in 0..h.ncols() {
-                    //             bt.insert((*offset_i + hj, *offset_j + hi));
-                    //         }
-                    //     }
-                    // }
                 }
             }
         }
+        // for (i, j) in bt.iter() {
+        //     assert!(i >= j);
+        // }
 
         // // Part 2: Construct col and row vectors
         let cols = _vertex_acc;
@@ -391,7 +383,7 @@ impl SolverTraits<LM> for SolverBase {
             s.now_and_reset("reset");
 
             // Linearize for current state
-            self.linearize();
+            self.linearize_lut();
             s.now_and_reset("linearize");
 
             // Stop condition 1: Gradient is not fine enough
@@ -716,6 +708,7 @@ impl SolverTraitsInterface for SolverBase {
                     let j_at_j = edge.get_jacobian(j); //
                     let h = &j_at_i_t_info * j_at_j;
                     // copy into global hessian
+
                     sparse_ws.insert_matrix_lut(&h, &jac_lut.data_j[count]);
                     count += 1;
                 }
@@ -760,21 +753,15 @@ impl SolverTraitsInterface for SolverBase {
                     if !is_optimizable[j] {
                         continue;
                     }
-                    let j_at_j = edge.get_jacobian(j); //
-                    let h = &j_at_i_t_info * j_at_j;
-                    // copy into global hessian
                     let offset_j = vertex_map.get(&ii[j]).unwrap();
                     if offset_j > offset_i {
                         continue;
                     }
+
+                    let j_at_j = edge.get_jacobian(j); //
+                    let h = &j_at_i_t_info * j_at_j;
+                    // copy into global hessian
                     sparse_ws.insert_matrix((*offset_i, *offset_j), h.shape(), &h);
-                    if i != j {
-                        // sparse_ws.insert_matrix_optim(
-                        //     (*offset_j, *offset_i),
-                        //     h.transpose().shape(),
-                        //     &h.transpose(),
-                        // );
-                    }
                 }
             }
         }
@@ -848,7 +835,13 @@ impl SolverBase {
                         continue;
                     }
                     let (c, r) = h.shape();
-                    let mut jac_d = na::DMatrix::<usize>::zeros(c, r);
+                    let mut jac_d = na::DMatrix::<usize>::zeros(r, c);
+                    jac_d.fill(usize::MAX);
+                    // dbg!(&j_at_i_t_info);
+                    // println!("jatj{j_at_j}");
+                    // println!("jd{jac_d}");
+                    // println!("h{h}");
+                    // panic!();
 
                     for i_idx in 0..h.nrows() {
                         for j_idx in 0..h.ncols() {
@@ -867,6 +860,8 @@ impl SolverBase {
                             // dbg!(*offset_j + j_idx);
                             jac_d[(i_idx, j_idx)] =
                                 sparse_ws.get_value_index_k(*offset_i + i_idx, *offset_j + j_idx);
+                            // jac_d[(i_idx, j_idx)] =
+                            //     sparse_ws.get_value_index_k(*offset_j + j_idx, *offset_i + i_idx);
                         }
                     }
                     // dbg!(&jac_d);
