@@ -1,8 +1,10 @@
-use crate::rsophus::lie_types::lie::*;
+#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 use std::ops::Add;
 use std::ops::Mul;
 use std::ops::Sub;
+
+use crate::rsophus::lie_types::lie::*;
 
 /// Implements multiplication as composition for all manifold types,
 /// accorting to the spec of `CompositinT`.
@@ -174,16 +176,19 @@ macro_rules! auto_impl_mult {
         }
 
         // // 4. Ref * Ref
-        // impl<'a, 'b, A, B, M> Mul<&'b Wrapper<B, M, $NB>> for &'a Wrapper<A, M, $NA>
-        // where
-        //     &'a A: Mul<&'b B>,
-        // {
-        //     type Output = Wrapper<<&'a A as Mul<&'b B>>::Output, M, $NC>;
-        //
-        //     fn mul(self, rhs: &'b Wrapper<B, M, $NB>) -> Self::Output {
-        //         Wrapper::new(&self.inner * &rhs.inner)
-        //     }
-        // }
+        impl<'a, 'b, A, B, M> Mul<&'b Wrapper<B, M, $NB>> for &'a Wrapper<A, M, $NA>
+        where
+            A: Send + Sync,
+            Self: Send + Sync,
+            &'a A: Mul<&'b B>,
+            <&'a A as Mul<&'b B>>::Output: Send + Sync,
+        {
+            type Output = Wrapper<<&'a A as Mul<&'b B>>::Output, M, $NC>;
+
+            fn mul(self, rhs: &'b Wrapper<B, M, $NB>) -> Self::Output {
+                Wrapper::new((&self.inner * &rhs.inner))
+            }
+        }
     };
 }
 

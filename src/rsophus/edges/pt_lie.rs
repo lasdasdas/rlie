@@ -21,23 +21,6 @@ pub type PointLieEdge<T> = BaseEdge<
 >;
 
 impl<LieType: LieTrait> EdgeTrait for PointLieEdge<LieType> {
-    fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
-        let v1 = v[0]
-            .as_any()
-            .downcast_ref::<LieVertex<LieType>>()
-            .unwrap_or_else(|| {
-                panic!(
-                    "{} vertex failed to cast",
-                    type_name::<LieVertex<LieType>>()
-                )
-            });
-
-        let j1 = -v1.data.point_jacobian_wrt_manifold(&self.data);
-        let j2 = LieType::ActJacobianPointT::identity();
-
-        vec![j1.to_dm(), j2.to_dm()]
-    }
-
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         let v1 = v[0]
             .as_any()

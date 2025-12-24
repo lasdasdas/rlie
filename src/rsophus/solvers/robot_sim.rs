@@ -1,43 +1,24 @@
 #![allow(dead_code)]
-#![allow(non_snake_case)]
-#![allow(unexpected_cfgs)]
-#![allow(unused_imports)]
+#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 use core::f64;
-use std::collections::BTreeMap;
-use std::env::current_dir;
-use std::fs::File;
-use std::io::{self, BufRead};
 use std::marker::PhantomData;
-use std::path::Path;
 
 use rand::Rng;
-use rand::prelude::*;
 use rand_distr::num_traits::Inv;
 use rand_distr::{Distribution, Normal};
-use regex::Regex;
 
-use nalgebra as na;
-
-use crate::assert_no_nan;
-use crate::na::types::*;
-use crate::rsophus::edges::binary_lie_between::{BinaryLieEdgeBetween, EdgeSE2SE2, EdgeSE3SE3};
-use crate::rsophus::edges::edge::*;
+use crate::rsophus::edges::binary_lie_between::BinaryLieEdgeBetween;
 use crate::rsophus::edges::pt_lie::*;
 use crate::rsophus::edges::unary_lie::*;
-use crate::rsophus::io::*;
 use crate::rsophus::lie_types::lie::*;
-use crate::rsophus::lie_types::ops::*;
-use crate::rsophus::lie_types::ops_na::*;
 use crate::rsophus::lie_types::se2::SE2;
 use crate::rsophus::lie_types::se3::SE3;
 use crate::rsophus::lie_types::so3::SO3;
+use crate::rsophus::na::types::*;
 use crate::rsophus::solvers::solver::*;
 use crate::rsophus::solvers::solver_traits::*;
-use crate::rsophus::utils::{is_symetric, produceNoise, produceNoiseB};
-use crate::rsophus::vertices::vertex::{
-    BaseVertex, LieVertex, PointLieVertex, SE2Vertex, SE3Vertex,
-};
+use crate::rsophus::vertices::vertex::{BaseVertex, LieVertex, PointLieVertex};
 
 trait RandTangentProvider<T: LieTrait> {
     fn rand_tangent_0(sigma_t: f64, sigma_r: f64) -> TangentW<T> {
@@ -402,10 +383,6 @@ where
 mod test_io {
 
     #![allow(unused_variables)]
-    use crate::{
-        assert_matrices_approx_eq,
-        rsophus::utils::{is_symetric, is_symetric_d},
-    };
 
     use super::*;
     #[test]

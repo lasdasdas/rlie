@@ -1,3 +1,5 @@
+#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
+
 use crate::rsophus::lie_types::lie::*;
 extern crate nalgebra;
 use crate::rsophus::lie_types::ops::*;

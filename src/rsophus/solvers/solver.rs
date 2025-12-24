@@ -1,4 +1,6 @@
 #![allow(dead_code)]
+#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
+
 use std::collections::HashMap;
 
 extern crate nalgebra;
@@ -77,36 +79,21 @@ impl SolverBase {
         nnz
     }
 
-    fn approx_nnz_alloc(&self) -> usize {
-        let mut nnz = 0;
-        for (_key, edge) in self.edges.iter() {
-            let n = edge.get_vertices_size();
-            for i in 0..n {
-                for j in i..n {
-                    let sh = edge.get_hessian_shape(i, j);
-                    nnz += sh.0 * sh.1;
-                }
-            }
-        }
-        nnz
-    }
     fn create_symbolic(&self) -> SymbolicSparseColMat<usize> {
         // Part 1: find the sparsity pattern in tree format
         let mut bt = BTreeSet::<(usize, usize)>::new();
         let (vertex_map, _vertex_acc) = &self.vertex_map;
         for (_key, edge) in self.edges.iter() {
             let ii = (edge).get_vertices();
-            let vvec = self.query_vertices(&ii);
-            let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
 
             let info = edge.get_info();
             for i in 0..ii.len() {
-                let j_at_i = &j_vec[i];
+                let j_at_i = &edge.get_jacobian(i);
                 let j_at_i_t_info = j_at_i.transpose() * info;
                 let offset_i = vertex_map.get(&ii[i]).unwrap();
 
                 for j in 0..ii.len() {
-                    let j_at_j = &j_vec[j]; // 
+                    let j_at_j = &edge.get_jacobian(j);
                     let h = &j_at_i_t_info * j_at_j;
 
                     let offset_j = vertex_map.get(&ii[j]).unwrap();
@@ -116,20 +103,16 @@ impl SolverBase {
                                 continue;
                             }
                             bt.insert((*offset_j + hj, *offset_i + hi));
-                            // bt.insert((*offset_i + hi, *offset_j + hj));
                         }
                     }
                 }
             }
         }
-        // for (i, j) in bt.iter() {
-        //     assert!(i >= j);
-        // }
 
         // // Part 2: Construct col and row vectors
         let cols = _vertex_acc;
         let rows = _vertex_acc;
-        //
+
         let mut row_i = Vec::<usize>::with_capacity(bt.len());
         let mut col_i = Vec::<usize>::with_capacity(cols + 1);
         col_i.push(0);
@@ -151,85 +134,6 @@ impl SolverBase {
         // Part 3: Construct in parts
         SymbolicSparseColMat::<usize>::new_checked(*cols, *rows, col_i, None, row_i)
     }
-
-    // fn create_symbolic(&self) -> SymbolicSparseColMat<usize> {
-    //     let mut blocks = Vec::<Block>::with_capacity(self.count_nnz_blocks());
-    //     let (vertex_map, _vertex_acc) = &self.vertex_map;
-    //
-    //     for (_key, edge) in self.edges.iter() {
-    //         let ii = edge.get_vertices();
-    //         let vvec = self.query_vertices(&ii);
-    //
-    //         let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
-    //
-    //         for (i, &v_idx_i) in ii.iter().enumerate() {
-    //             let offset_i = *vertex_map.get(&v_idx_i).unwrap();
-    //             let dim_i = j_vec[i].ncols();
-    //
-    //             for (j, &v_idx_j) in ii.iter().enumerate() {
-    //                 let offset_j = *vertex_map.get(&v_idx_j).unwrap();
-    //                 if offset_j > offset_i {
-    //                     continue;
-    //                 }
-    //                 let dim_j = j_vec[j].ncols();
-    //
-    //                 blocks.push(Block {
-    //                     col_start: offset_j,
-    //                     row_start: offset_i,
-    //                     width: dim_j,
-    //                     height: dim_i,
-    //                 });
-    //
-    //                 if i != j {
-    //                     blocks.push(Block {
-    //                         col_start: offset_i,
-    //                         row_start: offset_j,
-    //                         width: dim_i,
-    //                         height: dim_j,
-    //                     });
-    //                 }
-    //             }
-    //         }
-    //     }
-    //
-    //     blocks.sort_unstable();
-    //     blocks.dedup();
-    //
-    //     let total_cols = *_vertex_acc;
-    //     let total_rows = *_vertex_acc;
-    //
-    //     let mut col_ptr = Vec::<usize>::with_capacity(total_cols + 1);
-    //     col_ptr.push(0);
-    //
-    //     let estimated_nnz = self.approx_nnz_alloc();
-    //     let mut row_idx = Vec::<usize>::with_capacity(estimated_nnz);
-    //
-    //     let mut block_idx = 0;
-    //     let mut active_blocks: Vec<Block> = Vec::with_capacity(16); // Usually small
-    //
-    //     for c in 0..total_cols {
-    //         active_blocks.retain(|b| c < (b.col_start + b.width));
-    //
-    //         while block_idx < blocks.len() && blocks[block_idx].col_start == c {
-    //             active_blocks.push(blocks[block_idx]);
-    //             block_idx += 1;
-    //         }
-    //
-    //         active_blocks.sort_unstable_by_key(|b| b.row_start);
-    //
-    //         for b in &active_blocks {
-    //             for r in 0..b.height {
-    //                 if b.col_start + c > b.row_start + r {
-    //                     continue;
-    //                 }
-    //                 row_idx.push(b.row_start + r);
-    //             }
-    //         }
-    //
-    //         col_ptr.push(row_idx.len());
-    //     }
-    //     SymbolicSparseColMat::<usize>::new_checked(total_cols, total_rows, col_ptr, None, row_idx)
-    // }
 }
 
 #[derive(Debug, Copy, Clone)]
@@ -459,23 +363,6 @@ impl SolverTraits<LM> for SolverBase {
             chi: curr_chi2,
             err: self.get_residual().norm(),
             stop_reason: StopReason::IterReached,
-        }
-    }
-}
-
-impl SolverBase {
-    fn calc_adjacency(&mut self) {
-        let mut a = HashMap::<usize, usize>::default();
-
-        for key in self.vertices.keys() {
-            a.insert(*key, 0);
-        }
-        for (_key, e) in self.edges.iter() {
-            let ii = e.get_vertices();
-
-            for i in ii {
-                *a.get_mut(&i).unwrap() += 1;
-            }
         }
     }
 }
@@ -788,9 +675,6 @@ impl SolverBase {
     fn new_jacobian_ws(&self) -> JacobianWorkspace {
         let mut jws = JacobianWorkspace::default();
 
-        ///////---------------------------------------------------------------
-        // Indices of the vertices reported by edge
-        ///////---------------------------------------------------------------
         let (vertex_map, _vertex_acc) = &self.vertex_map;
 
         for (key, edge) in self.edges.iter() {
@@ -799,68 +683,37 @@ impl SolverBase {
             // Actual vertices
             let vvec = self.query_vertices(&ii);
             let is_optimizable: Vec<bool> = vvec.iter().map(|v| v.is_optimizable()).collect();
-            // let residual = edge.get_residual(vvec.as_slice());
-            let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
-
-            let info = edge.get_info();
 
             let sparse_ws = self.sparse_ws.as_ref().unwrap();
-            // let sparse_ws = self.sparse_ws.as_mut().unwrap();
-            let mut j_v = Vec::<na::DMatrix<usize>>::default();
 
             let mut j_v_v = Vec::<(bool, Vec<usize>)>::default();
             for i in 0..ii.len() {
                 if !is_optimizable[i] {
                     continue;
                 }
-                // common
-                let j_at_i = &j_vec[i];
 
-                let j_at_i_t_info = j_at_i.transpose() * info;
-
-                // resudial
-                // TODO: just actual size
-                // let r = &j_at_i_t_info * &residual;
                 let offset_i = vertex_map.get(&ii[i]).unwrap();
 
                 for j in 0..ii.len() {
                     if !is_optimizable[j] {
                         continue;
                     }
-                    let j_at_j = edge.get_jacobian(j); //
-                    // TODO: just actual size
-                    let h = &j_at_i_t_info * j_at_j;
-                    // copy into global hessian
+                    let j_at_j = edge.get_jacobian(j);
+
                     let offset_j = vertex_map.get(&ii[j]).unwrap();
 
-                    if offset_j > offset_i {
-                        continue;
-                    }
+                    let hessian_cols = j_at_j.ncols();
 
-                    let (c, r) = h.shape();
-                    let mut jac_d = na::DMatrix::<usize>::zeros(c, r);
-
-                    for i_idx in 0..h.nrows() {
-                        for j_idx in 0..h.ncols() {
-                            //Center matrix skip
-                            if *offset_i + i_idx < offset_j + j_idx {
-                                continue;
-                            }
-
-                            jac_d[(i_idx, j_idx)] =
-                                sparse_ws.get_value_index_k(*offset_i + i_idx, *offset_j + j_idx);
-                        }
-                    }
-                    j_v.push(jac_d);
+                    //Note, the else skips full upper triangle blocks
                     if offset_i == offset_j {
-                        let indices = (0..h.ncols())
+                        let indices = (0..hessian_cols)
                             .map(|j_idx| {
                                 sparse_ws.get_value_index_k(*offset_i + j_idx, *offset_j + j_idx)
                             })
                             .collect();
                         j_v_v.push((true, indices));
-                    } else {
-                        let indices = (0..h.ncols())
+                    } else if offset_j < offset_i {
+                        let indices = (0..hessian_cols)
                             .map(|j_idx| sparse_ws.get_value_index_k(*offset_i, *offset_j + j_idx))
                             .collect();
                         j_v_v.push((false, indices));
@@ -872,6 +725,7 @@ impl SolverBase {
         }
         jws
     }
+
     pub fn faux_update_delta(
         &self,
         vertices: &mut HashMap<usize, Box<dyn VertexTrait>>,

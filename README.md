@@ -48,7 +48,6 @@ python test/jacobiantest.py
 ## Flamegraph
 
 ```bash
-flamegraph -- target/release/sphere
-firefox flamegraph.svg
+bash scripts/run_flamegraph.bash
 
 ```

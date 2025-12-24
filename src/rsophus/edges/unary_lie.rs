@@ -23,24 +23,6 @@ pub type EdgeSE2Unary = UnaryLieEdge<SE2>;
 
 type Vertex<LieTypeHere> = BaseVertex<ManifoldW<LieTypeHere>, LieTypeHere>;
 impl<LieType: LieTrait> EdgeTrait for UnaryLieEdge<LieType> {
-    fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
-        let v1 = v[0]
-            .as_any()
-            .downcast_ref::<Vertex<LieType>>()
-            .unwrap_or_else(|| panic!("{} vertex failed to cast", type_name::<Vertex<LieType>>()));
-
-        let Z = self.data;
-        let Xi = v1.data;
-
-        let E = Z.inverse() * Xi;
-        let e = E.Log();
-        let Jr_inv = e.right_jacobian_inv();
-
-        let B = Jr_inv;
-
-        vec![B.to_dm()]
-    }
-
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         let v1 = v[0]
             .as_any()

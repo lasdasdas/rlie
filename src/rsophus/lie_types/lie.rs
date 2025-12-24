@@ -1,11 +1,10 @@
 #![allow(non_snake_case)]
-#![allow(dead_code)]
 #![allow(unused_variables)]
-use std::marker::PhantomData;
-// #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
+#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 use core::fmt;
 use std::convert::From;
+use std::marker::PhantomData;
 
 extern crate nalgebra;
 use nalgebra as na;
@@ -205,7 +204,6 @@ where
     }
 }
 
-// TODO impl for OMatrixf first
 impl<M: LieTrait, const LFT: usize, const MZ: usize, const NZ: usize> FromDMatrix
     for Wrapper<OMatrixf<f64, MZ, NZ>, M, LFT>
 {

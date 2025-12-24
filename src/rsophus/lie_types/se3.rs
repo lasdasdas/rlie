@@ -1,11 +1,6 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
-// #![warn(
-//     clippy::all,
-//     clippy::pedantic,
-//     clippy::nursery,
-//     clippy::cargo,
-// )]
+#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 extern crate nalgebra;
 use crate::rsophus::io::Iter;
@@ -68,7 +63,7 @@ fn skew_symmetric(v: OVectorf<f64, 3>) -> OMatrixf<f64, 3, 3> {
 
 //JLBlanco 2.20
 // quaternion is in  x y z w
-// // EDGE_SE3:QUAT ID_a ID_b x_ab y_ab z_ab q_x_ab q_y_ab q_z_ab q_w_ab I_11 I_12 I_13 ... I_16 I_22 I_23 ... I_26 ... I_66
+#[allow(clippy::similar_names)]
 fn xyzquat_to_manifold(a: &OVectorf<f64, 7>) -> ManifoldW<SE3> {
     let x = a[0];
     let y = a[1];
@@ -83,7 +78,6 @@ fn xyzquat_to_manifold(a: &OVectorf<f64, 7>) -> ManifoldW<SE3> {
     let qx2 = qx * qx;
     let qy2 = qy * qy;
     let qz2 = qz * qz;
-
     let qxqy = qx * qy;
     let qxqz = qx * qz;
     let qyqz = qy * qz;
@@ -293,6 +287,7 @@ impl SE3 {
 mod tests {
 
     #![allow(unused_variables)]
+    #![allow(warnings)]
     use core::f64;
 
     use super::*;
@@ -356,14 +351,6 @@ mod tests {
         test_log_exp(z, 3, CMP_E);
         test_log_exp(z, 4, CMP_E);
         test_log_exp(z, 5, CMP_E);
-    }
-
-    #[test]
-    fn camilo() {
-        let z: TangentW<SE3> =
-            <SE3 as LieTrait>::TangentT::new(0.0, 0.0, 1.0, 0.0, 0.0, f64::consts::PI).into();
-        let z_m = z.Exp();
-        println!("{}", z_m.as_inner());
     }
 
     #[ignore = "incorrect_test"]

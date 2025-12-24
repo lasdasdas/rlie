@@ -1,19 +1,14 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
-// #![warn(
-//     clippy::all,
-//     clippy::pedantic,
-//     clippy::nursery,
-//     clippy::cargo,
-// )]
+#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 extern crate nalgebra;
+use nalgebra::{self as na};
+
 use crate::rsophus::lie_types::lie::*;
 use crate::rsophus::lie_types::ops::*;
 use crate::rsophus::na::types::*;
-use nalgebra::{self as na};
 
-// Finally, we start implementing, first a marker for the SE2 lie group
 #[derive(Debug, Copy, Clone)]
 pub struct SE2;
 
@@ -171,10 +166,10 @@ impl LieTrait for SE2 {
             <SE2 as LieTrait>::JacobianT::new(
                 sin_theta / theta,
                 (cos_theta - 1.0) / theta,
-                (theta * p1 + p2 - p2 * cos_theta - p1 * sin_theta) / (theta * theta),
+                (theta * p1 + p2 - p2 * cos_theta - p1 * sin_theta) / (theta.powi(2)),
                 (1.0 - cos_theta) / theta,
                 sin_theta / theta,
-                (-p1 + theta * p2 + p1 * cos_theta - p2 * sin_theta) / (theta * theta),
+                (-p1 + theta * p2 + p1 * cos_theta - p2 * sin_theta) / (theta.powi(2)),
                 0.0,
                 0.0,
                 1.0,
