@@ -343,8 +343,6 @@ impl SparseWorkspace {
             if i + offset.0 > offset.1 {
                 continue;
             }
-            // dbg!(offset.0 + i);
-            // dbg!(offset.1);
             let addr = self.get_value_index_k(offset.0 + i, offset.1);
             for j in 0..size.1 {
                 if i + offset.0 > j + offset.1 {
@@ -355,24 +353,29 @@ impl SparseWorkspace {
             }
         }
     }
-    pub fn insert_matrix_lut(&mut self, m: &na::DMatrix<f64>, m_lut: &na::DMatrix<usize>) {
-        let size = m.shape();
-        debug_assert_eq!(
-            size,
-            m_lut.shape(),
-            "LUT shape mismatch! Check loop order parity."
-        );
-        let val_mut = self.mat.val_mut();
 
-        for i in 0..size.0 {
-            for j in 0..size.1 {
-                let index = m_lut[(i, j)];
-                if index != usize::MAX {
-                    val_mut[index] += m[(i, j)];
+    pub fn insert_matrix_lut(&mut self, m: &na::DMatrix<f64>, m_lut: &(bool, Vec<usize>)) {
+        let (rows, cols) = m.shape();
+        let val_mut = self.mat.val_mut();
+        let is_diag_block = m_lut.0;
+
+        if is_diag_block {
+            for j in 0..cols {
+                let col_start_idx = m_lut.1[j];
+                for i in j..rows {
+                    val_mut[col_start_idx + (i - j)] += m[(i, j)];
+                }
+            }
+        } else {
+            for j in 0..cols {
+                let col_start_idx = m_lut.1[j];
+                for i in 0..rows {
+                    val_mut[col_start_idx + i] += m[(i, j)];
                 }
             }
         }
     }
+
     pub fn insert_matrix(
         &mut self,
         offset: (usize, usize),
@@ -381,7 +384,7 @@ impl SparseWorkspace {
     ) {
         for i in 0..size.0 {
             for j in 0..size.1 {
-                if (offset.0 + i < offset.1 + j) {
+                if offset.0 + i < offset.1 + j {
                     continue;
                 }
 

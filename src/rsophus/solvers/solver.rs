@@ -639,6 +639,7 @@ impl SolverTraitsInterface for SolverBase {
         self.sparse_ws = Some(SparseWorkspace::new(sym));
     }
 
+    // Non par version
     // fn compute_all_jacobians(&mut self) {
     //     for (key, edge) in self.edges.iter_mut() {
     //         let ii = (edge).get_vertices();
@@ -671,7 +672,6 @@ impl SolverTraitsInterface for SolverBase {
             let vvec = self.query_vertices(&ii);
             let is_optimizable: Vec<bool> = vvec.iter().map(|v| v.is_optimizable()).collect();
             let residual = edge.get_residual(vvec.as_slice());
-            // let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
 
             let info = edge.get_info();
 
@@ -707,9 +707,9 @@ impl SolverTraitsInterface for SolverBase {
                     }
                     let j_at_j = edge.get_jacobian(j); //
                     let h = &j_at_i_t_info * j_at_j;
-                    // copy into global hessian
 
-                    sparse_ws.insert_matrix_lut(&h, &jac_lut.data_j[count]);
+                    // copy into global hessian
+                    sparse_ws.insert_matrix_lut(&h, &jac_lut.data_j_v[count]);
                     count += 1;
                 }
             }
@@ -807,6 +807,8 @@ impl SolverBase {
             let sparse_ws = self.sparse_ws.as_ref().unwrap();
             // let sparse_ws = self.sparse_ws.as_mut().unwrap();
             let mut j_v = Vec::<na::DMatrix<usize>>::default();
+
+            let mut j_v_v = Vec::<(bool, Vec<usize>)>::default();
             for i in 0..ii.len() {
                 if !is_optimizable[i] {
                     continue;
@@ -834,12 +836,13 @@ impl SolverBase {
                     if offset_j > offset_i {
                         continue;
                     }
+
                     let (c, r) = h.shape();
                     let mut jac_d = na::DMatrix::<usize>::zeros(c, r);
-                    jac_d.fill(usize::MAX);
 
                     for i_idx in 0..h.nrows() {
                         for j_idx in 0..h.ncols() {
+                            //Center matrix skip
                             if *offset_i + i_idx < offset_j + j_idx {
                                 continue;
                             }
@@ -849,12 +852,22 @@ impl SolverBase {
                         }
                     }
                     j_v.push(jac_d);
+                    if offset_i == offset_j {
+                        let indices = (0..h.ncols())
+                            .map(|j_idx| {
+                                sparse_ws.get_value_index_k(*offset_i + j_idx, *offset_j + j_idx)
+                            })
+                            .collect();
+                        j_v_v.push((true, indices));
+                    } else {
+                        let indices = (0..h.ncols())
+                            .map(|j_idx| sparse_ws.get_value_index_k(*offset_i, *offset_j + j_idx))
+                            .collect();
+                        j_v_v.push((false, indices));
+                    }
                 }
             }
-            let jcv = JacobianElement {
-                data_j: j_v.clone(),
-                data_r: j_v,
-            };
+            let jcv = JacobianElement { data_j_v: j_v_v };
             jws.data.insert(*key, jcv);
         }
         jws
@@ -965,6 +978,5 @@ pub struct JacobianWorkspace {
 
 #[derive(Default, Debug, Clone)]
 struct JacobianElement {
-    data_j: Vec<na::DMatrix<usize>>,
-    data_r: Vec<na::DMatrix<usize>>,
+    data_j_v: Vec<(bool, Vec<usize>)>,
 }
