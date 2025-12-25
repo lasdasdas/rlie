@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
 
+use crate::rsophus::na::types::*;
 use nalgebra as na;
 use rand_distr::{Distribution, Normal};
 use std::time::SystemTime;
@@ -132,7 +133,7 @@ impl SillyTimer {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap();
         println!(
-            "Timer: {} in tag {} : {:.4} us",
+            "Timer: {} in tag {} : {:.4} ms",
             self.tag,
             tag_in,
             (t2 - self.t).as_micros() as f64 / 1000.0
@@ -157,7 +158,7 @@ impl Drop for SillyTimer {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap();
         println!(
-            "Timer: {} in : {:.4} us",
+            "Timer: {} in : {:.4} ms",
             self.tag,
             (t2 - self.t).as_micros() as f64 / 1000.0
         )
@@ -179,18 +180,18 @@ pub fn view_addassign(
 
 #[inline(always)]
 pub fn smatrix_to_dmatrix<T: na::Scalar, const R: usize, const C: usize>(
-    smatrix: &na::SMatrix<T, R, C>,
+    smatrix: &OMatrixf<T, R, C>,
 ) -> na::DMatrix<T> {
     na::DMatrix::<T>::from_iterator(R, C, smatrix.iter().cloned())
 }
 
 #[inline(always)]
-pub fn svec_to_dvec<T: na::Scalar, const R: usize>(svec: &na::SVector<T, R>) -> na::DVector<T> {
+pub fn svec_to_dvec<T: na::Scalar, const R: usize>(svec: &OVectorf<T, R>) -> na::DVector<T> {
     na::DVector::<T>::from_iterator(R, svec.iter().cloned())
 }
 
 #[inline(always)]
-pub fn is_symetric<const R: usize>(m: &na::SMatrix<f64, R, R>) -> bool {
+pub fn is_symetric<const R: usize>(m: &OMatrixf<f64, R, R>) -> bool {
     (m - m.transpose()).norm() < 1e-4
 }
 #[inline(always)]
@@ -199,47 +200,47 @@ pub fn is_symetric_d(m: &na::DMatrix<f64>) -> bool {
 }
 
 #[inline(always)]
-pub fn c3to4(v: &na::SMatrix<f64, 3, 1>) -> na::SMatrix<f64, 4, 1> {
-    let mut r = na::SMatrix::<f64, 4, 1>::zeros();
+pub fn c3to4(v: &OMatrixf<f64, 3, 1>) -> OMatrixf<f64, 4, 1> {
+    let mut r = OMatrixf::<f64, 4, 1>::zeros();
     r[(3, 0)] = 1.0;
     r.fixed_view_mut::<3, 1>(0, 0).copy_from(v);
     r
 }
 
 #[inline(always)]
-pub fn c4to3(v: &na::SMatrix<f64, 4, 1>) -> na::SMatrix<f64, 3, 1> {
+pub fn c4to3(v: &OMatrixf<f64, 4, 1>) -> OMatrixf<f64, 3, 1> {
     v.fixed_view::<3, 1>(0, 0).into()
 }
 
 // Helper functions
 #[inline(always)]
-pub fn skew(v: &na::SVector<f64, 3>) -> na::SMatrix<f64, 3, 3> {
-    na::SMatrix::<f64, 3, 3>::new(
+pub fn skew(v: &OVectorf<f64, 3>) -> OMatrixf<f64, 3, 3> {
+    OMatrixf::<f64, 3, 3>::new(
         0.0, -v[2], v[1], //
         v[2], 0.0, -v[0], //
         -v[1], v[0], 0.0,
     )
 }
 
-pub fn expR(v: na::SVector<f64, 3>) -> na::SMatrix<f64, 3, 3> {
+pub fn expR(v: OVectorf<f64, 3>) -> OMatrixf<f64, 3, 3> {
     let theta = v.norm();
-    let I = na::SMatrix::<f64, 3, 3>::identity();
+    let I = OMatrixf::<f64, 3, 3>::identity();
     let th_skew = skew(&v.normalize());
 
     I + th_skew * f64::sin(theta) + th_skew * th_skew * (1.0 - f64::cos(theta))
 }
-pub fn Vrot(v: na::SVector<f64, 3>) -> na::SMatrix<f64, 3, 3> {
+pub fn Vrot(v: OVectorf<f64, 3>) -> OMatrixf<f64, 3, 3> {
     let theta = v.norm();
-    let I = na::SMatrix::<f64, 3, 3>::identity();
+    let I = OMatrixf::<f64, 3, 3>::identity();
     let th_skew = skew(&v);
 
     I + (1.0 - f64::cos(theta)) / theta.powi(2) * th_skew
         + (theta - f64::sin(theta)) / theta.powi(3) * th_skew * th_skew
 }
 
-fn mpow<const N: usize>(arg: na::SMatrix<f64, N, N>, n: usize) -> na::SMatrix<f64, N, N> {
+fn mpow<const N: usize>(arg: OMatrixf<f64, N, N>, n: usize) -> OMatrixf<f64, N, N> {
     if n == 0 {
-        return na::SMatrix::<f64, N, N>::identity();
+        return OMatrixf::<f64, N, N>::identity();
     }
     let mut ret = arg;
     for _i in 1..n {
@@ -256,25 +257,25 @@ fn factorial(n: usize) -> usize {
 }
 
 pub fn eq<const R: usize, const C: usize>(
-    M1: na::SMatrix<f64, R, C>,
-    M2: na::SMatrix<f64, R, C>,
+    M1: OMatrixf<f64, R, C>,
+    M2: OMatrixf<f64, R, C>,
     eps: f64,
 ) -> bool {
     M1.iter().zip(M2.iter()).all(|(a, b)| (*a - *b).abs() < eps)
 }
 
-pub fn produceNoiseGen<const M: usize, const N: usize>(nt: f64) -> na::SMatrix<f64, M, N> {
+pub fn produceNoiseGen<const M: usize, const N: usize>(nt: f64) -> OMatrixf<f64, M, N> {
     let mut rng = rand::rng();
     let normal_t = Normal::new(0.0, nt).unwrap();
-    na::SMatrix::<f64, M, N>::from_iterator((0..M * N).map(|_x| normal_t.sample(&mut rng)))
+    OMatrixf::<f64, M, N>::from_iterator((0..M * N).map(|_x| normal_t.sample(&mut rng)))
 }
 
-pub fn produceNoise(nt: f64, nr: f64) -> na::SMatrix<f64, 1, 6> {
+pub fn produceNoise(nt: f64, nr: f64) -> OMatrixf<f64, 1, 6> {
     let mut rng = rand::rng();
     let normal_t = Normal::new(0.0, nt).unwrap();
     let normal_r = Normal::new(0.0, nr).unwrap();
 
-    na::SMatrix::<f64, 1, 6>::new(
+    OMatrixf::<f64, 1, 6>::new(
         normal_t.sample(&mut rng),
         normal_t.sample(&mut rng),
         normal_t.sample(&mut rng),
@@ -284,12 +285,12 @@ pub fn produceNoise(nt: f64, nr: f64) -> na::SMatrix<f64, 1, 6> {
     )
 }
 
-pub fn produceNoiseB(bt: f64, nt: f64, br: f64, nr: f64) -> na::SMatrix<f64, 1, 6> {
+pub fn produceNoiseB(bt: f64, nt: f64, br: f64, nr: f64) -> OMatrixf<f64, 1, 6> {
     let mut rng = rand::rng();
     let normal_t = Normal::new(bt, nt).unwrap();
     let normal_r = Normal::new(br, nr).unwrap();
 
-    na::SMatrix::<f64, 1, 6>::new(
+    OMatrixf::<f64, 1, 6>::new(
         normal_t.sample(&mut rng),
         normal_t.sample(&mut rng),
         normal_t.sample(&mut rng),

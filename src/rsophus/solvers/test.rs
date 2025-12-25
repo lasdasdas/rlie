@@ -28,7 +28,10 @@ where
     SolverBase: SolverTraits<T>,
 {
     let mut s = parse_to_solver(path).unwrap();
-    let v = s.vertices.get_mut(&0).unwrap();
+    let gauge = *s.vertices.keys().max().unwrap();
+
+    let v = s.vertices.get_mut(&gauge).unwrap();
+
     v.optimizable(false);
 
     let opt_res = <SolverBase as SolverTraits<T>>::solve_default(&mut s);
@@ -72,6 +75,15 @@ mod test_io {
     fn sparse_test_sphere() {
         generic_test_exec::<LM>(
             "./src/rsophus/io/data/sphere.g2o".to_string(),
+            64500.0,
+            StopReason::ChiThresh,
+        );
+    }
+
+    #[test]
+    fn sparse_test_sp2500() {
+        generic_test_exec::<LM>(
+            "./src/rsophus/io/data/sphere2500.g2o".to_string(),
             64500.0,
             StopReason::ChiThresh,
         );

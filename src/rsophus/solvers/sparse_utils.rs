@@ -1,6 +1,4 @@
-#![allow(dead_code)]
-#![allow(non_snake_case)]
-#![allow(unexpected_cfgs)]
+#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 use std::error::Error;
 use std::path::Path;
@@ -11,6 +9,11 @@ use rand::Rng;
 use faer::sparse::SparseColMat;
 use faer::sparse::SparseColMatRef;
 
+/// .
+///
+/// # Panics
+///
+/// Panics if any check fails
 pub fn assert_sparsecolmat_equal(a: &SparseColMat<usize, f64>, b: &SparseColMat<usize, f64>) {
     // 1. Check dimensions
     assert_eq!(
@@ -55,6 +58,7 @@ pub fn assert_sparsecolmat_equal(a: &SparseColMat<usize, f64>, b: &SparseColMat<
                        // b.val()
     );
 }
+#[must_use]
 pub fn is_lower_triangular(mat: &SparseColMat<usize, f64>) -> bool {
     let ncols = mat.ncols();
     let col_ptrs = mat.col_ptr();
@@ -74,6 +78,7 @@ pub fn is_lower_triangular(mat: &SparseColMat<usize, f64>) -> bool {
     true
 }
 
+#[must_use]
 pub fn is_upper_triangular(mat: &SparseColMat<usize, f64>) -> bool {
     let ncols = mat.ncols();
     let col_ptrs = mat.col_ptr();
@@ -107,6 +112,8 @@ fn generate_random_rgb() -> Rgb<u8> {
     Rgb([r, g, b])
 }
 
+// This function is a test
+#[allow(warnings)]
 pub fn sparse_matrix_to_sparsity_map(
     matrix: SparseColMatRef<'_, usize, f64>,
     path: impl AsRef<Path>,

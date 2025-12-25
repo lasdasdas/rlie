@@ -1,42 +1,24 @@
 #![allow(dead_code)]
-#![allow(non_snake_case)]
-#![allow(unexpected_cfgs)]
-#![allow(unused_imports)]
+// #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 use core::f64;
-use std::collections::BTreeMap;
-use std::env::current_dir;
-use std::fs::File;
-use std::io::{self, BufRead};
 use std::marker::PhantomData;
-use std::path::Path;
 
 use rand::Rng;
-use rand::prelude::*;
 use rand_distr::num_traits::Inv;
 use rand_distr::{Distribution, Normal};
-use regex::Regex;
 
-use nalgebra as na;
-
-use crate::assert_no_nan;
-use crate::rsophus::edges::binary_lie_between::{BinaryLieEdge, EdgeSE2SE2, EdgeSE3SE3};
-use crate::rsophus::edges::edge::*;
+use crate::rsophus::edges::binary_lie_between::BinaryLieEdgeBetween;
 use crate::rsophus::edges::pt_lie::*;
 use crate::rsophus::edges::unary_lie::*;
-use crate::rsophus::io::*;
 use crate::rsophus::lie_types::lie::*;
-use crate::rsophus::lie_types::ops::*;
-use crate::rsophus::lie_types::ops_na::*;
 use crate::rsophus::lie_types::se2::SE2;
 use crate::rsophus::lie_types::se3::SE3;
 use crate::rsophus::lie_types::so3::SO3;
+use crate::rsophus::na::types::*;
 use crate::rsophus::solvers::solver::*;
 use crate::rsophus::solvers::solver_traits::*;
-use crate::rsophus::utils::{is_symetric, produceNoise, produceNoiseB};
-use crate::rsophus::vertices::vertex::{
-    BaseVertex, LieVertex, PointLieVertex, SE2Vertex, SE3Vertex,
-};
+use crate::rsophus::vertices::vertex::{BaseVertex, LieVertex, PointLieVertex};
 
 trait RandTangentProvider<T: LieTrait> {
     fn rand_tangent_0(sigma_t: f64, sigma_r: f64) -> TangentW<T> {
@@ -53,7 +35,7 @@ impl RandTangentProvider<SE3> for SE3 {
         let normal_t = Normal::new(mean_t, sigma_t).unwrap();
         let normal_r = Normal::new(mean_r, sigma_r).unwrap();
 
-        na::SMatrix::<f64, 6, 1>::new(
+        OMatrixf::<f64, 6, 1>::new(
             normal_t.sample(&mut rng),
             normal_t.sample(&mut rng),
             normal_t.sample(&mut rng),
@@ -67,7 +49,7 @@ impl RandTangentProvider<SE3> for SE3 {
         let mut rng = rand::rng();
         let normal_t = Normal::new(mean_t, sigma_t).unwrap();
 
-        na::SMatrix::<f64, 3, 1>::new(
+        OMatrixf::<f64, 3, 1>::new(
             normal_t.sample(&mut rng),
             normal_t.sample(&mut rng),
             normal_t.sample(&mut rng),
@@ -76,7 +58,7 @@ impl RandTangentProvider<SE3> for SE3 {
     }
 
     fn info(sigma_t: f64, sigma_r: f64) -> JacobianW<Self> {
-        let diagonal_elements = na::SVector::<f64, 6>::new(
+        let diagonal_elements = OVectorf::<f64, 6>::new(
             sigma_t.inv(),
             sigma_t.inv(),
             sigma_t.inv(),
@@ -84,13 +66,13 @@ impl RandTangentProvider<SE3> for SE3 {
             sigma_r.inv(),
             sigma_r.inv(),
         );
-        let diagonal_matrix = na::SMatrix::<f64, 6, 6>::from_diagonal(&diagonal_elements);
+        let diagonal_matrix = OMatrixf::<f64, 6, 6>::from_diagonal(&diagonal_elements);
         diagonal_matrix.into()
     }
     fn info_pt(sigma_t: f64, _sigma_r: f64) -> ActJacobianPointW<Self> {
         let diagonal_elements =
-            na::SVector::<f64, 3>::new(sigma_t.inv(), sigma_t.inv(), sigma_t.inv());
-        let diagonal_matrix = na::SMatrix::<f64, 3, 3>::from_diagonal(&diagonal_elements);
+            OVectorf::<f64, 3>::new(sigma_t.inv(), sigma_t.inv(), sigma_t.inv());
+        let diagonal_matrix = OMatrixf::<f64, 3, 3>::from_diagonal(&diagonal_elements);
         diagonal_matrix.into()
     }
 }
@@ -101,7 +83,7 @@ impl RandTangentProvider<SE2> for SE2 {
         let normal_t = Normal::new(mean_t, sigma_t).unwrap();
         let normal_r = Normal::new(mean_r, sigma_r).unwrap();
 
-        na::SMatrix::<f64, 3, 1>::new(
+        OMatrixf::<f64, 3, 1>::new(
             normal_t.sample(&mut rng),
             normal_t.sample(&mut rng),
             normal_r.sample(&mut rng),
@@ -112,17 +94,17 @@ impl RandTangentProvider<SE2> for SE2 {
         let mut rng = rand::rng();
         let normal_t = Normal::new(mean_t, sigma_t).unwrap();
 
-        na::SMatrix::<f64, 2, 1>::new(normal_t.sample(&mut rng), normal_t.sample(&mut rng)).into()
+        OMatrixf::<f64, 2, 1>::new(normal_t.sample(&mut rng), normal_t.sample(&mut rng)).into()
     }
     fn info(sigma_t: f64, sigma_r: f64) -> JacobianW<Self> {
         let diagonal_elements =
-            na::SVector::<f64, 3>::new(sigma_t.inv(), sigma_t.inv(), sigma_r.inv());
-        let diagonal_matrix = na::SMatrix::<f64, 3, 3>::from_diagonal(&diagonal_elements);
+            OVectorf::<f64, 3>::new(sigma_t.inv(), sigma_t.inv(), sigma_r.inv());
+        let diagonal_matrix = OMatrixf::<f64, 3, 3>::from_diagonal(&diagonal_elements);
         diagonal_matrix.into()
     }
     fn info_pt(sigma_t: f64, _sigma_r: f64) -> ActJacobianPointW<Self> {
-        let diagonal_elements = na::SVector::<f64, 2>::new(sigma_t.inv(), sigma_t.inv());
-        let diagonal_matrix = na::SMatrix::<f64, 2, 2>::from_diagonal(&diagonal_elements);
+        let diagonal_elements = OVectorf::<f64, 2>::new(sigma_t.inv(), sigma_t.inv());
+        let diagonal_matrix = OMatrixf::<f64, 2, 2>::from_diagonal(&diagonal_elements);
         diagonal_matrix.into()
     }
 }
@@ -132,7 +114,7 @@ impl RandTangentProvider<SO3> for SO3 {
         let mut rng = rand::rng();
         let normal_r = Normal::new(mean_r, sigma_r).unwrap();
 
-        na::SMatrix::<f64, 3, 1>::new(
+        OMatrixf::<f64, 3, 1>::new(
             normal_r.sample(&mut rng),
             normal_r.sample(&mut rng),
             normal_r.sample(&mut rng),
@@ -143,7 +125,7 @@ impl RandTangentProvider<SO3> for SO3 {
         let mut rng = rand::rng();
         let normal_t = Normal::new(mean_t, sigma_t).unwrap();
 
-        na::SMatrix::<f64, 4, 1>::new(
+        OMatrixf::<f64, 4, 1>::new(
             normal_t.sample(&mut rng),
             normal_t.sample(&mut rng),
             normal_t.sample(&mut rng),
@@ -153,14 +135,14 @@ impl RandTangentProvider<SO3> for SO3 {
     }
     fn info(_sigma_t: f64, sigma_r: f64) -> JacobianW<Self> {
         let diagonal_elements =
-            na::SVector::<f64, 3>::new(sigma_r.inv(), sigma_r.inv(), sigma_r.inv());
-        let diagonal_matrix = na::SMatrix::<f64, 3, 3>::from_diagonal(&diagonal_elements);
+            OVectorf::<f64, 3>::new(sigma_r.inv(), sigma_r.inv(), sigma_r.inv());
+        let diagonal_matrix = OMatrixf::<f64, 3, 3>::from_diagonal(&diagonal_elements);
         diagonal_matrix.into()
     }
     fn info_pt(sigma_t: f64, _sigma_r: f64) -> ActJacobianPointW<Self> {
         let diagonal_elements =
-            na::SVector::<f64, 3>::new(sigma_t.inv(), sigma_t.inv(), sigma_t.inv());
-        let diagonal_matrix = na::SMatrix::<f64, 3, 3>::from_diagonal(&diagonal_elements);
+            OVectorf::<f64, 3>::new(sigma_t.inv(), sigma_t.inv(), sigma_t.inv());
+        let diagonal_matrix = OMatrixf::<f64, 3, 3>::from_diagonal(&diagonal_elements);
         diagonal_matrix.into()
     }
 }
@@ -210,7 +192,7 @@ where
 
             state_s *= x_meas;
             s.add_vertex(LieVertex::new(state_s, true));
-            let be = BinaryLieEdge::<LieType>::new(
+            let be = BinaryLieEdgeBetween::<LieType>::new(
                 x_meas,
                 [i - 1, i],
                 LieType::JacobianT::identity().into(),
@@ -235,8 +217,7 @@ where
         let vertex_ids: Vec<usize> = self.sc.sbr.vertices.keys().cloned().collect();
         let n_vertices = vertex_ids.len();
 
-        // Need at least more than 5 vertices to create the number of loops closures
-        assert!(n_vertices > 5 + num_loop_closures);
+        assert!(n_vertices > 2 * num_loop_closures);
 
         let mut inserted_lp_edges = 0;
         let max_attempts = num_loop_closures * 10;
@@ -281,7 +262,7 @@ where
             let measurement = relative_pose_true * noise_exp;
             let information = LieType::info(sigma_t, sigma_r);
 
-            let edge = BinaryLieEdge::new(measurement, [idx_a, idx_b], information);
+            let edge = BinaryLieEdgeBetween::new(measurement, [idx_a, idx_b], information);
 
             self.sc.s.add_edge(edge);
             inserted_lp_edges += 1;
@@ -320,7 +301,7 @@ where
         }
     }
     fn get_pose_vertices(&self) -> Vec<usize> {
-        let all_vertices: Vec<usize> = self.sc.sbr.vertices.keys().cloned().collect();
+        let all_vertices: Vec<usize> = self.sc.sbr.vertices.keys().copied().collect();
         let mut pose_vertices = Vec::<usize>::default();
         for idx in all_vertices {
             let v = self
@@ -391,6 +372,7 @@ where
                     [local_idx, vertex_id],
                     information,
                 );
+
                 self.sc.s.add_edge(be);
             }
         }
@@ -401,10 +383,6 @@ where
 mod test_io {
 
     #![allow(unused_variables)]
-    use crate::{
-        assert_matrices_approx_eq,
-        rsophus::utils::{is_symetric, is_symetric_d},
-    };
 
     use super::*;
     #[test]
@@ -427,4 +405,19 @@ mod test_io {
     }
     #[test]
     fn constructest() {}
+
+    #[test]
+    fn matrix_view() {
+        let mut sf = SolverFactory::<SE2>::new_trajectory(4);
+        sf.add_random_loop_closures(1);
+        sf.sc.s.compute_vertex_map();
+        sf.sc.s.compute_edge_map();
+        sf.sc.s.build_ws();
+
+        let mat = sf.sc.s.sparse_ws.unwrap().mat;
+        dbg!(&mat);
+        for t in mat.triplet_iter() {
+            assert!(t.row >= t.col)
+        }
+    }
 }

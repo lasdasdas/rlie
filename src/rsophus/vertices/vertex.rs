@@ -6,10 +6,11 @@ use std::marker::PhantomData;
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::rsophus::lie_types::lie::*;
+use crate::rsophus::lie_types::lie::{FromDMatrix, LieTrait, ManifoldW, PointW, TangentW};
 use crate::rsophus::lie_types::se2::SE2;
 use crate::rsophus::lie_types::se3::SE3;
 use crate::rsophus::lie_types::so3::SO3;
+use crate::rsophus::na::types::OVectorf;
 
 use super::super::utils::CastAsAny;
 
@@ -30,7 +31,7 @@ impl<T: Clone, MarkerT: Clone> BaseVertex<T, MarkerT> {
     }
 }
 
-pub trait VertexTrait: CastAsAny + BoxCopyVertex {
+pub trait VertexTrait: CastAsAny + BoxCopyVertex + Send + Sync {
     fn get_optim_size(&self) -> usize;
     fn is_optimizable(&self) -> bool;
     fn optimizable(&mut self, optimizable: bool);
@@ -58,7 +59,9 @@ where
 
 // Blanket euclidean implementation
 impl<const OSIZE: usize, MarkerT: 'static + Clone> VertexTrait
-    for BaseVertex<na::SVector<f64, OSIZE>, MarkerT>
+    for BaseVertex<OVectorf<f64, OSIZE>, MarkerT>
+where
+    MarkerT: 'static + Clone + Send + Sync,
 {
     fn get_optim_size(&self) -> usize {
         OSIZE
@@ -77,7 +80,8 @@ impl<const OSIZE: usize, MarkerT: 'static + Clone> VertexTrait
 // Blanket PointW implementation
 impl<LieType, MarkerT: 'static + Clone> VertexTrait for BaseVertex<PointW<LieType>, MarkerT>
 where
-    LieType: LieTrait,
+    MarkerT: 'static + Clone + Send + Sync,
+    LieType: LieTrait + Send + Sync,
     PointW<LieType>: FromDMatrix,
 {
     fn get_optim_size(&self) -> usize {
@@ -101,7 +105,7 @@ where
     LieType: LieTrait,
     ManifoldW<LieType>: FromDMatrix,
     TangentW<LieType>: FromDMatrix,
-    MarkerT: 'static + Clone,
+    MarkerT: 'static + Clone + Send + Sync,
 {
     fn get_optim_size(&self) -> usize {
         LieType::OSIZE

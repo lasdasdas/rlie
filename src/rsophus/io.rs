@@ -15,10 +15,11 @@ use nalgebra as na;
 
 use crate::assert_no_nan;
 use crate::rsophus::edges::binary_lie_between::{EdgeSE2SE2, EdgeSE3SE3};
-use crate::rsophus::edges::edge::BaseEdge;
+use crate::rsophus::edges::edge::{BaseEdge, NewTupleJacobians};
 use crate::rsophus::lie_types::lie::*;
 use crate::rsophus::lie_types::se2::SE2;
 use crate::rsophus::lie_types::se3::SE3;
+use crate::rsophus::na::types::*;
 use crate::rsophus::solvers::solver::*;
 use crate::rsophus::solvers::solver_traits::*;
 use crate::rsophus::utils::SillyTimer;
@@ -81,12 +82,10 @@ pub trait IO {
 
 pub fn parse_to_solver(path: String) -> Result<SolverBase, ParseError> {
     let mut s = SolverBase::default();
-    println!("lines pre");
     let lines = match read_lines(path) {
         Ok(lines) => lines,
         Err(_e) => return Err(ParseError::IncorrectFileParse),
     };
-    println!("lines post");
 
     let se3_re = Regex::new(r"^VERTEX_SE3:QUAT").unwrap();
     let se3se3edge_re = Regex::new(r"^EDGE_SE3:QUAT").unwrap();
@@ -160,13 +159,14 @@ where
     }
 }
 
-impl<T, const V: usize, const R: usize, const S: usize, MarkerT> IO
-    for BaseEdge<ManifoldW<T>, JacobianW<T>, V, MarkerT>
+impl<T, J, const V: usize, const R: usize, const S: usize, MarkerT> IO
+    for BaseEdge<ManifoldW<T>, JacobianW<T>, V, J, MarkerT>
 where
-    T: LieTrait<ManifoldT = na::SMatrix<f64, S, S>, JacobianT = na::SMatrix<f64, R, R>> + Copy,
+    T: LieTrait<ManifoldT = OMatrixf<f64, S, S>, JacobianT = OMatrixf<f64, R, R>> + Copy,
     ManifoldW<T>: Iter,
     T::TangentT: std::fmt::Display,
     MarkerT: Copy,
+    J: Copy + NewTupleJacobians,
 {
     fn write(&self, _index: &usize) -> String {
         todo!()

@@ -1,13 +1,12 @@
 #![allow(dead_code)]
-#![allow(non_snake_case)]
-#![allow(unexpected_cfgs)]
+#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 
 use nalgebra as na;
 
 use crate::rsophus::edges::edge::EdgeTrait;
-use crate::rsophus::solvers::sparse_workspace::*;
+use crate::rsophus::solvers::sparse_workspace::SparseWorkspace;
 use crate::rsophus::vertices::vertex::VertexTrait;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -36,18 +35,20 @@ pub trait SolverTraitsInterface {
     fn add_edge_i(&mut self, i: usize, in_: Box<dyn EdgeTrait>) -> usize;
     fn get_vertex_id(&self) -> usize;
     fn get_edge_id(&self) -> usize;
-    fn get_edge_map(&self) -> (BTreeMap<usize, usize>, usize);
     fn query_vertices(&self, indices: &[usize]) -> Vec<&dyn VertexTrait>;
-    fn get_vertex_map(&self) -> (BTreeMap<usize, usize>, usize);
+    fn query_vertices_static<'a>(
+        vertices: &'a HashMap<usize, Box<dyn VertexTrait>>,
+        indices: &[usize],
+    ) -> Vec<&'a dyn VertexTrait>;
     fn update_delta(&mut self, delta: &na::DVector<f64>);
     fn get_residual(&self) -> na::DVector<f64>;
     fn get_residual_i(&self) -> na::DVector<f64>;
-    fn get_mahalobis(&self) -> f64;
     fn get_chi2(&self) -> f64;
     fn prune_graph_less_than(&mut self, max_vertex: usize);
     fn get_ws(&mut self) -> &mut SparseWorkspace;
     fn build_ws(&mut self);
     fn linearize(&mut self);
+    fn compute_all_jacobians(&mut self);
 }
 
 pub trait SolverTraits<SolverType: SolverAlgTrait> {

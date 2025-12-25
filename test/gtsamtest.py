@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import gtsam
+import time
 from gtsam.symbol_shorthand import X
 
 
@@ -43,7 +44,9 @@ def main():
         params.setVerbosityLM("SUMMARY")
 
     optimizer = gtsam.LevenbergMarquardtOptimizer(graph, initial, params)
+    start_time = time.time()
     result = optimizer.optimize()
+    print("--- %s seconds ---" % (time.time() - start_time))
 
     print(f"Writing optimized graph to {args.output}")
     gtsam.writeG2o(graph, result, args.output)

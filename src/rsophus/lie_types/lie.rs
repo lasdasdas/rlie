@@ -1,16 +1,16 @@
 #![allow(non_snake_case)]
-#![allow(dead_code)]
 #![allow(unused_variables)]
-use std::marker::PhantomData;
-// #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
+#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 use core::fmt;
 use std::convert::From;
+use std::marker::PhantomData;
 
 extern crate nalgebra;
 use nalgebra as na;
 
 use crate::nalgebra_lie::lie::matrixsqroot;
+use crate::rsophus::na::types::OMatrixf;
 
 // Prelude: Matrix properties that we will need boilerplate
 //
@@ -29,11 +29,13 @@ pub trait SqMatrixTrait: MatrixTrait {
     fn identity() -> Self;
     #[must_use]
     fn inverse(&self) -> Self;
+    #[must_use]
     fn sq_root(&self) -> Self;
 }
 
 pub trait ToDMatrix {
     fn to_dm(&self) -> na::DMatrix<f64>;
+    fn to_dmv(&self) -> na::DMatrixView<'_, f64>;
     fn to_dv(&self) -> na::DVector<f64> {
         self.to_dm().column(0).into()
     }
@@ -59,14 +61,18 @@ pub trait LieWrapperTrait {
     type LieType: LieTrait;
 }
 
-impl<const N: usize, const M: usize> ToDMatrix for na::SMatrix<f64, N, M> {
+impl<const N: usize, const M: usize> ToDMatrix for OMatrixf<f64, N, M> {
     fn to_dm(&self) -> na::DMatrix<f64> {
-        na::DMatrix::<f64>::from_iterator(N, M, self.iter().cloned())
+        na::DMatrix::<f64>::from_iterator(N, M, self.iter().copied())
+    }
+
+    fn to_dmv(&self) -> na::DMatrixView<'_, f64> {
+        self.as_view()
     }
 }
 
 /// Blankent implementation for any square na\:\:\SMatrix.
-impl<T: na::ComplexField + Copy, const M: usize> SqMatrixTrait for na::SMatrix<T, M, M> {
+impl<T: na::ComplexField + Copy, const M: usize> SqMatrixTrait for OMatrixf<T, M, M> {
     fn identity() -> Self {
         Self::identity()
     }
@@ -79,7 +85,7 @@ impl<T: na::ComplexField + Copy, const M: usize> SqMatrixTrait for na::SMatrix<T
 }
 
 /// Blankent implementation for any na\:\:\SMatrix.
-impl<T: na::ComplexField, const M: usize, const N: usize> MatrixTrait for na::SMatrix<T, M, N> {
+impl<T: na::ComplexField, const M: usize, const N: usize> MatrixTrait for OMatrixf<T, M, N> {
     fn zeros() -> Self {
         Self::zeros()
     }
@@ -91,7 +97,7 @@ impl<T: na::ComplexField, const M: usize, const N: usize> MatrixTrait for na::SM
     }
 }
 
-struct LieWrapComponent;
+pub struct LieWrapComponent;
 
 impl LieWrapComponent {
     pub const ACTJACOBIANMANIFOLD: usize = 0;
@@ -104,7 +110,7 @@ impl LieWrapComponent {
 }
 
 #[repr(transparent)]
-#[derive(Default, PartialEq, Clone, Copy)]
+#[derive(Default, PartialEq, Eq, Clone, Copy)]
 pub struct Wrapper<T, M, const LFT: usize> {
     pub inner: T,
     _pd1: PhantomData<M>,
@@ -112,7 +118,7 @@ pub struct Wrapper<T, M, const LFT: usize> {
 
 impl<T, M, const LFT: usize> fmt::Debug for Wrapper<T, M, LFT>
 where
-    T: fmt::Debug,
+    T: Send + Sync + fmt::Debug,
 {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Wrapper")
@@ -122,7 +128,7 @@ where
     }
 }
 
-impl<T, M, const LFT: usize> Wrapper<T, M, LFT> {
+impl<T: Send + Sync, M, const LFT: usize> Wrapper<T, M, LFT> {
     pub const fn new(inner: T) -> Self {
         Self {
             inner,
@@ -133,7 +139,7 @@ impl<T, M, const LFT: usize> Wrapper<T, M, LFT> {
         self.inner
     }
 
-    pub fn as_inner(&self) -> &T {
+    pub const fn as_inner(&self) -> &T {
         &self.inner
     }
 }
@@ -150,7 +156,7 @@ pub type TangentW<T> = Wrapper<<T as LieTrait>::TangentT, T, { LieWrapComponent:
 
 impl<M: LieTrait, T, const LFT: usize> From<T> for Wrapper<T, M, LFT> {
     fn from(value: T) -> Self {
-        Wrapper {
+        Self {
             inner: value,
             _pd1: PhantomData,
         }
@@ -159,7 +165,7 @@ impl<M: LieTrait, T, const LFT: usize> From<T> for Wrapper<T, M, LFT> {
 
 impl<T, M, const LFT: usize> MatrixTrait for Wrapper<T, M, LFT>
 where
-    T: MatrixTrait,
+    T: Send + Sync + MatrixTrait,
 {
     fn zeros() -> Self {
         Self::new(T::zeros())
@@ -174,7 +180,7 @@ where
 
 impl<T, M, const LFT: usize> SqMatrixTrait for Wrapper<T, M, LFT>
 where
-    T: SqMatrixTrait,
+    T: Send + Sync + SqMatrixTrait,
 {
     fn identity() -> Self {
         Self::new(T::identity())
@@ -194,32 +200,34 @@ where
     fn to_dm(&self) -> na::DMatrix<f64> {
         self.inner.to_dm()
     }
+    fn to_dmv(&self) -> na::DMatrixView<'_, f64> {
+        self.inner.to_dmv()
+    }
 }
 
-// TODO impl for na::SMatrix first
 impl<M: LieTrait, const LFT: usize, const MZ: usize, const NZ: usize> FromDMatrix
-    for Wrapper<na::SMatrix<f64, MZ, NZ>, M, LFT>
+    for Wrapper<OMatrixf<f64, MZ, NZ>, M, LFT>
 {
     fn from_dm(dmatrix: na::DMatrix<f64>) -> Self {
-        let m = na::SMatrix::<f64, MZ, NZ>::from_column_slice(dmatrix.as_slice());
+        let m = OMatrixf::<f64, MZ, NZ>::from_column_slice(dmatrix.as_slice());
         m.into()
     }
     fn from_dv(vector: na::DVector<f64>) -> Self {
         let expected_len = MZ * NZ;
         let input_len = vector.len();
         assert!(input_len == expected_len);
-        na::SMatrix::<f64, MZ, NZ>::from_column_slice(vector.as_slice()).into()
+        OMatrixf::<f64, MZ, NZ>::from_column_slice(vector.as_slice()).into()
     }
 }
 
-trait ForceFrom<T>: Sized {
+pub trait ForceFrom<T>: Sized {
     fn finto(self) -> T;
 }
 
-impl<M: LieTrait, T, const LFT: usize, const LFT2: usize> ForceFrom<Wrapper<T, M, LFT2>>
-    for Wrapper<T, M, LFT>
+impl<M1: LieTrait, M2: LieTrait, T, const LFT1: usize, const LFT2: usize>
+    ForceFrom<Wrapper<T, M1, LFT1>> for Wrapper<T, M2, LFT2>
 {
-    fn finto(self) -> Wrapper<T, M, LFT2> {
+    fn finto(self) -> Wrapper<T, M1, LFT1> {
         self.inner.into()
     }
 }
@@ -227,7 +235,8 @@ impl<M: LieTrait, T, const LFT: usize, const LFT2: usize> ForceFrom<Wrapper<T, M
 // LieTrait defines the fundamental types of a LieGroup.
 // Types are meant to be defined as the unerlying types,
 // but they will be handled as wrappers using LieTrait properties.
-pub trait LieTrait: Sized + Copy + Clone + 'static
+#[allow(clippy::type_repetition_in_bounds)]
+pub trait LieTrait: Sized + Copy + Clone + 'static + Send + Sync
 where
     Self::ActJacobianManifoldT:
         Copy + MatrixTrait + fmt::Display + 'static + ToDMatrix + std::fmt::Debug,
@@ -252,6 +261,16 @@ where
         + std::ops::Add<Self::PointT, Output = Self::PointT>
         + std::ops::Sub<Self::PointT, Output = Self::PointT>,
     Self::TangentT: std::ops::Neg<Output = Self::TangentT>,
+    //
+    // Send sync
+    //
+    Self::ActJacobianManifoldT: Send + Sync,
+    Self::ActJacobianPointT: Send + Sync,
+    Self::AlgebraT: Send + Sync,
+    Self::JacobianT: Send + Sync,
+    Self::ManifoldT: Send + Sync,
+    Self::PointT: Send + Sync,
+    Self::TangentT: Send + Sync,
 {
     type ActJacobianManifoldT;
     type ActJacobianPointT;
@@ -309,7 +328,7 @@ where
     }
 }
 
-// impl<const M: usize> FromTraitT for na::SMatrix<f64, M, M> {}
+// impl<const M: usize> FromTraitT for OMatrixf<f64, M, M> {}
 
 // Because I dont want to use the trait functions of the Lie Group to
 // convert, I am implementing methods for the wrappers to call them.

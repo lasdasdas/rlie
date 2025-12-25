@@ -1,6 +1,6 @@
-#![allow(dead_code)]
-#![allow(non_snake_case)]
-#![allow(unexpected_cfgs)]
+// #![allow(dead_code)]
+// #![allow(non_snake_case)]
+// #![allow(unexpected_cfgs)]
 
 use std::ops::Range;
 
@@ -45,7 +45,11 @@ pub struct SparseWorkspace {
 
 impl SparseWorkspace {
     // TODO review order
-    pub fn get_value_index_k(&self, i: usize, j: usize) -> Option<usize> {
+    #[inline]
+    pub fn get_value_index_k(&self, i: usize, j: usize) -> usize {
+        // if i < j {
+        //     panic!("not lower triangle.")
+        // }
         let col_ptrs = &self.mat.as_ref().col_ptr();
         let row_indices = &self.mat.as_ref().row_idx();
 
@@ -57,7 +61,10 @@ impl SparseWorkspace {
             end: col_end,
         };
 
-        search_range.into_iter().find(|&k| row_indices[k] == i)
+        search_range
+            .into_iter()
+            .find(|&k| row_indices[k] == i)
+            .unwrap()
     }
 
     pub fn solve_no_workspace(&mut self) {
@@ -144,20 +151,24 @@ impl SparseWorkspace {
     // Created from a SymbolicSparseColMat that has both sides
     // filled
     pub fn new(spmap: SymbolicSparseColMat<usize>) -> Self {
+        // Size constants
         let rows = spmap.ncols();
         let dim = spmap.nrows();
         let nnz = spmap.compute_nnz();
+
+        // A value vector to upgrade the symbolic to full sparsecolmatfull sparsecolmat
         let vec = vec![0.0; nnz];
         let smat = SparseColMat::new(spmap, vec);
 
-        // optional: fill reducing permutation
-        let (perm, perm_inv) = {
-            let mut perm = Vec::new();
-            let mut perm_inv = Vec::new();
-            perm.try_reserve_exact(dim).unwrap();
-            perm_inv.try_reserve_exact(dim).unwrap();
-            perm.resize(dim, 0usize);
-            perm_inv.resize(dim, 0usize);
+        // Compute AMD permutation
+        let perm = {
+            let mut perm = Vec::with_capacity(dim);
+            let mut perm_inv = Vec::with_capacity(dim);
+
+            unsafe {
+                perm.set_len(dim);
+                perm_inv.set_len(dim);
+            }
 
             let mut mem = MemBuffer::try_new(amd::order_scratch::<usize>(dim, nnz)).unwrap();
             amd::order(
@@ -168,29 +179,31 @@ impl SparseWorkspace {
                 MemStack::new(&mut mem),
             )
             .unwrap();
-            (perm, perm_inv)
+
+            unsafe {
+                faer::perm::Perm::new_unchecked(
+                    perm.into_boxed_slice(),
+                    perm_inv.into_boxed_slice(),
+                )
+            }
         };
 
-        let perm = unsafe {
-            faer::perm::Perm::new_unchecked(perm.into_boxed_slice(), perm_inv.into_boxed_slice())
-        };
+        let mut perm_col_ptrs = vec![0; dim + 1];
+
+        let mut perm_row_indices = Vec::with_capacity(nnz);
+        let mut perm_values = Vec::with_capacity(nnz);
+
+        unsafe {
+            perm_row_indices.set_len(nnz);
+            perm_values.set_len(nnz);
+        }
 
         let mat_perm_upper = {
-            let mut perm_col_ptrs = Vec::new();
-            let mut perm_row_indices = Vec::new();
-            let mut perm_values = Vec::new();
-
-            perm_col_ptrs.try_reserve_exact(dim + 1).unwrap();
-            perm_col_ptrs.resize(dim + 1, 0usize);
-            perm_row_indices.try_reserve_exact(nnz).unwrap();
-            perm_row_indices.resize(nnz, 0usize);
-            perm_values.try_reserve_exact(nnz).unwrap();
-            perm_values.resize(nnz, 0.0f64);
-
             let mut mem = MemBuffer::try_new(faer::sparse::utils::permute_self_adjoint_scratch::<
                 usize,
             >(dim))
             .unwrap();
+
             faer::sparse::utils::permute_self_adjoint_to_unsorted(
                 &mut perm_values,
                 &mut perm_col_ptrs,
@@ -201,6 +214,7 @@ impl SparseWorkspace {
                 faer::Side::Upper,
                 MemStack::new(&mut mem),
             );
+
             faer::sparse::utils::sort_indices::<usize, f64>(
                 &perm_col_ptrs,
                 None,
@@ -222,7 +236,7 @@ impl SparseWorkspace {
             )
         };
 
-        // symbolic analysis
+        // Symbolic decomposition
         let symbolic = {
             let mut mem = MemBuffer::try_new(StackReq::any_of(&[
                 simplicial::prefactorize_symbolic_cholesky_scratch::<usize>(dim, nnz),
@@ -231,12 +245,12 @@ impl SparseWorkspace {
             .unwrap();
             let stack = MemStack::new(&mut mem);
 
-            let mut etree = Vec::new();
-            let mut col_counts = Vec::new();
-            etree.try_reserve_exact(dim).unwrap();
-            etree.resize(dim, 0isize);
-            col_counts.try_reserve_exact(dim).unwrap();
-            col_counts.resize(dim, 0usize);
+            let mut etree = Vec::with_capacity(dim);
+            let mut col_counts = Vec::with_capacity(dim);
+            unsafe {
+                etree.set_len(dim);
+                col_counts.set_len(dim);
+            }
 
             simplicial::prefactorize_symbolic_cholesky(
                 &mut etree,
@@ -256,23 +270,6 @@ impl SparseWorkspace {
             )
             .unwrap()
         };
-
-        // Allocate memory for our perm sym matrix
-        let mut perm_col_ptrs = Vec::new();
-        let mut perm_row_indices = Vec::new();
-        let mut perm_values = Vec::new();
-
-        perm_col_ptrs.try_reserve_exact(dim + 1).unwrap();
-        perm_col_ptrs.resize(dim + 1, 0usize);
-        perm_row_indices.try_reserve_exact(nnz).unwrap();
-        perm_row_indices.resize(nnz, 0usize);
-        perm_values.try_reserve_exact(nnz).unwrap();
-        perm_values.resize(nnz, 0.0f64);
-
-        // Allocate memory LLT matrices
-        let mut L_values = Vec::new();
-        L_values.try_reserve_exact(symbolic.len_val()).unwrap();
-        L_values.resize(symbolic.len_val(), 0.0f64);
 
         // Allocate memory for working buffers
         let solve_mem = MemBuffer::try_new(StackReq::any_of(&[
@@ -301,15 +298,23 @@ impl SparseWorkspace {
         )
         .unwrap();
 
+        // Rest of allocations
+        // Grab back the row and col vector to use as permutation memory
+        let (sym_part, val_part) = mat_perm_upper.into_parts();
+        let (_, _, out_col_ptrs, _, out_row_indices) = sym_part.into_parts();
+
+        // Chunk of memory to allocate permuted values
+        // TODO: review if this size is correct
+        let l_values = vec![0.0; symbolic.len_val()];
         SparseWorkspace {
             mat: smat,
             neg_grad: na::DVector::zeros(rows),
             sym_cho: symbolic,
             perm: perm.to_owned(),
-            perm_col_ptrs,
-            perm_row_indices,
-            perm_values,
-            l_values: L_values,
+            perm_col_ptrs: out_col_ptrs,
+            perm_row_indices: out_row_indices,
+            perm_values: val_part,
+            l_values,
             solve_memory_buffer: solve_mem,
             perm_memory_buffer: perm_mem,
         }
@@ -317,9 +322,13 @@ impl SparseWorkspace {
 
     // Clear cache after LM loop
     pub fn reset_val(&mut self) {
-        let values_slice: &mut [f64] = self.mat.val_mut();
-        values_slice.fill(0.0);
-        self.neg_grad.fill(0.0);
+        self.mat.val_mut().iter_mut().for_each(|f| {
+            *f = 0.0;
+        });
+
+        self.neg_grad.iter_mut().for_each(|f| {
+            *f = 0.0;
+        });
     }
 
     // Insert a matrix block into the offset position
@@ -331,19 +340,42 @@ impl SparseWorkspace {
         m: &na::DMatrix<f64>,
     ) {
         for i in 0..size.0 {
-            if let Some(addr) = self.get_value_index_k(offset.1, i + offset.0) {
-                for j in 0..size.1 {
-                    if i + offset.0 > j + offset.1 {
-                        continue;
-                    }
-                    let val_mut = self.mat.val_mut();
-                    val_mut[addr + j] += m[(i, j)];
+            if i + offset.0 > offset.1 {
+                continue;
+            }
+            let addr = self.get_value_index_k(offset.0 + i, offset.1);
+            for j in 0..size.1 {
+                if i + offset.0 > j + offset.1 {
+                    continue;
                 }
-            } else {
-                panic!("bad insert");
+                let val_mut = self.mat.val_mut();
+                val_mut[addr + j] += m[(i, j)];
             }
         }
     }
+
+    pub fn insert_matrix_lut(&mut self, m: &na::DMatrix<f64>, m_lut: &(bool, Vec<usize>)) {
+        let (rows, cols) = m.shape();
+        let val_mut = self.mat.val_mut();
+        let is_diag_block = m_lut.0;
+
+        if is_diag_block {
+            for j in 0..cols {
+                let col_start_idx = m_lut.1[j];
+                for i in j..rows {
+                    val_mut[col_start_idx + (i - j)] += m[(i, j)];
+                }
+            }
+        } else {
+            for j in 0..cols {
+                let col_start_idx = m_lut.1[j];
+                for i in 0..rows {
+                    val_mut[col_start_idx + i] += m[(i, j)];
+                }
+            }
+        }
+    }
+
     pub fn insert_matrix(
         &mut self,
         offset: (usize, usize),
@@ -352,13 +384,13 @@ impl SparseWorkspace {
     ) {
         for i in 0..size.0 {
             for j in 0..size.1 {
-                if let Some(addr) = self.get_value_index_k(i + offset.0, j + offset.1) {
-                    let val_mut = self.mat.val_mut();
-                    val_mut[addr] += m[(i, j)];
-                } else {
-                    println!("{} {} ", i, j);
-                    panic!("bad insert");
+                if offset.0 + i < offset.1 + j {
+                    continue;
                 }
+
+                let addr = self.get_value_index_k(i + offset.0, j + offset.1);
+                let val_mut = self.mat.val_mut();
+                val_mut[addr] += m[(i, j)];
             }
         }
     }

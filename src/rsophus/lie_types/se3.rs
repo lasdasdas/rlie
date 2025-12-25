@@ -1,30 +1,28 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
-// #![warn(
-//     clippy::all,
-//     clippy::pedantic,
-//     clippy::nursery,
-//     clippy::cargo,
-// )]
+#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 extern crate nalgebra;
 use crate::rsophus::io::Iter;
-use crate::rsophus::lie_types::lie::*;
-use crate::rsophus::lie_types::ops::*;
+use crate::rsophus::lie_types::lie::{
+    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, ForceFrom, JacobianW, LieTrait, ManifoldW,
+    PointW, SqMatrixTrait, TangentW,
+};
+use crate::rsophus::lie_types::ops::{CompositionProductSpecial, CompositionProductSpecialExtra};
 use crate::rsophus::lie_types::so3::SO3;
-use nalgebra as na;
+use crate::rsophus::na::types::{OMatrixf, OVectorf};
 
 #[derive(Debug, Copy, Clone)]
 pub struct SE3;
 
-impl CompositionProductSpecialExtra<SE3> for SE3 {
-    fn get_rotation(rhs: ManifoldW<SE3>) -> ActJacobianPointW<SE3> {
+impl CompositionProductSpecialExtra<Self> for SE3 {
+    fn get_rotation(rhs: ManifoldW<Self>) -> ActJacobianPointW<Self> {
         rhs.into_inner()
             .fixed_view::<3, 3>(0, 0)
             .into_owned()
             .into()
     }
-    fn get_translation(rhs: ManifoldW<SE3>) -> PointW<SE3> {
+    fn get_translation(rhs: ManifoldW<Self>) -> PointW<Self> {
         rhs.into_inner()
             .fixed_view::<3, 1>(0, 3)
             .into_owned()
@@ -32,11 +30,11 @@ impl CompositionProductSpecialExtra<SE3> for SE3 {
     }
 }
 impl ManifoldW<SE3> {
-    fn get_rotation(&self) -> ManifoldW<SO3> {
-        self.as_inner().fixed_view::<3, 3>(0, 0).into_owned().into()
+    fn get_rotation(&self) -> ActJacobianPointW<SE3> {
+        SE3::get_rotation(*self)
     }
-    fn get_translation(&self) -> na::SMatrix<f64, 3, 1> {
-        self.as_inner().fixed_view::<3, 1>(0, 3).into()
+    fn get_translation(&self) -> PointW<SE3> {
+        SE3::get_translation(*self)
     }
 }
 
@@ -45,7 +43,7 @@ impl AlgebraW<SE3> {
         // TODO implement into for views
         self.as_inner().fixed_view::<3, 3>(0, 0).into_owned().into()
     }
-    fn get_translation(&self) -> na::SMatrix<f64, 3, 1> {
+    fn get_translation(&self) -> OMatrixf<f64, 3, 1> {
         self.as_inner().fixed_view::<3, 1>(0, 3).into()
     }
 }
@@ -58,8 +56,8 @@ impl TangentW<SE3> {
 }
 
 #[rustfmt::skip]
-fn skew_symmetric(v: na::SVector<f64, 3>) -> na::SMatrix<f64, 3, 3> {
-    na::SMatrix::<f64,3,3>::new(
+fn skew_symmetric(v: OVectorf<f64, 3>) -> OMatrixf<f64, 3, 3> {
+    OMatrixf::<f64,3,3>::new(
         0.0, -v[2],  v[1],
         v[2], 0.0, -v[0],
         -v[1],  v[0], 0.0,
@@ -68,8 +66,8 @@ fn skew_symmetric(v: na::SVector<f64, 3>) -> na::SMatrix<f64, 3, 3> {
 
 //JLBlanco 2.20
 // quaternion is in  x y z w
-// // EDGE_SE3:QUAT ID_a ID_b x_ab y_ab z_ab q_x_ab q_y_ab q_z_ab q_w_ab I_11 I_12 I_13 ... I_16 I_22 I_23 ... I_26 ... I_66
-fn xyzquat_to_manifold(a: &na::SVector<f64, 7>) -> ManifoldW<SE3> {
+#[allow(clippy::similar_names)]
+fn xyzquat_to_manifold(a: &OVectorf<f64, 7>) -> ManifoldW<SE3> {
     let x = a[0];
     let y = a[1];
     let z = a[2];
@@ -83,7 +81,6 @@ fn xyzquat_to_manifold(a: &na::SVector<f64, 7>) -> ManifoldW<SE3> {
     let qx2 = qx * qx;
     let qy2 = qy * qy;
     let qz2 = qz * qz;
-
     let qxqy = qx * qy;
     let qxqz = qx * qz;
     let qyqz = qy * qz;
@@ -102,15 +99,16 @@ fn xyzquat_to_manifold(a: &na::SVector<f64, 7>) -> ManifoldW<SE3> {
 }
 impl Iter for ManifoldW<SE3> {
     fn from_iterator(i: &[f64]) -> Self {
-        let d = na::SVector::<f64, 7>::from_column_slice(i);
+        let d = OVectorf::<f64, 7>::from_column_slice(i);
         xyzquat_to_manifold(&d)
     }
 }
 
 impl SE3 {
-    fn get_q(inpt: TangentW<Self>) -> na::SMatrix<f64, 3, 3> {
-        let p: na::SVector<f64, 3> = inpt.as_inner().fixed_view::<3, 1>(0, 0).into();
-        let theta: na::SVector<f64, 3> = inpt.as_inner().fixed_view::<3, 1>(3, 0).into();
+    #[allow(clippy::useless_let_if_seq)]
+    fn get_q(inpt: TangentW<Self>) -> OMatrixf<f64, 3, 3> {
+        let p: OVectorf<f64, 3> = inpt.as_inner().fixed_view::<3, 1>(0, 0).into();
+        let theta: OVectorf<f64, 3> = inpt.as_inner().fixed_view::<3, 1>(3, 0).into();
 
         let p_x = skew_symmetric(p);
         let t_x = skew_symmetric(theta);
@@ -123,7 +121,6 @@ impl SE3 {
         let b_arg;
         let c_arg;
         let d_arg;
-
         if t_norm < Self::EPS {
             b_arg = 1.0 / 6.0 - t_norm.powi(2) / 120.0;
             c_arg = -(1.0 / 24.0 - t_norm.powi(2) / 720.0);
@@ -156,13 +153,13 @@ impl SE3 {
 
 // Fundamental conversions are left unimplemented for now sorry
 impl LieTrait for SE3 {
-    type ActJacobianManifoldT = na::SMatrix<f64, 3, 6>;
-    type ActJacobianPointT = na::SMatrix<f64, 3, 3>;
-    type AlgebraT = na::SMatrix<f64, 4, 4>;
-    type JacobianT = na::SMatrix<f64, 6, 6>;
-    type ManifoldT = na::SMatrix<f64, 4, 4>;
-    type PointT = na::SVector<f64, 3>;
-    type TangentT = na::SMatrix<f64, 6, 1>;
+    type ActJacobianManifoldT = OMatrixf<f64, 3, 6>;
+    type ActJacobianPointT = OMatrixf<f64, 3, 3>;
+    type AlgebraT = OMatrixf<f64, 4, 4>;
+    type JacobianT = OMatrixf<f64, 6, 6>;
+    type ManifoldT = OMatrixf<f64, 4, 4>;
+    type PointT = OVectorf<f64, 3>;
+    type TangentT = OMatrixf<f64, 6, 1>;
 
     const OSIZE: usize = 6; // Optimization parameters
     const USIZE: usize = 7; // Underlying representation size (parsing)
@@ -172,8 +169,8 @@ impl LieTrait for SE3 {
     type CompositionT = CompositionProductSpecial;
 
     fn log(inpt: &ManifoldW<Self>) -> AlgebraW<Self> {
-        let R = inpt.get_rotation();
-        let t = inpt.get_translation();
+        let R: ManifoldW<SO3> = inpt.get_rotation().finto();
+        let t = inpt.get_translation().into_inner();
 
         let thetas = R.Log();
 
@@ -239,29 +236,24 @@ impl LieTrait for SE3 {
         let mut J = Self::JacobianT::zeros();
 
         J.fixed_view_mut::<3, 3>(0, 0).copy_from(Jl.as_inner());
-
         J.fixed_view_mut::<3, 3>(3, 3).copy_from(Jl.as_inner());
-
         J.fixed_view_mut::<3, 3>(0, 3).copy_from(&Ql);
-
         J.into()
     }
 
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {
-        let t = a.get_translation();
+        let t = a.get_translation().into_inner();
 
         //TODO: copy not needed.
-        let r = a.get_rotation().into_inner();
+        let R: ManifoldW<SO3> = a.get_rotation().finto();
+        let R = R.into_inner();
         let t_sk = skew_symmetric(t);
 
         let mut adj = Self::JacobianT::zeros();
 
-        adj.fixed_view_mut::<3, 3>(0, 0).copy_from(&r);
-
-        adj.fixed_view_mut::<3, 3>(3, 3).copy_from(&r);
-
-        adj.fixed_view_mut::<3, 3>(0, 3).copy_from(&(t_sk * r));
-
+        adj.fixed_view_mut::<3, 3>(0, 0).copy_from(&R);
+        adj.fixed_view_mut::<3, 3>(3, 3).copy_from(&R);
+        adj.fixed_view_mut::<3, 3>(0, 3).copy_from(&(t_sk * R));
         adj.into()
     }
     fn point_jacobian_wrt_manifold(
@@ -283,7 +275,7 @@ impl LieTrait for SE3 {
 
     fn point_jacobian_wrt_point(a: &ManifoldW<Self>) -> ActJacobianPointW<Self> {
         // Micro Lie Theory 166.
-        a.get_rotation().into_inner().into()
+        a.get_rotation().finto()
     }
 }
 
@@ -298,6 +290,7 @@ impl SE3 {
 mod tests {
 
     #![allow(unused_variables)]
+    #![allow(warnings)]
     use core::f64;
 
     use super::*;
@@ -386,7 +379,7 @@ mod tests {
         let pt_us: PointW<SE3> = <SE3 as LieTrait>::PointT::new(2.0, 3.0, 1.3).into();
 
         // Original point in na
-        let mut pt_na = na::SMatrix::<f64, 4, 1>::zeros();
+        let mut pt_na = OMatrixf::<f64, 4, 1>::zeros();
         pt_na.fixed_rows_mut::<3>(0).copy_from(pt_us.as_inner());
         pt_na[(3, 0)] = 1.0;
 
@@ -395,7 +388,6 @@ mod tests {
 
         let ptr_us_inner = ptr_us.into_inner();
         let ptr_na = x.into_inner() * pt_na;
-        dbg!(ptr_na);
 
         let epsilon = 1e-4;
         assert!((ptr_us_inner[0] - ptr_na[0]).abs() < epsilon);

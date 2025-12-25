@@ -44,3 +44,10 @@ source ~/cc/rsophus/venv/bin/activate
 maturin develop
 python test/jacobiantest.py
 ```
+
+## Flamegraph
+
+```bash
+bash scripts/run_flamegraph.bash
+
+```

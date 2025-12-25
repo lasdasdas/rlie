@@ -16,15 +16,26 @@ use crate::rsophus::lie_types::se3::SE3;
 #[derive(Clone, Copy)]
 pub struct UnaryEdgeMarker;
 
-pub type UnaryLieEdge<T> = BaseEdge<ManifoldW<T>, JacobianW<T>, 1, UnaryEdgeMarker>;
-pub type EdgeSE3Unary = BaseEdge<ManifoldW<SE3>, JacobianW<SE3>, 1, UnaryEdgeMarker>;
-pub type EdgeSE2Unary = BaseEdge<ManifoldW<SE2>, JacobianW<SE2>, 1, UnaryEdgeMarker>;
+pub type UnaryLieEdge<T> =
+    BaseEdge<ManifoldW<T>, JacobianW<T>, 1, (JacobianW<T>,), UnaryEdgeMarker>;
+pub type EdgeSE3Unary = UnaryLieEdge<SE3>;
+pub type EdgeSE2Unary = UnaryLieEdge<SE2>;
 
 type Vertex<LieTypeHere> = BaseVertex<ManifoldW<LieTypeHere>, LieTypeHere>;
-impl<LieType: LieTrait> EdgeTrait
-    for BaseEdge<ManifoldW<LieType>, JacobianW<LieType>, 1, UnaryEdgeMarker>
-{
-    fn get_jacobians(&self, v: &[&dyn VertexTrait]) -> Vec<na::DMatrix<f64>> {
+impl<LieType: LieTrait> EdgeTrait for UnaryLieEdge<LieType> {
+    fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
+        let v1 = v[0]
+            .as_any()
+            .downcast_ref::<Vertex<LieType>>()
+            .unwrap_or_else(|| panic!("{} vertex failed to cast", type_name::<Vertex<LieType>>()));
+
+        let E = self.data.inverse() * v1.data;
+        let e = E.Log();
+
+        e.to_dv()
+    }
+
+    fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
         let v1 = v[0]
             .as_any()
             .downcast_ref::<Vertex<LieType>>()
@@ -38,19 +49,6 @@ impl<LieType: LieTrait> EdgeTrait
         let Jr_inv = e.right_jacobian_inv();
 
         let B = Jr_inv;
-
-        vec![B.to_dm()]
-    }
-
-    fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        let v1 = v[0]
-            .as_any()
-            .downcast_ref::<Vertex<LieType>>()
-            .unwrap_or_else(|| panic!("{} vertex failed to cast", type_name::<Vertex<LieType>>()));
-
-        let E = self.data.inverse() * v1.data;
-        let e = E.Log();
-
-        e.to_dv()
+        self.jacobians.0 = B;
     }
 }
