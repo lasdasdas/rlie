@@ -4,7 +4,9 @@ use std::ops::Add;
 use std::ops::Mul;
 use std::ops::Sub;
 
-use crate::rsophus::lie_types::lie::*;
+use crate::rsophus::lie_types::lie::{
+    ActJacobianPointW, CompositionTrait, LieTrait, LieWrapComponent, ManifoldW, PointW, Wrapper,
+};
 
 /// Implements multiplication as composition for all manifold types,
 /// accorting to the spec of `CompositinT`.
@@ -54,8 +56,8 @@ pub trait CompositionProductSpecialExtra<T: LieTrait> {
 /// Implementation for `CompositionTrait` for additive groups
 impl<T: LieTrait> CompositionTrait<T> for CompositionAdditive
 where
-    T::ManifoldT: std::ops::Add<T::ManifoldT, Output = T::ManifoldT>,
-    T::ManifoldT: std::ops::Add<T::PointT, Output = T::PointT>,
+    T::ManifoldT: std::ops::Add<T::ManifoldT, Output = T::ManifoldT>
+        + std::ops::Add<T::PointT, Output = T::PointT>,
 {
     fn comp(rhs: ManifoldW<T>, lhs: ManifoldW<T>) -> ManifoldW<T> {
         ManifoldW::<T>::new(rhs.inner + lhs.inner)
@@ -89,11 +91,11 @@ where
 // NON composition operations
 //
 
-impl<U, T: LieTrait, const E: usize> std::ops::Neg for Wrapper<U, T, E>
+impl<U, M, const E: usize> std::ops::Neg for Wrapper<U, M, E>
 where
-    U: std::ops::Neg<Output = U>,
+    M: LieTrait,
+    U: Send + Sync + std::ops::Neg<Output = U>,
     Self: Send + Sync,
-    U: Send + Sync,
 {
     type Output = Self;
 
@@ -102,11 +104,11 @@ where
     }
 }
 
-impl<U, T: LieTrait, const E: usize> Add for Wrapper<U, T, E>
+impl<U, M, const E: usize> Add for Wrapper<U, M, E>
 where
-    U: std::ops::Add<Output = U>,
+    M: LieTrait,
+    U: Send + Sync + std::ops::Add<Output = U>,
     Self: Send + Sync,
-    U: Send + Sync,
 {
     type Output = Self;
     fn add(self, rhs: Self) -> Self::Output {
@@ -114,11 +116,11 @@ where
     }
 }
 
-impl<U, T: LieTrait, const E: usize> Sub for Wrapper<U, T, E>
+impl<U, M, const E: usize> Sub for Wrapper<U, M, E>
 where
-    U: std::ops::Sub<Output = U>,
+    M: LieTrait,
+    U: Send + Sync + std::ops::Sub<Output = U>,
     Self: Send + Sync,
-    U: Send + Sync,
 {
     type Output = Self;
     fn sub(self, rhs: Self) -> Self::Output {

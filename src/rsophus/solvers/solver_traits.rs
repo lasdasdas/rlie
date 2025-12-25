@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use nalgebra as na;
 
 use crate::rsophus::edges::edge::EdgeTrait;
-use crate::rsophus::solvers::sparse_workspace::*;
+use crate::rsophus::solvers::sparse_workspace::SparseWorkspace;
 use crate::rsophus::vertices::vertex::VertexTrait;
 
 #[derive(Debug, PartialEq, Eq)]

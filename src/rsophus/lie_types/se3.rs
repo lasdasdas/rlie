@@ -4,22 +4,25 @@
 
 extern crate nalgebra;
 use crate::rsophus::io::Iter;
-use crate::rsophus::lie_types::lie::*;
-use crate::rsophus::lie_types::ops::*;
+use crate::rsophus::lie_types::lie::{
+    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, ForceFrom, JacobianW, LieTrait, ManifoldW,
+    PointW, SqMatrixTrait, TangentW,
+};
+use crate::rsophus::lie_types::ops::{CompositionProductSpecial, CompositionProductSpecialExtra};
 use crate::rsophus::lie_types::so3::SO3;
-use crate::rsophus::na::types::*;
+use crate::rsophus::na::types::{OMatrixf, OVectorf};
 
 #[derive(Debug, Copy, Clone)]
 pub struct SE3;
 
-impl CompositionProductSpecialExtra<SE3> for SE3 {
-    fn get_rotation(rhs: ManifoldW<SE3>) -> ActJacobianPointW<SE3> {
+impl CompositionProductSpecialExtra<Self> for SE3 {
+    fn get_rotation(rhs: ManifoldW<Self>) -> ActJacobianPointW<Self> {
         rhs.into_inner()
             .fixed_view::<3, 3>(0, 0)
             .into_owned()
             .into()
     }
-    fn get_translation(rhs: ManifoldW<SE3>) -> PointW<SE3> {
+    fn get_translation(rhs: ManifoldW<Self>) -> PointW<Self> {
         rhs.into_inner()
             .fixed_view::<3, 1>(0, 3)
             .into_owned()
@@ -102,6 +105,7 @@ impl Iter for ManifoldW<SE3> {
 }
 
 impl SE3 {
+    #[allow(clippy::useless_let_if_seq)]
     fn get_q(inpt: TangentW<Self>) -> OMatrixf<f64, 3, 3> {
         let p: OVectorf<f64, 3> = inpt.as_inner().fixed_view::<3, 1>(0, 0).into();
         let theta: OVectorf<f64, 3> = inpt.as_inner().fixed_view::<3, 1>(3, 0).into();
@@ -117,7 +121,6 @@ impl SE3 {
         let b_arg;
         let c_arg;
         let d_arg;
-
         if t_norm < Self::EPS {
             b_arg = 1.0 / 6.0 - t_norm.powi(2) / 120.0;
             c_arg = -(1.0 / 24.0 - t_norm.powi(2) / 720.0);

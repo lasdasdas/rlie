@@ -28,7 +28,7 @@ where
     SolverBase: SolverTraits<T>,
 {
     let mut s = parse_to_solver(path).unwrap();
-    let gauge = s.vertices.keys().max().unwrap().clone();
+    let gauge = *s.vertices.keys().max().unwrap();
 
     let v = s.vertices.get_mut(&gauge).unwrap();
 

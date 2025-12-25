@@ -5,9 +5,12 @@
 extern crate nalgebra;
 use nalgebra::{self as na};
 
-use crate::rsophus::lie_types::lie::*;
-use crate::rsophus::lie_types::ops::*;
-use crate::rsophus::na::types::*;
+use crate::rsophus::lie_types::lie::{
+    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieTrait, ManifoldW, PointW,
+    TangentW,
+};
+use crate::rsophus::lie_types::ops::{CompositionProductSpecial, CompositionProductSpecialExtra};
+use crate::rsophus::na::types::{OMatrixf, OVectorf};
 
 #[derive(Debug, Copy, Clone)]
 pub struct SE2;
@@ -35,7 +38,7 @@ impl SE2 {
         let I = OMatrixf::<f64, 2, 2>::identity();
         let x1 = skew_symmetric(1.0);
 
-        if theta.abs() < SE2::EPS {
+        if theta.abs() < Self::EPS {
             return I;
         }
 
@@ -43,22 +46,22 @@ impl SE2 {
     }
 }
 
-impl CompositionProductSpecialExtra<SE2> for SE2 {
-    fn get_rotation(rhs: ManifoldW<SE2>) -> ActJacobianPointW<SE2> {
+impl CompositionProductSpecialExtra<Self> for SE2 {
+    fn get_rotation(rhs: ManifoldW<Self>) -> ActJacobianPointW<Self> {
         rhs.into_inner()
             .fixed_view::<2, 2>(0, 0)
             .into_owned()
             .into()
     }
-    fn get_translation(rhs: ManifoldW<SE2>) -> PointW<SE2> {
+    fn get_translation(rhs: ManifoldW<Self>) -> PointW<Self> {
         rhs.into_inner()
             .fixed_view::<2, 1>(0, 2)
             .into_owned()
             .into()
     }
 }
-
 impl ManifoldW<SE2> {
+    #[must_use]
     pub fn from_x(a: OMatrixf<f64, 3, 3>) -> Self {
         a.into()
     }
@@ -93,10 +96,10 @@ impl LieTrait for SE2 {
 
         let theta = f64::atan2(sin_th, cos_th);
 
-        let Vinv = SE2::get_v(theta).try_inverse().unwrap();
+        let Vinv = Self::get_v(theta).try_inverse().unwrap();
         let Vinvp = Vinv * inpt.get_translation().into_inner();
 
-        SE2::new_t(Self::TangentT::new(Vinvp[0], Vinvp[1], theta)).hat()
+        Self::new_t(Self::TangentT::new(Vinvp[0], Vinvp[1], theta)).hat()
     }
 
     #[rustfmt::skip]
@@ -140,6 +143,7 @@ impl LieTrait for SE2 {
             0.0, 0.0, 0.0,
         ).into()
     }
+    #[allow(clippy::suboptimal_flops)]
     fn left_jacobian(a: &TangentW<Self>) -> JacobianW<Self> {
         let t = a.as_inner();
         let p1 = t[0];
@@ -147,10 +151,10 @@ impl LieTrait for SE2 {
         let theta: f64 = t[2];
         let cos_theta = theta.cos();
         let sin_theta = theta.sin();
-        if theta.abs() < SE2::EPS {
+        if theta.abs() < Self::EPS {
             // Taylor expansion for very small rotations and L'Hopital's rule
             // Until maximum 3rd order Taylor expansion, to smooth a bit
-            <SE2 as LieTrait>::JacobianT::new(
+            <Self as LieTrait>::JacobianT::new(
                 1.0 - theta * theta / 6.0,
                 -theta / 2.0,
                 (p2 / 2.0) + p1 * (theta / 6.0),
@@ -163,7 +167,7 @@ impl LieTrait for SE2 {
             )
             .into()
         } else {
-            <SE2 as LieTrait>::JacobianT::new(
+            <Self as LieTrait>::JacobianT::new(
                 sin_theta / theta,
                 (cos_theta - 1.0) / theta,
                 (theta * p1 + p2 - p2 * cos_theta - p1 * sin_theta) / (theta.powi(2)),
@@ -221,7 +225,10 @@ impl LieTrait for SE2 {
 mod test_se2 {
 
     #![allow(unused_variables)]
-    use crate::assert_matrices_approx_eq;
+    use crate::{
+        assert_matrices_approx_eq,
+        lie_types::lie::{FromDMatrix, ToDMatrix},
+    };
 
     use super::*;
     #[test]

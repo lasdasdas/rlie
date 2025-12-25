@@ -1,9 +1,9 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
-use crate::rsophus::lie_types::lie::*;
+use crate::rsophus::lie_types::lie::{CompositionTrait, LieTrait, ManifoldW, PointW};
 extern crate nalgebra;
-use crate::rsophus::lie_types::ops::*;
-use crate::rsophus::na::types::*;
+use crate::rsophus::lie_types::ops::CompositionProductRotation;
+use crate::rsophus::na::types::{OMatrixf, OVectorf};
 
 struct DimensionGuardRotation<const M: usize, const Q: usize>;
 impl<const M: usize, const Q: usize> DimensionGuardRotation<M, Q> {
@@ -25,11 +25,11 @@ where
     }
     fn comp_pt(rhs: ManifoldW<T>, lhs: PointW<T>) -> PointW<T> {
         #[allow(clippy::let_unit_value)]
-        let _ = DimensionGuardRotation::<M, Q>::CHECK;
+        let () = DimensionGuardRotation::<M, Q>::CHECK;
         let mut pt = T::PointT::zeros();
         pt.fixed_view_mut::<M, 1>(0, 0)
             .copy_from(&(rhs.inner * lhs.inner.fixed_view::<M, 1>(0, 0)));
-        //M is the last index on a 0 indexed Q = M +1 array
+        //M is the last index on a 0 indexed Q = M + 1 array
         pt[(M, 0)] = 1.0;
         pt.into()
     }

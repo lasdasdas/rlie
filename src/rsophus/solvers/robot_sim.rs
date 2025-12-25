@@ -1,5 +1,5 @@
 #![allow(dead_code)]
-#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
+// #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 use core::f64;
 use std::marker::PhantomData;
@@ -301,7 +301,7 @@ where
         }
     }
     fn get_pose_vertices(&self) -> Vec<usize> {
-        let all_vertices: Vec<usize> = self.sc.sbr.vertices.keys().cloned().collect();
+        let all_vertices: Vec<usize> = self.sc.sbr.vertices.keys().copied().collect();
         let mut pose_vertices = Vec::<usize>::default();
         for idx in all_vertices {
             let v = self

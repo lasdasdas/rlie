@@ -13,7 +13,9 @@ use std::collections::BTreeSet;
 
 use crate::assert_no_nan;
 use crate::rsophus::edges::edge::EdgeTrait;
-use crate::rsophus::solvers::solver_traits::*;
+use crate::rsophus::solvers::solver_traits::{
+    SolveResult, SolverAlgTrait, SolverTraits, SolverTraitsInterface, StopReason,
+};
 use crate::rsophus::solvers::sparse_workspace::SparseWorkspace;
 use crate::rsophus::utils::SillyTimer;
 use crate::rsophus::vertices::vertex::VertexTrait;
@@ -39,6 +41,11 @@ pub struct SolverBase {
 }
 
 impl SolverBase {
+    /// Returns the compute vertex map of this [`SolverBase`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if keys are not found within the map
     pub fn compute_vertex_map(&mut self) {
         let mut vertex_map = HashMap::<usize, usize>::new();
         let mut vertex_acc = 0;
@@ -47,13 +54,18 @@ impl SolverBase {
         sorted_keys.sort();
 
         for key in sorted_keys {
-            let vertex = self.vertices.get(key).unwrap();
+            let vertex = self.vertices.get(key).expect("Key not found in vertex map");
             vertex_map.insert(*key, vertex_acc);
             vertex_acc += vertex.get_optim_size();
         }
         self.vertex_map = (vertex_map, vertex_acc);
     }
 
+    /// Returns the compute edge map of this [`SolverBase`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if keys are not found within the map
     pub fn compute_edge_map(&mut self) {
         let mut edge_map = HashMap::<usize, usize>::new();
         let mut edge_acc = 0;
@@ -72,7 +84,7 @@ impl SolverBase {
 
     fn count_nnz_blocks(&self) -> usize {
         let mut nnz = 0;
-        for (_key, edge) in self.edges.iter() {
+        for edge in self.edges.values() {
             let n = edge.get_vertices_size();
             nnz += n * n;
         }
@@ -82,8 +94,8 @@ impl SolverBase {
     fn create_symbolic(&self) -> SymbolicSparseColMat<usize> {
         // Part 1: find the sparsity pattern in tree format
         let mut bt = BTreeSet::<(usize, usize)>::new();
-        let (vertex_map, _vertex_acc) = &self.vertex_map;
-        for (_key, edge) in self.edges.iter() {
+        let (vertex_map, vertex_acc) = &self.vertex_map;
+        for edge in self.edges.values() {
             let ii = (edge).get_vertices();
 
             let info = edge.get_info();
@@ -91,7 +103,7 @@ impl SolverBase {
                 let j_at_i = &edge.get_jacobian(i);
                 let j_at_i_t_info = j_at_i.transpose() * info;
                 let offset_i = vertex_map.get(&ii[i]).unwrap();
-
+                #[allow(clippy::needless_range_loop)]
                 for j in 0..ii.len() {
                     let j_at_j = &edge.get_jacobian(j);
                     let h = &j_at_i_t_info * j_at_j;
@@ -110,15 +122,15 @@ impl SolverBase {
         }
 
         // // Part 2: Construct col and row vectors
-        let cols = _vertex_acc;
-        let rows = _vertex_acc;
+        let cols = vertex_acc;
+        let rows = vertex_acc;
 
         let mut row_i = Vec::<usize>::with_capacity(bt.len());
         let mut col_i = Vec::<usize>::with_capacity(cols + 1);
         col_i.push(0);
         let mut current_col = 0;
 
-        for &(col, row) in bt.iter() {
+        for &(col, row) in &bt {
             while current_col < col {
                 col_i.push(row_i.len());
                 current_col += 1;
@@ -318,7 +330,7 @@ impl SolverTraits<LM> for SolverBase {
                 }
             }
 
-            let sparse_ws = &mut self.sparse_ws.as_mut().unwrap();
+            let sparse_ws = self.sparse_ws.as_mut().unwrap();
             sparse_ws.solve();
 
             let sparse_ws = self.sparse_ws.as_ref().unwrap();
@@ -370,7 +382,7 @@ impl SolverTraits<LM> for SolverBase {
 impl SolverTraitsInterface for SolverBase {
     fn get_chi2(&self) -> f64 {
         let mut acc = 0.0;
-        for (_key, edge) in self.edges.iter() {
+        for edge in self.edges.values() {
             let ii = (edge).get_vertices();
             let vvec = self.query_vertices(&ii);
             let r = edge.get_residual(vvec.as_slice());
@@ -439,11 +451,11 @@ impl SolverTraitsInterface for SolverBase {
     fn update_delta(&mut self, delta: &na::DVector<f64>) {
         let (vertex_map, _vertex_acc) = &self.vertex_map;
 
-        for (_key, vertex) in self.vertices.iter_mut() {
+        for (key, vertex) in &mut self.vertices {
             if !vertex.is_optimizable() {
                 continue;
             }
-            let offset = vertex_map.get(_key).unwrap();
+            let offset = vertex_map.get(key).unwrap();
             let vtx_size = vertex.get_optim_size();
             let mut curr = na::DVector::<f64>::zeros(vtx_size);
             curr.copy_from(&delta.view((*offset, 0), (vtx_size, 1)));
@@ -456,7 +468,7 @@ impl SolverTraitsInterface for SolverBase {
         let (edge_map, edge_acc) = &self.edge_map;
         let mut ret = na::DVector::<f64>::zeros(*edge_acc);
 
-        for (_key, edge) in self.edges.iter() {
+        for (key, edge) in &self.edges {
             // Indices of the vertices reported by edge
             let ii = (edge).get_vertices();
 
@@ -465,7 +477,7 @@ impl SolverTraitsInterface for SolverBase {
             let residual = edge.get_residual_i(vvec.as_slice());
             assert_no_nan!(residual);
 
-            let offset_edge = edge_map.get(_key).unwrap();
+            let offset_edge = edge_map.get(key).unwrap();
 
             let mut v = ret.view_mut((*offset_edge, 0), residual.shape());
             v += residual;
@@ -477,7 +489,7 @@ impl SolverTraitsInterface for SolverBase {
         let (edge_map, edge_acc) = &self.edge_map;
         let mut ret = na::DVector::<f64>::zeros(*edge_acc);
 
-        for (_key, edge) in self.edges.iter() {
+        for (key, edge) in &self.edges {
             // Indices of the vertices reported by edge
             let ii = (edge).get_vertices();
 
@@ -486,7 +498,7 @@ impl SolverTraitsInterface for SolverBase {
             let residual = edge.get_residual(vvec.as_slice());
             assert_no_nan!(residual);
 
-            let offset_edge = edge_map.get(_key).unwrap();
+            let offset_edge = edge_map.get(key).unwrap();
 
             let mut v = ret.view_mut((*offset_edge, 0), residual.shape());
             assert!(v.norm() < 1e-2);
@@ -537,7 +549,7 @@ impl SolverTraitsInterface for SolverBase {
         self.compute_all_jacobians();
         let (vertex_map, _vertex_acc) = &self.vertex_map;
 
-        for (key, edge) in self.edges.iter() {
+        for (key, edge) in &self.edges {
             // Indices of the vertices reported by edge
             let ii = (edge).get_vertices();
 
@@ -599,7 +611,7 @@ impl SolverBase {
 
         let (vertex_map, _vertex_acc) = &self.vertex_map;
 
-        for (key, edge) in self.edges.iter() {
+        for (key, edge) in &self.edges {
             let ii = (edge).get_vertices();
 
             // Actual vertices
@@ -648,6 +660,11 @@ impl SolverBase {
         jws
     }
 
+    /// .
+    ///
+    /// # Panics
+    ///
+    /// Panics if key is not found on `vertex_map`
     pub fn faux_update_delta(
         &self,
         vertices: &mut HashMap<usize, Box<dyn VertexTrait>>,
@@ -655,11 +672,11 @@ impl SolverBase {
     ) {
         let (vertex_map, _vertex_acc) = &self.vertex_map;
 
-        for (_key, vertex) in vertices.iter_mut() {
+        for (key, vertex) in vertices {
             if !vertex.is_optimizable() {
                 continue;
             }
-            let offset = vertex_map.get(_key).unwrap();
+            let offset = vertex_map.get(key).expect("No key found on vertex map");
             let vtx_size = vertex.get_optim_size();
             let mut curr = na::DVector::<f64>::zeros(vtx_size);
             curr.copy_from(&delta.view((*offset, 0), (vtx_size, 1)));
@@ -668,13 +685,19 @@ impl SolverBase {
         }
     }
 
+    /// .
+    ///
+    /// # Panics
+    ///
+    /// Panics if key is not found on `vertex_map`
+    #[must_use]
     pub fn faux_get_chi2(&self, vertices: &HashMap<usize, Box<dyn VertexTrait>>) -> f64 {
         let mut acc = 0.0;
-        for (_key, edge) in self.edges.iter() {
+        for edge in self.edges.values() {
             let ii = (edge).get_vertices();
             let vvec: Vec<&dyn VertexTrait> = ii
                 .iter()
-                .map(|x| vertices.get(x).unwrap().as_ref())
+                .map(|x| vertices.get(x).expect("No key found in vertices").as_ref())
                 .collect();
             let r = edge.get_residual(vvec.as_slice());
             let i = edge.get_info();
@@ -684,25 +707,31 @@ impl SolverBase {
         acc / 2.0
     }
 
+    /// .
+    ///
+    /// # Panics
+    ///
+    /// Panics if key is not found on `vertex_map`
+    #[must_use]
     pub fn faux_get_residual(&self, vertices: &HashMap<usize, Box<dyn VertexTrait>>) -> f64 {
         let mut acc = 0.0;
-        for (_key, edge) in self.edges.iter() {
+        for edge in self.edges.values() {
             let ii = (edge).get_vertices();
             let vvec: Vec<&dyn VertexTrait> = ii
                 .iter()
                 .map(|x| vertices.get(x).unwrap().as_ref())
                 .collect();
             let r = edge.get_residual(vvec.as_slice());
-            // let i = edge.get_info();
 
             acc += (r.transpose() * r)[(0, 0)];
         }
         acc / 2.0
     }
 
+    #[must_use]
     pub fn compute_size(&self) -> usize {
         let mut n: usize = 0;
-        for (_key, vertex) in self.vertices.iter() {
+        for vertex in self.vertices.values() {
             if vertex.is_optimizable() {
                 n += vertex.get_optim_size();
             }
@@ -712,7 +741,7 @@ impl SolverBase {
     pub fn print_info(&self) {
         let n = self.compute_size();
         println!("------------");
-        println!("Optimizable size is: {}", n);
+        println!("Optimizable size is: {n}");
         println!("Edges size is: {}", self.edges.len());
         println!("Vertices size is: {}", self.vertices.len());
         println!("Residual is: {}", self.get_residual().norm());
@@ -722,23 +751,18 @@ impl SolverBase {
     pub fn print_info_extra(&self) {
         let n = self.compute_size();
         println!("------------");
-        println!("Optimizable size is: {}", n);
+        println!("Optimizable size is: {n}");
         println!("Edges size is: {}", self.edges.len());
         println!("Vertices size is: {}", self.vertices.len());
-        // println!("State vector is: {:.2}", self.get_x().transpose());
         println!("Residual is: {}", self.get_residual().norm());
         println!("------------");
-        // for (_key, vertex) in self.vertices.iter() {
-        //     println!("-------vxid: {_key}");
-        //     vertex.print();
-        // }
-        for (_key, edge) in self.edges.iter() {
+        for (key, edge) in &self.edges {
             let ii = (edge).get_vertices();
 
             // Actual vertices
             let vvec = self.query_vertices(&ii);
             println!(
-                "-------edge: {_key} from: {} to {} {} ",
+                "-------edge: {key} from: {} to {} {} ",
                 edge.get_vertices()[0],
                 edge.get_vertices()[1],
                 edge.get_residual(&vvec).norm()

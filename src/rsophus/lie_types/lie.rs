@@ -10,7 +10,7 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use crate::nalgebra_lie::lie::matrixsqroot;
-use crate::rsophus::na::types::*;
+use crate::rsophus::na::types::OMatrixf;
 
 // Prelude: Matrix properties that we will need boilerplate
 //
@@ -29,6 +29,7 @@ pub trait SqMatrixTrait: MatrixTrait {
     fn identity() -> Self;
     #[must_use]
     fn inverse(&self) -> Self;
+    #[must_use]
     fn sq_root(&self) -> Self;
 }
 
@@ -62,7 +63,7 @@ pub trait LieWrapperTrait {
 
 impl<const N: usize, const M: usize> ToDMatrix for OMatrixf<f64, N, M> {
     fn to_dm(&self) -> na::DMatrix<f64> {
-        na::DMatrix::<f64>::from_iterator(N, M, self.iter().cloned())
+        na::DMatrix::<f64>::from_iterator(N, M, self.iter().copied())
     }
 
     fn to_dmv(&self) -> na::DMatrixView<'_, f64> {
@@ -109,15 +110,15 @@ impl LieWrapComponent {
 }
 
 #[repr(transparent)]
-#[derive(Default, PartialEq, Clone, Copy)]
+#[derive(Default, PartialEq, Eq, Clone, Copy)]
 pub struct Wrapper<T, M, const LFT: usize> {
     pub inner: T,
     _pd1: PhantomData<M>,
 }
 
-impl<T: Send + Sync, M, const LFT: usize> fmt::Debug for Wrapper<T, M, LFT>
+impl<T, M, const LFT: usize> fmt::Debug for Wrapper<T, M, LFT>
 where
-    T: fmt::Debug,
+    T: Send + Sync + fmt::Debug,
 {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Wrapper")
@@ -138,7 +139,7 @@ impl<T: Send + Sync, M, const LFT: usize> Wrapper<T, M, LFT> {
         self.inner
     }
 
-    pub fn as_inner(&self) -> &T {
+    pub const fn as_inner(&self) -> &T {
         &self.inner
     }
 }
@@ -155,16 +156,16 @@ pub type TangentW<T> = Wrapper<<T as LieTrait>::TangentT, T, { LieWrapComponent:
 
 impl<M: LieTrait, T, const LFT: usize> From<T> for Wrapper<T, M, LFT> {
     fn from(value: T) -> Self {
-        Wrapper {
+        Self {
             inner: value,
             _pd1: PhantomData,
         }
     }
 }
 
-impl<T: Send + Sync, M, const LFT: usize> MatrixTrait for Wrapper<T, M, LFT>
+impl<T, M, const LFT: usize> MatrixTrait for Wrapper<T, M, LFT>
 where
-    T: MatrixTrait,
+    T: Send + Sync + MatrixTrait,
 {
     fn zeros() -> Self {
         Self::new(T::zeros())
@@ -177,9 +178,9 @@ where
     }
 }
 
-impl<T: Send + Sync, M, const LFT: usize> SqMatrixTrait for Wrapper<T, M, LFT>
+impl<T, M, const LFT: usize> SqMatrixTrait for Wrapper<T, M, LFT>
 where
-    T: SqMatrixTrait,
+    T: Send + Sync + SqMatrixTrait,
 {
     fn identity() -> Self {
         Self::new(T::identity())
@@ -234,6 +235,7 @@ impl<M1: LieTrait, M2: LieTrait, T, const LFT1: usize, const LFT2: usize>
 // LieTrait defines the fundamental types of a LieGroup.
 // Types are meant to be defined as the unerlying types,
 // but they will be handled as wrappers using LieTrait properties.
+#[allow(clippy::type_repetition_in_bounds)]
 pub trait LieTrait: Sized + Copy + Clone + 'static + Send + Sync
 where
     Self::ActJacobianManifoldT:

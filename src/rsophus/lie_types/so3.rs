@@ -6,14 +6,19 @@ use core::f64;
 
 use nalgebra as na;
 
-use crate::na::types::*;
-use crate::rsophus::lie_types::lie::*;
-use crate::rsophus::lie_types::ops::*;
+use crate::na::types::OMatrixf;
+use crate::rsophus::lie_types::lie::{
+    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieTrait, ManifoldW, PointW,
+    TangentW,
+};
+use crate::rsophus::lie_types::ops::CompositionProductRotation;
 
 #[derive(Copy, Clone)]
 pub struct SO3;
 
 //Jblanco eq: TODO
+#[allow(clippy::suboptimal_flops)]
+#[must_use]
 pub fn rotation_matrix(n: na::Vector3<f64>, theta: f64) -> OMatrixf<f64, 3, 3> {
     let n = n.normalize();
     let (n1, n2, n3) = (n[0], n[1], n[2]);
@@ -35,6 +40,7 @@ pub fn rotation_matrix(n: na::Vector3<f64>, theta: f64) -> OMatrixf<f64, 3, 3> {
 }
 
 impl TangentW<SO3> {
+    #[must_use]
     pub fn to_qtn(&self) -> na::UnitQuaternion<f64> {
         let v = self.as_inner();
         let theta = v.norm();
@@ -61,6 +67,7 @@ impl TangentW<SO3> {
 }
 
 // TODO there is something wrong with epsilon = 1e-8
+#[allow(clippy::suboptimal_flops)]
 impl LieTrait for SO3 {
     type ManifoldT = OMatrixf<f64, 3, 3>;
     type TangentT = OMatrixf<f64, 3, 1>;
@@ -84,17 +91,17 @@ impl LieTrait for SO3 {
         let sin_th = (1.0 - cos_th.powi(2)).sqrt();
         let theta = cos_th.acos();
 
-        let ret = if theta.abs() < SO3::EPS {
+        let ret = if theta.abs() < Self::EPS {
             0.5 * (M - M.transpose())
-        } else if (theta.abs() - f64::consts::PI).abs() < SO3::EPS {
+        } else if (theta.abs() - f64::consts::PI).abs() < Self::EPS {
             // TODO: source
             let m_div = (M + M.transpose() + (1.0 - tr) * Self::AlgebraT::identity()) / (3.0 - tr);
             let (axis_max_index, _axis_max_val) = m_div.diagonal().argmax();
 
             let mut n = m_div.column(axis_max_index).into_owned();
 
-            n.try_normalize_mut(SO3::EPS);
-            f64::consts::PI * SO3::hat(&(n).into()).as_inner()
+            n.try_normalize_mut(Self::EPS);
+            f64::consts::PI * Self::hat(&(n).into()).as_inner()
         } else {
             theta / (2.0 * sin_th) * (M - M.transpose())
         };
@@ -108,7 +115,7 @@ impl LieTrait for SO3 {
         let cos_theta = theta.cos();
 
         #[rustfmt::skip]
-        let ret = if theta.abs() < SO3::EPS {
+        let ret = if theta.abs() < Self::EPS {
             Self::ManifoldT::identity()
                 + M
                 + 0.5 * M * M
@@ -145,7 +152,7 @@ impl LieTrait for SO3 {
         let that = a.hat().into_inner();
         let that_sq = that * that;
 
-        if theta_norm < SO3::EPS {
+        if theta_norm < Self::EPS {
             Self::JacobianT::identity() + 0.5 * that + (1.0 / 6.0) * that_sq
         } else {
             Self::JacobianT::identity()
@@ -178,7 +185,7 @@ mod tests {
     use core::f64;
 
     use super::*;
-    use crate::assert_matrices_approx_eq;
+    use crate::{assert_matrices_approx_eq, na::types::OVectorf};
     use nalgebra as na;
 
     pub trait Standard {
@@ -186,8 +193,8 @@ mod tests {
     }
 
     impl Standard for na::Quaternion<f64> {
-        fn standard(&self) -> na::Quaternion<f64> {
-            let qtns1 = if self[self.coords.map(|e| e.abs()).argmax().0] > 0.0 {
+        fn standard(&self) -> Self {
+            let qtns1 = if self[self.coords.map(f64::abs).argmax().0] > 0.0 {
                 1.0
             } else {
                 -1.0
