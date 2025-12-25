@@ -287,7 +287,7 @@ impl SolverTraits<LM> for SolverBase {
             s.now_and_reset("reset");
 
             // Linearize for current state
-            self.linearize_lut();
+            self.linearize();
             s.now_and_reset("linearize");
 
             // Stop condition 1: Gradient is not fine enough
@@ -380,18 +380,6 @@ impl SolverTraitsInterface for SolverBase {
         acc / 2.0
     }
 
-    fn get_mahalobis(&self) -> f64 {
-        let mut acc = 0.0;
-        for (_key, edge) in self.edges.iter() {
-            let ii = (edge).get_vertices();
-            let vvec = self.query_vertices(&ii);
-            let r = edge.get_residual(vvec.as_slice());
-            let i = edge.get_info();
-
-            acc += (r.transpose() * i * r)[(0, 0)].sqrt();
-        }
-        acc
-    }
     fn add_vertex_i(&mut self, i: usize, in_: Box<dyn VertexTrait>) -> usize {
         assert!(!self.vertices.contains_key(&i));
         self.vertices.insert(i, in_);
@@ -440,13 +428,11 @@ impl SolverTraitsInterface for SolverBase {
 
     fn get_vertex_id(&self) -> usize {
         // TODO CHECK IF EXISTS
-        dbg!(self.vertex_id);
         self.vertex_id + 1
     }
 
     fn get_edge_id(&self) -> usize {
         // TODO CHECK IF EXISTS
-        // dbg!(self.edge_id);
         self.edge_id + 1
     }
 
@@ -546,7 +532,7 @@ impl SolverTraitsInterface for SolverBase {
         });
     }
 
-    fn linearize_lut(&mut self) {
+    fn linearize(&mut self) {
         // let (edge_map, edge_acc) = &self.edge_map;
         self.compute_all_jacobians();
         let (vertex_map, _vertex_acc) = &self.vertex_map;
@@ -599,70 +585,6 @@ impl SolverTraitsInterface for SolverBase {
                     sparse_ws.insert_matrix_lut(&h, &jac_lut.data_j_v[count]);
                     count += 1;
                 }
-            }
-        }
-    }
-    fn linearize(&mut self) {
-        self.compute_all_jacobians();
-        // let (edge_map, edge_acc) = &self.edge_map;
-        let (vertex_map, _vertex_acc) = &self.vertex_map;
-
-        for (_key, edge) in self.edges.iter() {
-            // Indices of the vertices reported by edge
-            let ii = (edge).get_vertices();
-
-            // Actual vertices
-            let vvec = self.query_vertices(&ii);
-            let is_optimizable: Vec<bool> = vvec.iter().map(|v| v.is_optimizable()).collect();
-            let residual = edge.get_residual(vvec.as_slice());
-            // let j_vec: Vec<na::DMatrix<f64>> = edge.get_jacobians(&vvec);
-
-            let info = edge.get_info();
-
-            let sparse_ws = self.sparse_ws.as_mut().unwrap();
-            for i in 0..ii.len() {
-                if !is_optimizable[i] {
-                    continue;
-                }
-                // common
-                let j_at_i = edge.get_jacobian(i);
-
-                let j_at_i_t_info = j_at_i.transpose() * info;
-
-                // resudial
-                let r = &j_at_i_t_info * &residual;
-
-                let offset_i = vertex_map.get(&ii[i]).unwrap();
-                let mut grad_view = sparse_ws.neg_grad.view_mut((*offset_i, 0), (r.nrows(), 1));
-                grad_view -= r;
-
-                for j in 0..ii.len() {
-                    if !is_optimizable[j] {
-                        continue;
-                    }
-                    let offset_j = vertex_map.get(&ii[j]).unwrap();
-                    if offset_j > offset_i {
-                        continue;
-                    }
-
-                    let j_at_j = edge.get_jacobian(j); //
-                    let h = &j_at_i_t_info * j_at_j;
-                    // copy into global hessian
-                    sparse_ws.insert_matrix((*offset_i, *offset_j), h.shape(), &h);
-                }
-            }
-        }
-
-        // set fixtures
-        let sparse_ws = self.sparse_ws.as_mut().unwrap();
-        for (key, vertex) in self.vertices.iter() {
-            if !vertex.is_optimizable() {
-                let s = vertex.get_optim_size();
-                let offset_v = *vertex_map.get(key).unwrap();
-                let h = na::DMatrix::<f64>::identity(s, s);
-                sparse_ws.insert_matrix((offset_v, offset_v), h.shape(), &h);
-                let mut grad_view = sparse_ws.neg_grad.view_mut((offset_v, 0), (s, 1));
-                grad_view.fill(0.0);
             }
         }
     }

@@ -385,7 +385,6 @@ mod tests {
 
         let ptr_us_inner = ptr_us.into_inner();
         let ptr_na = x.into_inner() * pt_na;
-        dbg!(ptr_na);
 
         let epsilon = 1e-4;
         assert!((ptr_us_inner[0] - ptr_na[0]).abs() < epsilon);

@@ -28,7 +28,10 @@ where
     SolverBase: SolverTraits<T>,
 {
     let mut s = parse_to_solver(path).unwrap();
-    let v = s.vertices.get_mut(&0).unwrap();
+    let gauge = s.vertices.keys().max().unwrap().clone();
+
+    let v = s.vertices.get_mut(&gauge).unwrap();
+
     v.optimizable(false);
 
     let opt_res = <SolverBase as SolverTraits<T>>::solve_default(&mut s);
