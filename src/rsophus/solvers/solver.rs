@@ -9,7 +9,6 @@ use nalgebra as na;
 use rayon::prelude::*;
 
 use faer::sparse::SymbolicSparseColMat;
-use std::collections::BTreeSet;
 
 use crate::assert_no_nan;
 use crate::rsophus::edges::edge::EdgeTrait;
@@ -26,6 +25,13 @@ struct Block {
     row_start: usize,
     width: usize,
     height: usize,
+}
+
+#[derive(Clone, Copy, Debug)] // Lightweight struct for intervals
+struct Interval {
+    col: usize,
+    start: usize,
+    end: usize,
 }
 
 #[derive(Default)]
@@ -92,59 +98,124 @@ impl SolverBase {
     }
 
     fn create_symbolic(&self) -> SymbolicSparseColMat<usize> {
-        // Part 1: find the sparsity pattern in tree format
-        let mut bt = BTreeSet::<(usize, usize)>::new();
+        let mut t = SillyTimer::new("asdf");
         let (vertex_map, vertex_acc) = &self.vertex_map;
+        let cols = *vertex_acc;
+        let rows = *vertex_acc;
+
+        //Find intervals
+        let mut intervals = Vec::with_capacity(self.edges.len() * 6 * 4);
+
         for edge in self.edges.values() {
-            let ii = (edge).get_vertices();
-
-            let info = edge.get_info();
+            let ii = edge.get_vertices();
             for i in 0..ii.len() {
-                let j_at_i = &edge.get_jacobian(i);
-                let j_at_i_t_info = j_at_i.transpose() * info;
-                let offset_i = vertex_map.get(&ii[i]).unwrap();
-                #[allow(clippy::needless_range_loop)]
-                for j in 0..ii.len() {
-                    let j_at_j = &edge.get_jacobian(j);
-                    let h = &j_at_i_t_info * j_at_j;
+                let offset_i = *vertex_map.get(&ii[i]).unwrap();
+                let width = edge.get_jacobian(i).ncols(); // Assuming square blocks for simplicity
 
-                    let offset_j = vertex_map.get(&ii[j]).unwrap();
-                    for hi in 0..h.nrows() {
-                        for hj in 0..h.ncols() {
-                            if offset_i + hi < offset_j + hj {
-                                continue;
-                            }
-                            bt.insert((*offset_j + hj, *offset_i + hi));
+                #[allow(clippy::needless_range_loop)] // I am not doing iterator magic for this
+                for j in 0..ii.len() {
+                    let offset_j = *vertex_map.get(&ii[j]).unwrap();
+                    let height = edge.get_jacobian(j).ncols();
+
+                    // Calculate the raw interval for this block
+                    let normal_start = offset_j;
+                    let normal_end = offset_j + height;
+
+                    // Push an interval for every column this block covers
+                    for c in 0..width {
+                        let col_idx = offset_i + c;
+
+                        // Only add ranges under the diagonal
+                        // 1.(Case of diagonal block)
+                        let clamped_start = normal_start.max(col_idx);
+
+                        // 1.Skip if upper diagonal blocks.
+                        if clamped_start < normal_end {
+                            intervals.push(Interval {
+                                col: col_idx,
+                                start: clamped_start,
+                                end: normal_end,
+                            });
                         }
                     }
                 }
             }
         }
+        t.now_and_reset("pt1: intervals generated");
 
-        // // Part 2: Construct col and row vectors
-        let cols = vertex_acc;
-        let rows = vertex_acc;
+        // Sorting intervals by column
+        intervals.sort_unstable_by_key(|k| k.col);
+        t.now_and_reset("pt2: global sort");
 
-        let mut row_i = Vec::<usize>::with_capacity(bt.len());
-        let mut col_i = Vec::<usize>::with_capacity(cols + 1);
+        // Sort and insert each list
+        // TODO better heuristics for row_i capacity
+        let mut row_i = Vec::with_capacity(intervals.len() * 4);
+
+        // Insert helper
+        let add_row_i = |curr_start: usize, curr_end: usize, vec: &mut Vec<usize>| {
+            vec.extend(curr_start..curr_end);
+        };
+
+        let mut col_i = Vec::with_capacity(cols + 1);
         col_i.push(0);
-        let mut current_col = 0;
 
-        for &(col, row) in &bt {
-            while current_col < col {
+        // Current col end holds the value for the
+        // first value of the next column
+        let mut end_idx = 0;
+        while end_idx < intervals.len() {
+            // Move to new column for the beginning of the cycle
+            let current_col = intervals[end_idx].col;
+
+            // Pad lhs columns
+            // this should not be possible in our use case of Possitive-definite
+            // matrices
+            while col_i.len() <= current_col {
                 col_i.push(row_i.len());
-                current_col += 1;
             }
-            row_i.push(row);
+
+            let start_idx = end_idx; // (Drags from previous cycle)
+            // Find the end of this current column interval
+            while end_idx < intervals.len() && intervals[end_idx].col == current_col {
+                end_idx += 1;
+            }
+
+            // Sorting intervals by its starting point
+            let col_intervals = &mut intervals[start_idx..end_idx];
+            col_intervals.sort_unstable_by_key(|a| a.start);
+
+            // Handle overlaps of intervals
+            if let Some(first_interval) = col_intervals.first() {
+                let mut curr_start = first_interval.start;
+                let mut curr_end = first_interval.end;
+
+                for next in col_intervals.iter().skip(1) {
+                    let next_int = next;
+                    // Merge is possible
+                    if next_int.start < curr_end {
+                        curr_end = curr_end.max(next_int.end);
+                    } else {
+                        // there is a gap -> add current range,
+                        add_row_i(curr_start, curr_end, &mut row_i);
+
+                        // Update pointers to the rhs range
+                        curr_start = next_int.start;
+                        curr_end = next_int.end;
+                    }
+                }
+
+                // Commit the last interval
+                add_row_i(curr_start, curr_end, &mut row_i);
+            }
         }
 
-        while current_col < *cols {
+        // rhs remaining empty columns
+        // also, should not happen
+        while col_i.len() <= cols {
             col_i.push(row_i.len());
-            current_col += 1;
         }
+        t.now_and_reset("pt3: merge and emit");
 
-        // Part 3: Construct in parts
-        SymbolicSparseColMat::<usize>::new_checked(*cols, *rows, col_i, None, row_i)
+        SymbolicSparseColMat::<usize>::new_checked(cols, rows, col_i, None, row_i)
     }
 }
 
