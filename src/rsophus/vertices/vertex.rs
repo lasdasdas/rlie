@@ -29,7 +29,7 @@ pub struct VertexCam<T, MarkerT: Clone> {
     pub data: T,
     pub intrinsics: CameraIntrinsics,
     pub optimizable: bool,
-    _pd: PhantomData<MarkerT>,
+    pub _pd: PhantomData<MarkerT>,
 }
 
 pub struct VV<A, B> {
@@ -187,4 +187,4 @@ pub type SE2PtVertex = PointLieVertex<SE2>;
 pub type SE3PtVertex = PointLieVertex<SE3>;
 pub type SO3PtVertex = PointLieVertex<SO3>;
 
-pub type SO3CamVertex = VertexCam<ManifoldW<SE3>, CameraIntrinsics>;
+pub type CamVertex = VertexCam<ManifoldW<SE3>, CameraIntrinsics>;
