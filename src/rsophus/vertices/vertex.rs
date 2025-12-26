@@ -14,6 +14,32 @@ use crate::rsophus::na::types::OVectorf;
 
 use super::super::utils::CastAsAny;
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CameraIntrinsics {
+    pub fx: f64,
+    pub fy: f64,
+    pub cx: f64,
+    pub cy: f64,
+    pub baseline: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VertexCam<T, MarkerT: Clone> {
+    pub id: usize,
+    pub data: T,
+    pub intrinsics: CameraIntrinsics,
+    pub optimizable: bool,
+    _pd: PhantomData<MarkerT>,
+}
+
+pub struct VV<A, B> {
+    pub data0: A,
+    pub data1: B,
+}
+
+type Onleone = VV<usize, PhantomData<usize>>;
+type Both = VV<usize, usize>;
+
 #[derive(Default, PartialEq, Clone, Copy)]
 pub struct BaseVertex<T, MarkerT: Clone> {
     pub data: T,
@@ -122,6 +148,29 @@ where
     }
 }
 
+// Blanket ManifoldW implementation
+impl<LieType, MarkerT> VertexTrait for VertexCam<ManifoldW<LieType>, MarkerT>
+where
+    LieType: LieTrait,
+    ManifoldW<LieType>: FromDMatrix,
+    TangentW<LieType>: FromDMatrix,
+    MarkerT: 'static + Clone + Send + Sync,
+{
+    fn get_optim_size(&self) -> usize {
+        LieType::OSIZE
+    }
+    fn is_optimizable(&self) -> bool {
+        self.optimizable
+    }
+    fn optimizable(&mut self, optimizable: bool) {
+        self.optimizable = optimizable;
+    }
+    fn delta_update(&mut self, delta: &na::DVector<f64>) {
+        let t = TangentW::<LieType>::from_dv(delta.clone());
+        self.data.delta_update(t);
+    }
+}
+
 // //
 // // ------------------ CUSTOM IMPLEMENTATIONS ------------------
 // //
@@ -137,3 +186,5 @@ pub type SO3Vertex = LieVertex<SO3>;
 pub type SE2PtVertex = PointLieVertex<SE2>;
 pub type SE3PtVertex = PointLieVertex<SE3>;
 pub type SO3PtVertex = PointLieVertex<SO3>;
+
+pub type SO3CamVertex = VertexCam<ManifoldW<SE3>, CameraIntrinsics>;
