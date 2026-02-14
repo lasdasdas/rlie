@@ -28,6 +28,22 @@ macro_rules! py_create_interface {
 }
 
 #[macro_export]
+macro_rules! assert_non_zero {
+    ($matrix:expr) => {{
+        let mut all_zero = true;
+        for x in $matrix.iter() {
+            if *x != 0.0 as f64 {
+                all_zero = false;
+                break;
+            }
+        }
+        if all_zero {
+            panic!("Assertion failed: matrix is zero!\nMatrix:\n{}", $matrix);
+        }
+    }};
+}
+
+#[macro_export]
 #[cfg(debug_assertions)]
 macro_rules! assert_matrices_approx_eq {
     ($matrix_a:expr, $matrix_b:expr, $threshold:expr) => {{

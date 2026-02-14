@@ -4,10 +4,7 @@
 
 extern crate nalgebra;
 use crate::rsophus::io::Iter;
-use crate::rsophus::lie_types::lie::{
-    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, ForceFrom, JacobianW, LieTrait, ManifoldW,
-    PointW, SqMatrixTrait, TangentW,
-};
+use crate::rsophus::lie_types::lie::*;
 use crate::rsophus::lie_types::ops::{CompositionProductSpecial, CompositionProductSpecialExtra};
 use crate::rsophus::lie_types::so3::SO3;
 use crate::rsophus::na::types::{OMatrixf, OVectorf};
@@ -30,10 +27,10 @@ impl CompositionProductSpecialExtra<Self> for SE3 {
     }
 }
 impl ManifoldW<SE3> {
-    fn get_rotation(&self) -> ActJacobianPointW<SE3> {
+    pub fn get_rotation(&self) -> ActJacobianPointW<SE3> {
         SE3::get_rotation(*self)
     }
-    fn get_translation(&self) -> PointW<SE3> {
+    pub fn get_translation(&self) -> PointW<SE3> {
         SE3::get_translation(*self)
     }
 }
@@ -151,10 +148,29 @@ impl SE3 {
     }
 }
 
-// Fundamental conversions are left unimplemented for now sorry
+pub trait CamLie {
+    type ActJacobianCamT;
+    type ActJacobianCamPointT;
+    type JacobianInfoT;
+}
+
+impl CamLie for SE3 {
+    type ActJacobianCamT = OMatrixf<f64, 2, 6>;
+    type ActJacobianCamPointT = OMatrixf<f64, 2, 3>;
+    type JacobianInfoT = OMatrixf<f64, 2, 2>;
+}
+pub type ActJacobianCamW<T> =
+    Wrapper<<T as CamLie>::ActJacobianCamT, T, { LieWrapComponent::ACTJACOBIANCAM }>;
+
+pub type ActJacobianCamPointW<T> =
+    Wrapper<<T as CamLie>::ActJacobianCamPointT, T, { LieWrapComponent::ACTJACOBIANCAMPOINT }>;
+
+pub type CamInfo<T> = Wrapper<<T as CamLie>::JacobianInfoT, T, { LieWrapComponent::INFO }>;
+
 impl LieTrait for SE3 {
     type ActJacobianManifoldT = OMatrixf<f64, 3, 6>;
     type ActJacobianPointT = OMatrixf<f64, 3, 3>;
+
     type AlgebraT = OMatrixf<f64, 4, 4>;
     type JacobianT = OMatrixf<f64, 6, 6>;
     type ManifoldT = OMatrixf<f64, 4, 4>;

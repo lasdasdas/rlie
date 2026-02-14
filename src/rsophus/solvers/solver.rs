@@ -1,7 +1,8 @@
 #![allow(dead_code)]
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
-use std::collections::HashMap;
+use crate::assert_is_symetric_d;
+use std::collections::{HashMap, HashSet};
 
 extern crate nalgebra;
 use nalgebra as na;
@@ -11,7 +12,9 @@ use rayon::prelude::*;
 use faer::sparse::SymbolicSparseColMat;
 
 use crate::assert_no_nan;
-use crate::rsophus::edges::edge::EdgeTrait;
+use crate::assert_non_zero;
+use crate::rsophus::edges::edge::{EdgeTrait, EdgeTraitBase};
+use crate::rsophus::io::*;
 use crate::rsophus::solvers::solver_traits::{
     SolveResult, SolverAlgTrait, SolverTraits, SolverTraitsInterface, StopReason,
 };
@@ -46,11 +49,16 @@ pub struct SolverBase {
 }
 
 impl SolverBase {
-    /// Returns the compute vertex map of this [`SolverBase`].
-    ///
-    /// # Panics
-    ///
-    /// Panics if keys are not found within the map
+    pub fn get_vertex_mut(&mut self, id: usize) -> Option<&mut dyn VertexTrait> {
+        if let Some(v) = self.vertices.get_mut(&id) {
+            Some(v.as_mut())
+        } else {
+            None
+        }
+    }
+}
+
+impl SolverBase {
     pub fn compute_vertex_map(&mut self) {
         let mut vertex_map = HashMap::<usize, usize>::new();
         let mut vertex_acc = 0;
@@ -101,6 +109,33 @@ impl SolverBase {
         let (vertex_map, vertex_acc) = &self.vertex_map;
         let cols = *vertex_acc;
         let rows = *vertex_acc;
+        for (edge_key, edge) in &self.edges {
+            let ii = edge.get_vertices();
+            for (local_idx, v_id) in ii.iter().enumerate() {
+                let offset = *vertex_map.get(v_id).unwrap_or_else(|| {
+                    panic!("Edge {:?} refers to unknown vertex {:?}", edge_key, v_id)
+                });
+
+                let dof = edge.get_jacobian(local_idx).ncols();
+
+                // Check for Column Overflow
+                if offset + dof > cols {
+                    dbg!(local_idx);
+                    panic!(
+                        "TOPOLOGY ERROR: Edge {:?} connects to vertex {:?}.\n\
+                         Vertex starts at offset {}, Jacobian width is {}.\n\
+                         Implied max index is {}, but matrix total cols is {}.\n\
+                         This implies the vertex DoF in the map < DoF in the edge.",
+                        edge_key,
+                        v_id,
+                        offset,
+                        dof,
+                        offset + dof,
+                        cols
+                    );
+                }
+            }
+        }
 
         //Find intervals
         let mut intervals = Vec::with_capacity(self.edges.len() * 6 * 4);
@@ -124,12 +159,16 @@ impl SolverBase {
                     for c in 0..width {
                         let col_idx = offset_i + c;
 
+                        if col_idx >= cols {
+                            continue;
+                        }
+
                         // Only add ranges under the diagonal
                         // 1.(Case of diagonal block)
                         let clamped_start = normal_start.max(col_idx);
 
                         // 1.Skip if upper diagonal blocks.
-                        if clamped_start < normal_end {
+                        if clamped_start <= normal_end {
                             intervals.push(Interval {
                                 col: col_idx,
                                 start: clamped_start,
@@ -168,7 +207,7 @@ impl SolverBase {
             // Pad lhs columns
             // this should not be possible in our use case of Possitive-definite
             // matrices
-            while col_i.len() <= current_col {
+            while col_i.len() < current_col + 1 {
                 col_i.push(row_i.len());
             }
 
@@ -209,7 +248,7 @@ impl SolverBase {
 
         // rhs remaining empty columns
         // also, should not happen
-        while col_i.len() <= cols {
+        while col_i.len() < cols + 1 {
             col_i.push(row_i.len());
         }
         t.now_and_reset("pt3: merge and emit");
@@ -478,13 +517,11 @@ impl SolverTraitsInterface for SolverBase {
 
     fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize {
         let newid = self.get_vertex_id();
-        self.vertex_id = self.vertex_id.max(newid);
         self.add_vertex_i(newid, Box::new(in_));
         newid
     }
     fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> usize {
         let newid = self.get_edge_id();
-        self.edge_id = self.edge_id.max(newid);
         self.add_edge_i(newid, Box::new(in_));
         newid
     }
@@ -509,13 +546,11 @@ impl SolverTraitsInterface for SolverBase {
     }
 
     fn get_vertex_id(&self) -> usize {
-        // TODO CHECK IF EXISTS
-        self.vertex_id + 1
+        self.vertices.keys().max().unwrap_or(&0) + 1
     }
 
     fn get_edge_id(&self) -> usize {
-        // TODO CHECK IF EXISTS
-        self.edge_id + 1
+        self.edges.keys().max().unwrap_or(&0) + 1
     }
 
     fn update_delta(&mut self, delta: &na::DVector<f64>) {
@@ -603,14 +638,32 @@ impl SolverTraitsInterface for SolverBase {
     //     }
     // }
 
+    // fn compute_all_jacobians(&mut self) {
+    //     let vertices = &self.vertices;
+    //
+    //     self.edges.par_iter_mut().for_each(|(_key, edge)| {
+    //         let ii = edge.get_vertices();
+    //
+    //         let vvec = Self::query_vertices_static(vertices, &ii);
+    //         edge.compute_jacobians(&vvec);
+    //         for i in 0..edge.get_vertices_size() {
+    //             assert_non_zero!(edge.get_jacobian(i));
+    //         }
+    //         panic!();
+    //     });
+    // }
+
     fn compute_all_jacobians(&mut self) {
         let vertices = &self.vertices;
 
-        self.edges.par_iter_mut().for_each(|(_key, edge)| {
+        self.edges.iter_mut().for_each(|(_key, edge)| {
             let ii = edge.get_vertices();
 
             let vvec = Self::query_vertices_static(vertices, &ii);
             edge.compute_jacobians(&vvec);
+            for i in 0..edge.get_vertices_size() {
+                assert_non_zero!(edge.get_jacobian(i));
+            }
         });
     }
 
@@ -670,9 +723,316 @@ impl SolverTraitsInterface for SolverBase {
             }
         }
     }
+    fn get_edges_by_vertex(&self, vertex_id: usize) -> Vec<usize> {
+        self.edges
+            .iter()
+            .filter(|(_, edge)| {
+                // CRITICAL: An edge is connected if ANY of its vertices match vertex_id
+                edge.get_vertices().iter().any(|&v| v == vertex_id)
+            })
+            .map(|(&id, _)| id)
+            .collect()
+    }
+}
+impl SolverBase {
+    /// Builds the local linearized system (Hessian and Gradient) for variable elimination.
+    pub fn build_local_system(
+        &self,
+        x_j_idx: usize,
+        s_j_indices: &[usize],
+        adjacent_edge_ids: &[usize],
+    ) -> (na::DMatrix<f64>, na::DVector<f64>) {
+        // 1. Determine Dimensions
+        let dim_x = self.vertices[&x_j_idx].get_optim_size();
+
+        // Map each neighbor vertex ID to its starting column/row index in the local system
+        let mut offset = dim_x;
+        let mut v_map = HashMap::new();
+        v_map.insert(x_j_idx, 0); // x_j is always at the start
+
+        for &v_id in s_j_indices {
+            v_map.insert(v_id, offset);
+            offset += self.vertices[&v_id].get_optim_size();
+        }
+
+        let total_dim = offset;
+        let mut h_local = na::DMatrix::<f64>::zeros(total_dim, total_dim);
+        let mut b_local = na::DVector::<f64>::zeros(total_dim);
+
+        // 2. Accumulate information from each adjacent edge
+        for &e_id in adjacent_edge_ids {
+            let edge = &self.edges[&e_id];
+            let info = edge.get_info(); // Information matrix Omega
+
+            // Note: You'll need the residual for this specific edge.
+            // Assuming your edge trait or solver can provide the current error vector 'r'
+            // For this example, we'll assume a method to get the residual exists.
+            let residual = self.get_residual_i(); // Simplified for demonstration
+
+            let edge_vertices = edge.get_vertices();
+
+            // Update H and b using J^T * Omega * J and J^T * Omega * r
+            for (i, &v_i) in edge_vertices.iter().enumerate() {
+                let ji = edge.get_jacobian(i); // Jacobian w.r.t vertex i
+                let local_idx_i = v_map[&v_i];
+
+                // Update Gradient: b_i += J_i^T * Omega * residual
+                let grad_contrib = &ji.transpose() * &info * &residual;
+                b_local
+                    .fixed_rows_mut::<1>(local_idx_i)
+                    .copy_from(&grad_contrib); // Adjust size as needed
+
+                for (j, &v_j) in edge_vertices.iter().enumerate() {
+                    let jj = edge.get_jacobian(j); // Jacobian w.r.t vertex j
+                    let local_idx_j = v_map[&v_j];
+
+                    // Update Hessian Block: H_ij += J_i^T * Omega * J_j
+                    let h_contrib = &ji.transpose() * &info * &jj;
+
+                    let mut block =
+                        h_local.view_mut((local_idx_i, local_idx_j), (ji.ncols(), jj.ncols()));
+                    block += h_contrib;
+                }
+            }
+        }
+
+        (h_local, b_local)
+    }
+}
+
+pub fn compute_schur_complement(
+    h_local: na::DMatrix<f64>,
+    b_local: na::DVector<f64>,
+    dim_x: usize,
+) -> (na::DMatrix<f64>, na::DVector<f64>) {
+    let total_dim = h_local.nrows();
+    let dim_s = total_dim - dim_x;
+
+    // 1. Slice the Hessian into blocks
+    // H = [ Hxx  Hxs ]
+    //     [ Hsx  Hss ]
+    let h_xx = h_local.slice((0, 0), (dim_x, dim_x));
+    let h_xs = h_local.slice((0, dim_x), (dim_x, dim_s));
+    let h_sx = h_local.slice((dim_x, 0), (dim_s, dim_x));
+    let h_ss = h_local.slice((dim_x, dim_x), (dim_s, dim_s));
+
+    // 2. Slice the Gradient into blocks
+    let b_x = b_local.rows(0, dim_x);
+    let b_s = b_local.rows(dim_x, dim_s);
+
+    // 3. Compute H_xx^-1
+    // In SLAM, H_xx is symmetric positive definite (SPD).
+    // We use Cholesky decomposition for a stable inverse.
+    let h_xx_inv = h_xx
+        .clone_owned()
+        .cholesky()
+        .expect("H_xx must be positive definite for elimination")
+        .inverse();
+
+    // 4. Calculate the Schur Complement components
+    // We pre-calculate (H_sx * H_xx^-1) to reuse it for both H and b
+    let h_sx_inv_xx = &h_sx * &h_xx_inv;
+
+    // τ_H = H_ss - H_sx * H_xx^-1 * H_xs
+    let h_new = h_ss - (&h_sx_inv_xx * &h_xs);
+
+    // τ_b = b_s - H_sx * H_xx^-1 * b_x
+    let b_new = b_s - (&h_sx_inv_xx * &b_x);
+
+    (h_new, b_new)
+}
+#[derive(Clone)]
+pub struct MarginalEdge {
+    pub neighbor_ids: Vec<usize>,
+    pub h_marginal: na::DMatrix<f64>,
+    pub b_marginal: na::DVector<f64>,
+    pub jac: na::DMatrix<f64>,
+}
+impl EdgeTrait for MarginalEdge {
+    fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {}
+    fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
+        let mut current_delta = na::DVector::zeros(self.b_marginal.len());
+        let mut offset = 0;
+        for vertex in v {
+            let d = vertex.get_local_delta();
+            current_delta.rows_mut(offset, d.len()).copy_from(&d);
+            offset += d.len();
+        }
+
+        // The residual is the 'initial' error plus the movement of the neighbors
+        // r = (H^-1 * b) + current_delta
+        dbg!(&self.h_marginal);
+
+        let mut h_marginal = self.h_marginal.clone();
+        let eps = 1e-6;
+        for i in 0..6 {
+            h_marginal[(i, i)] += eps;
+        }
+        let h_inv_b = h_marginal
+            .clone()
+            .cholesky()
+            .expect("cholesky failed")
+            .solve(&self.b_marginal);
+        h_inv_b + current_delta
+    }
+
+    fn get_residual_i(&self, v: &[&dyn VertexTrait]) -> nalgebra::DVector<f64> {
+        crate::assert_is_symetric_d!(&self.get_info());
+        self.get_info() * self.get_residual(v)
+    }
+}
+impl EdgeTraitBase for MarginalEdge {
+    fn get_hessian(&self) -> na::DMatrix<f64> {
+        println!("get hessian marginal {}", self.h_marginal);
+        self.h_marginal.clone()
+    }
+    fn get_vertices(&self) -> Vec<usize> {
+        self.neighbor_ids.clone()
+    }
+
+    fn get_info(&self) -> na::DMatrixView<'_, f64> {
+        self.h_marginal.as_view()
+    }
+
+    fn get_jacobian(&self, idx: usize) -> na::DMatrixView<'_, f64> {
+        let n = self.get_residual_size();
+        self.jac.as_view()
+    }
+    fn get_vertices_size(&self) -> usize {
+        self.neighbor_ids.len()
+    }
+    fn get_residual_size(&self) -> usize {
+        self.h_marginal.len()
+    }
+    fn get_info_sqrt(&self) -> na::DMatrix<f64> {
+        let n = self.get_residual_size();
+        na::DMatrix::identity(n, n)
+    }
 }
 
 impl SolverBase {
+    /// Algorithm 3.1: The Variable Elimination Algorithm
+    pub fn eliminate_all(&mut self) {
+        let all_vertices: Vec<usize> = self.vertices.keys().cloned().collect();
+        let initial_size = all_vertices.len();
+
+        for (i, v_id) in all_vertices.into_iter().enumerate() {
+            if self.vertices.contains_key(&v_id) {
+                self.eliminate_one(v_id);
+
+                // Debug: Ensure the vertex is actually gone
+                if self.vertices.contains_key(&v_id) {
+                    panic!(
+                        "Logic Error: Vertex {} still exists after elimination!",
+                        v_id
+                    );
+                }
+            }
+
+            if i % 100 == 0 {
+                println!(
+                    "Progress: {}/{} vertices eliminated. Current edges: {}",
+                    i,
+                    initial_size,
+                    self.edges.len()
+                );
+            }
+        }
+    }
+    pub fn set_edges(&mut self, keep_ids: Vec<usize>) {
+        let keep_set: HashSet<usize> = keep_ids.into_iter().collect();
+
+        self.edges.retain(|id, edge| {
+            // 1. Is it in the keep list?
+            let in_keep_list = keep_set.contains(id);
+
+            // 2. Are all its vertices still alive? (The "Safety Check")
+            let all_vertices_alive = edge
+                .get_vertices()
+                .iter()
+                .all(|v_id| self.vertices.contains_key(v_id));
+
+            if in_keep_list && !all_vertices_alive {
+                println!(
+                    "WARNING: Edge {} tried to stay alive but refers to deleted vertex!",
+                    id
+                );
+            }
+
+            in_keep_list && all_vertices_alive
+        });
+
+        self.sparse_ws = None;
+    }
+
+    pub fn partition_edges_by_vertex(&self, id: usize) -> (Vec<usize>, Vec<usize>) {
+        let connected_edge_ids = self.get_edges_by_vertex(id);
+
+        // We want all edge IDs that are NOT in the connected list
+        let other_edge_ids = self
+            .edges
+            .keys()
+            .cloned()
+            .filter(|k| !connected_edge_ids.contains(k))
+            .collect();
+
+        (connected_edge_ids, other_edge_ids)
+    }
+
+    /// Algorithm 3.2: Eliminate variable x_j
+    pub fn eliminate_one(&mut self, x_j_idx: usize) {
+        // 1 & 2. Find and "Remove" all factors adjacent to x_j
+        // You'll need a way to filter edges by vertex ID
+        let (adjacent_edges, mut remaining_edges) = self.partition_edges_by_vertex(x_j_idx);
+
+        // 3. Identify the separator S_j (all unique neighbors of x_j)
+        let mut s_j_indices: Vec<usize> = adjacent_edges
+            .iter()
+            .flat_map(|e| self.edges[e].get_vertices())
+            .filter(|&v_id| v_id != x_j_idx)
+            .collect();
+        s_j_indices.sort();
+        s_j_indices.dedup();
+        // 4. Create product factor ψ (Build Local Hessian/Gradient)
+        // Sum up (J^T * Omega * J) for all adjacent edges
+        let (h_local, b_local) = self.build_local_system(x_j_idx, &s_j_indices, &adjacent_edges);
+
+        let dim_x = self.vertices[&x_j_idx].get_optim_size();
+        let (h_new, b_new) = compute_schur_complement(h_local, b_local, dim_x);
+        let dim_s = h_new.nrows();
+        let marginal_factor = MarginalEdge {
+            neighbor_ids: s_j_indices,
+            h_marginal: h_new,
+            b_marginal: b_new,
+            jac: na::DMatrix::identity(dim_s, dim_s),
+        };
+
+        // 6. Remove the vertex FIRST so it's gone from the map
+        self.vertices.remove(&x_j_idx);
+
+        // 7. Add the new edge and get its ID
+        let new_edge_id = self.add_edge(marginal_factor);
+
+        // 8. Add the NEW ID to the keep list before calling set_edges
+        remaining_edges.push(new_edge_id);
+        self.set_edges(remaining_edges);
+        let edges_to_remove_set: HashSet<usize> = adjacent_edges.into_iter().collect();
+        let mut i = 0;
+        while i < self.edges.len() {
+            if edges_to_remove_set.contains(&i) {
+                self.edges.remove(&i);
+                // Note: swap_remove is O(1) but changes the index of the LAST element.
+                // This is only safe if you aren't relying on edge indices elsewhere!
+            } else {
+                i += 1;
+            }
+        }
+
+        // 9. Now rebuild maps
+        self.compute_edge_map();
+        self.compute_vertex_map();
+    }
+
     fn fill_jacobian_ws(&mut self) {
         self.jacobian_ws = self.new_jacobian_ws();
     }
@@ -730,6 +1090,12 @@ impl SolverBase {
         jws
     }
 
+    pub fn delta_update_2(&mut self, deltas: HashMap<usize, na::DVector<f64>>) {
+        for (key, vertex) in &mut self.vertices {
+            let d = deltas.get(&key).unwrap();
+            vertex.delta_update(d);
+        }
+    }
     /// .
     ///
     /// # Panics
@@ -849,4 +1215,378 @@ pub struct JacobianWorkspace {
 #[derive(Default, Debug, Clone)]
 struct JacobianElement {
     data_j_v: Vec<(bool, Vec<usize>)>,
+}
+
+impl SolverBase {
+    /// Finds all edges that involve the given vertex ID
+    pub fn find_edges_connected_to(&self, v_id: usize) -> Vec<usize> {
+        self.edges
+            .iter()
+            .filter(|(_, edge)| edge.get_vertices().contains(&v_id))
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
+    /// Finds all unique neighbor IDs of a vertex
+    pub fn get_neighbors(&self, v_id: usize) -> Vec<usize> {
+        let mut neighbors = std::collections::HashSet::new();
+        for e_id in self.find_edges_connected_to(v_id) {
+            for vid in self.edges[&e_id].get_vertices() {
+                if vid != v_id {
+                    neighbors.insert(vid);
+                }
+            }
+        }
+        neighbors.into_iter().collect()
+    }
+
+    /// Clones an edge out of the solver
+    pub fn get_edge_copy(&self, e_id: usize) -> Option<Box<dyn EdgeTrait>> {
+        self.edges.get(&e_id).map(|e| e.clone_as_box_edge())
+    }
+
+    /// Removes a vertex and its metadata
+    pub fn remove_vertex(&mut self, v_id: usize) {
+        self.vertices.remove(&v_id);
+        // Also clean up your vertex_map if necessary
+    }
+
+    /// Removes an edge
+    pub fn remove_edge(&mut self, e_id: usize) {
+        self.edges.remove(&e_id);
+    }
+}
+pub struct GaussianConditional {
+    pub target_id: usize,
+    pub neighbor_ids: Vec<usize>,
+    pub h_jj_inv: na::DMatrix<f64>,
+    pub h_js: na::DMatrix<f64>,
+    pub b_j: na::DVector<f64>,
+}
+pub struct Separator;
+impl SolverBase {
+    pub fn compute_order(&mut self) -> Vec<usize> {
+        self.vertices
+            .iter()
+            .filter(|(_, v)| v.is_optimizable())
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
+    pub fn perform_math_magic(
+        &self,
+        factors: Vec<Box<dyn EdgeTrait>>,
+        curr_id: usize,
+    ) -> (MarginalEdge, GaussianConditional) {
+        // 1. Identify unique variables and neighbors
+        let mut variables = HashSet::new();
+        variables.insert(curr_id);
+        for f in &factors {
+            for v_id in f.get_vertices() {
+                variables.insert(v_id);
+            }
+        }
+
+        // 2. Map variables to offsets (curr_id at index 0 for Schur)
+        let mut sorted_vars: Vec<usize> = variables.into_iter().collect();
+        sorted_vars.sort();
+
+        if let Some(pos) = sorted_vars.iter().position(|&x| x == curr_id) {
+            sorted_vars.swap(0, pos);
+        }
+
+        let mut offsets = HashMap::new();
+        let mut total_dim = 0;
+        for &v_id in &sorted_vars {
+            let dim = self.vertices[&v_id].get_optim_size();
+            offsets.insert(v_id, (total_dim, dim));
+            total_dim += dim;
+        }
+
+        let target_dim = offsets[&curr_id].1;
+        let separator_dim = total_dim - target_dim;
+
+        // 3. Assemble Big H and Big b (The product factor ψ)
+        let mut big_h = na::DMatrix::zeros(total_dim, total_dim);
+        let mut big_b = na::DVector::zeros(total_dim);
+
+        for f in &factors {
+            dbg!("i am factors");
+            let f_vars = f.get_vertices();
+            let f_h = f.get_hessian();
+
+            // 1. Calculate the expected dimension based on connected vertices
+            let expected_dim: usize = f_vars
+                .iter()
+                .map(|v_id| self.vertices[v_id].get_optim_size())
+                .sum();
+
+            // 2. Comprehensive Assertion
+            assert!(
+                f_h.is_square(),
+                "Factor Hessian must be square! Got {}x{}",
+                f_h.nrows(),
+                f_h.ncols()
+            );
+
+            assert_eq!(
+                f_h.nrows(),
+                expected_dim,
+                "\nDimension Mismatch in Factor Assembly!\n\
+         Factor Type: {}\n\
+         Connected Vertices: {:?}\n\
+         Total Expected Dim: {}\n\
+         Actual Matrix Dim: {}\n\
+         Hint: A binary factor connecting two 3-dim variables must return a 6x6 matrix.\n",
+                std::any::type_name_of_val(&*f),
+                f_vars,
+                expected_dim,
+                f_h.nrows()
+            );
+
+            let f_vars = f.get_vertices();
+            let f_h = f.get_hessian();
+
+            assert_is_symetric_d!(f_h.clone());
+
+            let vvec = self.query_vertices(&f_vars);
+            let f_b = f.get_b_vec(&vvec);
+            let expected_dim: usize = f_vars
+                .iter()
+                .map(|v_id| self.vertices[v_id].get_optim_size())
+                .sum();
+
+            assert_eq!(
+                f_h.nrows(),
+                expected_dim,
+                "Factor  provides a {}x{} matrix but connects variables totaling {} dims!",
+                f_h.nrows(),
+                f_h.ncols(),
+                expected_dim
+            );
+
+            let mut local_row_offset = 0;
+            for &v_row in &f_vars {
+                let (global_row, row_dim) = offsets[&v_row];
+                let mut local_col_offset = 0;
+                for &v_col in &f_vars {
+                    let (global_col, col_dim) = offsets[&v_col];
+                    // dbg!(f_h.shape());
+                    println!("-------------------{f_h}");
+                    // dbg!(local_row_offset);
+                    // dbg!(local_col_offset);
+                    // dbg!(row_dim);
+                    // dbg!(col_dim);
+
+                    let block = f_h.slice((local_row_offset, local_col_offset), (row_dim, col_dim));
+                    let mut v = big_h.view_mut((global_row, global_col), (row_dim, col_dim));
+                    v += &block;
+
+                    local_col_offset += col_dim;
+                }
+                let b_block = f_b.rows(local_row_offset, row_dim);
+                let mut v = big_b.rows_mut(global_row, row_dim);
+                v += &b_block;
+                local_row_offset += row_dim;
+            }
+        }
+        dbg!(factors.clone().len());
+        println!("Eliminating: {}", curr_id);
+        println!("big_h:\n{:?}", big_h);
+
+        // 4. Partition into Target (j) and Separator (s)
+        let h_jj = big_h.slice((0, 0), (target_dim, target_dim));
+        let h_js = big_h.slice((0, target_dim), (target_dim, separator_dim));
+        let h_sj = big_h.slice((target_dim, 0), (separator_dim, target_dim));
+        let h_ss = big_h.slice((target_dim, target_dim), (separator_dim, separator_dim));
+
+        let b_j = big_b.rows(0, target_dim);
+        let b_s = big_b.rows(target_dim, separator_dim);
+
+        println!("H_jj:\n{:?}", h_jj);
+        println!("Symmetry error: {}", (&h_jj - h_jj.transpose()).amax());
+        println!(
+            "Eigenvalues: {:?}",
+            h_jj.clone_owned().symmetric_eigenvalues()
+        );
+
+        // 5. Factorize ψ (Algorithm 3.2, Line 5)
+        let chol = h_jj.clone_owned().cholesky().expect("Hjj must be PSD");
+
+        // G and g represent the conditional p(xj | Sj)
+        let g = chol.solve(&b_j); // H_jj^-1 * b_j
+        let G = chol.solve(&h_js); // H_jj^-1 * H_js
+
+        // h_marginal and b_marginal represent the marginalized factor τ(Sj)
+        let h_marginal = h_ss.into_owned() - (&h_sj * &G);
+        let b_marginal = b_s.into_owned() - (&h_sj * &g);
+
+        let neighbor_ids: Vec<usize> = sorted_vars.into_iter().skip(1).collect();
+
+        // 6. Return both components (Line 7)
+        (
+            MarginalEdge {
+                neighbor_ids: neighbor_ids.clone(),
+                h_marginal,
+                b_marginal,
+                jac: na::DMatrix::identity(separator_dim, separator_dim),
+            },
+            GaussianConditional {
+                target_id: curr_id,
+                neighbor_ids,
+                h_jj_inv: chol.inverse(), // Inverting the Cholesky factor
+                h_js: h_js.into_owned(),  // Converting slice to DMatrix
+                b_j: b_j.into_owned(),    // Converting slice to DVector
+            },
+        )
+    }
+    pub fn use_as_bayes_net_inference(&mut self) {
+        let net = self.eliminate_all_3_1();
+        let mut deltas: HashMap<usize, na::DVector<f64>> = HashMap::new();
+
+        // --- The Solve Phase ---
+        // We MUST iterate in reverse order of elimination
+        for cond in net.into_iter().rev() {
+            let cond = cond.unwrap();
+            // 1. Assemble the delta vector for the neighbors (S_j)
+            // We look up the deltas we've already computed in previous iterations
+            let mut separator_delta = na::DVector::zeros(cond.h_js.ncols());
+            let mut cursor = 0;
+
+            for n_id in &cond.neighbor_ids {
+                if let Some(d_neighbor) = deltas.get(n_id) {
+                    let dim = d_neighbor.len();
+                    separator_delta.rows_mut(cursor, dim).copy_from(d_neighbor);
+                    cursor += dim;
+                }
+            }
+
+            // 2. Solve for the current variable:
+            // delta_j = H_jj^-1 * (b_j - H_js * delta_s)
+            let rhs = &cond.b_j - (&cond.h_js * &separator_delta);
+            let delta_j = &cond.h_jj_inv * rhs;
+
+            // 3. Store it to be used by the next variables in the back-substitution
+            deltas.insert(cond.target_id, delta_j);
+        }
+
+        // Now you can apply these deltas to your actual vertex states
+        self.delta_update_2(deltas);
+    }
+    pub fn eliminate_all_3_1(&mut self) -> Vec<Option<GaussianConditional>> {
+        let v_ids = self.compute_order();
+
+        let mut net = Vec::<Option<GaussianConditional>>::default();
+
+        for j in &v_ids {
+            let sep = self.eliminate_one_3_2(*j);
+            net.push(sep);
+        }
+        net
+    }
+
+    pub fn eliminate_one_3_2(&mut self, curr_id: usize) -> Option<GaussianConditional> {
+        let (adj_edges_ids, mut adj_vertices_ids) = self.find_adjacent(curr_id);
+
+        adj_vertices_ids.remove(&curr_id);
+
+        dbg!(adj_edges_ids.clone());
+
+        self.compute_all_jacobians();
+        let mut i = 0;
+        for id in &adj_edges_ids {
+            let edge = self.edges.get(id).unwrap();
+            dbg!(id);
+            dbg!(i);
+            i += 1;
+            let vertices = &self.vertices;
+            let ii = edge.get_vertices();
+
+            let vvec = Self::query_vertices_static(vertices, &ii);
+            for i in 0..edge.get_vertices_size() {
+                assert_non_zero!(edge.get_jacobian(i));
+            }
+        }
+
+        let mut factors_to_combine = Vec::new();
+        for key in &adj_edges_ids {
+            if let Some(f) = self.edges.remove(&key) {
+                factors_to_combine.push(f);
+            }
+        }
+
+        assert!(adj_edges_ids.len() == factors_to_combine.len());
+        let mut i = 0;
+        for edge in &factors_to_combine {
+            dbg!(i);
+            i += 1;
+            let vertices = &self.vertices;
+            let ii = edge.get_vertices();
+
+            let vvec = Self::query_vertices_static(vertices, &ii);
+            for i in 0..edge.get_vertices_size() {
+                assert_non_zero!(edge.get_jacobian(i));
+            }
+        }
+
+        if !factors_to_combine.is_empty() {
+            // perform_math_magic now returns BOTH the new factor (tau)
+            // AND the conditional piece (p(xj|Sj))
+            //
+            println!("================================================{curr_id}");
+            let (new_factor, conditional) = self.perform_math_magic(factors_to_combine, curr_id);
+
+            let new_id = self.get_edge_id();
+            self.add_edge(new_factor); // Line 6: Add tau back
+
+            return Some(conditional); // Line 7: Return the conditional
+        }
+        None
+    }
+
+    pub fn create_separator(&self, variables: HashSet<usize>) -> Separator {
+        Separator {}
+    }
+    pub fn find_adjacent(&mut self, id: usize) -> (Vec<usize>, HashSet<usize>) {
+        let mut v_v = HashSet::<usize>::default();
+        let mut e_v = Vec::<usize>::default();
+        for e in &self.edges {
+            let v = e.1.get_vertices();
+            if v.contains(&id) {
+                for tmp_v in v {
+                    v_v.insert(tmp_v);
+                }
+                e_v.push(*e.0);
+            }
+        }
+        v_v.remove(&id);
+        (e_v, v_v)
+    }
+}
+
+fn generic_test_exec(path: String, chi_lt: f64, stop_reason: StopReason) {
+    let mut s = parse_to_solver(path).unwrap();
+    let v = s.vertices.get_mut(&0).unwrap();
+    v.optimizable(false);
+    s.use_as_bayes_net_inference();
+}
+
+#[cfg(test)]
+mod test_io {
+
+    #![allow(unused_variables)]
+    use crate::{
+        assert_matrices_approx_eq,
+        rsophus::utils::{is_symetric, is_symetric_d},
+    };
+
+    use super::*;
+    #[test]
+    fn mit_bayes() {
+        generic_test_exec(
+            "./src/rsophus/io/data/MIT.g2o".to_string(),
+            790.0,
+            StopReason::IterReached,
+        );
+    }
 }

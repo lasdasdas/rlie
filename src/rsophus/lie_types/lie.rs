@@ -107,6 +107,9 @@ impl LieWrapComponent {
     pub const MANIFOLD: usize = 4;
     pub const POINT: usize = 5;
     pub const TANGENT: usize = 6;
+    pub const ACTJACOBIANCAM: usize = 7;
+    pub const ACTJACOBIANCAMPOINT: usize = 8;
+    pub const INFO: usize = 8;
 }
 
 #[repr(transparent)]
@@ -148,6 +151,7 @@ pub type ActJacobianManifoldW<T> =
     Wrapper<<T as LieTrait>::ActJacobianManifoldT, T, { LieWrapComponent::ACTJACOBIANMANIFOLD }>;
 pub type ActJacobianPointW<T> =
     Wrapper<<T as LieTrait>::ActJacobianPointT, T, { LieWrapComponent::ACTJACOBIANPOINT }>;
+
 pub type AlgebraW<T> = Wrapper<<T as LieTrait>::AlgebraT, T, { LieWrapComponent::ALGEBRA }>;
 pub type JacobianW<T> = Wrapper<<T as LieTrait>::JacobianT, T, { LieWrapComponent::JACOBIAN }>;
 pub type ManifoldW<T> = Wrapper<<T as LieTrait>::ManifoldT, T, { LieWrapComponent::MANIFOLD }>;

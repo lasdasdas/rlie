@@ -29,9 +29,11 @@ where
 {
     let mut s = parse_to_solver(path).unwrap();
     let gauge = *s.vertices.keys().max().unwrap();
+    let gauge_min = *s.vertices.keys().min().unwrap();
 
     let v = s.vertices.get_mut(&gauge).unwrap();
-
+    v.optimizable(false);
+    let v = s.vertices.get_mut(&gauge_min).unwrap();
     v.optimizable(false);
 
     let opt_res = <SolverBase as SolverTraits<T>>::solve_default(&mut s);
@@ -56,6 +58,15 @@ mod test_io {
     fn sparse_test_mit_full() {
         generic_test_exec::<LM>(
             "./src/rsophus/io/data/MIT.g2o".to_string(),
+            790.0,
+            StopReason::IterReached,
+        );
+    }
+
+    #[test]
+    fn sparse_test_venice() {
+        generic_test_exec::<LM>(
+            "./src/rsophus/io/data/venice_inc_sorted.txt".to_string(),
             790.0,
             StopReason::IterReached,
         );

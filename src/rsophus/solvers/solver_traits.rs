@@ -29,6 +29,7 @@ pub trait SolverAlgTrait {
 }
 
 pub trait SolverTraitsInterface {
+    fn get_edges_by_vertex(&self, vertex_id: usize) -> Vec<usize>;
     fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize;
     fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> usize;
     fn add_vertex_i(&mut self, i: usize, in_: Box<dyn VertexTrait>) -> usize;

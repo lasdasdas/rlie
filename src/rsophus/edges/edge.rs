@@ -14,6 +14,7 @@ use crate::rsophus::utils::CastAsAny;
 use crate::rsophus::vertices::vertex::VertexTrait;
 
 use crate::assert_is_symetric_d;
+use crate::assert_non_zero;
 pub trait NewTupleJacobians {
     fn new_empty() -> Self;
     fn get_jacobian(&self, idx: usize) -> na::DMatrixView<'_, f64>;
@@ -117,7 +118,10 @@ pub trait EdgeTraitBase: Any + CastAsAny {
     fn get_info(&self) -> na::DMatrixView<'_, f64>;
     fn get_info_sqrt(&self) -> na::DMatrix<f64>;
     fn get_jacobian(&self, idx: usize) -> na::DMatrixView<'_, f64>;
+    fn get_hessian(&self) -> na::DMatrix<f64>;
 }
+
+use nalgebra::{Matrix, Scalar};
 
 // Blanket implementation for any LieType with underlying square SMatrix types
 // No need to have special impls as these are meant to be struct
@@ -131,6 +135,55 @@ where
     Info: ToDMatrix + SqMatrixTrait + Copy + 'static,
     ImplMarkerT: 'static + Copy,
 {
+    fn get_hessian(&self) -> na::DMatrix<f64> {
+        dbg!("get hessian call 2");
+        let info = self.get_info(); // Measurement Information Matrix (Omega)
+        //
+        assert_non_zero!(info);
+        let n_res = self.get_residual_size();
+
+        // 1. Determine total dimension of all connected vertices
+        let mut total_dim = 0;
+        let mut dims = Vec::with_capacity(V);
+        for i in 0..V {
+            let dim = self.get_jacobian(i).ncols();
+            println!("Jacobian {} cols: {}", i, self.get_jacobian(i).ncols());
+            dims.push(dim);
+            total_dim += dim;
+        }
+
+        // 2. Build the full Hessian matrix H = J^T * Omega * J
+        let mut hessian = na::DMatrix::zeros(total_dim, total_dim);
+
+        let mut row_offset = 0;
+        for i in 0..V {
+            let ji = self.get_jacobian(i);
+            assert_non_zero!(ji);
+            // dbg!(ji.into_owned());
+            let row_dim = dims[i];
+
+            let mut col_offset = 0;
+            for j in 0..V {
+                let jj = self.get_jacobian(j);
+                let col_dim = dims[j];
+
+                // Block H_ij = Ji^T * Omega * Jj
+                // We use Ji.transpose() * (Omega * Jj)
+                let block = ji.transpose() * (&info * &jj);
+
+                hessian
+                    .slice_mut((row_offset, col_offset), (row_dim, col_dim))
+                    .copy_from(&block);
+
+                col_offset += col_dim;
+            }
+            row_offset += row_dim;
+        }
+        println!("HESSIAN!!-----------{}", hessian);
+
+        hessian
+    }
+
     fn get_vertices_size(&self) -> usize {
         V
     }
@@ -142,6 +195,7 @@ where
         Info::nrows()
     }
     fn get_info(&self) -> na::DMatrixView<'_, f64> {
+        println!("fisrt get info");
         self.info_m.to_dmv()
     }
     fn get_info_sqrt(&self) -> na::DMatrix<f64> {
@@ -157,8 +211,44 @@ where
 pub trait EdgeTrait: EdgeTraitBase + BoxCopyEdge + Send + Sync {
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]);
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64>;
+
     fn get_residual_i(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         assert_is_symetric_d!(&self.get_info());
         self.get_info() * self.get_residual(v)
+    }
+
+    fn get_b_vec(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
+        // 1. Get the weighted residual: Ω * r
+        // Shape: (ErrorDim x 1)
+        let omega_r = self.get_residual_i(v);
+
+        // 2. Calculate the total Degrees of Freedom (DoF)
+        let total_dof: usize = v.iter().map(|vertex| vertex.get_optim_size()).sum();
+        let mut b = na::DVector::zeros(total_dof);
+
+        // 3. Project the residual: b = -J^T * (Ω * r)
+        let mut offset = 0;
+        for i in 0..v.len() {
+            let jacobian_i = self.get_jacobian(i); // Expected shape: (ErrorDim x dim_i)
+            let dim_i = v[i].get_optim_size();
+
+            // Extract the specific segment of b we are filling
+            let mut b_segment = b.rows_mut(offset, dim_i);
+
+            // Perform: b_segment = -1.0 * J_i^T * omega_r
+            // .gemv (General Matrix-Vector) is more memory efficient than creating b_i
+            println!("b_segment rows: {}", b_segment.nrows());
+            println!(
+                "Jacobian rows: {}, cols: {}",
+                jacobian_i.nrows(),
+                jacobian_i.ncols()
+            );
+            println!("omega_r rows: {}", omega_r.nrows());
+            b_segment.gemv(-1.0, &jacobian_i.transpose(), &omega_r, 0.0);
+
+            offset += dim_i;
+        }
+
+        b
     }
 }

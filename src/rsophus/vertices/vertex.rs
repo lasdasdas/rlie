@@ -6,7 +6,9 @@ use std::marker::PhantomData;
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::rsophus::lie_types::lie::{FromDMatrix, LieTrait, ManifoldW, PointW, TangentW};
+use crate::rsophus::lie_types::lie::{
+    FromDMatrix, LieTrait, ManifoldW, PointW, TangentW, ToDMatrix,
+};
 use crate::rsophus::lie_types::se2::SE2;
 use crate::rsophus::lie_types::se3::SE3;
 use crate::rsophus::lie_types::so3::SO3;
@@ -40,9 +42,10 @@ pub struct VV<A, B> {
 type Onleone = VV<usize, PhantomData<usize>>;
 type Both = VV<usize, usize>;
 
-#[derive(Default, PartialEq, Clone, Copy)]
+#[derive(Default, PartialEq, Clone)]
 pub struct BaseVertex<T, MarkerT: Clone> {
     pub data: T,
+    pub local_delta: na::DVector<f64>,
     pub optimizable: bool,
     _pd: PhantomData<MarkerT>,
 }
@@ -52,6 +55,7 @@ impl<T: Clone, MarkerT: Clone> BaseVertex<T, MarkerT> {
         Self {
             data: d,
             optimizable: o,
+            local_delta: na::DVector::<f64>::zeros(0),
             _pd: PhantomData,
         }
     }
@@ -62,6 +66,8 @@ pub trait VertexTrait: CastAsAny + BoxCopyVertex + Send + Sync {
     fn is_optimizable(&self) -> bool;
     fn optimizable(&mut self, optimizable: bool);
     fn delta_update(&mut self, d: &na::DVector<f64>);
+    fn get_local_delta(&self) -> na::DVector<f64>;
+    fn set_local_delta(&mut self, v: na::DVector<f64>);
 }
 
 pub trait BoxCopyVertex {
@@ -101,6 +107,12 @@ where
     fn delta_update(&mut self, d: &na::DVector<f64>) {
         self.data += d;
     }
+    fn get_local_delta(&self) -> na::DVector<f64> {
+        self.local_delta.clone()
+    }
+    fn set_local_delta(&mut self, v: na::DVector<f64>) {
+        self.local_delta = v;
+    }
 }
 
 // Blanket PointW implementation
@@ -122,6 +134,12 @@ where
     fn delta_update(&mut self, delta: &na::DVector<f64>) {
         //TODO: addassing
         self.data = self.data + PointW::<LieType>::from_dv(delta.clone());
+    }
+    fn get_local_delta(&self) -> na::DVector<f64> {
+        self.local_delta.clone()
+    }
+    fn set_local_delta(&mut self, v: na::DVector<f64>) {
+        self.local_delta = v;
     }
 }
 
@@ -146,6 +164,12 @@ where
         let t = TangentW::<LieType>::from_dv(delta.clone());
         self.data.delta_update(t);
     }
+    fn get_local_delta(&self) -> na::DVector<f64> {
+        self.local_delta.clone()
+    }
+    fn set_local_delta(&mut self, v: na::DVector<f64>) {
+        self.local_delta = v;
+    }
 }
 
 // Blanket ManifoldW implementation
@@ -157,7 +181,7 @@ where
     MarkerT: 'static + Clone + Send + Sync,
 {
     fn get_optim_size(&self) -> usize {
-        LieType::OSIZE
+        6
     }
     fn is_optimizable(&self) -> bool {
         self.optimizable
@@ -168,6 +192,13 @@ where
     fn delta_update(&mut self, delta: &na::DVector<f64>) {
         let t = TangentW::<LieType>::from_dv(delta.clone());
         self.data.delta_update(t);
+    }
+    fn get_local_delta(&self) -> na::DVector<f64> {
+        unimplemented!();
+        // self.data.Log().to_dv()
+    }
+    fn set_local_delta(&mut self, v: na::DVector<f64>) {
+        unimplemented!();
     }
 }
 

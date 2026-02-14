@@ -123,10 +123,6 @@ impl LieTrait for SE2 {
 
     }
 
-    fn delta_update_impl(self_: &ManifoldW<Self>, a: TangentW<Self>) -> ManifoldW<Self> {
-        *self_ * a.Exp()
-    }
-
     fn vee(inpt: &AlgebraW<Self>) -> TangentW<Self> {
         let m = inpt.as_inner();
         OMatrixf::<f64, 3, 1>::new(m[(0, 2)], m[(1, 2)], m[(1, 0)]).into()

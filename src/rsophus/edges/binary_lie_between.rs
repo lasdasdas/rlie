@@ -20,6 +20,7 @@ pub type BinaryLieEdgeBetween<T> =
     BaseEdge<ManifoldW<T>, JacobianW<T>, 2, (JacobianW<T>, JacobianW<T>), BinaryEdgeMarker>;
 pub type EdgeSE3SE3 = BinaryLieEdgeBetween<SE3>;
 pub type EdgeSE2SE2 = BinaryLieEdgeBetween<SE2>;
+use crate::assert_non_zero;
 
 // Blanket implementation for all Edges 'alla' BetweenJacobian on using manifolds as their internal
 // representation
@@ -51,6 +52,7 @@ impl<LieType: LieTrait> EdgeTrait for BinaryLieEdgeBetween<LieType> {
     }
 
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
+        // println!("compute jacobians called");
         let v1 = v[0]
             .as_any()
             .downcast_ref::<LieVertex<LieType>>()
@@ -80,6 +82,8 @@ impl<LieType: LieTrait> EdgeTrait for BinaryLieEdgeBetween<LieType> {
         let B = (z_inv * Xi.inverse() * Xj).adjoint();
 
         self.jacobians.0 = A;
+        // println!("{}", B.as_inner());
         self.jacobians.1 = B;
+        // println!("{}", A.as_inner());
     }
 }

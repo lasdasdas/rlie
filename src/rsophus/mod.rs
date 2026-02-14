@@ -4,6 +4,7 @@ pub mod edges {
     pub mod binary_lie_between;
     pub mod cam_edge;
     pub mod edge;
+    pub mod linearized_binary_edge;
     pub mod pt_lie;
     pub mod unary_lie;
 }
@@ -24,12 +25,15 @@ pub mod na {
     pub mod types;
 }
 pub mod solvers {
+    pub mod bt;
+    pub mod graph_elimination;
     pub mod robot_sim;
     pub mod solver;
     pub mod solver_traits;
     pub mod sparse_utils;
     pub mod sparse_workspace;
     pub mod test;
+    pub mod tt;
 }
 
 pub mod io;
