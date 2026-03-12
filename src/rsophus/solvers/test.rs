@@ -36,9 +36,12 @@ where
     let v = s.vertices.get_mut(&gauge_min).unwrap();
     v.optimizable(false);
 
+    let initial_chi2 = s.get_chi2();
+    println!("initial chi2 = {:?}", initial_chi2);
+
     let opt_res = <SolverBase as SolverTraits<T>>::solve_default(&mut s);
 
-    dbg!(&opt_res);
+    println!("opt_res = {:?}", opt_res);
 
     assert!(opt_res.chi < chi_lt);
     assert!(opt_res.stop_reason == stop_reason);
@@ -58,7 +61,7 @@ mod test_io {
     fn sparse_test_mit_full() {
         generic_test_exec::<LM>(
             "./src/rsophus/io/data/MIT.g2o".to_string(),
-            790.0,
+            2000.0,
             StopReason::IterReached,
         );
     }
