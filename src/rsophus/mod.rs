@@ -25,8 +25,7 @@ pub mod na {
     pub mod types;
 }
 pub mod solvers {
-    pub mod bt;
-    pub mod graph_elimination;
+    // pub mod graph_elimination;
     pub mod robot_sim;
     pub mod solver;
     pub mod solver_traits;

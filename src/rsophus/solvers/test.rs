@@ -25,21 +25,21 @@ use crate::rsophus::vertices::vertex::{BaseVertex, SE2Vertex, SE3Vertex};
 
 fn generic_test_exec<T: SolverAlgTrait>(path: String, chi_lt: f64, stop_reason: StopReason)
 where
-    SolverBase: SolverTraits<T>,
+    GraphSolver: SolverTraits<T>,
 {
-    let mut s = parse_to_solver(path).unwrap();
-    let gauge = *s.vertices.keys().max().unwrap();
-    let gauge_min = *s.vertices.keys().min().unwrap();
+    let mut s: GraphSolver = parse_to_solver(path).unwrap().into();
+    let gauge = *s.base.vertices.keys().max().unwrap();
+    let gauge_min = *s.base.vertices.keys().min().unwrap();
 
-    let v = s.vertices.get_mut(&gauge).unwrap();
+    let v = s.base.vertices.get_mut(&gauge).unwrap();
     v.optimizable(false);
-    let v = s.vertices.get_mut(&gauge_min).unwrap();
+    let v = s.base.vertices.get_mut(&gauge_min).unwrap();
     v.optimizable(false);
 
-    let initial_chi2 = s.get_chi2();
+    let initial_chi2 = s.base.get_chi2();
     println!("initial chi2 = {:?}", initial_chi2);
 
-    let opt_res = <SolverBase as SolverTraits<T>>::solve_default(&mut s);
+    let opt_res = <GraphSolver as SolverTraits<T>>::solve_default(&mut s);
 
     println!("opt_res = {:?}", opt_res);
 

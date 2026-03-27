@@ -25,13 +25,13 @@ use std::env;
 
 fn generic_test_exec<T: SolverAlgTrait>(path: String, chi_lt: f64, stop_reason: StopReason)
 where
-    SolverBase: SolverTraits<T>,
+    GraphSolver: SolverTraits<T>,
 {
-    let mut s = parse_to_solver(path).unwrap();
-    let v = s.vertices.get_mut(&0).unwrap();
+    let mut s: GraphSolver = parse_to_solver(path).unwrap().into();
+    let v = s.base.vertices.get_mut(&0).unwrap();
     v.optimizable(false);
 
-    let opt_res = <SolverBase as SolverTraits<T>>::solve_default(&mut s);
+    let opt_res = <GraphSolver as SolverTraits<T>>::solve_default(&mut s);
 
     dbg!(&opt_res);
 
