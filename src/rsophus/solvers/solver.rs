@@ -767,6 +767,12 @@ impl From<SolverBase> for GraphSolver {
     }
 }
 
+impl From<GraphSolver> for SolverBase {
+    fn from(solver: GraphSolver) -> Self {
+        solver.base
+    }
+}
+
 impl GraphSolver {
     pub fn get_vertex_mut(&mut self, id: usize) -> Option<&mut dyn VertexTrait> {
         self.base.get_vertex_mut(id)
