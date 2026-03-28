@@ -1,22 +1,18 @@
 #![allow(dead_code)]
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
+#![allow(clippy::similar_names, non_snake_case, clippy::pedantic)]
+#![allow(clippy::unnecessary_box_returns)]
 
-use crate::assert_is_symetric_d;
-use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
 
 extern crate nalgebra;
 use nalgebra as na;
-
-use rayon::prelude::*;
 
 use faer::sparse::SymbolicSparseColMat;
 
 use crate::assert_no_nan;
 use crate::assert_non_zero;
 use crate::rsophus::edges::edge::{EdgeTrait, EdgeTraitBase};
-use crate::rsophus::io::*;
 use crate::rsophus::solvers::solver_traits::{
     SolveResult, SolverAlgTrait, SolverTraits, SolverTraitsInterface, StopReason,
 };
@@ -50,6 +46,8 @@ pub struct SolverBase {
 }
 
 impl SolverBase {
+    #[must_use]
+    #[allow(clippy::option_if_let_else)]
     pub fn get_vertex_mut(&mut self, id: usize) -> Option<&mut dyn VertexTrait> {
         if let Some(v) = self.vertices.get_mut(&id) {
             Some(v.as_mut())
@@ -58,6 +56,7 @@ impl SolverBase {
         }
     }
 
+    #[allow(clippy::missing_panics_doc)]
     pub fn compute_vertex_map(&mut self) {
         let mut vertex_map = HashMap::<usize, usize>::new();
         let mut vertex_acc = 0;
@@ -73,6 +72,7 @@ impl SolverBase {
         self.vertex_map = (vertex_map, vertex_acc);
     }
 
+    #[allow(clippy::missing_panics_doc)]
     pub fn compute_edge_map(&mut self) {
         let mut edge_map = HashMap::<usize, usize>::new();
         let mut edge_acc = 0;
@@ -90,6 +90,7 @@ impl SolverBase {
 }
 
 impl SolverBase {
+    #[allow(clippy::missing_panics_doc)]
     pub fn add_vertex_i(&mut self, i: usize, in_: Box<dyn VertexTrait>) -> usize {
         assert!(!self.vertices.contains_key(&i));
         self.vertices.insert(i, in_);
@@ -97,6 +98,7 @@ impl SolverBase {
         i
     }
 
+    #[allow(clippy::missing_panics_doc)]
     pub fn add_edge_i(&mut self, i: usize, in_: Box<dyn EdgeTrait>) -> usize {
         assert!(!self.edges.contains_key(&i));
         self.edges.insert(i, in_);
@@ -116,6 +118,8 @@ impl SolverBase {
         newid
     }
 
+    #[must_use]
+    #[allow(clippy::missing_panics_doc)]
     pub fn query_vertices_static<'a>(
         vertices: &'a HashMap<usize, Box<dyn VertexTrait>>,
         indices: &[usize],
@@ -126,6 +130,8 @@ impl SolverBase {
             .collect()
     }
 
+    #[must_use]
+    #[allow(clippy::missing_panics_doc)]
     pub fn query_vertices(&self, indices: &[usize]) -> Vec<&dyn VertexTrait> {
         indices
             .iter()
@@ -133,14 +139,17 @@ impl SolverBase {
             .collect()
     }
 
+    #[must_use]
     pub fn get_vertex_id(&self) -> usize {
         self.vertices.keys().max().unwrap_or(&0) + 1
     }
 
+    #[must_use]
     pub fn get_edge_id(&self) -> usize {
         self.edges.keys().max().unwrap_or(&0) + 1
     }
 
+    #[must_use]
     pub fn get_edges_by_vertex(&self, vertex_id: usize) -> Vec<usize> {
         self.edges
             .iter()
@@ -160,6 +169,7 @@ impl SolverBase {
         self.edges.retain(|&key, _value| key < max_vertex);
     }
 
+    #[must_use]
     pub fn find_edges_connected_to(&self, v_id: usize) -> Vec<usize> {
         self.edges
             .iter()
@@ -168,6 +178,7 @@ impl SolverBase {
             .collect()
     }
 
+    #[must_use]
     pub fn get_neighbors(&self, v_id: usize) -> Vec<usize> {
         let mut neighbors = std::collections::HashSet::new();
         for e_id in self.find_edges_connected_to(v_id) {
@@ -182,6 +193,7 @@ impl SolverBase {
         neighbors.into_iter().collect()
     }
 
+    #[must_use]
     pub fn get_edge_copy(&self, e_id: usize) -> Option<Box<dyn EdgeTrait>> {
         self.edges.get(&e_id).map(|e| e.clone_as_box_edge())
     }
@@ -207,23 +219,21 @@ impl SolverBase {
                 .all(|v_id| self.vertices.contains_key(v_id));
 
             if in_keep_list && !all_vertices_alive {
-                println!(
-                    "WARNING: Edge {} tried to stay alive but refers to deleted vertex!",
-                    id
-                );
+                println!("WARNING: Edge {id} tried to stay alive but refers to deleted vertex!");
             }
 
             in_keep_list && all_vertices_alive
         });
     }
 
+    #[must_use]
     pub fn partition_edges_by_vertex(&self, id: usize) -> (Vec<usize>, Vec<usize>) {
         let connected_edge_ids = self.get_edges_by_vertex(id);
 
         let other_edge_ids = self
             .edges
             .keys()
-            .cloned()
+            .copied()
             .filter(|k| !connected_edge_ids.contains(k))
             .collect();
 
@@ -246,10 +256,12 @@ impl SolverBase {
         (e_v, v_v)
     }
 
+    #[must_use]
     pub fn create_separator(&self, _variables: HashSet<usize>) -> Separator {
         Separator {}
     }
 
+    #[must_use]
     pub fn compute_size(&self) -> usize {
         let mut n: usize = 0;
         for vertex in self.vertices.values() {
@@ -260,6 +272,7 @@ impl SolverBase {
         n
     }
 
+    #[allow(clippy::missing_panics_doc)]
     pub fn compute_order(&mut self) -> Vec<usize> {
         let mut order: Vec<usize> = Vec::new();
         let mut remaining: HashSet<usize> = self
@@ -315,6 +328,7 @@ impl SolverBase {
 }
 
 impl SolverBase {
+    #[allow(clippy::missing_panics_doc)]
     pub fn use_as_bayes_net_inference(&mut self) -> f64 {
         self.compute_all_jacobians();
 
@@ -327,9 +341,8 @@ impl SolverBase {
 
         let mut deltas: HashMap<usize, na::DVector<f64>> = HashMap::new();
         for cond in net.into_iter().rev() {
-            let cond = match cond {
-                Some(c) => c,
-                None => continue,
+            let Some(cond) = cond else {
+                continue;
             };
 
             let mut separator_delta = na::DVector::zeros(cond.h_js.ncols());
@@ -361,7 +374,7 @@ impl SolverBase {
                 let ii = edge.get_vertices();
                 let vvec: Vec<&dyn VertexTrait> = ii
                     .iter()
-                    .map(|id| vertices_updated.get(id).map(|v| v.as_ref()).unwrap())
+                    .map(|id| vertices_updated.get(id).map(AsRef::as_ref).unwrap())
                     .collect();
                 let r = edge.get_residual(&vvec);
                 let i = edge.get_info();
@@ -370,7 +383,7 @@ impl SolverBase {
             acc / 2.0
         };
 
-        println!("Bayes net GN step: chi2 = {}", curr_chi2);
+        println!("Bayes net GN step: chi2 = {curr_chi2}");
         curr_chi2
     }
 
@@ -400,7 +413,7 @@ impl SolverBase {
         }
 
         let mut sorted_vars: Vec<usize> = variables.into_iter().collect();
-        sorted_vars.sort();
+        sorted_vars.sort_unstable();
 
         if let Some(pos) = sorted_vars.iter().position(|&x| x == curr_id) {
             sorted_vars.swap(0, pos);
@@ -452,7 +465,7 @@ impl SolverBase {
                 for &v_col in &f_vars {
                     let (global_col, col_dim) = offsets[&v_col];
 
-                    let block = f_h.slice((local_row_offset, local_col_offset), (row_dim, col_dim));
+                    let block = f_h.view((local_row_offset, local_col_offset), (row_dim, col_dim));
                     let mut v = big_h.view_mut((global_row, global_col), (row_dim, col_dim));
                     v += &block;
 
@@ -465,27 +478,27 @@ impl SolverBase {
             }
         }
 
-        let h_jj = big_h.slice((0, 0), (target_dim, target_dim));
-        let h_js = big_h.slice((0, target_dim), (target_dim, separator_dim));
-        let h_sj = big_h.slice((target_dim, 0), (separator_dim, target_dim));
-        let h_ss = big_h.slice((target_dim, target_dim), (separator_dim, separator_dim));
+        let h_tt = big_h.view((0, 0), (target_dim, target_dim));
+        let h_ts = big_h.view((0, target_dim), (target_dim, separator_dim));
+        let h_st = big_h.view((target_dim, 0), (separator_dim, target_dim));
+        let h_ss = big_h.view((target_dim, target_dim), (separator_dim, separator_dim));
 
-        let b_j = big_b.rows(0, target_dim);
+        let b_t = big_b.rows(0, target_dim);
         let b_s = big_b.rows(target_dim, separator_dim);
 
-        let mut h_jj_reg = h_jj.clone_owned();
-        let eps = 1e-4 * h_jj_reg.diagonal().amax().max(1.0);
-        for i in 0..h_jj_reg.nrows() {
-            h_jj_reg[(i, i)] += eps;
+        let mut h_tt_reg = h_tt.clone_owned();
+        let eps = 1e-4 * h_tt_reg.diagonal().amax().max(1.0);
+        for i in 0..h_tt_reg.nrows() {
+            h_tt_reg[(i, i)] += eps;
         }
 
-        let chol = h_jj_reg.cholesky().expect("Hjj must be PSD");
+        let chol = h_tt_reg.cholesky().expect("Htt must be PSD");
 
-        let g = chol.solve(&b_j);
-        let G = chol.solve(&h_js);
+        let g = chol.solve(&b_t);
+        let G = chol.solve(&h_ts);
 
-        let h_marginal = h_ss.into_owned() - (&h_sj * &G);
-        let b_marginal = b_s.into_owned() - (&h_sj * &g);
+        let h_marginal = h_ss.into_owned() - (h_st * &G);
+        let b_marginal = b_s.into_owned() - (h_st * &g);
 
         let neighbor_ids: Vec<usize> = sorted_vars.into_iter().skip(1).collect();
 
@@ -500,8 +513,8 @@ impl SolverBase {
                 target_id: curr_id,
                 neighbor_ids,
                 h_jj_inv: chol.inverse(),
-                h_js: h_js.into_owned(),
-                b_j: b_j.into_owned(),
+                h_js: h_ts.into_owned(),
+                b_j: b_t.into_owned(),
             },
         )
     }
@@ -514,7 +527,7 @@ impl SolverBase {
 
         let mut factors_to_combine = Vec::new();
         for key in &adj_edges_ids {
-            if let Some(f) = self.edges.remove(&key) {
+            if let Some(f) = self.edges.remove(key) {
                 factors_to_combine.push(f);
             }
         }
@@ -523,11 +536,8 @@ impl SolverBase {
 
         if !factors_to_combine.is_empty() {
             let (new_factor, conditional) = self.perform_math_magic(&factors_to_combine, curr_id);
-
             self.add_edge(new_factor);
-
             self.vertices.remove(&curr_id);
-
             return Some(conditional);
         }
         None
@@ -635,7 +645,7 @@ impl SolverTraitsInterface for SolverBase {
     }
 
     fn prune_graph_less_than(&mut self, max_vertex: usize) {
-        SolverBase::prune_graph_less_than(self, max_vertex);
+        Self::prune_graph_less_than(self, max_vertex);
     }
 
     fn compute_all_jacobians(&mut self) {
@@ -652,7 +662,7 @@ impl SolverTraitsInterface for SolverBase {
     }
 
     fn get_edges_by_vertex(&self, vertex_id: usize) -> Vec<usize> {
-        SolverBase::get_edges_by_vertex(self, vertex_id)
+        Self::get_edges_by_vertex(self, vertex_id)
     }
 }
 
@@ -1020,7 +1030,7 @@ impl GraphSolver {
         }
     }
 
-    pub fn get_ws(&mut self) -> &mut SparseWorkspace {
+    pub const fn get_ws(&mut self) -> &mut SparseWorkspace {
         self.sparse_ws.as_mut().unwrap()
     }
 
@@ -1128,7 +1138,7 @@ impl GraphSolver {
                 let ji = edge.get_jacobian(i);
                 let local_idx_i = v_map[&v_i];
 
-                let grad_contrib = &ji.transpose() * &info * &residual;
+                let grad_contrib = ji.transpose() * info * &residual;
                 b_local
                     .fixed_rows_mut::<1>(local_idx_i)
                     .copy_from(&grad_contrib);
@@ -1137,7 +1147,7 @@ impl GraphSolver {
                     let jj = edge.get_jacobian(j);
                     let local_idx_j = v_map[&v_j];
 
-                    let h_contrib = &ji.transpose() * &info * &jj;
+                    let h_contrib = ji.transpose() * info * &jj;
 
                     let mut block =
                         h_local.view_mut((local_idx_i, local_idx_j), (ji.ncols(), jj.ncols()));
@@ -1150,6 +1160,8 @@ impl GraphSolver {
     }
 }
 
+#[must_use]
+#[allow(clippy::missing_panics_doc)]
 pub fn compute_schur_complement(
     h_local: na::DMatrix<f64>,
     b_local: na::DVector<f64>,
@@ -1158,24 +1170,24 @@ pub fn compute_schur_complement(
     let total_dim = h_local.nrows();
     let dim_s = total_dim - dim_x;
 
-    let h_xx = h_local.slice((0, 0), (dim_x, dim_x));
-    let h_xs = h_local.slice((0, dim_x), (dim_x, dim_s));
-    let h_sx = h_local.slice((dim_x, 0), (dim_s, dim_x));
-    let h_ss = h_local.slice((dim_x, dim_x), (dim_s, dim_s));
+    let h_aa = h_local.view((0, 0), (dim_x, dim_x));
+    let h_ab = h_local.view((0, dim_x), (dim_x, dim_s));
+    let h_ba = h_local.view((dim_x, 0), (dim_s, dim_x));
+    let h_bb = h_local.view((dim_x, dim_x), (dim_s, dim_s));
 
-    let b_x = b_local.rows(0, dim_x);
-    let b_s = b_local.rows(dim_x, dim_s);
+    let b_a = b_local.rows(0, dim_x);
+    let b_b = b_local.rows(dim_x, dim_s);
 
-    let h_xx_inv = h_xx
+    let h_aa_inv = h_aa
         .clone_owned()
         .cholesky()
-        .expect("H_xx must be positive definite for elimination")
+        .expect("H_aa must be positive definite for elimination")
         .inverse();
 
-    let h_sx_inv_xx = &h_sx * &h_xx_inv;
+    let h_ba_inv_aa = h_ba * h_aa_inv;
 
-    let h_new = h_ss - (&h_sx_inv_xx * &h_xs);
-    let b_new = b_s - (&h_sx_inv_xx * &b_x);
+    let h_new = h_bb - (&h_ba_inv_aa * h_ab);
+    let b_new = b_b - (h_ba_inv_aa * b_a);
 
     (h_new, b_new)
 }
@@ -1253,7 +1265,7 @@ impl GraphSolver {
 
         self.base.vertices.remove(&x_j_idx);
 
-        let new_edge_id = self.base.add_edge(marginal_factor);
+        let _new_edge_id = self.base.add_edge(marginal_factor);
 
         for edge_id in adjacent_edges {
             self.base.edges.remove(&edge_id);
@@ -1303,7 +1315,6 @@ impl GraphSolver {
 
     pub fn eliminate_all_sum_product(&mut self, max_iterations: usize) {
         let all_vertices: Vec<usize> = self.base.vertices.keys().cloned().collect();
-        let initial_size = all_vertices.len();
 
         for i in 0..max_iterations {
             let mut converged = true;
@@ -1332,7 +1343,7 @@ impl GraphSolver {
                 let (h_local, b_local) =
                     self.build_local_system(*v_id, &separator, &adjacent_edges);
 
-                let (h_belief, b_belief) =
+                let (h_belief, _b_belief) =
                     compute_schur_complement(h_local.clone(), b_local.clone(), dim_x);
 
                 if h_belief.norm() > 1e-6 {
@@ -1652,7 +1663,7 @@ impl SolverTraitsInterface for GraphSolver {
     }
 
     fn compute_all_jacobians(&mut self) {
-        GraphSolver::compute_all_jacobians(self)
+        Self::compute_all_jacobians(self)
     }
 
     fn get_edges_by_vertex(&self, vertex_id: usize) -> Vec<usize> {
@@ -1748,27 +1759,27 @@ impl BayesSolver<'_> {
             }
         }
 
-        let h_jj = big_h.view((0, 0), (target_dim, target_dim));
-        let h_js = big_h.view((0, target_dim), (target_dim, separator_dim));
-        let h_sj = big_h.view((target_dim, 0), (separator_dim, target_dim));
+        let h_tt = big_h.view((0, 0), (target_dim, target_dim));
+        let h_ts = big_h.view((0, target_dim), (target_dim, separator_dim));
+        let h_st = big_h.view((target_dim, 0), (separator_dim, target_dim));
         let h_ss = big_h.view((target_dim, target_dim), (separator_dim, separator_dim));
 
-        let b_j = big_b.rows(0, target_dim);
+        let b_t = big_b.rows(0, target_dim);
         let b_s = big_b.rows(target_dim, separator_dim);
 
-        let mut h_jj_reg = h_jj.clone_owned();
-        let eps = 1e-4 * h_jj_reg.diagonal().amax().max(1.0);
-        for i in 0..h_jj_reg.nrows() {
-            h_jj_reg[(i, i)] += eps;
+        let mut h_tt_reg = h_tt.clone_owned();
+        let eps = 1e-4 * h_tt_reg.diagonal().amax().max(1.0);
+        for i in 0..h_tt_reg.nrows() {
+            h_tt_reg[(i, i)] += eps;
         }
 
-        let chol = h_jj_reg.cholesky().expect("Hjj must be PSD");
+        let chol = h_tt_reg.cholesky().expect("Htt must be PSD");
 
-        let g = chol.solve(&b_j);
-        let G = chol.solve(&h_js);
+        let g = chol.solve(&b_t);
+        let G = chol.solve(&h_ts);
 
-        let h_marginal = h_ss.into_owned() - (&h_sj * &G);
-        let b_marginal = b_s.into_owned() - (&h_sj * &g);
+        let h_marginal = h_ss.into_owned() - (h_st * G);
+        let b_marginal = b_s.into_owned() - (h_st * g);
 
         let neighbor_ids: Vec<usize> = sorted_vars.into_iter().skip(1).collect();
 
@@ -1783,8 +1794,8 @@ impl BayesSolver<'_> {
                 target_id: curr_id,
                 neighbor_ids,
                 h_jj_inv: chol.inverse(),
-                h_js: h_js.into_owned(),
-                b_j: b_j.into_owned(),
+                h_js: h_ts.into_owned(),
+                b_j: b_t.into_owned(),
             },
         )
     }
@@ -1797,7 +1808,7 @@ impl BayesSolver<'_> {
 
         let mut factors_to_combine = Vec::new();
         for key in &adj_edges_ids {
-            if let Some(f) = self.base.edges.remove(&key) {
+            if let Some(f) = self.base.edges.remove(key) {
                 factors_to_combine.push(f);
             }
         }
@@ -1979,6 +1990,7 @@ mod test_io {
 
     #![allow(unused_variables)]
     use crate::{
+        crate::io::parse_to_solver,
         assert_matrices_approx_eq,
         rsophus::utils::{is_symetric, is_symetric_d},
     };

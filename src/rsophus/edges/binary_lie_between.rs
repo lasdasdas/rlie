@@ -20,7 +20,6 @@ pub type BinaryLieEdgeBetween<T> =
     BaseEdge<ManifoldW<T>, JacobianW<T>, 2, (JacobianW<T>, JacobianW<T>), BinaryEdgeMarker>;
 pub type EdgeSE3SE3 = BinaryLieEdgeBetween<SE3>;
 pub type EdgeSE2SE2 = BinaryLieEdgeBetween<SE2>;
-use crate::assert_non_zero;
 
 // Blanket implementation for all Edges 'alla' BetweenJacobian on using manifolds as their internal
 // representation

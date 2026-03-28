@@ -4,7 +4,7 @@
 #![allow(unused_imports)]
 
 use std::env::current_dir;
-use std::fs::{File, write};
+use std::fs::{write, File};
 use std::io::{self, BufRead};
 use std::path::Path;
 
@@ -310,7 +310,7 @@ impl IO for PointCam3dEdge {
 }
 
 impl IO for CamVertex {
-    fn write(&self, index: &usize) -> String {
+    fn write(&self, _index: &usize) -> String {
         unimplemented!();
     }
 

@@ -6,9 +6,7 @@ use std::marker::PhantomData;
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::rsophus::lie_types::lie::{
-    FromDMatrix, LieTrait, ManifoldW, PointW, TangentW, ToDMatrix,
-};
+use crate::rsophus::lie_types::lie::{FromDMatrix, LieTrait, ManifoldW, PointW, TangentW};
 use crate::rsophus::lie_types::se2::SE2;
 use crate::rsophus::lie_types::se3::SE3;
 use crate::rsophus::lie_types::so3::SO3;
@@ -197,7 +195,7 @@ where
         unimplemented!();
         // self.data.Log().to_dv()
     }
-    fn set_local_delta(&mut self, v: na::DVector<f64>) {
+    fn set_local_delta(&mut self, _v: na::DVector<f64>) {
         unimplemented!();
     }
 }

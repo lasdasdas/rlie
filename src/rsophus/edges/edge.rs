@@ -121,8 +121,6 @@ pub trait EdgeTraitBase: Any + CastAsAny {
     fn get_hessian(&self) -> na::DMatrix<f64>;
 }
 
-use nalgebra::{Matrix, Scalar};
-
 // Blanket implementation for any LieType with underlying square SMatrix types
 // No need to have special impls as these are meant to be struct
 // properties.
@@ -138,9 +136,9 @@ where
     fn get_hessian(&self) -> na::DMatrix<f64> {
         dbg!("get hessian call 2");
         let info = self.get_info(); // Measurement Information Matrix (Omega)
-        //
+                                    //
         assert_non_zero!(info);
-        let n_res = self.get_residual_size();
+        let _n_res = self.get_residual_size();
 
         // 1. Determine total dimension of all connected vertices
         let mut total_dim = 0;
@@ -172,7 +170,7 @@ where
                 let block = ji.transpose() * (&info * &jj);
 
                 hessian
-                    .slice_mut((row_offset, col_offset), (row_dim, col_dim))
+                    .view_mut((row_offset, col_offset), (row_dim, col_dim))
                     .copy_from(&block);
 
                 col_offset += col_dim;

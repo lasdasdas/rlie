@@ -110,6 +110,21 @@ impl LieWrapComponent {
     pub const ACTJACOBIANCAM: usize = 7;
     pub const ACTJACOBIANCAMPOINT: usize = 8;
     pub const INFO: usize = 8;
+
+    pub const fn name(lft: usize) -> &'static str {
+        match lft {
+            0 => "ACTJACOBIANMANIFOLD",
+            1 => "ACTJACOBIANPOINT",
+            2 => "ALGEBRA",
+            3 => "JACOBIAN",
+            4 => "MANIFOLD",
+            5 => "POINT",
+            6 => "TANGENT",
+            7 => "ACTJACOBIANCAM",
+            8 => "ACTJACOBIANCAMPOINT",
+            _ => "UNKNOWN",
+        }
+    }
 }
 
 #[repr(transparent)]
@@ -126,7 +141,7 @@ where
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Wrapper")
             .field("inner", &self.inner)
-            .field("LFT", &LFT)
+            .field("LFT", &LieWrapComponent::name(LFT))
             .finish()
     }
 }
@@ -245,7 +260,7 @@ where
     T: Copy + Send + Sync,
 {
     fn finto(self) -> Wrapper<T, M1, LFT1> {
-        Wrapper::new(self.inner.into())
+        Wrapper::new(self.inner)
     }
 }
 
@@ -258,7 +273,7 @@ impl<'a, M1: LieTrait, M2: LieTrait, T, const LFT1: usize, const LFT2: usize>
     ForceIntoRef<'a, Wrapper<T, M1, LFT1>> for &'a Wrapper<T, M2, LFT2>
 {
     fn finto(self) -> &'a Wrapper<T, M1, LFT1> {
-        unsafe { &*(self as *const Wrapper<T, M2, LFT2> as *const Wrapper<T, M1, LFT1>) }
+        unsafe { &*std::ptr::from_ref::<Wrapper<T, M2, LFT2>>(self).cast::<Wrapper<T, M1, LFT1>>() }
     }
 }
 

@@ -1,18 +1,15 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
 
-use std::any::type_name;
 extern crate nalgebra;
 use nalgebra as na;
 
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::*;
 use crate::rsophus::edges::edge::{BaseEdge, EdgeTrait};
-use crate::rsophus::vertices::vertex::{LieVertex, PointLieVertex, VertexTrait};
+use crate::rsophus::vertices::vertex::{PointLieVertex, VertexTrait};
 
-use crate::rsophus::lie_types::lie::{
-    ActJacobianManifoldW, ActJacobianPointW, JacobianW, LieTrait, PointW, SqMatrixTrait, ToDMatrix,
-};
+use crate::rsophus::lie_types::lie::{PointW, ToDMatrix};
 use crate::vertices::vertex::CamVertex;
 
 #[derive(Clone, Copy)]
