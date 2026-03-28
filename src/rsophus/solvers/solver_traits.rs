@@ -6,7 +6,6 @@ use std::collections::HashMap;
 use nalgebra as na;
 
 use crate::rsophus::edges::edge::EdgeTrait;
-use crate::rsophus::solvers::sparse_workspace::SparseWorkspace;
 use crate::rsophus::vertices::vertex::VertexTrait;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -46,9 +45,6 @@ pub trait SolverTraitsInterface {
     fn get_residual_i(&self) -> na::DVector<f64>;
     fn get_chi2(&self) -> f64;
     fn prune_graph_less_than(&mut self, max_vertex: usize);
-    fn get_ws(&mut self) -> &mut SparseWorkspace;
-    fn build_ws(&mut self);
-    fn linearize(&mut self);
     fn compute_all_jacobians(&mut self);
 }
 

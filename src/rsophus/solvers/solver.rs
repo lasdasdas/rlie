@@ -638,14 +638,6 @@ impl SolverTraitsInterface for SolverBase {
         SolverBase::prune_graph_less_than(self, max_vertex);
     }
 
-    fn get_ws(&mut self) -> &mut SparseWorkspace {
-        unimplemented!("SparseWorkspace not available in SolverBase - use GraphSolver")
-    }
-
-    fn build_ws(&mut self) {
-        unimplemented!("build_ws not available in SolverBase - use GraphSolver")
-    }
-
     fn compute_all_jacobians(&mut self) {
         let vertices = &self.vertices;
 
@@ -657,10 +649,6 @@ impl SolverTraitsInterface for SolverBase {
                 assert_non_zero!(edge.get_jacobian(i));
             }
         });
-    }
-
-    fn linearize(&mut self) {
-        unimplemented!("linearize not available in SolverBase - use GraphSolver")
     }
 
     fn get_edges_by_vertex(&self, vertex_id: usize) -> Vec<usize> {
@@ -1660,23 +1648,11 @@ impl SolverTraitsInterface for GraphSolver {
     }
 
     fn prune_graph_less_than(&mut self, max_vertex: usize) {
-        self.base.prune_graph_less_than(max_vertex)
-    }
-
-    fn get_ws(&mut self) -> &mut SparseWorkspace {
-        GraphSolver::get_ws(self)
-    }
-
-    fn build_ws(&mut self) {
-        GraphSolver::build_ws(self)
+        self.base.prune_graph_less_than(max_vertex);
     }
 
     fn compute_all_jacobians(&mut self) {
         GraphSolver::compute_all_jacobians(self)
-    }
-
-    fn linearize(&mut self) {
-        GraphSolver::linearize(self)
     }
 
     fn get_edges_by_vertex(&self, vertex_id: usize) -> Vec<usize> {
@@ -1686,12 +1662,6 @@ impl SolverTraitsInterface for GraphSolver {
 
 pub struct BayesSolver<'a> {
     pub base: &'a mut SolverBase,
-}
-
-impl Default for BayesSolver<'_> {
-    fn default() -> Self {
-        unimplemented!("BayesSolver cannot be default-constructed without a SolverBase reference")
-    }
 }
 
 impl BayesSolver<'_> {
@@ -1984,20 +1954,8 @@ impl SolverTraitsInterface for BayesSolver<'_> {
         self.base.prune_graph_less_than(max_vertex)
     }
 
-    fn get_ws(&mut self) -> &mut SparseWorkspace {
-        unimplemented!("SparseWorkspace not available in BayesSolver")
-    }
-
-    fn build_ws(&mut self) {
-        unimplemented!("build_ws not available in BayesSolver")
-    }
-
     fn compute_all_jacobians(&mut self) {
         self.base.compute_all_jacobians()
-    }
-
-    fn linearize(&mut self) {
-        unimplemented!("linearize not available in BayesSolver")
     }
 
     fn get_edges_by_vertex(&self, vertex_id: usize) -> Vec<usize> {
