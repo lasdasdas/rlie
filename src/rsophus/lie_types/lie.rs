@@ -239,6 +239,29 @@ impl<M1: LieTrait, M2: LieTrait, T, const LFT1: usize, const LFT2: usize>
     }
 }
 
+impl<M1: LieTrait, M2: LieTrait, T, const LFT1: usize, const LFT2: usize>
+    ForceInto<Wrapper<T, M1, LFT1>> for &Wrapper<T, M2, LFT2>
+where
+    T: Copy + Send + Sync,
+{
+    fn finto(self) -> Wrapper<T, M1, LFT1> {
+        Wrapper::new(self.inner.into())
+    }
+}
+
+// Force wrapper into another wrapper where the underlying type is shared (by reference).
+pub trait ForceIntoRef<'a, T>: Sized {
+    fn finto(self) -> &'a T;
+}
+
+impl<'a, M1: LieTrait, M2: LieTrait, T, const LFT1: usize, const LFT2: usize>
+    ForceIntoRef<'a, Wrapper<T, M1, LFT1>> for &'a Wrapper<T, M2, LFT2>
+{
+    fn finto(self) -> &'a Wrapper<T, M1, LFT1> {
+        unsafe { &*(self as *const Wrapper<T, M2, LFT2> as *const Wrapper<T, M1, LFT1>) }
+    }
+}
+
 // LieTrait defines the fundamental types of a LieGroup.
 // Types are meant to be defined as the unerlying types,
 // but they will be handled as wrappers using LieTrait properties.

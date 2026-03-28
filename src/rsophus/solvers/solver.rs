@@ -388,12 +388,12 @@ impl SolverBase {
 
     fn perform_math_magic(
         &self,
-        factors: Vec<Box<dyn EdgeTrait>>,
+        factors: &Vec<Box<dyn EdgeTrait>>,
         curr_id: usize,
     ) -> (MarginalEdge, GaussianConditional) {
         let mut variables = HashSet::new();
         variables.insert(curr_id);
-        for f in &factors {
+        for f in factors {
             for v_id in f.get_vertices() {
                 variables.insert(v_id);
             }
@@ -420,7 +420,7 @@ impl SolverBase {
         let mut big_h = na::DMatrix::zeros(total_dim, total_dim);
         let mut big_b = na::DVector::zeros(total_dim);
 
-        for f in &factors {
+        for f in factors {
             let f_vars = f.get_vertices();
             let f_h = f.get_hessian();
 
@@ -522,7 +522,7 @@ impl SolverBase {
         assert!(adj_edges_ids.len() == factors_to_combine.len());
 
         if !factors_to_combine.is_empty() {
-            let (new_factor, conditional) = self.perform_math_magic(factors_to_combine, curr_id);
+            let (new_factor, conditional) = self.perform_math_magic(&factors_to_combine, curr_id);
 
             self.add_edge(new_factor);
 
@@ -1688,13 +1688,13 @@ pub struct BayesSolver<'a> {
     pub base: &'a mut SolverBase,
 }
 
-impl<'a> Default for BayesSolver<'a> {
+impl Default for BayesSolver<'_> {
     fn default() -> Self {
         unimplemented!("BayesSolver cannot be default-constructed without a SolverBase reference")
     }
 }
 
-impl<'a> BayesSolver<'a> {
+impl BayesSolver<'_> {
     pub fn get_vertex_mut(&mut self, id: usize) -> Option<&mut dyn VertexTrait> {
         self.base.get_vertex_mut(id)
     }
@@ -1713,7 +1713,7 @@ impl<'a> BayesSolver<'a> {
         }
 
         let mut sorted_vars: Vec<usize> = variables.into_iter().collect();
-        sorted_vars.sort();
+        sorted_vars.sort_unstable();
 
         if let Some(pos) = sorted_vars.iter().position(|&x| x == curr_id) {
             sorted_vars.swap(0, pos);
@@ -1765,7 +1765,7 @@ impl<'a> BayesSolver<'a> {
                 for &v_col in &f_vars {
                     let (global_col, col_dim) = offsets[&v_col];
 
-                    let block = f_h.slice((local_row_offset, local_col_offset), (row_dim, col_dim));
+                    let block = f_h.view((local_row_offset, local_col_offset), (row_dim, col_dim));
                     let mut v = big_h.view_mut((global_row, global_col), (row_dim, col_dim));
                     v += &block;
 
@@ -1778,10 +1778,10 @@ impl<'a> BayesSolver<'a> {
             }
         }
 
-        let h_jj = big_h.slice((0, 0), (target_dim, target_dim));
-        let h_js = big_h.slice((0, target_dim), (target_dim, separator_dim));
-        let h_sj = big_h.slice((target_dim, 0), (separator_dim, target_dim));
-        let h_ss = big_h.slice((target_dim, target_dim), (separator_dim, separator_dim));
+        let h_jj = big_h.view((0, 0), (target_dim, target_dim));
+        let h_js = big_h.view((0, target_dim), (target_dim, separator_dim));
+        let h_sj = big_h.view((target_dim, 0), (separator_dim, target_dim));
+        let h_ss = big_h.view((target_dim, target_dim), (separator_dim, separator_dim));
 
         let b_j = big_b.rows(0, target_dim);
         let b_s = big_b.rows(target_dim, separator_dim);
@@ -1923,7 +1923,7 @@ impl<'a> BayesSolver<'a> {
             acc / 2.0
         };
 
-        println!("Bayes net GN step: chi2 = {}", curr_chi2);
+        println!("Bayes net GN step: chi2 = {curr_chi2}");
         curr_chi2
     }
 }
