@@ -4,7 +4,10 @@
 
 extern crate nalgebra;
 use crate::rsophus::io::Iter;
-use crate::rsophus::lie_types::lie::*;
+use crate::rsophus::lie_types::lie::{
+    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, ForceInto, JacobianW, LieTrait,
+    LieWrapComponent, ManifoldW, PointW, SqMatrixTrait, TangentW, Wrapper,
+};
 use crate::rsophus::lie_types::ops::{CompositionProductSpecial, CompositionProductSpecialExtra};
 use crate::rsophus::lie_types::so3::SO3;
 use crate::rsophus::na::types::{OMatrixf, OVectorf};

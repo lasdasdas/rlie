@@ -29,10 +29,8 @@ pub mod solvers {
     pub mod robot_sim;
     pub mod solver;
     pub mod solver_traits;
-    pub mod sparse_utils;
     pub mod sparse_workspace;
     pub mod test;
-    pub mod tt;
 }
 
 pub mod io;

@@ -2,7 +2,9 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 use crate::assert_is_symetric_d;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 extern crate nalgebra;
 use nalgebra as na;
@@ -313,13 +315,13 @@ impl SolverBase {
 }
 
 impl SolverBase {
-    pub fn use_as_bayes_net_inference(&mut self) -> f64 {
+    pub fn use_as_bayes_net_inference(&self) -> f64 {
         let mut bayes_solver = BayesSolver {
-            base: SolverBase {
-                edges: std::mem::take(&mut self.edges),
-                vertices: std::mem::take(&mut self.vertices),
-                edge_map: std::mem::take(&mut self.edge_map),
-                vertex_map: std::mem::take(&mut self.vertex_map),
+            base: Self {
+                edges: self.edges.clone(),
+                vertices: self.vertices.clone(),
+                edge_map: self.edge_map.clone(),
+                vertex_map: self.vertex_map.clone(),
                 vertex_id: self.vertex_id,
                 edge_id: self.edge_id,
             },
@@ -342,38 +344,38 @@ impl SolverTraitsInterface for SolverBase {
     }
 
     fn add_vertex_i(&mut self, i: usize, in_: Box<dyn VertexTrait>) -> usize {
-        SolverBase::add_vertex_i(self, i, in_)
+        Self::add_vertex_i(self, i, in_)
     }
 
     fn add_edge_i(&mut self, i: usize, in_: Box<dyn EdgeTrait>) -> usize {
-        SolverBase::add_edge_i(self, i, in_)
+        Self::add_edge_i(self, i, in_)
     }
 
     fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize {
-        SolverBase::add_vertex(self, in_)
+        Self::add_vertex(self, in_)
     }
 
     fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> usize {
-        SolverBase::add_edge(self, in_)
+        Self::add_edge(self, in_)
     }
 
     fn query_vertices_static<'a>(
         vertices: &'a HashMap<usize, Box<dyn VertexTrait>>,
         indices: &[usize],
     ) -> Vec<&'a dyn VertexTrait> {
-        SolverBase::query_vertices_static(vertices, indices)
+        Self::query_vertices_static(vertices, indices)
     }
 
     fn query_vertices(&self, indices: &[usize]) -> Vec<&dyn VertexTrait> {
-        SolverBase::query_vertices(self, indices)
+        Self::query_vertices(self, indices)
     }
 
     fn get_vertex_id(&self) -> usize {
-        SolverBase::get_vertex_id(self)
+        Self::get_vertex_id(self)
     }
 
     fn get_edge_id(&self) -> usize {
-        SolverBase::get_edge_id(self)
+        Self::get_edge_id(self)
     }
 
     fn update_delta(&mut self, delta: &na::DVector<f64>) {
@@ -429,7 +431,7 @@ impl SolverTraitsInterface for SolverBase {
     }
 
     fn prune_graph_less_than(&mut self, max_vertex: usize) {
-        SolverBase::prune_graph_less_than(self, max_vertex)
+        SolverBase::prune_graph_less_than(self, max_vertex);
     }
 
     fn get_ws(&mut self) -> &mut SparseWorkspace {
@@ -509,6 +511,10 @@ impl EdgeTrait for MarginalEdge {
     fn get_residual_i(&self, v: &[&dyn VertexTrait]) -> nalgebra::DVector<f64> {
         self.get_info() * self.get_residual(v)
     }
+
+    fn get_b_vec(&self, _v: &[&dyn VertexTrait]) -> na::DVector<f64> {
+        self.b_marginal.clone()
+    }
 }
 
 impl EdgeTraitBase for MarginalEdge {
@@ -542,20 +548,11 @@ impl EdgeTraitBase for MarginalEdge {
     }
 }
 
+#[derive(Default)]
 pub struct GraphSolver {
     pub base: SolverBase,
     pub sparse_ws: Option<SparseWorkspace>,
     pub jacobian_ws: JacobianWorkspace,
-}
-
-impl Default for GraphSolver {
-    fn default() -> Self {
-        Self {
-            base: SolverBase::default(),
-            sparse_ws: None,
-            jacobian_ws: JacobianWorkspace::default(),
-        }
-    }
 }
 
 impl From<SolverBase> for GraphSolver {
@@ -1661,6 +1658,15 @@ impl BayesSolver {
 
     pub fn use_as_bayes_net_inference(&mut self) -> f64 {
         self.base.compute_all_jacobians();
+
+        let vertex_ids: Vec<usize> = self.base.vertices.keys().cloned().collect();
+        let vertices_clone: HashMap<usize, Rc<RefCell<Box<dyn VertexTrait>>>> = self
+            .base
+            .vertices
+            .iter()
+            .map(|(k, v)| (*k, Rc::new(RefCell::new(v.clone()))))
+            .collect();
+
         let net = self.eliminate_all_3_1();
 
         let mut deltas: HashMap<usize, na::DVector<f64>> = HashMap::new();
@@ -1686,9 +1692,11 @@ impl BayesSolver {
             deltas.insert(cond.target_id, delta_j);
         }
 
-        for (key, vertex) in &mut self.base.vertices {
+        for key in &vertex_ids {
             if let Some(d) = deltas.get(key) {
-                vertex.delta_update(d);
+                if let Some(vertex) = vertices_clone.get(key) {
+                    vertex.borrow_mut().delta_update(d);
+                }
             }
         }
 
@@ -1780,6 +1788,7 @@ pub struct JacobianWorkspace {
     data: HashMap<usize, JacobianElement>,
 }
 
+// LUT for jacobians in the global scheme
 #[derive(Default, Debug, Clone)]
 struct JacobianElement {
     data_j_v: Vec<(bool, Vec<usize>)>,

@@ -71,7 +71,7 @@ impl<const N: usize, const M: usize> ToDMatrix for OMatrixf<f64, N, M> {
     }
 }
 
-/// Blankent implementation for any square na\:\:\SMatrix.
+/// Blanket implementation for any square na\:\:\SMatrix.
 impl<T: na::ComplexField + Copy, const M: usize> SqMatrixTrait for OMatrixf<T, M, M> {
     fn identity() -> Self {
         Self::identity()
@@ -84,7 +84,7 @@ impl<T: na::ComplexField + Copy, const M: usize> SqMatrixTrait for OMatrixf<T, M
     }
 }
 
-/// Blankent implementation for any na\:\:\SMatrix.
+/// Blanket implementation for any na\:\:\SMatrix.
 impl<T: na::ComplexField, const M: usize, const N: usize> MatrixTrait for OMatrixf<T, M, N> {
     fn zeros() -> Self {
         Self::zeros()
@@ -209,8 +209,10 @@ where
     }
 }
 
-impl<M: LieTrait, const LFT: usize, const MZ: usize, const NZ: usize> FromDMatrix
+impl<M, const LFT: usize, const MZ: usize, const NZ: usize> FromDMatrix
     for Wrapper<OMatrixf<f64, MZ, NZ>, M, LFT>
+where
+    M: LieTrait,
 {
     fn from_dm(dmatrix: na::DMatrix<f64>) -> Self {
         let m = OMatrixf::<f64, MZ, NZ>::from_column_slice(dmatrix.as_slice());
@@ -224,12 +226,13 @@ impl<M: LieTrait, const LFT: usize, const MZ: usize, const NZ: usize> FromDMatri
     }
 }
 
-pub trait ForceFrom<T>: Sized {
+// Force wrapper into another wrapper where the underlying type is shared.
+pub trait ForceInto<T>: Sized {
     fn finto(self) -> T;
 }
 
 impl<M1: LieTrait, M2: LieTrait, T, const LFT1: usize, const LFT2: usize>
-    ForceFrom<Wrapper<T, M1, LFT1>> for Wrapper<T, M2, LFT2>
+    ForceInto<Wrapper<T, M1, LFT1>> for Wrapper<T, M2, LFT2>
 {
     fn finto(self) -> Wrapper<T, M1, LFT1> {
         self.inner.into()

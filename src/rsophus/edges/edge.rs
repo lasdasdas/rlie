@@ -195,7 +195,6 @@ where
         Info::nrows()
     }
     fn get_info(&self) -> na::DMatrixView<'_, f64> {
-        println!("fisrt get info");
         self.info_m.to_dmv()
     }
     fn get_info_sqrt(&self) -> na::DMatrix<f64> {
