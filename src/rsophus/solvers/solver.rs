@@ -1502,9 +1502,9 @@ impl SolverTraits<GN> for GraphSolver {
                 self.print_info_extra();
                 curr_chi2 = new_chi2;
 
-                println!("{iter}, {curr_chi2}");
+                // println!("{iter}, {curr_chi2}");
             } else {
-                println!("GN exit, condition 3 (no improvement)");
+                // println!("GN exit, condition 3 (no improvement)");
                 break;
             }
         }
@@ -1592,7 +1592,7 @@ impl SolverTraits<LM> for GraphSolver {
 
                 curr_chi2 = new_chi2;
 
-                println!("{n} , {curr_chi2} , {lambda}");
+                // println!("{n} , {curr_chi2} , {lambda}");
             } else {
                 lambda *= 10.0;
                 if lambda > lm.max_lambda {

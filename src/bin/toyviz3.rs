@@ -45,6 +45,9 @@ struct InfoPanel;
 #[derive(Component)]
 struct InfoText;
 
+#[derive(Component)]
+struct Highlighted;
+
 #[derive(Resource)]
 struct GraphData {
     solver: SolverBase,
@@ -54,6 +57,7 @@ struct GraphData {
     max_error: f64,
     min_error: f64,
     hovered_vertex: Option<usize>,
+    hovered_edge: Option<usize>,
 }
 
 impl Default for GraphData {
@@ -66,6 +70,7 @@ impl Default for GraphData {
             max_error: 1.0,
             min_error: 0.0,
             hovered_vertex: None,
+            hovered_edge: None,
         }
     }
 }
@@ -76,8 +81,6 @@ fn main() {
         .get(1)
         .map(|s| s.clone())
         .unwrap_or_else(|| "./src/rsophus/io/data/MIT.g2o".to_string());
-
-    println!("Loading g2o file: {}", g2o_path);
 
     let mut solver = parse_to_solver(g2o_path).expect("Failed to parse g2o file");
     // solver.prune_graph_less_than(201);
@@ -91,6 +94,7 @@ fn main() {
         max_error: 1.0,
         min_error: 0.0,
         hovered_vertex: None,
+        hovered_edge: None,
     });
 
     app.add_plugins(DefaultPlugins)
@@ -268,7 +272,7 @@ fn spawn_graph(
 
         let color = error_to_color(err, graph_data.min_error, graph_data.max_error);
         let mut color_with_alpha = color;
-        color_with_alpha.set_alpha(0.5);
+        color_with_alpha.set_alpha(0.8);
 
         let entity = spawn_line(
             commands,
@@ -394,7 +398,7 @@ fn spawn_line(
 
     commands
         .spawn((
-            Mesh3d(meshes.add(Cylinder::new(0.01, length))),
+            Mesh3d(meshes.add(Cylinder::new(0.025, length))),
             MeshMaterial3d(materials.add(color)),
             Transform::from_translation(midpoint).with_rotation(rotation),
             GraphEdge {
@@ -489,12 +493,16 @@ fn zoom_camera_scroll(
 }
 
 fn handle_hover(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
     windows: Query<&Window>,
     cameras: Query<(&Camera, &GlobalTransform)>,
     vertex_query: Query<(Entity, &GraphVertex, &GlobalTransform)>,
     edge_query: Query<(Entity, &GraphEdge, &GlobalTransform)>,
     mut graph_data: ResMut<GraphData>,
     mut ui_query: Query<&mut Text, With<InfoText>>,
+    mut highlight_query: Query<(Entity, &mut MeshMaterial3d<StandardMaterial>), With<Highlighted>>,
 ) {
     let Ok(window) = windows.single() else {
         return;
@@ -504,12 +512,15 @@ fn handle_hover(
         return;
     };
 
-    println!("Mouse at: {:?}", cursor_pos);
-
     // Check if cursor is in the left panel (first 25% of width)
     let panel_width = window.physical_width() as f32 * 0.25;
     if cursor_pos.x < panel_width {
-        // Cursor is over UI panel, don't do 3D hover
+        // Clear highlight when over UI
+        for (entity, _mat) in highlight_query.iter_mut() {
+            commands.entity(entity).despawn();
+        }
+        graph_data.hovered_vertex = None;
+        graph_data.hovered_edge = None;
         return;
     }
 
@@ -518,71 +529,213 @@ fn handle_hover(
         Err(_) => return,
     };
 
-    println!("Checking vertices...");
-
     // Find closest vertex to mouse cursor
-    let mut closest_dist = f32::MAX;
-    let mut closest_vertex: Option<(usize, Vec3)> = None;
+    let mut closest_vertex_dist = f32::MAX;
+    let mut closest_vertex_depth = f32::MAX;
+    let mut closest_vertex: Option<(usize, Vec3, Entity)> = None;
 
-    for (_entity, vertex, global_transform) in &vertex_query {
+    for (entity, vertex, global_transform) in &vertex_query {
         let vertex_pos = global_transform.translation();
 
         if let Ok(screen_pos) = camera.world_to_viewport(camera_transform, vertex_pos) {
-            println!("Vertex {} at screen {:?}", vertex.id, screen_pos);
             let screen_dist = ((screen_pos.x - cursor_pos.x).powi(2)
                 + (screen_pos.y - cursor_pos.y).powi(2))
             .sqrt();
 
-            println!("Vertex {} dist: {}", vertex.id, screen_dist);
+            let depth = (vertex_pos - camera_transform.translation()).length();
 
-            // 100 pixel threshold for hover detection - much larger
-            if screen_dist < 100.0 && screen_dist < closest_dist {
-                closest_dist = screen_dist;
-                closest_vertex = Some((vertex.id, vertex.position));
+            // 40 pixel threshold for vertex hover
+            if screen_dist < 40.0
+                && (screen_dist < closest_vertex_dist || depth < closest_vertex_depth)
+            {
+                closest_vertex_dist = screen_dist;
+                closest_vertex_depth = depth;
+                closest_vertex = Some((vertex.id, vertex.position, entity));
             }
         }
     }
 
-    // Check edges for hover
+    // Check edges for hover using ray-line intersection in world space
     let mut closest_edge_dist = f32::MAX;
-    let mut closest_edge: Option<(usize, f64, Vec<usize>)> = None;
+    let mut closest_edge_depth = f32::MAX;
+    let mut closest_edge: Option<(usize, f64, Vec<usize>, Vec3)> = None;
 
-    for (_entity, edge, global_transform) in &edge_query {
-        let edge_pos = global_transform.translation();
+    // Check edges in screen space (like vertices) for consistent detection
+    let camera_pos = camera_transform.translation();
+    for (entity, edge, _global_transform) in &edge_query {
+        if edge.vertices.len() < 2 {
+            continue;
+        }
+        let v0_id = edge.vertices[0];
+        let v1_id = edge.vertices[1];
 
-        if let Ok(screen_pos) = camera.world_to_viewport(camera_transform, edge_pos) {
-            let screen_dist = ((screen_pos.x - cursor_pos.x).powi(2)
-                + (screen_pos.y - cursor_pos.y).powi(2))
-            .sqrt();
+        let Some(&p0) = graph_data.vertex_positions.get(&v0_id) else {
+            continue;
+        };
+        let Some(&p1) = graph_data.vertex_positions.get(&v1_id) else {
+            continue;
+        };
 
-            if screen_dist < 30.0 && screen_dist < closest_edge_dist {
-                closest_edge_dist = screen_dist;
-                closest_edge = Some((edge.id, edge.error, edge.vertices.clone()));
-            }
+        // Get both vertices in screen space
+        let Some(p0_screen) = camera.world_to_viewport(camera_transform, p0).ok() else {
+            continue;
+        };
+        let Some(p1_screen) = camera.world_to_viewport(camera_transform, p1).ok() else {
+            continue;
+        };
+
+        // Calculate distance from cursor to line segment in screen space
+        let line_dx = p1_screen.x - p0_screen.x;
+        let line_dy = p1_screen.y - p0_screen.y;
+        let line_len_sq = line_dx * line_dx + line_dy * line_dy;
+
+        if line_len_sq < 1.0 {
+            continue;
+        }
+
+        // Project cursor onto line segment
+        let t = ((cursor_pos.x - p0_screen.x) * line_dx + (cursor_pos.y - p0_screen.y) * line_dy)
+            / line_len_sq;
+        let t = t.clamp(0.0, 1.0);
+
+        let closest_x = p0_screen.x + t * line_dx;
+        let closest_y = p0_screen.y + t * line_dy;
+
+        let screen_dist =
+            ((cursor_pos.x - closest_x).powi(2) + (cursor_pos.y - closest_y).powi(2)).sqrt();
+
+        // Calculate depth of closest point on edge (for 3D distance check)
+        let closest_point = p0.lerp(p1, t as f32);
+        let depth = (closest_point - camera_pos).length();
+
+        // 30 pixel threshold for edge hover, prefer closer edges
+        if screen_dist < 30.0 && (screen_dist < closest_edge_dist || depth < closest_edge_depth) {
+            closest_edge_dist = screen_dist;
+            closest_edge_depth = depth;
+            let midpoint = (p0 + p1) / 2.0;
+            closest_edge = Some((edge.id, edge.error, edge.vertices.clone(), midpoint));
+            println!(
+                "Edge: {} verts: {:?} error: {:.4}",
+                edge.id, edge.vertices, edge.error
+            );
         }
     }
 
-    // Update UI - prefer vertex if closer, otherwise show edge
-    if let Some((id, pos)) = closest_vertex {
-        println!(
-            "HOVER: Vertex {} at ({:.2}, {:.2}, {:.2})",
-            id, pos.x, pos.y, pos.z
-        );
+    // Clear previous highlights
+    for (entity, _mat) in highlight_query.iter_mut() {
+        commands.entity(entity).despawn();
+    }
 
-        if let Ok(mut text) = ui_query.single_mut() {
-            *text = Text::new(format!(
-                "VERTEX\n\nID: {}\n\nPosition:\nX: {:.2}\nY: {:.2}\nZ: {:.2}",
-                id, pos.x, pos.y, pos.z
-            ));
+    // Update UI and highlighting - pick closest by depth (vertex or edge)
+    match (closest_vertex, closest_edge) {
+        (Some((vid, vpos, _ventity)), Some((eid, eerror, verts, epad))) => {
+            if closest_vertex_depth < closest_edge_depth {
+                graph_data.hovered_vertex = Some(vid);
+                graph_data.hovered_edge = None;
+                commands.spawn((
+                    Mesh3d(meshes.add(Torus::new(0.35, 0.02))),
+                    MeshMaterial3d(materials.add(StandardMaterial {
+                        base_color: WHITE,
+                        emissive: WHITE.into(),
+                        unlit: true,
+                        ..default()
+                    })),
+                    Transform::from_translation(vpos),
+                    Highlighted,
+                ));
+                if let Ok(mut text) = ui_query.single_mut() {
+                    *text = Text::new(format!(
+                        "VERTEX\n\nID: {}\n\nPosition:\nX: {:.2}\nY: {:.2}\nZ: {:.2}",
+                        vid, vpos.x, vpos.y, vpos.z
+                    ));
+                }
+            } else {
+                graph_data.hovered_vertex = None;
+                graph_data.hovered_edge = Some(eid);
+                let p0 = *graph_data.vertex_positions.get(&verts[0]).unwrap();
+                let p1 = *graph_data.vertex_positions.get(&verts[1]).unwrap();
+                let direction = p1 - p0;
+                let length = direction.length();
+                let direction_norm = if length > 0.001 {
+                    direction.normalize()
+                } else {
+                    Vec3::Y
+                };
+                let rotation = Quat::from_rotation_arc(Vec3::Y, direction_norm);
+                commands.spawn((
+                    Mesh3d(meshes.add(Cylinder::new(0.04, length * 1.0))),
+                    MeshMaterial3d(materials.add(StandardMaterial {
+                        base_color: WHITE,
+                        emissive: WHITE.into(),
+                        unlit: true,
+                        ..default()
+                    })),
+                    Transform::from_translation(epad).with_rotation(rotation),
+                    Highlighted,
+                ));
+                if let Ok(mut text) = ui_query.single_mut() {
+                    *text = Text::new(format!(
+                        "EDGE\n\nID: {}\n\nVertices: {:?}\n\nError: {:.4}",
+                        eid, verts, eerror
+                    ));
+                }
+            }
         }
-    } else if let Some((edge_id, error, vertices)) = closest_edge {
-        println!("HOVER: Edge {} with error {:.4}", edge_id, error);
-
-        if let Ok(mut text) = ui_query.single_mut() {
-            *text = Text::new(format!(
-                "EDGE\n\nID: {}\n\nVertices: {:?}\n\nError: {:.4}",
-                edge_id, vertices, error
+        (Some((vid, vpos, _ventity)), None) => {
+            graph_data.hovered_vertex = Some(vid);
+            graph_data.hovered_edge = None;
+            commands.spawn((
+                Mesh3d(meshes.add(Torus::new(0.35, 0.02))),
+                MeshMaterial3d(materials.add(StandardMaterial {
+                    base_color: WHITE,
+                    emissive: WHITE.into(),
+                    unlit: true,
+                    ..default()
+                })),
+                Transform::from_translation(vpos),
+                Highlighted,
             ));
+            if let Ok(mut text) = ui_query.single_mut() {
+                *text = Text::new(format!(
+                    "VERTEX\n\nID: {}\n\nPosition:\nX: {:.2}\nY: {:.2}\nZ: {:.2}",
+                    vid, vpos.x, vpos.y, vpos.z
+                ));
+            }
+        }
+        (None, Some((eid, error, vertices, edge_pos))) => {
+            graph_data.hovered_vertex = None;
+            graph_data.hovered_edge = Some(eid);
+            let p0 = *graph_data.vertex_positions.get(&vertices[0]).unwrap();
+            let p1 = *graph_data.vertex_positions.get(&vertices[1]).unwrap();
+            let direction = p1 - p0;
+            let length = direction.length();
+            let direction_norm = if length > 0.001 {
+                direction.normalize()
+            } else {
+                Vec3::Y
+            };
+            let rotation = Quat::from_rotation_arc(Vec3::Y, direction_norm);
+            commands.spawn((
+                Mesh3d(meshes.add(Cylinder::new(0.04, length * 1.0))),
+                MeshMaterial3d(materials.add(StandardMaterial {
+                    base_color: WHITE,
+                    emissive: WHITE.into(),
+                    unlit: true,
+                    ..default()
+                })),
+                Transform::from_translation(edge_pos).with_rotation(rotation),
+                Highlighted,
+            ));
+            if let Ok(mut text) = ui_query.single_mut() {
+                *text = Text::new(format!(
+                    "EDGE\n\nID: {}\n\nVertices: {:?}\n\nError: {:.4}",
+                    eid, vertices, error
+                ));
+            }
+        }
+        (None, None) => {
+            graph_data.hovered_vertex = None;
+            graph_data.hovered_edge = None;
         }
     }
 }
@@ -596,14 +749,8 @@ fn handle_optimize(
     mut query: Query<&mut Text, With<InfoText>>,
 ) {
     if keys.just_pressed(KeyCode::Space) {
-        println!("Optimizing graph...");
-
         let mut solver: GraphSolver = std::mem::take(&mut graph_data.solver).into();
         let result = <GraphSolver as SolverTraits<LM>>::solve_default(&mut solver);
-        println!(
-            "Optimization result: chi={}, err={}",
-            result.chi, result.err
-        );
 
         graph_data.solver = solver.into();
 
