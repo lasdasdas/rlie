@@ -352,10 +352,13 @@ mod tests {
     }
 
     #[test]
-    fn edge_cases_so3() {
-        let a1: TangentW<SO3> = <SO3 as LieTrait>::TangentT::new(0.0, 0.0, 0.0).into();
-        let a1_cmp = a1.Exp().Log();
-        assert_matrices_approx_eq!(a1.as_inner(), a1_cmp.as_inner(), 1e-5);
+    fn se3_left_jacobian_inv() {
+        let t1: TangentW<SE3> =
+            <SE3 as LieTrait>::TangentT::new(1.0, 1.0, 1.0, 0.5, 0.5, 0.5).into();
+        let jl = t1.left_jacobian();
+        let jl_inv = SE3::left_jacobian_inv(&t1);
+        let identity = OMatrixf::<f64, 6, 6>::identity();
+        assert_matrices_approx_eq!(jl_inv.as_inner() * jl.as_inner(), identity, 1e-5);
     }
 
     #[test]
@@ -387,6 +390,75 @@ mod tests {
 
     #[test]
     fn cvt_test() {}
+
+    #[test]
+    fn se3_vee_hat() {
+        let t1: TangentW<SE3> =
+            <SE3 as LieTrait>::TangentT::new(1.0, 2.0, 3.0, 0.1, 0.2, 0.3).into();
+        let t2 = t1.hat().vee();
+        assert_matrices_approx_eq!(t1.as_inner(), t2.as_inner(), 1e-6);
+    }
+
+    #[test]
+    fn se3_hat_vee() {
+        let algebra: AlgebraW<SE3> = <SE3 as LieTrait>::AlgebraT::new(
+            0.0, -0.3, 0.2, 1.0, 0.3, 0.0, -0.1, 2.0, -0.2, 0.1, 0.0, 3.0, 0.0, 0.0, 0.0, 0.0,
+        )
+        .into();
+        let algebra2 = algebra.vee().hat();
+        assert_matrices_approx_eq!(algebra.as_inner(), algebra2.as_inner(), 1e-6);
+    }
+
+    #[test]
+    fn se3_adjoint() {
+        let t1: TangentW<SE3> =
+            <SE3 as LieTrait>::TangentT::new(1.0, 1.2, 1.3, 0.1, 0.2, 0.3).into();
+        let se3 = t1.Exp();
+        let adj = se3.adjoint();
+        println!("adjoint: {}", adj.as_inner());
+    }
+
+    #[test]
+    fn se3_point_jacobians() {
+        let t1: TangentW<SE3> =
+            <SE3 as LieTrait>::TangentT::new(1.0, 1.2, 1.3, 0.1, 0.2, 0.3).into();
+        let se3 = t1.Exp();
+        let pt: PointW<SE3> = <SE3 as LieTrait>::PointT::new(2.0, 3.0, 1.0).into();
+
+        let j_manifold = se3.point_jacobian_wrt_manifold(&pt);
+        let j_point = se3.point_jacobian_wrt_point();
+        println!("jacobian manifold: {}", j_manifold.as_inner());
+        println!("jacobian point: {}", j_point.as_inner());
+    }
+
+    #[test]
+    fn se3_from_xyzrpy() {
+        let se3_1 = SE3::from_xyzrpy(1.0, 2.0, 3.0, 0.1, 0.2, 0.3);
+        let se3_2: TangentW<SE3> =
+            <SE3 as LieTrait>::TangentT::new(1.0, 2.0, 3.0, 0.1, 0.2, 0.3).into();
+        let se3_2_exp = se3_2.Exp();
+        assert_matrices_approx_eq!(se3_1.as_inner(), se3_2_exp.as_inner(), 1e-10);
+    }
+
+    #[test]
+    fn se3_identity() {
+        let identity = ManifoldW::<SE3>::identity();
+        let identity_matrix = <SE3 as LieTrait>::ManifoldT::identity();
+        assert_matrices_approx_eq!(identity.as_inner(), identity_matrix, 1e-10);
+    }
+
+    #[test]
+    fn se3_rotation_translation() {
+        let t1: TangentW<SE3> =
+            <SE3 as LieTrait>::TangentT::new(1.0, 2.0, 3.0, 0.3, 0.2, 0.1).into();
+        let se3 = t1.Exp();
+
+        let R = se3.get_rotation();
+        let t = se3.get_translation();
+
+        println!("rotation: {}", R.as_inner());
+        println!("translation: {}", t.as_inner());
+    }
 
     #[test]
     fn compositiontest() {

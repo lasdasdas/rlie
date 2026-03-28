@@ -315,18 +315,222 @@ impl SolverBase {
 }
 
 impl SolverBase {
-    pub fn use_as_bayes_net_inference(&self) -> f64 {
-        let mut bayes_solver = BayesSolver {
-            base: Self {
-                edges: self.edges.clone(),
-                vertices: self.vertices.clone(),
-                edge_map: self.edge_map.clone(),
-                vertex_map: self.vertex_map.clone(),
-                vertex_id: self.vertex_id,
-                edge_id: self.edge_id,
-            },
+    pub fn use_as_bayes_net_inference(&mut self) -> f64 {
+        self.compute_all_jacobians();
+
+        let original_vertices: HashMap<usize, Box<dyn VertexTrait>> =
+            self.vertices.iter().map(|(k, v)| (*k, v.clone())).collect();
+        let original_edges: HashMap<usize, Box<dyn EdgeTrait>> =
+            self.edges.iter().map(|(k, v)| (*k, v.clone())).collect();
+
+        let net = self.eliminate_all_3_1();
+
+        let mut deltas: HashMap<usize, na::DVector<f64>> = HashMap::new();
+        for cond in net.into_iter().rev() {
+            let cond = match cond {
+                Some(c) => c,
+                None => continue,
+            };
+
+            let mut separator_delta = na::DVector::zeros(cond.h_js.ncols());
+            let mut cursor = 0;
+
+            for n_id in &cond.neighbor_ids {
+                if let Some(d_neighbor) = deltas.get(n_id) {
+                    let dim = d_neighbor.len();
+                    separator_delta.rows_mut(cursor, dim).copy_from(d_neighbor);
+                    cursor += dim;
+                }
+            }
+
+            let rhs = &cond.b_j - (&cond.h_js * &separator_delta);
+            let delta_j = cond.h_jj_inv * rhs;
+            deltas.insert(cond.target_id, delta_j);
+        }
+
+        let mut vertices_updated: HashMap<usize, Box<dyn VertexTrait>> = original_vertices;
+        for (key, vertex) in &mut vertices_updated {
+            if let Some(d) = deltas.get(key) {
+                vertex.delta_update(d);
+            }
+        }
+
+        let curr_chi2 = {
+            let mut acc = 0.0;
+            for edge in original_edges.values() {
+                let ii = edge.get_vertices();
+                let vvec: Vec<&dyn VertexTrait> = ii
+                    .iter()
+                    .map(|id| vertices_updated.get(id).map(|v| v.as_ref()).unwrap())
+                    .collect();
+                let r = edge.get_residual(&vvec);
+                let i = edge.get_info();
+                acc += (r.transpose() * i * r)[(0, 0)];
+            }
+            acc / 2.0
         };
-        bayes_solver.use_as_bayes_net_inference()
+
+        println!("Bayes net GN step: chi2 = {}", curr_chi2);
+        curr_chi2
+    }
+
+    pub fn eliminate_all_3_1(&mut self) -> Vec<Option<GaussianConditional>> {
+        let v_ids = self.compute_order();
+
+        let mut net = Vec::<Option<GaussianConditional>>::default();
+
+        for j in &v_ids {
+            let sep = self.eliminate_one_3_2(*j);
+            net.push(sep);
+        }
+        net
+    }
+
+    fn perform_math_magic(
+        &self,
+        factors: Vec<Box<dyn EdgeTrait>>,
+        curr_id: usize,
+    ) -> (MarginalEdge, GaussianConditional) {
+        let mut variables = HashSet::new();
+        variables.insert(curr_id);
+        for f in &factors {
+            for v_id in f.get_vertices() {
+                variables.insert(v_id);
+            }
+        }
+
+        let mut sorted_vars: Vec<usize> = variables.into_iter().collect();
+        sorted_vars.sort();
+
+        if let Some(pos) = sorted_vars.iter().position(|&x| x == curr_id) {
+            sorted_vars.swap(0, pos);
+        }
+
+        let mut offsets = HashMap::new();
+        let mut total_dim = 0;
+        for &v_id in &sorted_vars {
+            let dim = self.vertices[&v_id].get_optim_size();
+            offsets.insert(v_id, (total_dim, dim));
+            total_dim += dim;
+        }
+
+        let target_dim = offsets[&curr_id].1;
+        let separator_dim = total_dim - target_dim;
+
+        let mut big_h = na::DMatrix::zeros(total_dim, total_dim);
+        let mut big_b = na::DVector::zeros(total_dim);
+
+        for f in &factors {
+            let f_vars = f.get_vertices();
+            let f_h = f.get_hessian();
+
+            let expected_dim: usize = f_vars
+                .iter()
+                .map(|v_id| self.vertices[v_id].get_optim_size())
+                .sum();
+
+            assert!(
+                f_h.is_square(),
+                "Factor Hessian must be square! Got {}x{}",
+                f_h.nrows(),
+                f_h.ncols()
+            );
+
+            assert_eq!(
+                f_h.nrows(),
+                expected_dim,
+                "Dimension mismatch in factor assembly"
+            );
+
+            let vvec = self.query_vertices(&f_vars);
+            let f_b = f.get_b_vec(&vvec);
+
+            let mut local_row_offset = 0;
+            for &v_row in &f_vars {
+                let (global_row, row_dim) = offsets[&v_row];
+                let mut local_col_offset = 0;
+                for &v_col in &f_vars {
+                    let (global_col, col_dim) = offsets[&v_col];
+
+                    let block = f_h.slice((local_row_offset, local_col_offset), (row_dim, col_dim));
+                    let mut v = big_h.view_mut((global_row, global_col), (row_dim, col_dim));
+                    v += &block;
+
+                    local_col_offset += col_dim;
+                }
+                let b_block = f_b.rows(local_row_offset, row_dim);
+                let mut v = big_b.rows_mut(global_row, row_dim);
+                v += &b_block;
+                local_row_offset += row_dim;
+            }
+        }
+
+        let h_jj = big_h.slice((0, 0), (target_dim, target_dim));
+        let h_js = big_h.slice((0, target_dim), (target_dim, separator_dim));
+        let h_sj = big_h.slice((target_dim, 0), (separator_dim, target_dim));
+        let h_ss = big_h.slice((target_dim, target_dim), (separator_dim, separator_dim));
+
+        let b_j = big_b.rows(0, target_dim);
+        let b_s = big_b.rows(target_dim, separator_dim);
+
+        let mut h_jj_reg = h_jj.clone_owned();
+        let eps = 1e-4 * h_jj_reg.diagonal().amax().max(1.0);
+        for i in 0..h_jj_reg.nrows() {
+            h_jj_reg[(i, i)] += eps;
+        }
+
+        let chol = h_jj_reg.cholesky().expect("Hjj must be PSD");
+
+        let g = chol.solve(&b_j);
+        let G = chol.solve(&h_js);
+
+        let h_marginal = h_ss.into_owned() - (&h_sj * &G);
+        let b_marginal = b_s.into_owned() - (&h_sj * &g);
+
+        let neighbor_ids: Vec<usize> = sorted_vars.into_iter().skip(1).collect();
+
+        (
+            MarginalEdge {
+                neighbor_ids: neighbor_ids.clone(),
+                h_marginal,
+                b_marginal,
+                jac: na::DMatrix::identity(separator_dim, separator_dim),
+            },
+            GaussianConditional {
+                target_id: curr_id,
+                neighbor_ids,
+                h_jj_inv: chol.inverse(),
+                h_js: h_js.into_owned(),
+                b_j: b_j.into_owned(),
+            },
+        )
+    }
+
+    fn eliminate_one_3_2(&mut self, curr_id: usize) -> Option<GaussianConditional> {
+        let (adj_edges_ids, adj_vertices_ids) = self.find_adjacent(curr_id);
+
+        let mut adj_vertices_ids = adj_vertices_ids;
+        adj_vertices_ids.remove(&curr_id);
+
+        let mut factors_to_combine = Vec::new();
+        for key in &adj_edges_ids {
+            if let Some(f) = self.edges.remove(&key) {
+                factors_to_combine.push(f);
+            }
+        }
+
+        assert!(adj_edges_ids.len() == factors_to_combine.len());
+
+        if !factors_to_combine.is_empty() {
+            let (new_factor, conditional) = self.perform_math_magic(factors_to_combine, curr_id);
+
+            self.add_edge(new_factor);
+
+            self.vertices.remove(&curr_id);
+
+            return Some(conditional);
+        }
+        None
     }
 }
 
@@ -1480,19 +1684,17 @@ impl SolverTraitsInterface for GraphSolver {
     }
 }
 
-pub struct BayesSolver {
-    pub base: SolverBase,
+pub struct BayesSolver<'a> {
+    pub base: &'a mut SolverBase,
 }
 
-impl Default for BayesSolver {
+impl<'a> Default for BayesSolver<'a> {
     fn default() -> Self {
-        Self {
-            base: SolverBase::default(),
-        }
+        unimplemented!("BayesSolver cannot be default-constructed without a SolverBase reference")
     }
 }
 
-impl BayesSolver {
+impl<'a> BayesSolver<'a> {
     pub fn get_vertex_mut(&mut self, id: usize) -> Option<&mut dyn VertexTrait> {
         self.base.get_vertex_mut(id)
     }
@@ -1660,11 +1862,17 @@ impl BayesSolver {
         self.base.compute_all_jacobians();
 
         let vertex_ids: Vec<usize> = self.base.vertices.keys().cloned().collect();
-        let vertices_clone: HashMap<usize, Rc<RefCell<Box<dyn VertexTrait>>>> = self
+        let mut vertices_updated: HashMap<usize, Box<dyn VertexTrait>> = self
             .base
             .vertices
             .iter()
-            .map(|(k, v)| (*k, Rc::new(RefCell::new(v.clone()))))
+            .map(|(k, v)| (*k, v.clone()))
+            .collect();
+        let edges_clone: HashMap<usize, Box<dyn EdgeTrait>> = self
+            .base
+            .edges
+            .iter()
+            .map(|(k, v)| (*k, v.clone()))
             .collect();
 
         let net = self.eliminate_all_3_1();
@@ -1694,19 +1902,33 @@ impl BayesSolver {
 
         for key in &vertex_ids {
             if let Some(d) = deltas.get(key) {
-                if let Some(vertex) = vertices_clone.get(key) {
-                    vertex.borrow_mut().delta_update(d);
+                if let Some(vertex) = vertices_updated.get_mut(key) {
+                    vertex.delta_update(d);
                 }
             }
         }
 
-        let curr_chi2 = self.base.get_chi2();
+        let curr_chi2 = {
+            let mut acc = 0.0;
+            for edge in edges_clone.values() {
+                let ii = edge.get_vertices();
+                let vvec: Vec<&dyn VertexTrait> = ii
+                    .iter()
+                    .map(|id| vertices_updated.get(id).map(|v| v.as_ref()).unwrap())
+                    .collect();
+                let r = edge.get_residual(&vvec);
+                let i = edge.get_info();
+                acc += (r.transpose() * i * r)[(0, 0)];
+            }
+            acc / 2.0
+        };
+
         println!("Bayes net GN step: chi2 = {}", curr_chi2);
         curr_chi2
     }
 }
 
-impl SolverTraitsInterface for BayesSolver {
+impl SolverTraitsInterface for BayesSolver<'_> {
     fn get_chi2(&self) -> f64 {
         self.base.get_chi2()
     }
@@ -1805,7 +2027,7 @@ mod test_io {
 
     use super::*;
     #[test]
-    fn mit_bayes() {
+    fn mit_bayes_1() {
         let mut s = parse_to_solver("./src/rsophus/io/data/MIT.g2o".to_string()).unwrap();
         let gauge = *s.vertices.keys().max().unwrap();
         let gauge_min = *s.vertices.keys().min().unwrap();
@@ -1816,9 +2038,67 @@ mod test_io {
         v.optimizable(false);
 
         let initial_chi2 = s.get_chi2();
-        dbg!(initial_chi2);
+        println!("initial chi2 = {}", initial_chi2);
 
-        let final_chi2 = s.use_as_bayes_net_inference();
-        dbg!(final_chi2);
+        for i in 0..20 {
+            let chi2 = s.use_as_bayes_net_inference();
+            println!("{} , {}", i, chi2);
+        }
+
+        let final_chi2 = s.get_chi2();
+        println!("Bayes after 20 iterations: chi2 = {}", final_chi2);
+        // panic!();
+
+        assert!(
+            final_chi2 < initial_chi2,
+            "Bayes should improve chi2: initial={}, final={}",
+            initial_chi2,
+            final_chi2
+        );
+    }
+
+    #[test]
+    fn mit_vs_mit_bayes() {
+        let mut s_lm: GraphSolver = parse_to_solver("./src/rsophus/io/data/MIT.g2o".to_string())
+            .unwrap()
+            .into();
+        let gauge = *s_lm.base.vertices.keys().max().unwrap();
+        let gauge_min = *s_lm.base.vertices.keys().min().unwrap();
+
+        let v = s_lm.base.vertices.get_mut(&gauge).unwrap();
+        v.optimizable(false);
+        let v = s_lm.base.vertices.get_mut(&gauge_min).unwrap();
+        v.optimizable(false);
+
+        let initial_chi2 = s_lm.base.get_chi2();
+        println!("initial chi2 = {:?}", initial_chi2);
+
+        let s_lm2 = <GraphSolver as SolverTraits<LM>>::solve_default(&mut s_lm);
+        let lm_chi2 = s_lm2.chi;
+        println!("LM after 20 iterations: chi2 = {}", lm_chi2);
+
+        let mut s_bayes = parse_to_solver("./src/rsophus/io/data/MIT.g2o".to_string()).unwrap();
+        let v = s_bayes.vertices.get_mut(&gauge).unwrap();
+        v.optimizable(false);
+        let v = s_bayes.vertices.get_mut(&gauge_min).unwrap();
+        v.optimizable(false);
+
+        let bayes_initial_chi2 = s_bayes.get_chi2();
+        println!("Bayes initial chi2 = {}", bayes_initial_chi2);
+
+        let bayes_chi2 = s_bayes.use_as_bayes_net_inference();
+        println!("Bayes after 1 GN step: chi2 = {}", bayes_chi2);
+
+        assert!(
+            bayes_chi2 < bayes_initial_chi2,
+            "Bayes step should improve chi2: initial={}, final={}",
+            bayes_initial_chi2,
+            bayes_chi2
+        );
+
+        println!(
+            "Test passed: Bayes improves chi2 from {} to {}",
+            bayes_initial_chi2, bayes_chi2
+        );
     }
 }
