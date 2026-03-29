@@ -4,18 +4,31 @@ use bevy::prelude::*;
 use nalgebra as na;
 use std::collections::HashMap;
 
-const DARK_GREY: Color = Color::srgb(0.62, 0.62, 0.62);
-const RED: Color = Color::srgb(1.0, 0.0, 0.0);
-const GREEN: Color = Color::srgb(0.0, 1.0, 0.0);
-const BLUE: Color = Color::srgb(0.0, 0.0, 1.0);
-const WHITE: Color = Color::srgb(1.0, 1.0, 1.0);
+// === COLORS ===
+// Backgrounds
+const COLOR_PANEL_LEFT: Color = Color::srgb(0.35, 0.35, 0.35); // Gray for left panel
+const COLOR_BG_3D: Color = Color::srgb(0.02, 0.02, 0.02); // Almost black for 3D view
+
+// Vertex axes - fully saturated pure RGB
+const COLOR_AXIS_X: Color = Color::srgb(1.0, 0.0, 0.0); // Red
+const COLOR_AXIS_Y: Color = Color::srgb(0.0, 1.0, 0.0); // Green
+const COLOR_AXIS_Z: Color = Color::srgb(0.0, 0.0, 1.0); // Blue
+
+// Vertex center sphere - fully saturated cyan
+const COLOR_VERTEX: Color = Color::srgb(0.0, 1.0, 1.0); // Cyan
+
+// UI
+const COLOR_TEXT: Color = Color::srgb(1.0, 1.0, 1.0); // White
+
+// Highlight
+const COLOR_HIGHLIGHT: Color = Color::srgb(1.0, 1.0, 1.0); // White
 
 use rsophus::io::parse_to_solver;
 use rsophus::lie_types::lie::{LieTrait, ManifoldW, ToDMatrix};
 use rsophus::lie_types::se3::SE3;
-use rsophus::solvers::solver::SolverBase;
+use rsophus::solvers::solver::{EliminationMethod, SolverBase};
 use rsophus::solvers::solver::{GraphSolver, LM};
-use rsophus::solvers::solver_traits::SolverTraits;
+use rsophus::solvers::solver_traits::{SolveResult, SolverTraits, StopReason};
 use rsophus::vertices::vertex::{LieVertex, VertexTrait};
 
 #[derive(Component)]
@@ -98,6 +111,7 @@ fn main() {
     });
 
     app.add_plugins(DefaultPlugins)
+        .insert_resource(ClearColor(COLOR_BG_3D))
         .add_systems(Startup, setup)
         .add_systems(
             Update,
@@ -177,7 +191,7 @@ fn setup(
                 padding: UiRect::all(Val::Px(20.0)),
                 ..default()
             },
-            BackgroundColor(DARK_GREY),
+            BackgroundColor(COLOR_PANEL_LEFT),
             InfoPanel,
         ))
         .with_children(|parent| {
@@ -187,7 +201,7 @@ fn setup(
                     font_size: 20.0,
                     ..default()
                 },
-                TextColor(WHITE),
+                TextColor(COLOR_TEXT),
                 InfoText,
             ));
         });
@@ -271,8 +285,6 @@ fn spawn_graph(
         };
 
         let color = error_to_color(err, graph_data.min_error, graph_data.max_error);
-        let mut color_with_alpha = color;
-        color_with_alpha.set_alpha(0.8);
 
         let entity = spawn_line(
             commands,
@@ -280,7 +292,7 @@ fn spawn_graph(
             materials,
             start_pos,
             end_pos,
-            color_with_alpha,
+            color,
             *edge_id,
             err,
             edge_vertices,
@@ -322,14 +334,23 @@ fn spawn_arrow(
         ))
         .id();
 
+    // Add a sphere at the vertex center for better visibility
+    commands.spawn((
+        Mesh3d(meshes.add(Sphere::new(0.12))),
+        MeshMaterial3d(materials.add(COLOR_VERTEX)),
+        Transform::from_translation(Vec3::ZERO),
+        ChildOf(parent),
+    ));
+
     let shaft_length = 0.5;
     let shaft_radius = 0.03;
     let head_length = 0.2;
     let head_radius = 0.08;
 
+    // X axis (Red)
     commands.spawn((
         Mesh3d(meshes.add(Cylinder::new(shaft_radius, shaft_length))),
-        MeshMaterial3d(materials.add(RED)),
+        MeshMaterial3d(materials.add(COLOR_AXIS_X)),
         Transform::from_rotation(Quat::from_rotation_z(-std::f32::consts::FRAC_PI_2))
             .with_translation(Vec3::new(shaft_length / 2.0, 0.0, 0.0)),
         ChildOf(parent),
@@ -337,29 +358,31 @@ fn spawn_arrow(
 
     commands.spawn((
         Mesh3d(meshes.add(Cone::new(head_radius, head_length))),
-        MeshMaterial3d(materials.add(RED)),
+        MeshMaterial3d(materials.add(COLOR_AXIS_X)),
         Transform::from_rotation(Quat::from_rotation_z(-std::f32::consts::FRAC_PI_2))
             .with_translation(Vec3::new(shaft_length + head_length / 2.0, 0.0, 0.0)),
         ChildOf(parent),
     ));
 
+    // Y axis (Green)
     commands.spawn((
         Mesh3d(meshes.add(Cylinder::new(shaft_radius, shaft_length))),
-        MeshMaterial3d(materials.add(GREEN)),
+        MeshMaterial3d(materials.add(COLOR_AXIS_Y)),
         Transform::from_translation(Vec3::new(0.0, shaft_length / 2.0, 0.0)),
         ChildOf(parent),
     ));
 
     commands.spawn((
         Mesh3d(meshes.add(Cone::new(head_radius, head_length))),
-        MeshMaterial3d(materials.add(GREEN)),
+        MeshMaterial3d(materials.add(COLOR_AXIS_Y)),
         Transform::from_translation(Vec3::new(0.0, shaft_length + head_length / 2.0, 0.0)),
         ChildOf(parent),
     ));
 
+    // Z axis (Blue)
     commands.spawn((
         Mesh3d(meshes.add(Cylinder::new(shaft_radius, shaft_length))),
-        MeshMaterial3d(materials.add(BLUE)),
+        MeshMaterial3d(materials.add(COLOR_AXIS_Z)),
         Transform::from_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
             .with_translation(Vec3::new(0.0, 0.0, shaft_length / 2.0)),
         ChildOf(parent),
@@ -367,7 +390,7 @@ fn spawn_arrow(
 
     commands.spawn((
         Mesh3d(meshes.add(Cone::new(head_radius, head_length))),
-        MeshMaterial3d(materials.add(BLUE)),
+        MeshMaterial3d(materials.add(COLOR_AXIS_Z)),
         Transform::from_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
             .with_translation(Vec3::new(0.0, 0.0, shaft_length + head_length / 2.0)),
         ChildOf(parent),
@@ -412,10 +435,11 @@ fn spawn_line(
 
 fn error_to_color(err: f64, min_error: f64, max_error: f64) -> Color {
     if max_error == min_error {
-        return GREEN;
+        return COLOR_VERTEX;
     }
-    let t = ((err - min_error) / (max_error - min_error)).clamp(0.0, 1.0);
-    Color::srgb(1.0 - t as f32, t as f32, 0.0)
+    let t = ((err - min_error) / (max_error - min_error)).clamp(0.0, 1.0) as f32;
+    // Fully saturated: cyan (0,1,1) -> magenta (1,0,1)
+    Color::srgb(t, 1.0 - t, 1.0)
 }
 
 fn orbit_camera_right_drag(
@@ -476,7 +500,7 @@ fn zoom_camera_scroll(
     if scroll.y != 0.0 {
         for (mut orbit, mut transform) in &mut query {
             // Increase sensitivity - scroll.y is typically around 10-100 per tick
-            let zoom_factor = 1.0_f32 + scroll.y.abs() * 0.01;
+            let zoom_factor = 1.0_f32 + scroll.y.abs() * 0.05;
             if scroll.y > 0.0 {
                 orbit.distance /= zoom_factor;
             } else {
@@ -635,8 +659,8 @@ fn handle_hover(
                 commands.spawn((
                     Mesh3d(meshes.add(Torus::new(0.35, 0.02))),
                     MeshMaterial3d(materials.add(StandardMaterial {
-                        base_color: WHITE,
-                        emissive: WHITE.into(),
+                        base_color: COLOR_HIGHLIGHT,
+                        emissive: COLOR_HIGHLIGHT.into(),
                         unlit: true,
                         ..default()
                     })),
@@ -665,8 +689,8 @@ fn handle_hover(
                 commands.spawn((
                     Mesh3d(meshes.add(Cylinder::new(0.04, length * 1.0))),
                     MeshMaterial3d(materials.add(StandardMaterial {
-                        base_color: WHITE,
-                        emissive: WHITE.into(),
+                        base_color: COLOR_HIGHLIGHT,
+                        emissive: COLOR_HIGHLIGHT.into(),
                         unlit: true,
                         ..default()
                     })),
@@ -687,8 +711,8 @@ fn handle_hover(
             commands.spawn((
                 Mesh3d(meshes.add(Torus::new(0.35, 0.02))),
                 MeshMaterial3d(materials.add(StandardMaterial {
-                    base_color: WHITE,
-                    emissive: WHITE.into(),
+                    base_color: COLOR_HIGHLIGHT,
+                    emissive: COLOR_HIGHLIGHT.into(),
                     unlit: true,
                     ..default()
                 })),
@@ -718,8 +742,8 @@ fn handle_hover(
             commands.spawn((
                 Mesh3d(meshes.add(Cylinder::new(0.04, length * 1.0))),
                 MeshMaterial3d(materials.add(StandardMaterial {
-                    base_color: WHITE,
-                    emissive: WHITE.into(),
+                    base_color: COLOR_HIGHLIGHT,
+                    emissive: COLOR_HIGHLIGHT.into(),
                     unlit: true,
                     ..default()
                 })),
@@ -748,9 +772,22 @@ fn handle_optimize(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut query: Query<&mut Text, With<InfoText>>,
 ) {
-    if keys.just_pressed(KeyCode::Space) {
+    let use_bayes = keys.just_pressed(KeyCode::Enter);
+    let use_lm = keys.just_pressed(KeyCode::Space);
+
+    if use_lm || use_bayes {
         let mut solver: GraphSolver = std::mem::take(&mut graph_data.solver).into();
-        let result = <GraphSolver as SolverTraits<LM>>::solve_default(&mut solver);
+
+        let result = if use_bayes {
+            let chi = solver.base.use_as_bayes_net_inference();
+            SolveResult {
+                chi,
+                err: chi.sqrt(),
+                stop_reason: StopReason::IterReached,
+            }
+        } else {
+            <GraphSolver as SolverTraits<LM>>::solve_default(&mut solver)
+        };
 
         graph_data.solver = solver.into();
 
@@ -767,10 +804,11 @@ fn handle_optimize(
 
         spawn_graph(&mut commands, &mut meshes, &mut materials, &mut graph_data);
 
-        // Update UI panel
+        let solver_name = if use_bayes { "Bayes" } else { "LM" };
         if let Ok(mut text) = query.single_mut() {
             *text = Text::new(format!(
-                "Optimization done!\n\nChi²: {:.4}\nError: {:.4}\n\nVertices: {}\nEdges: {}",
+                "{} optimization done!\n\nChi²: {:.4}\nError: {:.4}\n\nVertices: {}\nEdges: {}",
+                solver_name,
                 result.chi,
                 result.err,
                 graph_data.vertex_entities.len(),

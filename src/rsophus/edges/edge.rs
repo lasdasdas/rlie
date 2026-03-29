@@ -134,7 +134,6 @@ where
     ImplMarkerT: 'static + Copy,
 {
     fn get_hessian(&self) -> na::DMatrix<f64> {
-        dbg!("get hessian call 2");
         let info = self.get_info(); // Measurement Information Matrix (Omega)
                                     //
         assert_non_zero!(info);
@@ -145,7 +144,6 @@ where
         let mut dims = Vec::with_capacity(V);
         for i in 0..V {
             let dim = self.get_jacobian(i).ncols();
-            println!("Jacobian {} cols: {}", i, self.get_jacobian(i).ncols());
             dims.push(dim);
             total_dim += dim;
         }
@@ -157,7 +155,6 @@ where
         for i in 0..V {
             let ji = self.get_jacobian(i);
             assert_non_zero!(ji);
-            // dbg!(ji.into_owned());
             let row_dim = dims[i];
 
             let mut col_offset = 0;
@@ -177,7 +174,6 @@ where
             }
             row_offset += row_dim;
         }
-        println!("HESSIAN!!-----------{}", hessian);
 
         hessian
     }

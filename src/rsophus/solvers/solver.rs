@@ -282,12 +282,17 @@ impl SolverBase {
             .map(|(id, _)| *id)
             .collect();
 
+        let mut degrees: HashMap<usize, usize> = remaining
+            .iter()
+            .map(|&id| (id, self.count_neighbors(id)))
+            .collect();
+
         while !remaining.is_empty() {
             let mut best_var = *remaining.iter().next().unwrap();
             let mut min_degree = usize::MAX;
 
             for &v_id in &remaining {
-                let degree = self.count_neighbors(v_id);
+                let degree = *degrees.get(&v_id).unwrap_or(&0);
                 if degree < min_degree {
                     min_degree = degree;
                     best_var = v_id;
@@ -296,6 +301,27 @@ impl SolverBase {
 
             order.push(best_var);
             remaining.remove(&best_var);
+
+            let eliminated_neighbors: Vec<usize> = {
+                let mut neighbors = Vec::new();
+                for edge in self.edges.values() {
+                    let verts = edge.get_vertices();
+                    if verts.contains(&best_var) {
+                        for &v in &verts {
+                            if v != best_var && remaining.contains(&v) {
+                                neighbors.push(v);
+                            }
+                        }
+                    }
+                }
+                neighbors
+            };
+
+            for v_id in eliminated_neighbors {
+                if let Some(d) = degrees.get_mut(&v_id) {
+                    *d -= 1;
+                }
+            }
         }
 
         order
@@ -368,6 +394,9 @@ impl SolverBase {
             }
         }
 
+        // Update the solver's actual vertices with the computed updates
+        self.vertices = vertices_updated.clone();
+
         let curr_chi2 = {
             let mut acc = 0.0;
             for edge in original_edges.values() {
@@ -383,19 +412,24 @@ impl SolverBase {
             acc / 2.0
         };
 
-        println!("Bayes net GN step: chi2 = {curr_chi2}");
         curr_chi2
     }
 
     pub fn eliminate_all_3_1(&mut self) -> Vec<Option<GaussianConditional>> {
+        dbg!("eliminate_all_3_1: compute_order");
         let v_ids = self.compute_order();
+        dbg!("eliminate_all_3_1: order computed, size:", v_ids.len());
 
         let mut net = Vec::<Option<GaussianConditional>>::default();
 
-        for j in &v_ids {
+        for (idx, j) in v_ids.iter().enumerate() {
+            if idx % 100 == 0 {
+                dbg!("eliminate_all_3_1: processing", idx, "/", j);
+            }
             let sep = self.eliminate_one_3_2(*j);
             net.push(sep);
         }
+        dbg!("eliminate_all_3_1: done");
         net
     }
 
@@ -1996,8 +2030,8 @@ mod test_io {
 
     #![allow(unused_variables)]
     use crate::{
-        crate::io::parse_to_solver,
         assert_matrices_approx_eq,
+        rsophus::io::parse_to_solver,
         rsophus::utils::{is_symetric, is_symetric_d},
     };
 
@@ -2024,6 +2058,36 @@ mod test_io {
         let final_chi2 = s.get_chi2();
         println!("Bayes after 20 iterations: chi2 = {}", final_chi2);
         // panic!();
+
+        assert!(
+            final_chi2 < initial_chi2,
+            "Bayes should improve chi2: initial={}, final={}",
+            initial_chi2,
+            final_chi2
+        );
+    }
+
+    #[test]
+    fn sphere_bayes() {
+        let mut s = parse_to_solver("./src/rsophus/io/data/sphere.g2o".to_string()).unwrap();
+        let gauge = *s.vertices.keys().max().unwrap();
+        let gauge_min = *s.vertices.keys().min().unwrap();
+
+        let v = s.vertices.get_mut(&gauge).unwrap();
+        v.optimizable(false);
+        let v = s.vertices.get_mut(&gauge_min).unwrap();
+        v.optimizable(false);
+
+        let initial_chi2 = s.get_chi2();
+        println!("initial chi2 = {}", initial_chi2);
+
+        for i in 0..20 {
+            let chi2 = s.use_as_bayes_net_inference();
+            println!("{} , {}", i, chi2);
+        }
+
+        let final_chi2 = s.get_chi2();
+        println!("Bayes after 20 iterations: chi2 = {}", final_chi2);
 
         assert!(
             final_chi2 < initial_chi2,
