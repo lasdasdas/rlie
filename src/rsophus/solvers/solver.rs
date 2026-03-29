@@ -35,7 +35,7 @@ struct Interval {
     end: usize,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct SolverBase {
     pub edges: HashMap<usize, Box<dyn EdgeTrait>>,
     pub vertices: HashMap<usize, Box<dyn VertexTrait>>,

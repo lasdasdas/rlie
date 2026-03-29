@@ -66,6 +66,7 @@ struct GraphData {
     solver: SolverBase,
     vertex_entities: HashMap<usize, Entity>,
     edge_entities: HashMap<usize, Entity>,
+    original_solver: Option<SolverBase>,
     vertex_positions: HashMap<usize, Vec3>,
     max_error: f64,
     min_error: f64,
@@ -79,6 +80,7 @@ impl Default for GraphData {
             solver: SolverBase::default(),
             vertex_entities: HashMap::new(),
             edge_entities: HashMap::new(),
+            original_solver: None,
             vertex_positions: HashMap::new(),
             max_error: 1.0,
             min_error: 0.0,
@@ -103,6 +105,7 @@ fn main() {
         solver,
         vertex_entities: HashMap::new(),
         edge_entities: HashMap::new(),
+        original_solver: None,
         vertex_positions: HashMap::new(),
         max_error: 1.0,
         min_error: 0.0,
@@ -173,7 +176,15 @@ fn setup(
         },
     ));
 
-    spawn_graph(&mut commands, &mut meshes, &mut materials, &mut graph_data);
+    // Store original solver and spawn initial graph
+    graph_data.original_solver = Some(graph_data.solver.clone());
+    spawn_graph(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        &mut graph_data,
+        false,
+    );
 
     // Left panel for info
     commands
@@ -212,6 +223,7 @@ fn spawn_graph(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     graph_data: &mut GraphData,
+    store_original_edges: bool,
 ) {
     let mut errors: Vec<f64> = Vec::new();
 
@@ -437,9 +449,139 @@ fn error_to_color(err: f64, min_error: f64, max_error: f64) -> Color {
     if max_error == min_error {
         return COLOR_VERTEX;
     }
+
+    fn spawn_original_edges(
+        commands: &mut Commands,
+        meshes: &mut Assets<Mesh>,
+        materials: &mut Assets<StandardMaterial>,
+        graph_data: &mut GraphData,
+    ) {
+        // Spawn original edges from the stored original solver in a dim gray color for comparison
+        if let Some(original_solver) = &graph_data.original_solver {
+            // Update vertex positions based on original solver
+            let mut original_vertex_positions: HashMap<usize, Vec3> = HashMap::new();
+            for (vertex_id, vertex) in original_solver.vertices.iter() {
+                let position = extract_se3_position(vertex);
+                original_vertex_positions.insert(*vertex_id, position);
+            }
+
+            // Spawn edges from original solver
+            for (edge_id, edge) in original_solver.edges.iter() {
+                let vertices = edge.get_vertices();
+
+                let (start_pos, end_pos) = if vertices.len() >= 2 {
+                    let p0 = original_vertex_positions.get(&vertices[0]).copied();
+                    let p1 = original_vertex_positions.get(&vertices[1]).copied();
+
+                    match (p0, p1) {
+                        (Some(pos0), Some(pos1)) => (pos0, pos1),
+                        _ => (Vec3::ZERO, Vec3::ZERO),
+                    }
+                } else if vertices.len() == 1 {
+                    let p0 = original_vertex_positions.get(&vertices[0]).copied();
+                    match p0 {
+                        Some(pos0) => (pos0, pos0 + Vec3::new(0.0, 0.0, 1.0)),
+                        None => (Vec3::ZERO, Vec3::ZERO),
+                    }
+                } else {
+                    continue;
+                };
+
+                // Create a dim gray color for original edges
+                let original_color = Color::srgb(0.5, 0.5, 0.5);
+
+                // Calculate direction and length for the cylinder
+                let direction = end_pos - start_pos;
+                let length = direction.length();
+                let midpoint = (start_pos + end_pos) / 2.0;
+                let rotation = if length > 0.001 {
+                    Quat::from_rotation_arc(Vec3::Y, direction.normalize())
+                } else {
+                    Quat::IDENTITY
+                };
+
+                // Spawn the edge as a thin gray line
+                let entity = commands
+                    .spawn((
+                        Mesh3d(meshes.add(Cylinder::new(0.01, length))), // Thinner line for original edges
+                        MeshMaterial3d(materials.add(original_color)),
+                        Transform::from_translation(midpoint).with_rotation(rotation),
+                    ))
+                    .id();
+
+                // Store reference if needed (optional)
+                // We don't need to track these entities since they're just for visualization
+            }
+        }
+    }
     let t = ((err - min_error) / (max_error - min_error)).clamp(0.0, 1.0) as f32;
     // Fully saturated: cyan (0,1,1) -> magenta (1,0,1)
     Color::srgb(t, 1.0 - t, 1.0)
+}
+
+fn spawn_original_edges(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    graph_data: &mut GraphData,
+) {
+    // Spawn original edges from the stored original solver in a dim gray color for comparison
+    if let Some(original_solver) = &graph_data.original_solver {
+        // Update vertex positions based on original solver
+        let mut original_vertex_positions: HashMap<usize, Vec3> = HashMap::new();
+        for (vertex_id, vertex) in original_solver.vertices.iter() {
+            let position = extract_se3_position(vertex);
+            original_vertex_positions.insert(*vertex_id, position);
+        }
+
+        // Spawn edges from original solver
+        for (edge_id, edge) in original_solver.edges.iter() {
+            let vertices = edge.get_vertices();
+
+            let (start_pos, end_pos) = if vertices.len() >= 2 {
+                let p0 = original_vertex_positions.get(&vertices[0]).copied();
+                let p1 = original_vertex_positions.get(&vertices[1]).copied();
+
+                match (p0, p1) {
+                    (Some(pos0), Some(pos1)) => (pos0, pos1),
+                    _ => (Vec3::ZERO, Vec3::ZERO),
+                }
+            } else if vertices.len() == 1 {
+                let p0 = original_vertex_positions.get(&vertices[0]).copied();
+                match p0 {
+                    Some(pos0) => (pos0, pos0 + Vec3::new(0.0, 0.0, 1.0)),
+                    None => (Vec3::ZERO, Vec3::ZERO),
+                }
+            } else {
+                continue;
+            };
+
+            // Create a dim gray color for original edges
+            let original_color = Color::srgb(0.5, 0.5, 0.5);
+
+            // Calculate direction and length for the cylinder
+            let direction = end_pos - start_pos;
+            let length = direction.length();
+            let midpoint = (start_pos + end_pos) / 2.0;
+            let rotation = if length > 0.001 {
+                Quat::from_rotation_arc(Vec3::Y, direction.normalize())
+            } else {
+                Quat::IDENTITY
+            };
+
+            // Spawn the edge as a thin gray line
+            let entity = commands
+                .spawn((
+                    Mesh3d(meshes.add(Cylinder::new(0.01, length))), // Thinner line for original edges
+                    MeshMaterial3d(materials.add(original_color)),
+                    Transform::from_translation(midpoint).with_rotation(rotation),
+                ))
+                .id();
+
+            // Store reference if needed (optional)
+            // We don't need to track these entities since they're just for visualization
+        }
+    }
 }
 
 fn orbit_camera_right_drag(
@@ -776,6 +918,9 @@ fn handle_optimize(
     let use_lm = keys.just_pressed(KeyCode::Space);
 
     if use_lm || use_bayes {
+        // Store current solver as original before optimization
+        graph_data.original_solver = Some(graph_data.solver.clone());
+
         let mut solver: GraphSolver = std::mem::take(&mut graph_data.solver).into();
 
         let result = if use_bayes {
@@ -791,6 +936,7 @@ fn handle_optimize(
 
         graph_data.solver = solver.into();
 
+        // Clear current visualization
         for entity in graph_data
             .vertex_entities
             .values()
@@ -802,7 +948,17 @@ fn handle_optimize(
         graph_data.edge_entities.clear();
         graph_data.vertex_positions.clear();
 
-        spawn_graph(&mut commands, &mut meshes, &mut materials, &mut graph_data);
+        // Respawn the current graph
+        spawn_graph(
+            &mut commands,
+            &mut meshes,
+            &mut materials,
+            &mut graph_data,
+            false,
+        );
+
+        // Spawn original edges in gray color for comparison
+        spawn_original_edges(&mut commands, &mut meshes, &mut materials, &mut graph_data);
 
         let solver_name = if use_bayes { "Bayes" } else { "LM" };
         if let Ok(mut text) = query.single_mut() {
