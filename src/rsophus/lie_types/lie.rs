@@ -52,7 +52,7 @@ pub trait FromDMatrix: Sized {
 pub trait CompositionTrait<T: LieTrait>: Sized {
     fn comp(rhs: ManifoldW<T>, lhs: ManifoldW<T>) -> ManifoldW<T>;
     fn comp_assign(rhs: ManifoldW<T>) -> ManifoldW<T> {
-        todo!();
+        unimplemented!("This functionality is still not needed");
     }
     fn comp_pt(rhs: ManifoldW<T>, lhs: PointW<T>) -> PointW<T>;
 }
@@ -97,56 +97,50 @@ impl<T: na::ComplexField, const M: usize, const N: usize> MatrixTrait for OMatri
     }
 }
 
-pub struct LieWrapComponent;
-
-impl LieWrapComponent {
-    pub const ACTJACOBIANMANIFOLD: usize = 0;
-    pub const ACTJACOBIANPOINT: usize = 1;
-    pub const ALGEBRA: usize = 2;
-    pub const JACOBIAN: usize = 3;
-    pub const MANIFOLD: usize = 4;
-    pub const POINT: usize = 5;
-    pub const TANGENT: usize = 6;
-    pub const ACTJACOBIANCAM: usize = 7;
-    pub const ACTJACOBIANCAMPOINT: usize = 8;
-    pub const INFO: usize = 8;
-
-    pub const fn name(lft: usize) -> &'static str {
-        match lft {
-            0 => "ACTJACOBIANMANIFOLD",
-            1 => "ACTJACOBIANPOINT",
-            2 => "ALGEBRA",
-            3 => "JACOBIAN",
-            4 => "MANIFOLD",
-            5 => "POINT",
-            6 => "TANGENT",
-            7 => "ACTJACOBIANCAM",
-            8 => "ACTJACOBIANCAMPOINT",
-            _ => "UNKNOWN",
-        }
-    }
+pub mod LiePart {
+    #[derive(Default, PartialEq, Eq, Clone, Copy)]
+    pub struct ACTJACOBIANMANIFOLD;
+    #[derive(Default, PartialEq, Eq, Clone, Copy)]
+    pub struct ACTJACOBIANPOINT;
+    #[derive(Default, PartialEq, Eq, Clone, Copy)]
+    pub struct ALGEBRA;
+    #[derive(Default, PartialEq, Eq, Clone, Copy)]
+    pub struct JACOBIAN;
+    #[derive(Default, PartialEq, Eq, Clone, Copy)]
+    pub struct MANIFOLD;
+    #[derive(Default, PartialEq, Eq, Clone, Copy)]
+    pub struct POINT;
+    #[derive(Default, PartialEq, Eq, Clone, Copy)]
+    pub struct TANGENT;
+    #[derive(Default, PartialEq, Eq, Clone, Copy)]
+    pub struct ACTJACOBIANCAM;
+    #[derive(Default, PartialEq, Eq, Clone, Copy)]
+    pub struct ACTJACOBIANCAMPOINT;
+    #[derive(Default, PartialEq, Eq, Clone, Copy)]
+    pub struct INFO;
 }
 
 #[repr(transparent)]
 #[derive(Default, PartialEq, Eq, Clone, Copy)]
-pub struct Wrapper<T, M, const LFT: usize> {
+pub struct Wrapper<T, M, LiePart> {
     pub inner: T,
-    _pd1: PhantomData<M>,
+    _pd1: PhantomData<(M, LiePart)>,
 }
 
-impl<T, M, const LFT: usize> fmt::Debug for Wrapper<T, M, LFT>
+impl<T, M, LiePart> fmt::Debug for Wrapper<T, M, LiePart>
 where
     T: Send + Sync + fmt::Debug,
+    LiePart: Clone,
 {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Wrapper")
             .field("inner", &self.inner)
-            .field("LFT", &LieWrapComponent::name(LFT))
+            // .field("LiePart", &LieWrapComponent::name(LiePart))
             .finish()
     }
 }
 
-impl<T: Send + Sync, M, const LFT: usize> Wrapper<T, M, LFT> {
+impl<T: Send + Sync, M, LiePart> Wrapper<T, M, LiePart> {
     pub const fn new(inner: T) -> Self {
         Self {
             inner,
@@ -163,17 +157,17 @@ impl<T: Send + Sync, M, const LFT: usize> Wrapper<T, M, LFT> {
 }
 
 pub type ActJacobianManifoldW<T> =
-    Wrapper<<T as LieTrait>::ActJacobianManifoldT, T, { LieWrapComponent::ACTJACOBIANMANIFOLD }>;
+    Wrapper<<T as LieTrait>::ActJacobianManifoldT, T, LiePart::ACTJACOBIANMANIFOLD>;
 pub type ActJacobianPointW<T> =
-    Wrapper<<T as LieTrait>::ActJacobianPointT, T, { LieWrapComponent::ACTJACOBIANPOINT }>;
+    Wrapper<<T as LieTrait>::ActJacobianPointT, T, LiePart::ACTJACOBIANPOINT>;
 
-pub type AlgebraW<T> = Wrapper<<T as LieTrait>::AlgebraT, T, { LieWrapComponent::ALGEBRA }>;
-pub type JacobianW<T> = Wrapper<<T as LieTrait>::JacobianT, T, { LieWrapComponent::JACOBIAN }>;
-pub type ManifoldW<T> = Wrapper<<T as LieTrait>::ManifoldT, T, { LieWrapComponent::MANIFOLD }>;
-pub type PointW<T> = Wrapper<<T as LieTrait>::PointT, T, { LieWrapComponent::POINT }>;
-pub type TangentW<T> = Wrapper<<T as LieTrait>::TangentT, T, { LieWrapComponent::TANGENT }>;
+pub type AlgebraW<T> = Wrapper<<T as LieTrait>::AlgebraT, T, LiePart::ALGEBRA>;
+pub type JacobianW<T> = Wrapper<<T as LieTrait>::JacobianT, T, LiePart::JACOBIAN>;
+pub type ManifoldW<T> = Wrapper<<T as LieTrait>::ManifoldT, T, LiePart::MANIFOLD>;
+pub type PointW<T> = Wrapper<<T as LieTrait>::PointT, T, LiePart::POINT>;
+pub type TangentW<T> = Wrapper<<T as LieTrait>::TangentT, T, LiePart::TANGENT>;
 
-impl<M: LieTrait, T, const LFT: usize> From<T> for Wrapper<T, M, LFT> {
+impl<M: LieTrait, T, LiePart> From<T> for Wrapper<T, M, LiePart> {
     fn from(value: T) -> Self {
         Self {
             inner: value,
@@ -182,7 +176,7 @@ impl<M: LieTrait, T, const LFT: usize> From<T> for Wrapper<T, M, LFT> {
     }
 }
 
-impl<T, M, const LFT: usize> MatrixTrait for Wrapper<T, M, LFT>
+impl<T, M, LiePart> MatrixTrait for Wrapper<T, M, LiePart>
 where
     T: Send + Sync + MatrixTrait,
 {
@@ -197,7 +191,7 @@ where
     }
 }
 
-impl<T, M, const LFT: usize> SqMatrixTrait for Wrapper<T, M, LFT>
+impl<T, M, LiePart> SqMatrixTrait for Wrapper<T, M, LiePart>
 where
     T: Send + Sync + SqMatrixTrait,
 {
@@ -212,7 +206,7 @@ where
     }
 }
 
-impl<T, M, const LFT: usize> ToDMatrix for Wrapper<T, M, LFT>
+impl<T, M, LiePart> ToDMatrix for Wrapper<T, M, LiePart>
 where
     T: ToDMatrix,
 {
@@ -224,8 +218,8 @@ where
     }
 }
 
-impl<M, const LFT: usize, const MZ: usize, const NZ: usize> FromDMatrix
-    for Wrapper<OMatrixf<f64, MZ, NZ>, M, LFT>
+impl<M, LiePart, const MZ: usize, const NZ: usize> FromDMatrix
+    for Wrapper<OMatrixf<f64, MZ, NZ>, M, LiePart>
 where
     M: LieTrait,
 {
@@ -246,20 +240,20 @@ pub trait ForceInto<T>: Sized {
     fn finto(self) -> T;
 }
 
-impl<M1: LieTrait, M2: LieTrait, T, const LFT1: usize, const LFT2: usize>
-    ForceInto<Wrapper<T, M1, LFT1>> for Wrapper<T, M2, LFT2>
+impl<M1: LieTrait, M2: LieTrait, T, LiePart1, LiePart2> ForceInto<Wrapper<T, M1, LiePart1>>
+    for Wrapper<T, M2, LiePart2>
 {
-    fn finto(self) -> Wrapper<T, M1, LFT1> {
+    fn finto(self) -> Wrapper<T, M1, LiePart1> {
         self.inner.into()
     }
 }
 
-impl<M1: LieTrait, M2: LieTrait, T, const LFT1: usize, const LFT2: usize>
-    ForceInto<Wrapper<T, M1, LFT1>> for &Wrapper<T, M2, LFT2>
+impl<M1: LieTrait, M2: LieTrait, T, LiePart1, LiePart2> ForceInto<Wrapper<T, M1, LiePart1>>
+    for &Wrapper<T, M2, LiePart2>
 where
     T: Copy + Send + Sync,
 {
-    fn finto(self) -> Wrapper<T, M1, LFT1> {
+    fn finto(self) -> Wrapper<T, M1, LiePart1> {
         Wrapper::new(self.inner)
     }
 }
@@ -269,11 +263,11 @@ pub trait ForceIntoRef<'a, T>: Sized {
     fn finto(self) -> &'a T;
 }
 
-impl<'a, M1: LieTrait, M2: LieTrait, T, const LFT1: usize, const LFT2: usize>
-    ForceIntoRef<'a, Wrapper<T, M1, LFT1>> for &'a Wrapper<T, M2, LFT2>
+impl<'a, M1: LieTrait, M2: LieTrait, T, LiePart1, LiePart2>
+    ForceIntoRef<'a, Wrapper<T, M1, LiePart1>> for &'a Wrapper<T, M2, LiePart2>
 {
-    fn finto(self) -> &'a Wrapper<T, M1, LFT1> {
-        unsafe { &*std::ptr::from_ref::<Wrapper<T, M2, LFT2>>(self).cast::<Wrapper<T, M1, LFT1>>() }
+    fn finto(self) -> &'a Wrapper<T, M1, LiePart1> {
+        unsafe { &*(self as *const Wrapper<T, M2, LiePart2> as *const Wrapper<T, M1, LiePart1>) }
     }
 }
 
@@ -369,7 +363,7 @@ where
     }
 
     fn delta_update_impl(self_: &ManifoldW<Self>, a: TangentW<Self>) -> ManifoldW<Self> {
-        Self::CompositionT::comp(*self_, a.Exp())
+        Self::CompositionT::comp(self_.clone(), a.Exp())
     }
 }
 

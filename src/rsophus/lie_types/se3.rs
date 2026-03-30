@@ -5,8 +5,8 @@
 extern crate nalgebra;
 use crate::rsophus::io::Iter;
 use crate::rsophus::lie_types::lie::{
-    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, ForceInto, JacobianW, LieTrait,
-    LieWrapComponent, ManifoldW, PointW, SqMatrixTrait, TangentW, Wrapper,
+    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, ForceInto, JacobianW, LiePart, LieTrait,
+    ManifoldW, PointW, SqMatrixTrait, TangentW, Wrapper,
 };
 use crate::rsophus::lie_types::ops::{CompositionProductSpecial, CompositionProductSpecialExtra};
 use crate::rsophus::lie_types::ops_na::skew_symmetric3;
@@ -154,13 +154,12 @@ impl CamLie for SE3 {
     type ActJacobianCamPointT = OMatrixf<f64, 2, 3>;
     type JacobianInfoT = OMatrixf<f64, 2, 2>;
 }
-pub type ActJacobianCamW<T> =
-    Wrapper<<T as CamLie>::ActJacobianCamT, T, { LieWrapComponent::ACTJACOBIANCAM }>;
+pub type ActJacobianCamW<T> = Wrapper<<T as CamLie>::ActJacobianCamT, T, LiePart::ACTJACOBIANCAM>;
 
 pub type ActJacobianCamPointW<T> =
-    Wrapper<<T as CamLie>::ActJacobianCamPointT, T, { LieWrapComponent::ACTJACOBIANCAMPOINT }>;
+    Wrapper<<T as CamLie>::ActJacobianCamPointT, T, LiePart::ACTJACOBIANCAMPOINT>;
 
-pub type CamInfo<T> = Wrapper<<T as CamLie>::JacobianInfoT, T, { LieWrapComponent::INFO }>;
+pub type CamInfo<T> = Wrapper<<T as CamLie>::JacobianInfoT, T, LiePart::INFO>;
 
 impl LieTrait for SE3 {
     type ActJacobianManifoldT = OMatrixf<f64, 3, 6>;

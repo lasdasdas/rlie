@@ -24,7 +24,7 @@ pub type DSMatrix<T, R, C> = na::Matrix<T, R, C, na::Owned<T, R, C>>;
 
 pub trait IsWrapper: MatrixTrait {}
 
-impl<T, M, const LFT: usize> IsWrapper for Wrapper<T, M, LFT> where Self: MatrixTrait {}
+impl<T, M, LiePart> IsWrapper for Wrapper<T, M, LiePart> where Self: MatrixTrait {}
 
 //TODO add macro
 impl<T1> NewTupleJacobians for (T1,)
@@ -124,18 +124,19 @@ pub trait EdgeTraitBase: Any + CastAsAny {
 // Blanket implementation for any LieType with underlying square SMatrix types
 // No need to have special impls as these are meant to be struct
 // properties.
-impl<T, LieType, Info, J, const M: usize, const V: usize, ImplMarkerT> EdgeTraitBase
-    for BaseEdge<Wrapper<T, LieType, M>, Info, V, J, ImplMarkerT>
+impl<T, LieType, Info, J, LiePart, const V: usize, ImplMarkerT> EdgeTraitBase
+    for BaseEdge<Wrapper<T, LieType, LiePart>, Info, V, J, ImplMarkerT>
 where
     LieType: LieTrait + Copy + 'static,
     T: Copy + 'static,
     J: Copy + 'static + NewTupleJacobians,
     Info: ToDMatrix + SqMatrixTrait + Copy + 'static,
     ImplMarkerT: 'static + Copy,
+    LiePart: Copy + 'static,
 {
     fn get_hessian(&self) -> na::DMatrix<f64> {
         let info = self.get_info(); // Measurement Information Matrix (Omega)
-                                    //
+        //
         assert_non_zero!(info);
         let _n_res = self.get_residual_size();
 

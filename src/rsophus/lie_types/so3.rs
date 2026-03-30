@@ -168,13 +168,11 @@ impl LieTrait for SO3 {
         _a: &ManifoldW<Self>,
         _pt: &PointW<Self>,
     ) -> ActJacobianManifoldW<Self> {
-        //TODO implement
-        todo!();
+        unimplemented!("This functionality is still not needed");
     }
 
     fn point_jacobian_wrt_point(_a: &ManifoldW<Self>) -> ActJacobianPointW<Self> {
-        //TODO implement
-        todo!();
+        unimplemented!("This functionality is still not needed");
     }
 }
 

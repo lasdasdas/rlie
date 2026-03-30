@@ -5,7 +5,7 @@ use std::ops::Mul;
 use std::ops::Sub;
 
 use crate::rsophus::lie_types::lie::{
-    ActJacobianPointW, CompositionTrait, LieTrait, LieWrapComponent, ManifoldW, PointW, Wrapper,
+    ActJacobianPointW, CompositionTrait, LiePart, LieTrait, ManifoldW, PointW, Wrapper,
 };
 
 /// Implements multiplication as composition for all manifold types,
@@ -46,7 +46,7 @@ impl<T: LieTrait> std::ops::MulAssign<ManifoldW<T>> for PointW<T> {
 pub struct CompositionProductSpecial;
 pub struct CompositionAdditive;
 pub struct CompositionProductRotation;
-pub struct CompositoinQuaternion;
+pub struct CompositionQuaternion;
 
 pub trait CompositionProductSpecialExtra<T: LieTrait> {
     fn get_rotation(rhs: ManifoldW<T>) -> ActJacobianPointW<T>;
@@ -91,7 +91,7 @@ where
 // NON composition operations
 //
 
-impl<U, M, const E: usize> std::ops::Neg for Wrapper<U, M, E>
+impl<U, M, LiePart> std::ops::Neg for Wrapper<U, M, LiePart>
 where
     M: LieTrait,
     U: Send + Sync + std::ops::Neg<Output = U>,
@@ -104,7 +104,7 @@ where
     }
 }
 
-impl<U, M, const E: usize> Add for Wrapper<U, M, E>
+impl<U, M, LiePart> Add for Wrapper<U, M, LiePart>
 where
     M: LieTrait,
     U: Send + Sync + std::ops::Add<Output = U>,
@@ -116,7 +116,7 @@ where
     }
 }
 
-impl<U, M, const E: usize> Sub for Wrapper<U, M, E>
+impl<U, M, LiePart> Sub for Wrapper<U, M, LiePart>
 where
     M: LieTrait,
     U: Send + Sync + std::ops::Sub<Output = U>,
@@ -198,15 +198,11 @@ macro_rules! auto_impl_mult {
 // this is *not* composition, this is matrix multiplication
 // as composition is for only manifold members of the group.
 
-auto_impl_mult!(
-    { LieWrapComponent::JACOBIAN },
-    { LieWrapComponent::JACOBIAN },
-    { LieWrapComponent::JACOBIAN }
-);
-
-auto_impl_mult!(
-    { LieWrapComponent::ACTJACOBIANMANIFOLD },
-    { LieWrapComponent::ACTJACOBIANPOINT },
-    { LieWrapComponent::ACTJACOBIANPOINT }
-);
-auto_impl_mult!(3, 5, 3);
+// auto_impl_mult!(LiePart::JACOBIAN, LiePart::JACOBIAN, LiePart::JACOBIAN);
+//
+// auto_impl_mult!(
+//     LiePart::ACTJACOBIANMANIFOLD,
+//     LiePart::ACTJACOBIANPOINT,
+//     LiePart::ACTJACOBIANPOINT
+// );
+// auto_impl_mult!(3, 5, 3);
