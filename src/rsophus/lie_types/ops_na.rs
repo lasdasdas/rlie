@@ -35,6 +35,24 @@ where
     }
 }
 
+#[rustfmt::skip]
+pub fn skew_symmetric3(v: OVectorf<f64, 3>) -> OMatrixf<f64, 3, 3> {
+    OMatrixf::<f64,3,3>::new(
+        0.0, -v[2],  v[1],
+        v[2], 0.0, -v[0],
+        -v[1],  v[0], 0.0,
+    )
+}
+
+#[rustfmt::skip]
+//TODO: inconsistent skew functions across the codebase
+pub fn skew_symmetric2(th: f64) -> OMatrixf<f64, 2, 2> {
+    OMatrixf::<f64,2,2>::new(
+        0.0, -th,
+        th, 0.0,
+    )
+}
+
 #[cfg(test)]
 mod tests {
 

@@ -10,6 +10,7 @@ use crate::rsophus::lie_types::lie::{
     TangentW,
 };
 use crate::rsophus::lie_types::ops::{CompositionProductSpecial, CompositionProductSpecialExtra};
+use crate::rsophus::lie_types::ops_na::skew_symmetric2;
 use crate::rsophus::na::types::{OMatrixf, OVectorf};
 
 #[derive(Debug, Copy, Clone)]
@@ -25,18 +26,10 @@ fn wrap_to_pi(angle: f64) -> f64 {
     result
 }
 
-#[rustfmt::skip]
-//TODO: inconsistent skew functions across the codebase
-fn skew_symmetric(th: f64) -> OMatrixf<f64, 2, 2> {
-    OMatrixf::<f64,2,2>::new(
-        0.0, -th,
-        th, 0.0,
-    )
-}
 impl SE2 {
     fn get_v(theta: f64) -> OMatrixf<f64, 2, 2> {
         let I = OMatrixf::<f64, 2, 2>::identity();
-        let x1 = skew_symmetric(1.0);
+        let x1 = skew_symmetric2(1.0);
 
         if theta.abs() < Self::EPS {
             return I;
@@ -202,7 +195,7 @@ impl LieTrait for SE2 {
         let mut ones = na::Vector2::<f64>::default();
         ones.fill(1.0);
 
-        let sk = skew_symmetric(1.0);
+        let sk = skew_symmetric2(1.0);
 
         ret.fixed_view_mut::<2, 2>(0, 0).copy_from(&R);
 

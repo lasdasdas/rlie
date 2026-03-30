@@ -9,6 +9,7 @@ use crate::rsophus::lie_types::lie::{
     LieWrapComponent, ManifoldW, PointW, SqMatrixTrait, TangentW, Wrapper,
 };
 use crate::rsophus::lie_types::ops::{CompositionProductSpecial, CompositionProductSpecialExtra};
+use crate::rsophus::lie_types::ops_na::skew_symmetric3;
 use crate::rsophus::lie_types::so3::SO3;
 use crate::rsophus::na::types::{OMatrixf, OVectorf};
 
@@ -53,15 +54,6 @@ impl TangentW<SE3> {
         // TODO implement into for views
         self.as_inner().fixed_view::<3, 1>(3, 0).into_owned().into()
     }
-}
-
-#[rustfmt::skip]
-fn skew_symmetric(v: OVectorf<f64, 3>) -> OMatrixf<f64, 3, 3> {
-    OMatrixf::<f64,3,3>::new(
-        0.0, -v[2],  v[1],
-        v[2], 0.0, -v[0],
-        -v[1],  v[0], 0.0,
-    )
 }
 
 //JLBlanco 2.20
@@ -110,8 +102,8 @@ impl SE3 {
         let p: OVectorf<f64, 3> = inpt.as_inner().fixed_view::<3, 1>(0, 0).into();
         let theta: OVectorf<f64, 3> = inpt.as_inner().fixed_view::<3, 1>(3, 0).into();
 
-        let p_x = skew_symmetric(p);
-        let t_x = skew_symmetric(theta);
+        let p_x = skew_symmetric3(p);
+        let t_x = skew_symmetric3(theta);
         let t_x_2 = t_x * t_x;
         let t_p_t = t_x * p_x * t_x;
 
@@ -266,7 +258,7 @@ impl LieTrait for SE3 {
         //TODO: copy not needed.
         let R: ManifoldW<SO3> = a.get_rotation().finto();
         let R = R.into_inner();
-        let t_sk = skew_symmetric(t);
+        let t_sk = skew_symmetric3(t);
 
         let mut adj = Self::JacobianT::zeros();
 
@@ -284,7 +276,7 @@ impl LieTrait for SE3 {
 
         let pt3 = pt.into_inner().fixed_view::<3, 1>(0, 0).into_owned();
 
-        let sk = skew_symmetric(pt3);
+        let sk = skew_symmetric3(pt3);
 
         ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&R);
         ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&(-R * sk));
