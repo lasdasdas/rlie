@@ -136,7 +136,7 @@ where
 {
     fn get_hessian(&self) -> na::DMatrix<f64> {
         let info = self.get_info(); // Measurement Information Matrix (Omega)
-        //
+                                    //
         assert_non_zero!(info);
         let _n_res = self.get_residual_size();
 

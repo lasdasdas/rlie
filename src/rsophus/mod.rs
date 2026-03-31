@@ -25,9 +25,10 @@ pub mod na {
     pub mod types;
 }
 pub mod solvers {
+    pub mod bayes_solver;
+    pub mod graph_solver;
     // pub mod graph_elimination;
     pub mod robot_sim;
-    pub mod solver;
     pub mod solver_traits;
     pub mod sparse_workspace;
     pub mod test;

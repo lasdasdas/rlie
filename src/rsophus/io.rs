@@ -4,7 +4,7 @@
 #![allow(unused_imports)]
 
 use std::env::current_dir;
-use std::fs::{File, write};
+use std::fs::{write, File};
 use std::io::{self, BufRead};
 use std::path::Path;
 
@@ -22,7 +22,7 @@ use crate::rsophus::lie_types::lie::*;
 use crate::rsophus::lie_types::se2::SE2;
 use crate::rsophus::lie_types::se3::SE3;
 use crate::rsophus::na::types::*;
-use crate::rsophus::solvers::solver::*;
+use crate::rsophus::solvers::graph_solver::*;
 use crate::rsophus::solvers::solver_traits::*;
 use crate::rsophus::utils::SillyTimer;
 use crate::rsophus::vertices::vertex::*;

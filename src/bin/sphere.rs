@@ -17,7 +17,7 @@ use rsophus::edges::edge::BaseEdge;
 use rsophus::io::*;
 use rsophus::lie_types::se3::SE3;
 use rsophus::rsophus::edges::binary_lie_between::{EdgeSE2SE2, EdgeSE3SE3};
-use rsophus::solvers::solver::*;
+use rsophus::solvers::graph_solver::*;
 use rsophus::solvers::solver_traits::*;
 use rsophus::vertices::vertex::{BaseVertex, SE2Vertex, SE3Vertex};
 

@@ -16,7 +16,7 @@ use crate::rsophus::lie_types::se2::SE2;
 use crate::rsophus::lie_types::se3::SE3;
 use crate::rsophus::lie_types::so3::SO3;
 use crate::rsophus::na::types::*;
-use crate::rsophus::solvers::solver::*;
+use crate::rsophus::solvers::graph_solver::*;
 use crate::rsophus::solvers::solver_traits::*;
 use crate::rsophus::vertices::vertex::{BaseVertex, LieVertex, PointLieVertex};
 
