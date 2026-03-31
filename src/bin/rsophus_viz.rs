@@ -2,32 +2,23 @@ use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 #[cfg(feature = "viz")]
 use bevy::prelude::*;
 use nalgebra as na;
+use rsophus::solvers::bayes_solver::BayesSolver;
 use std::collections::HashMap;
 
 // === COLORS ===
-// Backgrounds
 const COLOR_PANEL_LEFT: Color = Color::srgb(0.35, 0.35, 0.35); // Gray for left panel
 const COLOR_BG_3D: Color = Color::srgb(0.02, 0.02, 0.02); // Almost black for 3D view
-
-// Vertex axes - fully saturated pure RGB
 const COLOR_AXIS_X: Color = Color::srgb(1.0, 0.0, 0.0); // Red
 const COLOR_AXIS_Y: Color = Color::srgb(0.0, 1.0, 0.0); // Green
 const COLOR_AXIS_Z: Color = Color::srgb(0.0, 0.0, 1.0); // Blue
-
-// Vertex center sphere - fully saturated cyan
 const COLOR_VERTEX: Color = Color::srgb(0.0, 1.0, 1.0); // Cyan
-
-// UI
 const COLOR_TEXT: Color = Color::srgb(1.0, 1.0, 1.0); // White
-
-// Highlight
 const COLOR_HIGHLIGHT: Color = Color::srgb(1.0, 1.0, 1.0); // White
 
 use rsophus::io::parse_to_solver;
 use rsophus::lie_types::lie::{LieTrait, ManifoldW, ToDMatrix};
 use rsophus::lie_types::se3::SE3;
-use rsophus::solvers::solver::{EliminationMethod, SolverBase};
-use rsophus::solvers::solver::{GraphSolver, LM};
+use rsophus::solvers::graph_solver::{GraphSolver, LM, SolverBase};
 use rsophus::solvers::solver_traits::{SolveResult, SolverTraits, StopReason};
 use rsophus::vertices::vertex::{LieVertex, VertexTrait};
 
@@ -98,7 +89,6 @@ fn main() {
         .unwrap_or_else(|| "./src/rsophus/io/data/MIT.g2o".to_string());
 
     let mut solver = parse_to_solver(g2o_path).expect("Failed to parse g2o file");
-    // solver.prune_graph_less_than(201);
 
     let mut app = App::new();
     app.insert_resource(GraphData {
@@ -921,20 +911,22 @@ fn handle_optimize(
         // Store current solver as original before optimization
         graph_data.original_solver = Some(graph_data.solver.clone());
 
-        let mut solver: GraphSolver = std::mem::take(&mut graph_data.solver).into();
-
         let result = if use_bayes {
-            let chi = solver.base.use_as_bayes_net_inference();
+            let mut bayes_solver = BayesSolver {
+                base: &mut graph_data.solver,
+            };
+            let chi = bayes_solver.solve_bayes();
             SolveResult {
                 chi,
                 err: chi.sqrt(),
                 stop_reason: StopReason::IterReached,
             }
         } else {
-            <GraphSolver as SolverTraits<LM>>::solve_default(&mut solver)
+            let mut solver: GraphSolver = graph_data.solver.clone().into();
+            let res = <GraphSolver as SolverTraits<LM>>::solve_default(&mut solver);
+            graph_data.solver = solver.into();
+            res
         };
-
-        graph_data.solver = solver.into();
 
         // Clear current visualization
         for entity in graph_data

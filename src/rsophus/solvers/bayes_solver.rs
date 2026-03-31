@@ -19,11 +19,12 @@ pub struct BayesSolver<'a> {
 }
 
 impl BayesSolver<'_> {
-    pub fn get_vertex_mut(&mut self, id: usize) -> Option<&mut dyn VertexTrait> {
+    fn get_vertex_mut(&mut self, id: usize) -> Option<&mut dyn VertexTrait> {
         self.base.get_vertex_mut(id)
     }
 
-    pub fn perform_math_magic(
+    ///Factor Graphs for Robot Perception Frank Dellaert equation 3_13-3_17
+    fn perform_variable_elimination(
         &self,
         factors: Vec<Box<dyn EdgeTrait>>,
         curr_id: usize,
@@ -143,11 +144,12 @@ impl BayesSolver<'_> {
         )
     }
 
-    pub fn eliminate_one_3_2(&mut self, curr_id: usize) -> Option<GaussianConditional> {
-        let (adj_edges_ids, adj_vertices_ids) = self.base.find_adjacent(curr_id);
+    ///Factor Graphs for Robot Perception Frank Dellaert equation 3_2
+    fn eliminate_one_3_2(&mut self, curr_id: usize) -> Option<GaussianConditional> {
+        let (adj_edges_ids, _adj_vertices_ids) = self.base.find_adjacent(curr_id);
 
-        let mut adj_vertices_ids = adj_vertices_ids;
-        adj_vertices_ids.remove(&curr_id);
+        // let mut adj_vertices_ids = adj_vertices_ids;
+        // adj_vertices_ids.remove(&curr_id);
 
         let mut factors_to_combine = Vec::new();
         for key in &adj_edges_ids {
@@ -159,18 +161,17 @@ impl BayesSolver<'_> {
         assert!(adj_edges_ids.len() == factors_to_combine.len());
 
         if !factors_to_combine.is_empty() {
-            let (new_factor, conditional) = self.perform_math_magic(factors_to_combine, curr_id);
-
+            let (new_factor, conditional) =
+                self.perform_variable_elimination(factors_to_combine, curr_id);
             self.base.add_edge(new_factor);
-
             self.base.vertices.remove(&curr_id);
-
             return Some(conditional);
         }
         None
     }
 
-    pub fn eliminate_all_3_1(&mut self) -> Vec<Option<GaussianConditional>> {
+    ///Factor Graphs for Robot Perception Frank Dellaert equation 3_1
+    fn eliminate_all_3_1(&mut self) -> Vec<Option<GaussianConditional>> {
         let v_ids = self.base.compute_order();
 
         let mut net = Vec::<Option<GaussianConditional>>::default();
@@ -182,17 +183,18 @@ impl BayesSolver<'_> {
         net
     }
 
-    pub fn use_as_bayes_net_inference(&mut self) -> f64 {
+    pub fn solve_bayes(&mut self) -> f64 {
         self.base.compute_all_jacobians();
 
+        // Save original vertices and edges before elimination
         let vertex_ids: Vec<usize> = self.base.vertices.keys().cloned().collect();
-        let mut vertices_updated: HashMap<usize, Box<dyn VertexTrait>> = self
+        let vertices_original: HashMap<usize, Box<dyn VertexTrait>> = self
             .base
             .vertices
             .iter()
             .map(|(k, v)| (*k, v.clone()))
             .collect();
-        let edges_clone: HashMap<usize, Box<dyn EdgeTrait>> = self
+        let edges_original: HashMap<usize, Box<dyn EdgeTrait>> = self
             .base
             .edges
             .iter()
@@ -200,6 +202,10 @@ impl BayesSolver<'_> {
             .collect();
 
         let net = self.eliminate_all_3_1();
+
+        // Restore vertices and edges after elimination
+        self.base.vertices = vertices_original;
+        self.base.edges = edges_original;
 
         let mut deltas: HashMap<usize, na::DVector<f64>> = HashMap::new();
         for cond in net.into_iter().rev() {
@@ -225,20 +231,20 @@ impl BayesSolver<'_> {
         }
 
         for key in &vertex_ids {
-            if let Some(d) = deltas.get(key) {
-                if let Some(vertex) = vertices_updated.get_mut(key) {
-                    vertex.delta_update(d);
-                }
+            let Some(d) = deltas.get(key) else { continue };
+            if let Some(vertex) = self.base.vertices.get_mut(key) {
+                vertex.delta_update(d);
             }
         }
 
+        // Compute chi2 using the updated vertices in self.base
         let curr_chi2 = {
             let mut acc = 0.0;
-            for edge in edges_clone.values() {
+            for edge in self.base.edges.values() {
                 let ii = edge.get_vertices();
                 let vvec: Vec<&dyn VertexTrait> = ii
                     .iter()
-                    .map(|id| vertices_updated.get(id).map(|v| v.as_ref()).unwrap())
+                    .map(|id| self.base.vertices.get(id).map(|v| v.as_ref()).unwrap())
                     .collect();
                 let r = edge.get_residual(&vvec);
                 let i = edge.get_info();
@@ -331,6 +337,7 @@ mod test_io {
 
     #![allow(unused_variables)]
     use crate::rsophus::io::parse_to_solver;
+    use crate::rsophus::solvers::bayes_solver::BayesSolver;
     use crate::rsophus::solvers::solver_traits::SolverTraitsInterface;
 
     #[test]
@@ -347,8 +354,9 @@ mod test_io {
         let initial_chi2 = s.get_chi2();
         println!("initial chi2 = {}", initial_chi2);
 
+        let mut bayes_solver = BayesSolver { base: &mut s };
         for i in 0..20 {
-            let chi2 = s.use_as_bayes_net_inference();
+            let chi2 = bayes_solver.solve_bayes();
             println!("{} , {}", i, chi2);
         }
 
@@ -377,8 +385,9 @@ mod test_io {
         let initial_chi2 = s.get_chi2();
         println!("initial chi2 = {}", initial_chi2);
 
+        let mut bayes_solver = BayesSolver { base: &mut s };
         for i in 0..20 {
-            let chi2 = s.use_as_bayes_net_inference();
+            let chi2 = bayes_solver.solve_bayes();
             println!("{} , {}", i, chi2);
         }
 

@@ -54,19 +54,10 @@ orb = [
     "dep:anyhow",
 ]
 
-[[bin]]
-name = "visualizer"
-path = "src/bin/toyviz.rs"
-required-features = ["viz"]
 
 [[bin]]
-name = "visualizer2"
-path = "src/bin/toyviz2.rs"
-required-features = ["viz"]
-
-[[bin]]
-name = "visualizer3"
-path = "src/bin/toyviz3.rs"
+name = "rsophus_viz"
+path = "src/bin/rsophus_viz.rs"
 required-features = ["viz"]
 
 
