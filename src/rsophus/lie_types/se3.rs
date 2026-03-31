@@ -31,9 +31,11 @@ impl CompositionProductSpecialExtra<Self> for SE3 {
     }
 }
 impl ManifoldW<SE3> {
+    #[must_use]
     pub fn get_rotation(&self) -> ActJacobianPointW<SE3> {
         SE3::get_rotation(*self)
     }
+    #[must_use]
     pub fn get_translation(&self) -> PointW<SE3> {
         SE3::get_translation(*self)
     }
@@ -41,7 +43,7 @@ impl ManifoldW<SE3> {
 
 impl AlgebraW<SE3> {
     fn get_rotation(&self) -> AlgebraW<SO3> {
-        // TODO implement into for views
+        // TODO implement into for views in nalgebra
         self.as_inner().fixed_view::<3, 3>(0, 0).into_owned().into()
     }
     fn get_translation(&self) -> OMatrixf<f64, 3, 1> {
@@ -51,12 +53,12 @@ impl AlgebraW<SE3> {
 
 impl TangentW<SE3> {
     fn get_rotation(&self) -> TangentW<SO3> {
-        // TODO implement into for views
+        // TODO implement into for views in nalgebra
         self.as_inner().fixed_view::<3, 1>(3, 0).into_owned().into()
     }
 }
 
-//JLBlanco 2.20
+//JLBlanco 2.20: A tutorial on SE(3) transformation parameterizations and on-manifold optimization
 // quaternion is in  x y z w
 #[allow(clippy::similar_names)]
 fn xyzquat_to_manifold(a: &OVectorf<f64, 7>) -> ManifoldW<SE3> {
@@ -190,7 +192,6 @@ impl LieTrait for SE3 {
 
         let mut ret = Self::TangentT::zeros();
 
-        // TODO review
         ret.fixed_view_mut::<3, 1>(3, 0)
             .copy_from(thetas.as_inner());
 
@@ -210,7 +211,6 @@ impl LieTrait for SE3 {
         ret.fixed_view_mut::<3, 3>(0, 0)
             .copy_from(exp_theta.as_inner());
 
-        // TODO review
         ret.fixed_view_mut::<3, 1>(0, 3).copy_from(&Vp);
         ret.into()
     }
@@ -254,7 +254,7 @@ impl LieTrait for SE3 {
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {
         let t = a.get_translation().into_inner();
 
-        //TODO: copy not needed.
+        // TODO implement into for views in nalgebra
         let R: ManifoldW<SO3> = a.get_rotation().finto();
         let R = R.into_inner();
         let t_sk = skew_symmetric3(t);

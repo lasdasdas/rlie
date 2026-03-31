@@ -8,6 +8,7 @@ use nalgebra as na;
 use crate::rsophus::edges::edge::EdgeTrait;
 use crate::rsophus::vertices::vertex::VertexTrait;
 
+/// Describes the reason for stopping on the Graph optimizers
 #[derive(Debug, PartialEq, Eq)]
 pub enum StopReason {
     IterReached,
@@ -16,6 +17,7 @@ pub enum StopReason {
     ChiThresh,
 }
 
+/// Describes return summary of the optimization
 #[derive(Debug, PartialEq)]
 pub struct SolveResult {
     pub chi: f64,
@@ -23,10 +25,14 @@ pub struct SolveResult {
     pub stop_reason: StopReason,
 }
 
+/// `SolverAlgTrait` is a getter-like type for the options of the
+/// graph solver
 pub trait SolverAlgTrait {
     type Opts: Default;
 }
 
+/// `SolverTraitsInterface` encompasses all funtionality with factor graph
+/// maniulation. Both `GraphSolver` and `BayesSolver` will use it.
 pub trait SolverTraitsInterface {
     fn get_edges_by_vertex(&self, vertex_id: usize) -> Vec<usize>;
     fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize;

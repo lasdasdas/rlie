@@ -47,7 +47,7 @@ pub trait FromDMatrix: Sized {
 }
 
 /// Composition trait defines the interactions on a Lie Group over itself,
-/// e.g. Maniold = Manifold $/cdot$ Manifold, and the group action w.r.t. a point.int
+/// e.g. Manifold = Manifold $/cdot$ Manifold, and the group action w.r.t. a point.
 /// e.g. Point = Manifold * Point
 pub trait CompositionTrait<T: LieTrait>: Sized {
     fn comp(rhs: ManifoldW<T>, lhs: ManifoldW<T>) -> ManifoldW<T>;
@@ -98,25 +98,34 @@ impl<T: na::ComplexField, const M: usize, const N: usize> MatrixTrait for OMatri
 }
 
 pub mod LiePart {
-    #[derive(Default, PartialEq, Eq, Clone, Copy)]
+    #[derive(Default, Clone, Copy)]
     pub struct ACTJACOBIANMANIFOLD;
-    #[derive(Default, PartialEq, Eq, Clone, Copy)]
+
+    #[derive(Default, Clone, Copy)]
     pub struct ACTJACOBIANPOINT;
-    #[derive(Default, PartialEq, Eq, Clone, Copy)]
+
+    #[derive(Default, Clone, Copy)]
     pub struct ALGEBRA;
-    #[derive(Default, PartialEq, Eq, Clone, Copy)]
+
+    #[derive(Default, Clone, Copy)]
     pub struct JACOBIAN;
-    #[derive(Default, PartialEq, Eq, Clone, Copy)]
+
+    #[derive(Default, Clone, Copy)]
     pub struct MANIFOLD;
-    #[derive(Default, PartialEq, Eq, Clone, Copy)]
+
+    #[derive(Default, Clone, Copy)]
     pub struct POINT;
-    #[derive(Default, PartialEq, Eq, Clone, Copy)]
+
+    #[derive(Default, Clone, Copy)]
     pub struct TANGENT;
-    #[derive(Default, PartialEq, Eq, Clone, Copy)]
+
+    #[derive(Default, Clone, Copy)]
     pub struct ACTJACOBIANCAM;
-    #[derive(Default, PartialEq, Eq, Clone, Copy)]
+
+    #[derive(Default, Clone, Copy)]
     pub struct ACTJACOBIANCAMPOINT;
-    #[derive(Default, PartialEq, Eq, Clone, Copy)]
+
+    #[derive(Default, Clone, Copy)]
     pub struct INFO;
 }
 
@@ -129,8 +138,7 @@ pub struct Wrapper<T, M, LiePart> {
 
 impl<T, M, LiePart> fmt::Debug for Wrapper<T, M, LiePart>
 where
-    T: Send + Sync + fmt::Debug,
-    LiePart: Clone,
+    T: fmt::Debug,
 {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Wrapper")
@@ -140,7 +148,7 @@ where
     }
 }
 
-impl<T: Send + Sync, M, LiePart> Wrapper<T, M, LiePart> {
+impl<T, M, LiePart> Wrapper<T, M, LiePart> {
     pub const fn new(inner: T) -> Self {
         Self {
             inner,
@@ -178,7 +186,7 @@ impl<M: LieTrait, T, LiePart> From<T> for Wrapper<T, M, LiePart> {
 
 impl<T, M, LiePart> MatrixTrait for Wrapper<T, M, LiePart>
 where
-    T: Send + Sync + MatrixTrait,
+    T: MatrixTrait,
 {
     fn zeros() -> Self {
         Self::new(T::zeros())
@@ -193,7 +201,7 @@ where
 
 impl<T, M, LiePart> SqMatrixTrait for Wrapper<T, M, LiePart>
 where
-    T: Send + Sync + SqMatrixTrait,
+    T: SqMatrixTrait,
 {
     fn identity() -> Self {
         Self::new(T::identity())
@@ -235,7 +243,8 @@ where
     }
 }
 
-// Force wrapper into another wrapper where the underlying type is shared.
+// Force wrapper into another wrapper where the underlying type is the same.
+// For instance, a point3d (manifold se3) <-> point3d (manifoldSO3).
 pub trait ForceInto<T>: Sized {
     fn finto(self) -> T;
 }
@@ -251,14 +260,14 @@ impl<M1: LieTrait, M2: LieTrait, T, LiePart1, LiePart2> ForceInto<Wrapper<T, M1,
 impl<M1: LieTrait, M2: LieTrait, T, LiePart1, LiePart2> ForceInto<Wrapper<T, M1, LiePart1>>
     for &Wrapper<T, M2, LiePart2>
 where
-    T: Copy + Send + Sync,
+    T: Copy,
 {
     fn finto(self) -> Wrapper<T, M1, LiePart1> {
         Wrapper::new(self.inner)
     }
 }
 
-// Force wrapper into another wrapper where the underlying type is shared (by reference).
+//The underlying type is shared (by reference).
 pub trait ForceIntoRef<'a, T>: Sized {
     fn finto(self) -> &'a T;
 }
@@ -267,8 +276,24 @@ impl<'a, M1: LieTrait, M2: LieTrait, T, LiePart1, LiePart2>
     ForceIntoRef<'a, Wrapper<T, M1, LiePart1>> for &'a Wrapper<T, M2, LiePart2>
 {
     fn finto(self) -> &'a Wrapper<T, M1, LiePart1> {
-        unsafe { &*(self as *const Wrapper<T, M2, LiePart2> as *const Wrapper<T, M1, LiePart1>) }
+        #[allow(clippy::ref_as_ptr)]
+        // Both Wrappers are of different type, but they are a transparent repr
+        // of the underlying type, so the conversion, despite using unsafe,
+        // is ok.
+        unsafe {
+            &*(self as *const Wrapper<T, M2, LiePart2>).cast::<Wrapper<T, M1, LiePart1>>()
+        }
     }
+}
+
+pub trait LieTypeTrait:
+    Copy + fmt::Debug + fmt::Display + 'static + Send + Sync + MatrixTrait + ToDMatrix
+{
+}
+
+impl<T> LieTypeTrait for T where
+    T: Copy + fmt::Debug + fmt::Display + 'static + Send + Sync + MatrixTrait + ToDMatrix
+{
 }
 
 // LieTrait defines the fundamental types of a LieGroup.
@@ -277,16 +302,16 @@ impl<'a, M1: LieTrait, M2: LieTrait, T, LiePart1, LiePart2>
 #[allow(clippy::type_repetition_in_bounds)]
 pub trait LieTrait: Sized + Copy + Clone + 'static + Send + Sync
 where
-    Self::ActJacobianManifoldT:
-        Copy + MatrixTrait + fmt::Display + 'static + ToDMatrix + std::fmt::Debug,
-    Self::ActJacobianPointT:
-        Copy + SqMatrixTrait + fmt::Display + 'static + ToDMatrix + std::fmt::Debug,
-    Self::AlgebraT: Copy + SqMatrixTrait + fmt::Display + 'static + ToDMatrix + std::fmt::Debug,
-    Self::JacobianT: Copy + SqMatrixTrait + fmt::Display + 'static + ToDMatrix + std::fmt::Debug,
-    Self::ManifoldT: Copy + SqMatrixTrait + fmt::Display + 'static + ToDMatrix + std::fmt::Debug,
-    Self::PointT:
-        Copy + MatrixTrait + ToDMatrix + fmt::Display + 'static + ToDMatrix + std::fmt::Debug,
-    Self::TangentT: Copy + MatrixTrait + fmt::Display + 'static + ToDMatrix + std::fmt::Debug,
+    //
+    // Common traits for Underlying types
+    //
+    Self::ActJacobianManifoldT: LieTypeTrait,
+    Self::ActJacobianPointT: LieTypeTrait,
+    Self::AlgebraT: LieTypeTrait,
+    Self::JacobianT: LieTypeTrait,
+    Self::ManifoldT: LieTypeTrait,
+    Self::PointT: LieTypeTrait,
+    Self::TangentT: LieTypeTrait,
     //
     // Operations
     //
@@ -295,21 +320,18 @@ where
     Self::AlgebraT: Copy,
     Self::JacobianT: std::ops::Neg<Output = Self::JacobianT>
         + std::ops::Mul<Self::JacobianT, Output = Self::JacobianT>,
-    Self::ManifoldT: Copy,
+    Self::ManifoldT: Copy + std::ops::MulAssign<Self::ManifoldT>,
     Self::PointT: Copy
         + std::ops::Add<Self::PointT, Output = Self::PointT>
         + std::ops::Sub<Self::PointT, Output = Self::PointT>,
     Self::TangentT: std::ops::Neg<Output = Self::TangentT>,
     //
-    // Send sync
+    // Waranteed to be square
     //
-    Self::ActJacobianManifoldT: Send + Sync,
-    Self::ActJacobianPointT: Send + Sync,
-    Self::AlgebraT: Send + Sync,
-    Self::JacobianT: Send + Sync,
-    Self::ManifoldT: Send + Sync,
-    Self::PointT: Send + Sync,
-    Self::TangentT: Send + Sync,
+    Self::ActJacobianPointT: SqMatrixTrait,
+    Self::AlgebraT: SqMatrixTrait,
+    Self::JacobianT: SqMatrixTrait,
+    Self::ManifoldT: SqMatrixTrait,
 {
     type ActJacobianManifoldT;
     type ActJacobianPointT;
@@ -325,8 +347,10 @@ where
 
     const OSIZE: usize; // Optimization parameters
     const USIZE: usize; // Underlying representation size
+
+    // In some cases PTSIZE == PTOSIZE + 1. With the trailing 1 padding.
     const PTSIZE: usize; //Size of a point
-    const PTOSIZE: usize; // Optimizable parameters of point
+    const PTOSIZE: usize; // Optimizable size of the parameters of point
 
     fn log(a: &ManifoldW<Self>) -> AlgebraW<Self>;
     fn exp(a: &AlgebraW<Self>) -> ManifoldW<Self>;
@@ -363,24 +387,16 @@ where
     }
 
     fn delta_update_impl(self_: &ManifoldW<Self>, a: TangentW<Self>) -> ManifoldW<Self> {
-        Self::CompositionT::comp(self_.clone(), a.Exp())
+        Self::CompositionT::comp(*self_, a.Exp())
     }
 }
 
-// impl<const M: usize> FromTraitT for OMatrixf<f64, M, M> {}
-
-// Because I dont want to use the trait functions of the Lie Group to
-// convert, I am implementing methods for the wrappers to call them.
-// instead of LieGroup::log(manifold_wrapper) i want to be able to
-// call manifold_wrapper.log()
+// ------------------------- Free functions API.
 //
-// The Exp and Log conversions are implemented as log().vee() and hat().exp()
-// there is no intended direct conversion.
+// This is the core component of the user API. Functions are implemented as
+// a core type of LieTrait, but the API is meant to be used on the associated
+// functions of the Wrapper types.
 //
-// ManifoldU -> Underlying type of Manifold
-// TangentU -> Underlying type of Tangent.
-// AlgebraU -> Underlying type of Algebra.
-
 impl<LieType: LieTrait> ManifoldW<LieType> {
     pub fn log(&self) -> AlgebraW<LieType> {
         LieType::log(self)
@@ -410,12 +426,6 @@ impl<LieType: LieTrait> ManifoldW<LieType> {
     }
 }
 
-// ------------------------- Free functions API.
-//
-// This is the core component of the user API. Functions are implemented as
-// a core type of LieTrait, but the API is meant to be used on the associated
-// functions of the Wrapper types.
-//
 impl<LieType: LieTrait> AlgebraW<LieType> {
     pub fn exp(&self) -> ManifoldW<LieType> {
         LieType::exp(self)
@@ -440,7 +450,7 @@ impl<LieType: LieTrait> TangentW<LieType> {
     }
 
     pub fn right_jacobian(&self) -> JacobianW<LieType> {
-        LieType::left_jacobian(&Self::new(-self.inner))
+        LieType::right_jacobian(self)
     }
 
     pub fn left_jacobian_inv(&self) -> JacobianW<LieType> {

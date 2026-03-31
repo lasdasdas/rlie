@@ -1,15 +1,14 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 use std::ops::Add;
-use std::ops::Mul;
 use std::ops::Sub;
 
 use crate::rsophus::lie_types::lie::{
-    ActJacobianPointW, CompositionTrait, LiePart, LieTrait, ManifoldW, PointW, Wrapper,
+    ActJacobianPointW, CompositionTrait, LieTrait, ManifoldW, PointW, Wrapper,
 };
 
 /// Implements multiplication as composition for all manifold types,
-/// accorting to the spec of `CompositinT`.
+/// according to the spec of `CompositinT`.
 impl<T: LieTrait> std::ops::Mul<Self> for ManifoldW<T> {
     type Output = Self;
     fn mul(self, rhs: Self) -> Self {
@@ -29,16 +28,14 @@ impl<T: LieTrait> std::ops::MulAssign<Self> for ManifoldW<T> {
     //TODO add mulassign in trait
     fn mul_assign(&mut self, rhs: Self) {
         // Mulassign uses Mul (or now)
-        *self = *self * rhs;
+        self.inner *= rhs.inner;
     }
 }
-// TODO is this needed at all?
+
 /// Implements mul assign for all manifold-pt types,
 impl<T: LieTrait> std::ops::MulAssign<ManifoldW<T>> for PointW<T> {
-    //TODO add mulassign in trait
     fn mul_assign(&mut self, rhs: ManifoldW<T>) {
-        // Mulassign uses Mul (or now)
-        *self = rhs * (*self);
+        *self = <T::CompositionT as CompositionTrait<T>>::comp_pt(rhs, *self);
     }
 }
 
@@ -88,14 +85,14 @@ where
 }
 
 //
-// NON composition operations
-//
+// NON composition operations. These operations are not use related
+// to composition and are implemented clobally for all types. Negation, jacobian
+// multiplication and so on.
 
 impl<U, M, LiePart> std::ops::Neg for Wrapper<U, M, LiePart>
 where
     M: LieTrait,
-    U: Send + Sync + std::ops::Neg<Output = U>,
-    Self: Send + Sync,
+    U: std::ops::Neg<Output = U>,
 {
     type Output = Self;
 
@@ -107,8 +104,7 @@ where
 impl<U, M, LiePart> Add for Wrapper<U, M, LiePart>
 where
     M: LieTrait,
-    U: Send + Sync + std::ops::Add<Output = U>,
-    Self: Send + Sync,
+    U: std::ops::Add<Output = U>,
 {
     type Output = Self;
     fn add(self, rhs: Self) -> Self::Output {
@@ -119,90 +115,10 @@ where
 impl<U, M, LiePart> Sub for Wrapper<U, M, LiePart>
 where
     M: LieTrait,
-    U: Send + Sync + std::ops::Sub<Output = U>,
-    Self: Send + Sync,
+    U: std::ops::Sub<Output = U>,
 {
     type Output = Self;
     fn sub(self, rhs: Self) -> Self::Output {
         Self::new(self.into_inner() - rhs.into_inner())
     }
 }
-
-macro_rules! auto_impl_mult {
-    ($NA:expr, $NB:expr, $NC:expr) => {
-        // value * value
-        impl<A, B, M> Mul<Wrapper<B, M, $NB>> for Wrapper<A, M, $NA>
-        where
-            Self: Send + Sync,
-            A: Send + Sync,
-            A: Mul<B>,
-            <A as Mul<B>>::Output: Send + Sync,
-        {
-            type Output = Wrapper<<A as Mul<B>>::Output, M, $NC>;
-
-            fn mul(self, rhs: Wrapper<B, M, $NB>) -> Self::Output {
-                Wrapper::new(self.inner * rhs.inner)
-            }
-        }
-
-        //ref * value
-        impl<'a, A, B, M> Mul<Wrapper<B, M, $NB>> for &'a Wrapper<A, M, $NA>
-        where
-            &'a A: Mul<B>,
-            Self: Send + Sync,
-            A: Send + Sync,
-            A: Mul<B>,
-            <&'a A as Mul<B>>::Output: Send + Sync,
-        {
-            type Output = Wrapper<<&'a A as Mul<B>>::Output, M, $NC>;
-
-            fn mul(self, rhs: Wrapper<B, M, $NB>) -> Self::Output {
-                Wrapper::new(&self.inner * rhs.inner)
-            }
-        }
-
-        //value * ref
-        impl<'b, A, B, M> Mul<&'b Wrapper<B, M, $NB>> for Wrapper<A, M, $NA>
-        where
-            A: Mul<&'b B>,
-            Self: Send + Sync,
-            A: Send + Sync,
-            A: Mul<B>,
-            <A as Mul<&'b B>>::Output: Send + Sync,
-        {
-            type Output = Wrapper<<A as Mul<&'b B>>::Output, M, $NC>;
-
-            fn mul(self, rhs: &'b Wrapper<B, M, $NB>) -> Self::Output {
-                Wrapper::new(self.inner * &rhs.inner)
-            }
-        }
-
-        // // 4. Ref * Ref
-        impl<'a, 'b, A, B, M> Mul<&'b Wrapper<B, M, $NB>> for &'a Wrapper<A, M, $NA>
-        where
-            A: Send + Sync,
-            Self: Send + Sync,
-            &'a A: Mul<&'b B>,
-            <&'a A as Mul<&'b B>>::Output: Send + Sync,
-        {
-            type Output = Wrapper<<&'a A as Mul<&'b B>>::Output, M, $NC>;
-
-            fn mul(self, rhs: &'b Wrapper<B, M, $NB>) -> Self::Output {
-                Wrapper::new((&self.inner * &rhs.inner))
-            }
-        }
-    };
-}
-
-// Blanket implementation for jacobians,
-// this is *not* composition, this is matrix multiplication
-// as composition is for only manifold members of the group.
-
-// auto_impl_mult!(LiePart::JACOBIAN, LiePart::JACOBIAN, LiePart::JACOBIAN);
-//
-// auto_impl_mult!(
-//     LiePart::ACTJACOBIANMANIFOLD,
-//     LiePart::ACTJACOBIANPOINT,
-//     LiePart::ACTJACOBIANPOINT
-// );
-// auto_impl_mult!(3, 5, 3);

@@ -1447,9 +1447,11 @@ impl Default for LMparams {
     }
 }
 
+/// Gauss-Newton solver marker
 #[derive(Default, Debug, Copy, Clone)]
 pub struct GN;
 
+/// Solver options for GN
 #[derive(Debug, Copy, Clone)]
 pub struct GNparams {
     max_iter: usize,
