@@ -131,12 +131,12 @@ pub mod LiePart {
 
 #[repr(transparent)]
 #[derive(Default, PartialEq, Eq, Clone, Copy)]
-pub struct Wrapper<T, M, LiePart> {
+pub struct Wrapper<T, LieGroup, LiePart> {
     pub inner: T,
-    _pd1: PhantomData<(M, LiePart)>,
+    _pd1: PhantomData<(LieGroup, LiePart)>,
 }
 
-impl<T, M, LiePart> fmt::Debug for Wrapper<T, M, LiePart>
+impl<T, LieGroup, LiePart> fmt::Debug for Wrapper<T, LieGroup, LiePart>
 where
     T: fmt::Debug,
 {
@@ -148,7 +148,7 @@ where
     }
 }
 
-impl<T, M, LiePart> Wrapper<T, M, LiePart> {
+impl<T, LieGroup, LiePart> Wrapper<T, LieGroup, LiePart> {
     pub const fn new(inner: T) -> Self {
         Self {
             inner,
@@ -175,7 +175,7 @@ pub type ManifoldW<T> = Wrapper<<T as LieTrait>::ManifoldT, T, LiePart::MANIFOLD
 pub type PointW<T> = Wrapper<<T as LieTrait>::PointT, T, LiePart::POINT>;
 pub type TangentW<T> = Wrapper<<T as LieTrait>::TangentT, T, LiePart::TANGENT>;
 
-impl<M: LieTrait, T, LiePart> From<T> for Wrapper<T, M, LiePart> {
+impl<LieGroup: LieTrait, T, LiePart> From<T> for Wrapper<T, LieGroup, LiePart> {
     fn from(value: T) -> Self {
         Self {
             inner: value,
@@ -184,7 +184,7 @@ impl<M: LieTrait, T, LiePart> From<T> for Wrapper<T, M, LiePart> {
     }
 }
 
-impl<T, M, LiePart> MatrixTrait for Wrapper<T, M, LiePart>
+impl<T, LieGroup, LiePart> MatrixTrait for Wrapper<T, LieGroup, LiePart>
 where
     T: MatrixTrait,
 {
@@ -199,7 +199,7 @@ where
     }
 }
 
-impl<T, M, LiePart> SqMatrixTrait for Wrapper<T, M, LiePart>
+impl<T, LieGroup, LiePart> SqMatrixTrait for Wrapper<T, LieGroup, LiePart>
 where
     T: SqMatrixTrait,
 {
@@ -214,7 +214,7 @@ where
     }
 }
 
-impl<T, M, LiePart> ToDMatrix for Wrapper<T, M, LiePart>
+impl<T, LieGroup, LiePart> ToDMatrix for Wrapper<T, LieGroup, LiePart>
 where
     T: ToDMatrix,
 {
@@ -226,10 +226,10 @@ where
     }
 }
 
-impl<M, LiePart, const MZ: usize, const NZ: usize> FromDMatrix
-    for Wrapper<OMatrixf<f64, MZ, NZ>, M, LiePart>
+impl<LieGroup, LiePart, const MZ: usize, const NZ: usize> FromDMatrix
+    for Wrapper<OMatrixf<f64, MZ, NZ>, LieGroup, LiePart>
 where
-    M: LieTrait,
+    LieGroup: LieTrait,
 {
     fn from_dm(dmatrix: na::DMatrix<f64>) -> Self {
         let m = OMatrixf::<f64, MZ, NZ>::from_column_slice(dmatrix.as_slice());
