@@ -9,9 +9,6 @@ use std::marker::PhantomData;
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::nalgebra_lie::lie::matrixsqroot;
-use crate::rsophus::na::types::OMatrixf;
-
 // Prelude: Matrix properties that we will need boilerplate
 //
 
@@ -59,42 +56,6 @@ pub trait CompositionTrait<T: LieTrait>: Sized {
 
 pub trait LieWrapperTrait {
     type LieType: LieTrait;
-}
-
-impl<const N: usize, const M: usize> ToDMatrix for OMatrixf<f64, N, M> {
-    fn to_dm(&self) -> na::DMatrix<f64> {
-        na::DMatrix::<f64>::from_iterator(N, M, self.iter().copied())
-    }
-
-    fn to_dmv(&self) -> na::DMatrixView<'_, f64> {
-        self.as_view()
-    }
-}
-
-/// Blanket implementation for any square na\:\:\SMatrix.
-impl<T: na::ComplexField + Copy, const M: usize> SqMatrixTrait for OMatrixf<T, M, M> {
-    fn identity() -> Self {
-        Self::identity()
-    }
-    fn inverse(&self) -> Self {
-        self.try_inverse().unwrap()
-    }
-    fn sq_root(&self) -> Self {
-        matrixsqroot(self)
-    }
-}
-
-/// Blanket implementation for any na\:\:\SMatrix.
-impl<T: na::ComplexField, const M: usize, const N: usize> MatrixTrait for OMatrixf<T, M, N> {
-    fn zeros() -> Self {
-        Self::zeros()
-    }
-    fn nrows() -> usize {
-        M
-    }
-    fn ncols() -> usize {
-        N
-    }
 }
 
 pub mod LiePart {
@@ -223,23 +184,6 @@ where
     }
     fn to_dmv(&self) -> na::DMatrixView<'_, f64> {
         self.inner.to_dmv()
-    }
-}
-
-impl<LieGroup, LiePart, const MZ: usize, const NZ: usize> FromDMatrix
-    for Wrapper<OMatrixf<f64, MZ, NZ>, LieGroup, LiePart>
-where
-    LieGroup: LieTrait,
-{
-    fn from_dm(dmatrix: na::DMatrix<f64>) -> Self {
-        let m = OMatrixf::<f64, MZ, NZ>::from_column_slice(dmatrix.as_slice());
-        m.into()
-    }
-    fn from_dv(vector: na::DVector<f64>) -> Self {
-        let expected_len = MZ * NZ;
-        let input_len = vector.len();
-        assert!(input_len == expected_len);
-        OMatrixf::<f64, MZ, NZ>::from_column_slice(vector.as_slice()).into()
     }
 }
 

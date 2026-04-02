@@ -380,7 +380,9 @@ mod tests {
     }
 
     #[test]
-    fn cvt_test() {}
+    fn se3_na_new() {
+        let t = TangentW::<SE3>::na_new([1.0, 1.0, 2.0, 3.0, 0.1, 0.2]);
+    }
 
     #[test]
     fn se3_vee_hat() {
