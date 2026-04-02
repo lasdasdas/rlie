@@ -131,17 +131,17 @@ impl LieTrait for SO3 {
 
     fn vee(inpt: &AlgebraW<Self>) -> TangentW<Self> {
         let a = inpt.as_inner();
-        Self::TangentT::new(a[(2, 1)], a[(0, 2)], a[(1, 0)]).into()
+        TangentW::<Self>::na_new([a[(2, 1)], a[(0, 2)], a[(1, 0)]])
     }
 
     fn hat(inpt: &TangentW<Self>) -> AlgebraW<Self> {
         let a = inpt.as_inner();
-        let r = Self::AlgebraT::new(
+        let r = OMatrixf::<f64, 3, 3>::new(
             0.0, -a[2], a[1], //
             a[2], 0.0, -a[0], //
             -a[1], a[0], 0.0,
         );
-        r.into()
+        AlgebraW::<Self>::na_new(r)
     }
 
     fn left_jacobian(a: &TangentW<Self>) -> JacobianW<Self> {
@@ -183,7 +183,7 @@ mod tests {
     use core::f64;
 
     use super::*;
-    use crate::{assert_matrices_approx_eq, na::types::OVectorf};
+    use crate::{assert_matrices_approx_eq, lie_types::lie::SqMatrixTrait, na::types::OVectorf};
     use nalgebra as na;
 
     pub trait Standard {
@@ -204,7 +204,7 @@ mod tests {
 
     #[test]
     fn edge_cases_so3() {
-        let a1: TangentW<SO3> = <SO3 as LieTrait>::TangentT::new(0.0, 0.0, 0.0).into();
+        let a1: TangentW<SO3> = TangentW::na_new([0.0, 0.0, 0.0]);
         let a1_cmp = a1.Exp().Log();
         assert_matrices_approx_eq!(a1.as_inner(), a1_cmp.as_inner(), 1e-5);
     }
@@ -373,7 +373,7 @@ mod tests {
 
     #[test]
     fn hatvee() {
-        let v2 = <SO3 as LieTrait>::TangentT::new(0.2, -0.5, 1.1).into();
+        let v2 = TangentW::na_new([0.2, -0.5, 1.1]);
         let h2 = SO3::hat(&v2);
         let v2_back = SO3::vee(&h2);
         assert_matrices_approx_eq!(v2.as_inner(), v2_back.as_inner(), CMP_E);
@@ -381,10 +381,7 @@ mod tests {
 
     #[test]
     fn exp_log_identity() {
-        test_exp_log(
-            ManifoldW::<SO3>::from(<SO3 as LieTrait>::ManifoldT::identity()),
-            CMP_E,
-        );
+        test_exp_log(ManifoldW::<SO3>::identity(), CMP_E);
     }
 
     #[test]

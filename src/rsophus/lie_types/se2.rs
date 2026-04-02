@@ -92,7 +92,7 @@ impl LieTrait for SE2 {
         let Vinv = Self::get_v(theta).try_inverse().unwrap();
         let Vinvp = Vinv * inpt.get_translation().into_inner();
 
-        Self::new_t(Self::TangentT::new(Vinvp[0], Vinvp[1], theta)).hat()
+        TangentW::<Self>::na_new(OVectorf::<f64, 3>::new(Vinvp[0], Vinvp[1], theta)).hat()
     }
 
     #[rustfmt::skip]
@@ -107,18 +107,18 @@ impl LieTrait for SE2 {
         let V = Self::get_v(t[2]);
         let Vp = V * t.fixed_view::<2, 1>(0, 0);
 
-        OMatrixf::<f64,3,3>::new(
+        ManifoldW::<Self>::na_new(OMatrixf::<f64,3,3>::new(
             cos_th, -sin_th, Vp[0],
             sin_th, cos_th, Vp[1],
             0.0, 0.0, 1.0,
-        ).into()
+        ))
 
 
     }
 
     fn vee(inpt: &AlgebraW<Self>) -> TangentW<Self> {
         let m = inpt.as_inner();
-        OMatrixf::<f64, 3, 1>::new(m[(0, 2)], m[(1, 2)], m[(1, 0)]).into()
+        TangentW::<Self>::na_new(OMatrixf::<f64, 3, 1>::new(m[(0, 2)], m[(1, 2)], m[(1, 0)]))
     }
 
     #[rustfmt::skip]
@@ -126,11 +126,11 @@ impl LieTrait for SE2 {
         let t = inpt.as_inner();
      let ang = wrap_to_pi(t[2]);
 
-        OMatrixf::<f64,3,3>::new(
+        AlgebraW::<Self>::na_new(OMatrixf::<f64,3,3>::new(
             0.0, -ang, t[0],
             ang, 0.0, t[1],
             0.0, 0.0, 0.0,
-        ).into()
+        ))
     }
     #[allow(clippy::suboptimal_flops)]
     fn left_jacobian(a: &TangentW<Self>) -> JacobianW<Self> {
@@ -143,7 +143,7 @@ impl LieTrait for SE2 {
         if theta.abs() < Self::EPS {
             // Taylor expansion for very small rotations and L'Hopital's rule
             // Until maximum 3rd order Taylor expansion, to smooth a bit
-            <Self as LieTrait>::JacobianT::new(
+            JacobianW::<Self>::na_new(OMatrixf::<f64, 3, 3>::new(
                 1.0 - theta * theta / 6.0,
                 -theta / 2.0,
                 (p2 / 2.0) + p1 * (theta / 6.0),
@@ -153,10 +153,9 @@ impl LieTrait for SE2 {
                 0.0,
                 0.0,
                 1.0,
-            )
-            .into()
+            ))
         } else {
-            <Self as LieTrait>::JacobianT::new(
+            JacobianW::<Self>::na_new(OMatrixf::<f64, 3, 3>::new(
                 sin_theta / theta,
                 (cos_theta - 1.0) / theta,
                 (theta * p1 + p2 - p2 * cos_theta - p1 * sin_theta) / (theta.powi(2)),
@@ -166,8 +165,7 @@ impl LieTrait for SE2 {
                 0.0,
                 0.0,
                 1.0,
-            )
-            .into()
+            ))
         }
     }
 
@@ -222,20 +220,20 @@ mod test_se2 {
     use super::*;
     #[test]
     fn se2_vee_hat() {
-        let t1: TangentW<SE2> = <SE2 as LieTrait>::TangentT::new(1.0, 1.0, 3.0).into();
+        let t1: TangentW<SE2> = TangentW::na_new([1.0, 1.0, 3.0]);
         let t2 = t1.hat().vee();
         assert_matrices_approx_eq!(t1.as_inner(), t2.as_inner(), 1e-6);
     }
     #[test]
     fn se2_exp_log() {
-        let t1: TangentW<SE2> = <SE2 as LieTrait>::TangentT::new(1.0, 1.0, 1e-10).into();
+        let t1: TangentW<SE2> = TangentW::na_new([1.0, 1.0, 1e-10]);
         let t2 = t1.Exp().Log();
         assert_matrices_approx_eq!(t1.as_inner(), t2.as_inner(), 1e-13);
     }
 
     #[test]
     fn se2_adj() {
-        let t1: TangentW<SE2> = <SE2 as LieTrait>::TangentT::new(1.0, 1.0, 1.0).into();
+        let t1: TangentW<SE2> = TangentW::na_new([1.0, 1.0, 1.0]);
         let t2 = t1.Exp();
         println!("{}", t2.as_inner());
 
@@ -245,19 +243,17 @@ mod test_se2 {
     }
     #[test]
     fn dimtest() {
-        let t1 = <SE2 as LieTrait>::TangentT::new(1.0, 1.2, 1.3);
-        let t1w: TangentW<SE2> = t1.into();
+        let t1: TangentW<SE2> = TangentW::na_new([1.0, 1.2, 1.3]);
 
-        dbg!(t1);
-        dbg!(&t1w.as_inner());
-        dbg!(&t1w.to_dm());
+        dbg!(&t1.as_inner());
+        dbg!(&t1.to_dm());
 
-        let shape = t1w.as_inner().shape();
-        let dshape = t1w.to_dm().shape();
+        let shape = t1.as_inner().shape();
+        let dshape = t1.to_dm().shape();
 
         dbg!(shape);
         dbg!(dshape);
-        let t1fdm = TangentW::<SE2>::from_dm(t1w.to_dm());
+        let t1fdm = TangentW::<SE2>::from_dm(t1.to_dm());
         dbg!(&t1fdm.to_dm());
         assert!(shape == dshape);
 

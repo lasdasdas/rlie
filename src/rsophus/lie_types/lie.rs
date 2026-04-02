@@ -322,14 +322,6 @@ where
 
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self>;
 
-    fn new_m(a: Self::ManifoldT) -> ManifoldW<Self> {
-        ManifoldW::<Self>::new(a)
-    }
-
-    fn new_t(a: Self::TangentT) -> TangentW<Self> {
-        TangentW::<Self>::new(a)
-    }
-
     fn delta_update_impl(self_: &ManifoldW<Self>, a: TangentW<Self>) -> ManifoldW<Self> {
         Self::CompositionT::comp(*self_, a.Exp())
     }

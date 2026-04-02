@@ -83,13 +83,13 @@ fn xyzquat_to_manifold(a: &OVectorf<f64, 7>) -> ManifoldW<SE3> {
     let qwqz = qw * qz;
 
     #[rustfmt::skip]
-    let ret = <SE3 as LieTrait>::ManifoldT::new(
+    let ret = OMatrixf::<f64, 4, 4>::new(
         qw2 + qx2 - qy2 - qz2 , 2.0 * (qxqy - qwqz)   , 2.0 * (qxqz + qwqy)   , x,    //
         2.0 * (qxqy + qwqz)   , qw2 - qx2 + qy2 - qz2 , 2.0 * (qyqz - qwqx)   , y,    //
         2.0 * (qxqz - qwqy)   , 2.0 * (qyqz + qwqx)   , qw2 - qx2 - qy2 + qz2 , z,    //
         0.0                   , 0.0                   , 0.0                   , 1.0,  //
     );
-    ret.into()
+    ManifoldW::<SE3>::na_new(ret)
 }
 impl Iter for ManifoldW<SE3> {
     fn from_iterator(i: &[f64]) -> Self {
@@ -217,26 +217,25 @@ impl LieTrait for SE3 {
 
     fn vee(inpt: &AlgebraW<Self>) -> TangentW<Self> {
         let a = inpt.as_inner();
-        Self::TangentT::new(
+        TangentW::<Self>::na_new([
             a[(0, 3)],
             a[(1, 3)],
             a[(2, 3)],
             a[(2, 1)],
             a[(0, 2)],
             a[(1, 0)],
-        )
-        .into()
+        ])
     }
 
     fn hat(inpt: &TangentW<Self>) -> AlgebraW<Self> {
         let a = inpt.as_inner();
-        Self::AlgebraT::new(
+        let data = OMatrixf::<f64, 4, 4>::new(
             0.0, -a[5], a[4], a[0], //
             a[5], 0.0, -a[3], a[1], //
             -a[4], a[3], 0.0, a[2], //
             0.0, 0.0, 0.0, 0.0,
-        )
-        .into()
+        );
+        AlgebraW::<Self>::na_new(data)
     }
     fn left_jacobian(a: &TangentW<Self>) -> JacobianW<Self> {
         let thetas = a.get_rotation();
@@ -292,7 +291,7 @@ impl LieTrait for SE3 {
 impl SE3 {
     #[must_use]
     pub fn from_xyzrpy(x: f64, y: f64, z: f64, roll: f64, pitch: f64, yaw: f64) -> ManifoldW<Self> {
-        TangentW::<Self>::new(<Self as LieTrait>::TangentT::new(x, y, z, roll, pitch, yaw)).Exp()
+        TangentW::<Self>::na_new([x, y, z, roll, pitch, yaw]).Exp()
     }
 }
 
@@ -344,8 +343,7 @@ mod tests {
 
     #[test]
     fn se3_left_jacobian_inv() {
-        let t1: TangentW<SE3> =
-            <SE3 as LieTrait>::TangentT::new(1.0, 1.0, 1.0, 0.5, 0.5, 0.5).into();
+        let t1: TangentW<SE3> = TangentW::na_new([1.0, 1.0, 1.0, 0.5, 0.5, 0.5]);
         let jl = t1.left_jacobian();
         let jl_inv = SE3::left_jacobian_inv(&t1);
         let identity = OMatrixf::<f64, 6, 6>::identity();
@@ -362,8 +360,7 @@ mod tests {
 
     #[test]
     fn test_around_ones() {
-        let z: TangentW<SE3> =
-            <SE3 as LieTrait>::TangentT::new(1.0, 1.0, 1.0, 1.0, 1.0, 1.0).into();
+        let z: TangentW<SE3> = TangentW::na_new([1.0, 1.0, 1.0, 1.0, 1.0, 1.0]);
         test_log_exp(z, 3, CMP_E);
         test_log_exp(z, 4, CMP_E);
         test_log_exp(z, 5, CMP_E);
@@ -372,8 +369,7 @@ mod tests {
     #[ignore = "incorrect_test"]
     #[test]
     fn test_around_pi() {
-        let z: TangentW<SE3> =
-            <SE3 as LieTrait>::TangentT::new(1.0, 1.0, 1.0, f64::consts::PI, 0.0, 0.0).into();
+        let z: TangentW<SE3> = TangentW::na_new([1.0, 1.0, 1.0, f64::consts::PI, 0.0, 0.0]);
         test_log_exp(z, 3, CMP_E);
         test_log_exp(z, 4, CMP_E);
         test_log_exp(z, 5, CMP_E);
@@ -386,26 +382,23 @@ mod tests {
 
     #[test]
     fn se3_vee_hat() {
-        let t1: TangentW<SE3> =
-            <SE3 as LieTrait>::TangentT::new(1.0, 2.0, 3.0, 0.1, 0.2, 0.3).into();
+        let t1: TangentW<SE3> = TangentW::na_new([1.0, 2.0, 3.0, 0.1, 0.2, 0.3]);
         let t2 = t1.hat().vee();
         assert_matrices_approx_eq!(t1.as_inner(), t2.as_inner(), 1e-6);
     }
 
     #[test]
     fn se3_hat_vee() {
-        let algebra: AlgebraW<SE3> = <SE3 as LieTrait>::AlgebraT::new(
+        let algebra: AlgebraW<SE3> = AlgebraW::na_new(OMatrixf::<f64, 4, 4>::new(
             0.0, -0.3, 0.2, 1.0, 0.3, 0.0, -0.1, 2.0, -0.2, 0.1, 0.0, 3.0, 0.0, 0.0, 0.0, 0.0,
-        )
-        .into();
+        ));
         let algebra2 = algebra.vee().hat();
         assert_matrices_approx_eq!(algebra.as_inner(), algebra2.as_inner(), 1e-6);
     }
 
     #[test]
     fn se3_adjoint() {
-        let t1: TangentW<SE3> =
-            <SE3 as LieTrait>::TangentT::new(1.0, 1.2, 1.3, 0.1, 0.2, 0.3).into();
+        let t1: TangentW<SE3> = TangentW::na_new([1.0, 1.2, 1.3, 0.1, 0.2, 0.3]);
         let se3 = t1.Exp();
         let adj = se3.adjoint();
         println!("adjoint: {}", adj.as_inner());
@@ -413,10 +406,9 @@ mod tests {
 
     #[test]
     fn se3_point_jacobians() {
-        let t1: TangentW<SE3> =
-            <SE3 as LieTrait>::TangentT::new(1.0, 1.2, 1.3, 0.1, 0.2, 0.3).into();
+        let t1: TangentW<SE3> = TangentW::na_new([1.0, 1.2, 1.3, 0.1, 0.2, 0.3]);
         let se3 = t1.Exp();
-        let pt: PointW<SE3> = <SE3 as LieTrait>::PointT::new(2.0, 3.0, 1.0).into();
+        let pt: PointW<SE3> = PointW::na_new([2.0, 3.0, 1.0]);
 
         let j_manifold = se3.point_jacobian_wrt_manifold(&pt);
         let j_point = se3.point_jacobian_wrt_point();
@@ -427,8 +419,7 @@ mod tests {
     #[test]
     fn se3_from_xyzrpy() {
         let se3_1 = SE3::from_xyzrpy(1.0, 2.0, 3.0, 0.1, 0.2, 0.3);
-        let se3_2: TangentW<SE3> =
-            <SE3 as LieTrait>::TangentT::new(1.0, 2.0, 3.0, 0.1, 0.2, 0.3).into();
+        let se3_2: TangentW<SE3> = TangentW::na_new([1.0, 2.0, 3.0, 0.1, 0.2, 0.3]);
         let se3_2_exp = se3_2.Exp();
         assert_matrices_approx_eq!(se3_1.as_inner(), se3_2_exp.as_inner(), 1e-10);
     }
@@ -442,8 +433,7 @@ mod tests {
 
     #[test]
     fn se3_rotation_translation() {
-        let t1: TangentW<SE3> =
-            <SE3 as LieTrait>::TangentT::new(1.0, 2.0, 3.0, 0.3, 0.2, 0.1).into();
+        let t1: TangentW<SE3> = TangentW::na_new([1.0, 2.0, 3.0, 0.3, 0.2, 0.1]);
         let se3 = t1.Exp();
 
         let R = se3.get_rotation();
@@ -455,12 +445,11 @@ mod tests {
 
     #[test]
     fn compositiontest() {
-        let t: TangentW<SE3> =
-            <SE3 as LieTrait>::TangentT::new(1.1, 1.2, 1.3, 0.1, 0.2, 0.3).into();
+        let t: TangentW<SE3> = TangentW::na_new([1.1, 1.2, 1.3, 0.1, 0.2, 0.3]);
         let x = t.Exp();
 
         // Original point
-        let pt_us: PointW<SE3> = <SE3 as LieTrait>::PointT::new(2.0, 3.0, 1.3).into();
+        let pt_us: PointW<SE3> = PointW::na_new([2.0, 3.0, 1.3]);
 
         // Original point in na
         let mut pt_na = OMatrixf::<f64, 4, 1>::zeros();
