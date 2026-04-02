@@ -9,7 +9,7 @@ use rsophus::edges::binary_lie_between::{EdgeSE2SE2, EdgeSE3SE3};
 use rsophus::edges::edge::BaseEdge;
 use rsophus::io::*;
 use rsophus::lie_types::se3::SE3;
-use rsophus::solvers::bayes_solver::BayesSolver;
+use rsophus::solvers::bayes_solver::BayesGN;
 use rsophus::solvers::graph_solver::*;
 use rsophus::solvers::solver_traits::*;
 use rsophus::vertices::vertex::{BaseVertex, SE2Vertex, SE3Vertex};
@@ -17,7 +17,7 @@ use rsophus::vertices::vertex::{BaseVertex, SE2Vertex, SE3Vertex};
 fn main() {
     let args: Vec<String> = env::args().collect();
 
-    let mut path = "./src/io_data/data/sphere.g2o".to_string();
+    let mut path = "./src/io/data/sphere.g2o".to_string();
     let mut solver = "LM".to_string();
     let mut chi_target = 64500.0;
 
@@ -37,11 +37,13 @@ fn main() {
                 }
             }
             "-h" | "--help" => {
-                println!("Usage: g2o_reader -f /path/to/g2o_file.g2o -s LM");
+                println!("Usage: g2o_reader [OPTIONS]");
                 println!("Options:");
-                println!("  -f, --file <path>    path to g2o file");
-                println!("  -s, --solver <name>  LM, GN, or Bayes (default: LM)");
-                println!("  -h, --help");
+                println!(
+                    "  -f, --file <path>    Path to g2o file (default: ./src/io/data/sphere.g2o)"
+                );
+                println!("  -s, --solver <name>  Solver: LM, GN, or BayesGN (default: LM)");
+                println!("  -h, --help           Show this help message");
                 return;
             }
             _ => {}
@@ -56,7 +58,7 @@ fn main() {
     match solver.as_str() {
         "LM" => run_solver::<LM>(path),
         "GN" => run_solver::<GN>(path),
-        "Bayes" => run_solver::<Bayes>(path),
+        "Bayes" | "BayesGN" => run_solver::<BayesGN>(path),
         _ => {
             println!("Unknown solver: {}. Using LM.", solver);
             run_solver::<LM>(path);

@@ -67,5 +67,5 @@ path = "src/bin/orb.rs"
 required-features = ["orb"]
 
 [[bin]]
-name = "sphere"
-path = "src/bin/sphere.rs"
+name = "g2o_reader"
+path = "src/bin/g2o_reader.rs"

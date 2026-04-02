@@ -13,8 +13,8 @@ use crate::solvers::solver_traits::SolverTraitsInterface;
 use crate::vertices::vertex::VertexTrait;
 
 use super::{
-    graph_solver::{MarginalEdge, SolverBase},
-    solver_traits::{SolverAlgTrait, SolverTraits},
+    graph_solver::{GraphSolver, MarginalEdge, SolverBase},
+    solver_traits::{SolveResult, SolverAlgTrait, SolverTraits, StopReason},
 };
 
 pub struct BayesSolver<'a> {
@@ -335,23 +335,33 @@ pub struct GaussianConditional {
     pub b_j: na::DVector<f64>,
 }
 
-struct Bayes;
+pub struct BayesGN;
 
-impl SolverAlgTrait for Bayes {
+impl SolverAlgTrait for BayesGN {
     type Opts = ();
 }
 
-impl SolverTraits<Bayes> for BayesSolver {
+impl SolverTraits<BayesGN> for GraphSolver {
     fn solve(&mut self, _opts: ()) -> SolveResult {
-        let mut s = BayesSolver {
+        let initial_chi = self.base.get_chi2();
+        let mut bayes_solver = BayesSolver {
             base: &mut self.base,
         };
-        let mut chi = s.solve_bayes();
-        let final_chi = s.base.get_chi2();
+
+        for i in 0..5 {
+            let chi = bayes_solver.solve_bayes();
+            if i == 0 {
+                println!("chi2 = {}", chi);
+            }
+        }
+
+        let final_chi = self.base.get_chi2();
+
+        println!("BayesGN: initial={}, final={}", initial_chi, final_chi);
 
         SolveResult {
             chi: final_chi,
-            err: 0.0,
+            err: 0.0, //TODO
             stop_reason: StopReason::IterReached,
         }
     }
@@ -380,7 +390,7 @@ mod test_io {
         println!("initial chi2 = {}", initial_chi2);
 
         let mut bayes_solver = BayesSolver { base: &mut s };
-        for i in 0..20 {
+        for i in 0..5 {
             let chi2 = bayes_solver.solve_bayes();
             println!("{} , {}", i, chi2);
         }
