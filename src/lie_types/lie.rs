@@ -9,7 +9,7 @@ use std::marker::PhantomData;
 extern crate nalgebra;
 use nalgebra as na;
 
-// Prelude: Matrix properties that we will need boilerplate
+// Prelude: Matrix properties that we will need
 //
 
 // Square matrix properties
@@ -222,7 +222,7 @@ impl<'a, M1: LieTrait, M2: LieTrait, T, LiePart1, LiePart2>
     fn finto(self) -> &'a Wrapper<T, M1, LiePart1> {
         #[allow(clippy::ref_as_ptr)]
         // Both Wrappers are of different type, but they are a transparent repr
-        // of the underlying type, so the conversion, despite using unsafe,
+        // of the same underlying type, so the conversion, despite using unsafe,
         // is ok.
         unsafe {
             &*(self as *const Wrapper<T, M2, LiePart2>).cast::<Wrapper<T, M1, LiePart1>>()

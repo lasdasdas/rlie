@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-#![allow(non_snake_case)]
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 use std::any::type_name;
 
@@ -16,9 +14,14 @@ use crate::lie_types::se3::SE3;
 #[derive(Clone, Copy)]
 pub struct BinaryEdgeMarker;
 
+/// Represents Manifold-Manifold binary constraints.
 pub type BinaryLieEdgeBetween<T> =
     BaseEdge<ManifoldW<T>, JacobianW<T>, 2, (JacobianW<T>, JacobianW<T>), BinaryEdgeMarker>;
+
+/// SE3-SE3 edge constraint
 pub type EdgeSE3SE3 = BinaryLieEdgeBetween<SE3>;
+
+/// SE2-SE2 edge constraint
 pub type EdgeSE2SE2 = BinaryLieEdgeBetween<SE2>;
 
 // Blanket implementation for all Edges 'alla' BetweenJacobian on using manifolds as their internal
@@ -45,8 +48,7 @@ impl<LieType: LieTrait> EdgeTrait for BinaryLieEdgeBetween<LieType> {
                 )
             });
 
-        let E = self.data.inverse() * (v1.data.inverse() * v2.data);
-        let e = E.Log();
+        let e = (self.data.inverse() * (v1.data.inverse() * v2.data)).Log();
         e.to_dv()
     }
 
@@ -72,17 +74,12 @@ impl<LieType: LieTrait> EdgeTrait for BinaryLieEdgeBetween<LieType> {
                 )
             });
 
-        let Z = self.data;
-        let z_inv = Z.inverse();
-        let Xi = v1.data;
-        let Xj = v2.data;
+        let z = self.data;
+        let z_inv = z.inverse();
+        let xi = v1.data;
+        let xj = v2.data;
 
-        let A = -z_inv.adjoint();
-        let B = (z_inv * Xi.inverse() * Xj).adjoint();
-
-        self.jacobians.0 = A;
-        // println!("{}", B.as_inner());
-        self.jacobians.1 = B;
-        // println!("{}", A.as_inner());
+        self.jacobians.0 = -z_inv.adjoint();
+        self.jacobians.1 = (z_inv * xi.inverse() * xj).adjoint();
     }
 }

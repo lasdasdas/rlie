@@ -1,19 +1,18 @@
-#![allow(dead_code)]
-#![allow(non_snake_case)]
-
 use std::any::type_name;
 extern crate nalgebra;
 use nalgebra as na;
 
 use crate::edges::edge::{BaseEdge, EdgeTrait};
-use crate::vertices::vertex::{LieVertex, PointLieVertex, VertexTrait};
-
 use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, LieTrait, PointW, SqMatrixTrait, ToDMatrix,
 };
+use crate::vertices::vertex::{LieVertex, PointLieVertex, VertexTrait};
 
 #[derive(Clone, Copy)]
 pub struct PointLieEdgeMarker;
+
+/// Represents the constraint of a pose in N-space and
+/// and a point in N-space
 pub type PointLieEdge<T> = BaseEdge<
     PointW<T>,
     ActJacobianPointW<T>,

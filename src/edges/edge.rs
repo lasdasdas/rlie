@@ -1,7 +1,6 @@
-#![allow(dead_code)]
-#![allow(non_snake_case)]
-#![allow(unreachable_code)]
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
+#![allow(dead_code)]
+#![allow(unreachable_code)]
 
 use std::any::Any;
 use std::marker::PhantomData;
@@ -15,6 +14,9 @@ use crate::vertices::vertex::VertexTrait;
 
 use crate::assert_is_symetric_d;
 use crate::assert_non_zero;
+
+/// An interface for a jacobian container.
+/// It simply returns the n-th jacobian and 0 inizialize upon consturction.
 pub trait NewTupleJacobians {
     fn new_empty() -> Self;
     fn get_jacobian(&self, idx: usize) -> na::DMatrixView<'_, f64>;
@@ -26,7 +28,8 @@ pub trait IsWrapper: MatrixTrait {}
 
 impl<T, M, LiePart> IsWrapper for Wrapper<T, M, LiePart> where Self: MatrixTrait {}
 
-//TODO add macro
+//TODO add macro to extend for further indexing, >3
+/// NewTuple jacobians will simply be implemented with tuples.
 impl<T1> NewTupleJacobians for (T1,)
 where
     T1: ToDMatrix + IsWrapper,
@@ -60,13 +63,7 @@ where
 }
 
 #[derive(Clone)]
-pub struct BaseEdge<
-    T: Copy,
-    I: Copy,
-    const V: usize,
-    J: Copy + NewTupleJacobians,
-    ImplMarkerT: Copy,
-> {
+pub struct BaseEdge<T, I, const V: usize, J: Copy + NewTupleJacobians, ImplMarkerT: Copy> {
     pub data: T,
     info_m: I,
     pub vertices: [usize; V],
@@ -74,7 +71,7 @@ pub struct BaseEdge<
     _pd1: PhantomData<ImplMarkerT>,
 }
 
-impl<T: Copy, I: Copy, const V: usize, ImplMarkerT: Copy, J: Copy + NewTupleJacobians>
+impl<T, I, const V: usize, ImplMarkerT: Copy, J: Copy + NewTupleJacobians>
     BaseEdge<T, I, V, J, ImplMarkerT>
 {
     pub fn new(d: T, v: [usize; V], info: I) -> Self {
@@ -128,11 +125,11 @@ impl<T, LieType, Info, J, LiePart, const V: usize, ImplMarkerT> EdgeTraitBase
     for BaseEdge<Wrapper<T, LieType, LiePart>, Info, V, J, ImplMarkerT>
 where
     LieType: LieTrait + Copy + 'static,
-    T: Copy + 'static,
+    T: 'static,
     J: Copy + 'static + NewTupleJacobians,
-    Info: ToDMatrix + SqMatrixTrait + Copy + 'static,
+    Info: ToDMatrix + SqMatrixTrait + 'static,
     ImplMarkerT: 'static + Copy,
-    LiePart: Copy + 'static,
+    LiePart: 'static,
 {
     fn get_hessian(&self) -> na::DMatrix<f64> {
         let info = self.get_info();
@@ -140,7 +137,6 @@ where
         let _n_res = self.get_residual_size();
 
         // Determine total dimension of all connected vertices
-        // TODO this should be using the internal solver methods.
         let mut total_dim = 0;
         let mut dims = Vec::with_capacity(V);
         for i in 0..V {

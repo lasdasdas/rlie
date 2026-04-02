@@ -1,6 +1,4 @@
-#![allow(dead_code)]
-#![allow(non_snake_case)]
-
+#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 extern crate nalgebra;
 use nalgebra as na;
 
@@ -15,6 +13,8 @@ use crate::vertices::vertex::CamVertex;
 #[derive(Clone, Copy)]
 pub struct PointCamEdgeMarker;
 
+/// Represents the constraint between point projected in a camera
+/// and a point in space
 pub type PointCam3dEdge = BaseEdge<
     PointW<SE2>,
     CamInfo<SE3>,
