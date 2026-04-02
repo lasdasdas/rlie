@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 #![allow(non_snake_case)]
 
-use crate::rsophus::na::types::*;
+use crate::na::types::*;
 use nalgebra as na;
 use rand_distr::{Distribution, Normal};
 use std::time::SystemTime;

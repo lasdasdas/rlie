@@ -1,8 +1,43 @@
 pub mod nalgebra_lie;
-pub mod rsophus;
-pub use rsophus::edges;
-pub use rsophus::io;
-pub use rsophus::lie_types;
-pub use rsophus::na;
-pub use rsophus::solvers;
-pub use rsophus::vertices;
+
+pub mod utils;
+
+pub mod edges {
+    pub mod binary_lie_between;
+    pub mod cam_edge;
+    pub mod edge;
+    pub mod linearized_binary_edge;
+    pub mod pt_lie;
+    pub mod unary_lie;
+}
+
+pub mod vertices {
+    pub mod vertex;
+}
+
+pub mod lie_types {
+    pub mod lie;
+    pub mod ops;
+    pub mod ops_na;
+    pub mod se2;
+    pub mod se3;
+    pub mod so3;
+}
+
+pub mod na {
+    pub mod types;
+}
+
+pub mod solvers {
+    pub mod bayes_solver;
+    pub mod graph_solver;
+    pub mod robot_sim;
+    pub mod solver_traits;
+    pub mod sparse_workspace;
+    pub mod test;
+}
+
+pub mod io;
+
+#[cfg(feature = "pymodule")]
+pub mod py;

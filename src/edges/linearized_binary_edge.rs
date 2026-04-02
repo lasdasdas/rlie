@@ -1,7 +1,7 @@
 // use nalgebra as na;
 //
-// use crate::rsophus::edges::edge::{EdgeTrait, EdgeTraitBase};
-// use crate::rsophus::vertices::vertex::VertexTrait;
+// use crate::edges::edge::{EdgeTrait, EdgeTraitBase};
+// use crate::vertices::vertex::VertexTrait;
 //
 // #[derive(Clone)]
 // pub struct LinearizedBinaryEdge {

@@ -5,10 +5,10 @@ use std::any::type_name;
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::rsophus::edges::edge::{BaseEdge, EdgeTrait};
-use crate::rsophus::vertices::vertex::{LieVertex, PointLieVertex, VertexTrait};
+use crate::edges::edge::{BaseEdge, EdgeTrait};
+use crate::vertices::vertex::{LieVertex, PointLieVertex, VertexTrait};
 
-use crate::rsophus::lie_types::lie::{
+use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, LieTrait, PointW, SqMatrixTrait, ToDMatrix,
 };
 

@@ -1,13 +1,13 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
-use crate::nalgebra_lie::lie::matrixsqroot;
-use crate::rsophus::lie_types::lie::{
+use crate::lie_types::lie::{
     CompositionTrait, FromDMatrix, LieTrait, ManifoldW, MatrixTrait, PointW, SqMatrixTrait,
     ToDMatrix, Wrapper,
 };
+use crate::nalgebra_lie::lie::matrixsqroot;
 extern crate nalgebra;
-use crate::rsophus::lie_types::ops::CompositionProductRotation;
-use crate::rsophus::na::types::{OMatrixf, OVectorf};
+use crate::lie_types::ops::CompositionProductRotation;
+use crate::na::types::{OMatrixf, OVectorf};
 
 use nalgebra as na;
 struct DimensionGuardRotation<const M: usize, const Q: usize>;

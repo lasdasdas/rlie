@@ -5,8 +5,8 @@ use std::collections::HashMap;
 
 use nalgebra as na;
 
-use crate::rsophus::edges::edge::EdgeTrait;
-use crate::rsophus::vertices::vertex::VertexTrait;
+use crate::edges::edge::EdgeTrait;
+use crate::vertices::vertex::VertexTrait;
 
 /// Describes the reason for stopping on the Graph optimizers
 #[derive(Debug, PartialEq, Eq)]

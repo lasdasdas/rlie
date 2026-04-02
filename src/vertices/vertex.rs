@@ -6,11 +6,11 @@ use std::marker::PhantomData;
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::rsophus::lie_types::lie::{FromDMatrix, LieTrait, ManifoldW, PointW, TangentW};
-use crate::rsophus::lie_types::se2::SE2;
-use crate::rsophus::lie_types::se3::SE3;
-use crate::rsophus::lie_types::so3::SO3;
-use crate::rsophus::na::types::OVectorf;
+use crate::lie_types::lie::{FromDMatrix, LieTrait, ManifoldW, PointW, TangentW};
+use crate::lie_types::se2::SE2;
+use crate::lie_types::se3::SE3;
+use crate::lie_types::so3::SO3;
+use crate::na::types::OVectorf;
 
 use super::super::utils::CastAsAny;
 

@@ -4,12 +4,12 @@
 extern crate nalgebra;
 use nalgebra as na;
 
+use crate::edges::edge::{BaseEdge, EdgeTrait};
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::*;
-use crate::rsophus::edges::edge::{BaseEdge, EdgeTrait};
-use crate::rsophus::vertices::vertex::{PointLieVertex, VertexTrait};
+use crate::vertices::vertex::{PointLieVertex, VertexTrait};
 
-use crate::rsophus::lie_types::lie::{PointW, ToDMatrix};
+use crate::lie_types::lie::{PointW, ToDMatrix};
 use crate::vertices::vertex::CamVertex;
 
 #[derive(Clone, Copy)]

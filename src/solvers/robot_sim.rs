@@ -8,17 +8,17 @@ use rand::Rng;
 use rand_distr::num_traits::Inv;
 use rand_distr::{Distribution, Normal};
 
-use crate::rsophus::edges::binary_lie_between::BinaryLieEdgeBetween;
-use crate::rsophus::edges::pt_lie::*;
-use crate::rsophus::edges::unary_lie::*;
-use crate::rsophus::lie_types::lie::*;
-use crate::rsophus::lie_types::se2::SE2;
-use crate::rsophus::lie_types::se3::SE3;
-use crate::rsophus::lie_types::so3::SO3;
-use crate::rsophus::na::types::*;
-use crate::rsophus::solvers::graph_solver::*;
-use crate::rsophus::solvers::solver_traits::*;
-use crate::rsophus::vertices::vertex::{BaseVertex, LieVertex, PointLieVertex};
+use crate::edges::binary_lie_between::BinaryLieEdgeBetween;
+use crate::edges::pt_lie::*;
+use crate::edges::unary_lie::*;
+use crate::lie_types::lie::*;
+use crate::lie_types::se2::SE2;
+use crate::lie_types::se3::SE3;
+use crate::lie_types::so3::SO3;
+use crate::na::types::*;
+use crate::solvers::graph_solver::*;
+use crate::solvers::solver_traits::*;
+use crate::vertices::vertex::{BaseVertex, LieVertex, PointLieVertex};
 
 trait RandTangentProvider<T: LieTrait> {
     fn rand_tangent_0(sigma_t: f64, sigma_r: f64) -> TangentW<T> {

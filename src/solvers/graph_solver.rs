@@ -12,13 +12,13 @@ use faer::sparse::SymbolicSparseColMat;
 
 use crate::assert_no_nan;
 use crate::assert_non_zero;
-use crate::rsophus::edges::edge::{EdgeTrait, EdgeTraitBase};
-use crate::rsophus::solvers::solver_traits::{
+use crate::edges::edge::{EdgeTrait, EdgeTraitBase};
+use crate::solvers::solver_traits::{
     SolveResult, SolverAlgTrait, SolverTraits, SolverTraitsInterface, StopReason,
 };
-use crate::rsophus::solvers::sparse_workspace::SparseWorkspace;
-use crate::rsophus::utils::SillyTimer;
-use crate::rsophus::vertices::vertex::VertexTrait;
+use crate::solvers::sparse_workspace::SparseWorkspace;
+use crate::utils::SillyTimer;
+use crate::vertices::vertex::VertexTrait;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Block {

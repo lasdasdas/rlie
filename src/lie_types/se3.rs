@@ -3,15 +3,15 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 extern crate nalgebra;
-use crate::rsophus::io::Iter;
-use crate::rsophus::lie_types::lie::{
+use crate::io::Iter;
+use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, AlgebraW, ForceInto, JacobianW, LiePart, LieTrait,
     ManifoldW, PointW, SqMatrixTrait, TangentW, Wrapper,
 };
-use crate::rsophus::lie_types::ops::{CompositionProductSpecial, CompositionProductSpecialExtra};
-use crate::rsophus::lie_types::ops_na::skew_symmetric3;
-use crate::rsophus::lie_types::so3::SO3;
-use crate::rsophus::na::types::{OMatrixf, OVectorf};
+use crate::lie_types::ops::{CompositionProductSpecial, CompositionProductSpecialExtra};
+use crate::lie_types::ops_na::skew_symmetric3;
+use crate::lie_types::so3::SO3;
+use crate::na::types::{OMatrixf, OVectorf};
 
 #[derive(Debug, Copy, Clone)]
 pub struct SE3;

@@ -9,13 +9,13 @@ use pyo3::types::PyAny;
 use pyo3::types::PyList;
 
 extern crate nalgebra;
-use crate::rsophus::edges::binary_lie_between::*;
-use crate::rsophus::edges::edge::{EdgeTrait, EdgeTraitBase};
-use crate::rsophus::lie_types::lie::*;
-use crate::rsophus::lie_types::se2::SE2;
-use crate::rsophus::lie_types::se3::SE3;
-use crate::rsophus::lie_types::so3::SO3;
-use crate::rsophus::vertices::vertex::{SE2Vertex, SE3Vertex, SO3Vertex, VertexTrait};
+use crate::edges::binary_lie_between::*;
+use crate::edges::edge::{EdgeTrait, EdgeTraitBase};
+use crate::lie_types::lie::*;
+use crate::lie_types::se2::SE2;
+use crate::lie_types::se3::SE3;
+use crate::lie_types::so3::SO3;
+use crate::vertices::vertex::{SE2Vertex, SE3Vertex, SO3Vertex, VertexTrait};
 macro_rules! pyrophus_export_type {
         ($pymodule: ident, $lie_t: ident, $wrapper_type: ident, $wrapper_postfix: ident) => {
             // $lie_t: underlying lie type for impl: e.g. SE3, SO3

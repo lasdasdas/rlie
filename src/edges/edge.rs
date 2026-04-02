@@ -9,9 +9,9 @@ use std::marker::PhantomData;
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::rsophus::lie_types::lie::{LieTrait, MatrixTrait, SqMatrixTrait, ToDMatrix, Wrapper};
-use crate::rsophus::utils::CastAsAny;
-use crate::rsophus::vertices::vertex::VertexTrait;
+use crate::lie_types::lie::{LieTrait, MatrixTrait, SqMatrixTrait, ToDMatrix, Wrapper};
+use crate::utils::CastAsAny;
+use crate::vertices::vertex::VertexTrait;
 
 use crate::assert_is_symetric_d;
 use crate::assert_non_zero;

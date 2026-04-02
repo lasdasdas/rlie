@@ -14,19 +14,19 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use crate::assert_no_nan;
+use crate::edges::binary_lie_between::{EdgeSE2SE2, EdgeSE3SE3};
+use crate::edges::cam_edge::*;
+use crate::edges::edge::{BaseEdge, NewTupleJacobians};
+use crate::lie_types::lie::*;
+use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::CamLie;
-use crate::rsophus::edges::binary_lie_between::{EdgeSE2SE2, EdgeSE3SE3};
-use crate::rsophus::edges::cam_edge::*;
-use crate::rsophus::edges::edge::{BaseEdge, NewTupleJacobians};
-use crate::rsophus::lie_types::lie::*;
-use crate::rsophus::lie_types::se2::SE2;
-use crate::rsophus::lie_types::se3::SE3;
-use crate::rsophus::na::types::*;
-use crate::rsophus::solvers::graph_solver::*;
-use crate::rsophus::solvers::solver_traits::*;
-use crate::rsophus::utils::SillyTimer;
-use crate::rsophus::vertices::vertex::*;
-// use crate::rsophus::vertices::vertex::{BaseVertex, SE2Vertex, SE3Vertex};
+use crate::lie_types::se3::SE3;
+use crate::na::types::*;
+use crate::solvers::graph_solver::*;
+use crate::solvers::solver_traits::*;
+use crate::utils::SillyTimer;
+use crate::vertices::vertex::*;
+// use crate::vertices::vertex::{BaseVertex, SE2Vertex, SE3Vertex};
 
 #[derive(Debug, PartialEq)]
 pub enum ParseError {

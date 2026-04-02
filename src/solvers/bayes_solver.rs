@@ -8,11 +8,14 @@ use std::collections::{HashMap, HashSet};
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::rsophus::edges::edge::EdgeTrait;
-use crate::rsophus::solvers::solver_traits::SolverTraitsInterface;
-use crate::rsophus::vertices::vertex::VertexTrait;
+use crate::edges::edge::EdgeTrait;
+use crate::solvers::solver_traits::SolverTraitsInterface;
+use crate::vertices::vertex::VertexTrait;
 
-use super::graph_solver::{MarginalEdge, SolverBase};
+use super::{
+    graph_solver::{MarginalEdge, SolverBase},
+    solver_traits::{SolverAlgTrait, SolverTraits},
+};
 
 pub struct BayesSolver<'a> {
     pub base: &'a mut SolverBase,
@@ -332,17 +335,39 @@ pub struct GaussianConditional {
     pub b_j: na::DVector<f64>,
 }
 
+struct Bayes;
+
+impl SolverAlgTrait for Bayes {
+    type Opts = ();
+}
+
+impl SolverTraits<Bayes> for BayesSolver {
+    fn solve(&mut self, _opts: ()) -> SolveResult {
+        let mut s = BayesSolver {
+            base: &mut self.base,
+        };
+        let mut chi = s.solve_bayes();
+        let final_chi = s.base.get_chi2();
+
+        SolveResult {
+            chi: final_chi,
+            err: 0.0,
+            stop_reason: StopReason::IterReached,
+        }
+    }
+}
+
 #[cfg(test)]
 mod test_io {
 
     #![allow(unused_variables)]
-    use crate::rsophus::io::parse_to_solver;
-    use crate::rsophus::solvers::bayes_solver::BayesSolver;
-    use crate::rsophus::solvers::solver_traits::SolverTraitsInterface;
+    use crate::io::parse_to_solver;
+    use crate::solvers::bayes_solver::BayesSolver;
+    use crate::solvers::solver_traits::SolverTraitsInterface;
 
     #[test]
     fn mit_bayes_1() {
-        let mut s = parse_to_solver("./src/rsophus/io/data/MIT.g2o".to_string()).unwrap();
+        let mut s = parse_to_solver("./src/io/data/MIT.g2o".to_string()).unwrap();
         let gauge = *s.vertices.keys().max().unwrap();
         let gauge_min = *s.vertices.keys().min().unwrap();
 
@@ -373,7 +398,7 @@ mod test_io {
 
     #[test]
     fn sphere_bayes() {
-        let mut s = parse_to_solver("./src/rsophus/io/data/sphere.g2o".to_string()).unwrap();
+        let mut s = parse_to_solver("./src/io/data/sphere.g2o".to_string()).unwrap();
         let gauge = *s.vertices.keys().max().unwrap();
         let gauge_min = *s.vertices.keys().min().unwrap();
 

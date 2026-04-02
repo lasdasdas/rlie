@@ -14,14 +14,14 @@ use regex::Regex;
 use nalgebra as na;
 
 use crate::assert_no_nan;
-use crate::rsophus::edges::binary_lie_between::{EdgeSE2SE2, EdgeSE3SE3};
-use crate::rsophus::edges::edge::BaseEdge;
-use crate::rsophus::io::*;
-use crate::rsophus::lie_types::se3::SE3;
-use crate::rsophus::solvers::graph_solver::*;
-use crate::rsophus::solvers::solver_traits::*;
-use crate::rsophus::utils::{is_symetric, produceNoise, produceNoiseB};
-use crate::rsophus::vertices::vertex::{BaseVertex, SE2Vertex, SE3Vertex};
+use crate::edges::binary_lie_between::{EdgeSE2SE2, EdgeSE3SE3};
+use crate::edges::edge::BaseEdge;
+use crate::io::*;
+use crate::lie_types::se3::SE3;
+use crate::solvers::graph_solver::*;
+use crate::solvers::solver_traits::*;
+use crate::utils::{is_symetric, produceNoise, produceNoiseB};
+use crate::vertices::vertex::{BaseVertex, SE2Vertex, SE3Vertex};
 
 fn generic_test_exec<T: SolverAlgTrait>(path: String, chi_lt: f64, stop_reason: StopReason)
 where
@@ -53,14 +53,14 @@ mod test_io {
     #![allow(unused_variables)]
     use crate::{
         assert_matrices_approx_eq,
-        rsophus::utils::{is_symetric, is_symetric_d},
+        utils::{is_symetric, is_symetric_d},
     };
 
     use super::*;
     #[test]
     fn sparse_test_mit_full() {
         generic_test_exec::<LM>(
-            "./src/rsophus/io/data/MIT.g2o".to_string(),
+            "./src/io/data/MIT.g2o".to_string(),
             2000.0,
             StopReason::IterReached,
         );
@@ -70,7 +70,7 @@ mod test_io {
     #[test]
     fn sparse_test_venice() {
         generic_test_exec::<LM>(
-            "./src/rsophus/io/data/venice_inc_sorted.txt".to_string(),
+            "./src/io/data/venice_inc_sorted.txt".to_string(),
             790.0,
             StopReason::IterReached,
         );
@@ -80,7 +80,7 @@ mod test_io {
     #[test]
     fn sparse_test_rim() {
         generic_test_exec::<LM>(
-            "./src/rsophus/io/data/rim.g2o".to_string(),
+            "./src/io/data/rim.g2o".to_string(),
             790.0,
             StopReason::IterReached,
         );
@@ -90,7 +90,7 @@ mod test_io {
     #[test]
     fn sparse_test_sphere() {
         generic_test_exec::<LM>(
-            "./src/rsophus/io/data/sphere.g2o".to_string(),
+            "./src/io/data/sphere.g2o".to_string(),
             64500.0,
             StopReason::ChiThresh,
         );
@@ -99,7 +99,7 @@ mod test_io {
     #[test]
     fn sparse_test_sp2500() {
         generic_test_exec::<LM>(
-            "./src/rsophus/io/data/sphere2500.g2o".to_string(),
+            "./src/io/data/sphere2500.g2o".to_string(),
             64500.0,
             StopReason::ChiThresh,
         );
@@ -109,7 +109,7 @@ mod test_io {
     #[test]
     fn sparse_test_grid_3d() {
         generic_test_exec::<LM>(
-            "./src/rsophus/io/data/tinyGrid3D.g2o".to_string(),
+            "./src/io/data/tinyGrid3D.g2o".to_string(),
             790.0,
             StopReason::IterReached,
         );
@@ -119,7 +119,7 @@ mod test_io {
     #[test]
     fn sparse_test_intel() {
         generic_test_exec::<LM>(
-            "./src/rsophus/io/data/intel_h.g2o".to_string(),
+            "./src/io/data/intel_h.g2o".to_string(),
             790.0,
             StopReason::IterReached,
         );
@@ -129,7 +129,7 @@ mod test_io {
     #[test]
     fn sparse_test_city() {
         generic_test_exec::<LM>(
-            "./src/rsophus/io/data/city10000.g2o".to_string(),
+            "./src/io/data/city10000.g2o".to_string(),
             790.0,
             StopReason::IterReached,
         );

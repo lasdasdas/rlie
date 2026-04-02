@@ -6,12 +6,12 @@ use core::f64;
 
 use nalgebra as na;
 
-use crate::na::types::OMatrixf;
-use crate::rsophus::lie_types::lie::{
+use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieTrait, ManifoldW, PointW,
     TangentW,
 };
-use crate::rsophus::lie_types::ops::CompositionProductRotation;
+use crate::lie_types::ops::CompositionProductRotation;
+use crate::na::types::OMatrixf;
 
 #[derive(Copy, Clone)]
 pub struct SO3;

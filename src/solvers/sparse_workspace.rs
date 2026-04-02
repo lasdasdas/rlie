@@ -15,7 +15,7 @@ use faer::sparse::SymbolicSparseColMat;
 
 use nalgebra as na;
 
-use crate::rsophus::utils::SillyTimer;
+use crate::utils::SillyTimer;
 
 // Sparse workspace contains all necessary memory
 // for sparse computation.

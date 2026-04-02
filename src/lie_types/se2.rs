@@ -5,13 +5,13 @@
 extern crate nalgebra;
 use nalgebra::{self as na};
 
-use crate::rsophus::lie_types::lie::{
+use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieTrait, ManifoldW, PointW,
     TangentW,
 };
-use crate::rsophus::lie_types::ops::{CompositionProductSpecial, CompositionProductSpecialExtra};
-use crate::rsophus::lie_types::ops_na::skew_symmetric2;
-use crate::rsophus::na::types::{OMatrixf, OVectorf};
+use crate::lie_types::ops::{CompositionProductSpecial, CompositionProductSpecialExtra};
+use crate::lie_types::ops_na::skew_symmetric2;
+use crate::na::types::{OMatrixf, OVectorf};
 
 #[derive(Debug, Copy, Clone)]
 pub struct SE2;

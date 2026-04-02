@@ -3,7 +3,7 @@
 use std::ops::Add;
 use std::ops::Sub;
 
-use crate::rsophus::lie_types::lie::{
+use crate::lie_types::lie::{
     ActJacobianPointW, CompositionTrait, LieTrait, ManifoldW, PointW, Wrapper,
 };
 

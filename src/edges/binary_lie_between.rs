@@ -6,12 +6,12 @@ use std::any::type_name;
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::rsophus::edges::edge::{BaseEdge, EdgeTrait};
-use crate::rsophus::vertices::vertex::{LieVertex, VertexTrait};
+use crate::edges::edge::{BaseEdge, EdgeTrait};
+use crate::vertices::vertex::{LieVertex, VertexTrait};
 
-use crate::rsophus::lie_types::lie::{JacobianW, LieTrait, ManifoldW, SqMatrixTrait, ToDMatrix};
-use crate::rsophus::lie_types::se2::SE2;
-use crate::rsophus::lie_types::se3::SE3;
+use crate::lie_types::lie::{JacobianW, LieTrait, ManifoldW, SqMatrixTrait, ToDMatrix};
+use crate::lie_types::se2::SE2;
+use crate::lie_types::se3::SE3;
 
 #[derive(Clone, Copy)]
 pub struct BinaryEdgeMarker;
