@@ -1,23 +1,23 @@
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 #[cfg(feature = "viz")]
 use bevy::prelude::*;
-use rsophus::solvers::bayes_solver::BayesSolver;
+use rsophus::solvers::bayes_solver::{BayesLM, BayesSolver, LMOpts};
+use rsophus::solvers::graph_solver::{GraphSolver, SolverBase, LM};
+use rsophus::solvers::solver_traits::{SolveResult, SolverTraits, StopReason};
 use std::collections::HashMap;
 
 // === COLORS ===
-const COLOR_PANEL_LEFT: Color = Color::srgb(0.35, 0.35, 0.35); // Gray for left panel
-const COLOR_BG_3D: Color = Color::srgb(0.02, 0.02, 0.02); // Almost black for 3D view
-const COLOR_AXIS_X: Color = Color::srgb(1.0, 0.0, 0.0); // Red
-const COLOR_AXIS_Y: Color = Color::srgb(0.0, 1.0, 0.0); // Green
-const COLOR_AXIS_Z: Color = Color::srgb(0.0, 0.0, 1.0); // Blue
-const COLOR_VERTEX: Color = Color::srgb(0.0, 1.0, 1.0); // Cyan
-const COLOR_TEXT: Color = Color::srgb(1.0, 1.0, 1.0); // White
-const COLOR_HIGHLIGHT: Color = Color::srgb(1.0, 1.0, 1.0); // White
+const COLOR_PANEL_LEFT: Color = Color::srgb(0.35, 0.35, 0.35);
+const COLOR_BG_3D: Color = Color::srgb(0.02, 0.02, 0.02);
+const COLOR_AXIS_X: Color = Color::srgb(1.0, 0.0, 0.0);
+const COLOR_AXIS_Y: Color = Color::srgb(0.0, 1.0, 0.0);
+const COLOR_AXIS_Z: Color = Color::srgb(0.0, 0.0, 1.0);
+const COLOR_VERTEX: Color = Color::srgb(0.0, 1.0, 1.0);
+const COLOR_TEXT: Color = Color::srgb(1.0, 1.0, 1.0);
+const COLOR_HIGHLIGHT: Color = Color::srgb(1.0, 1.0, 1.0);
 
 use rsophus::io::parse_to_solver;
 use rsophus::lie_types::se3::SE3;
-use rsophus::solvers::graph_solver::{GraphSolver, LM, SolverBase};
-use rsophus::solvers::solver_traits::{SolveResult, SolverTraits, StopReason};
 use rsophus::vertices::vertex::{LieVertex, VertexTrait};
 
 #[derive(Component)]
@@ -195,7 +195,7 @@ fn setup(
         ))
         .with_children(|parent| {
             parent.spawn((
-                Text::new("Controls:\n\nRight-drag: Rotate\nMiddle-drag: Pan\nScroll: Zoom\nSpace: Optimize"),
+                Text::new("Controls:\n\nRight-drag: Rotate\nMiddle-drag: Pan\nScroll: Zoom\nSpace: LM\nEnter: Bayes\nL: LMBayes"),
                 TextFont {
                     font_size: 20.0,
                     ..default()
@@ -904,9 +904,9 @@ fn handle_optimize(
 ) {
     let use_bayes = keys.just_pressed(KeyCode::Enter);
     let use_lm = keys.just_pressed(KeyCode::Space);
+    let use_lm_bayes = keys.just_pressed(KeyCode::KeyL);
 
-    if use_lm || use_bayes {
-        // Store current solver as original before optimization
+    if use_lm || use_bayes || use_lm_bayes {
         graph_data.original_solver = Some(graph_data.solver.clone());
 
         let result = if use_bayes {
@@ -919,6 +919,17 @@ fn handle_optimize(
                 err: chi.sqrt(),
                 stop_reason: StopReason::IterReached,
             }
+        } else if use_lm_bayes {
+            let mut bayes_solver = BayesSolver {
+                base: &mut graph_data.solver,
+            };
+            let opts = LMOpts {
+                max_iter: 100,
+                chi2_tol: 1e-2,
+                step_tol: 1e-2,
+                ..Default::default()
+            };
+            SolverTraits::<BayesLM>::solve(&mut bayes_solver, opts)
         } else {
             let mut solver: GraphSolver = graph_data.solver.clone().into();
             let res = <GraphSolver as SolverTraits<LM>>::solve_default(&mut solver);
@@ -950,7 +961,13 @@ fn handle_optimize(
         // Spawn original edges in gray color for comparison
         spawn_original_edges(&mut commands, &mut meshes, &mut materials, &mut graph_data);
 
-        let solver_name = if use_bayes { "Bayes" } else { "LM" };
+        let solver_name = if use_bayes {
+            "Bayes"
+        } else if use_lm_bayes {
+            "LMBayes"
+        } else {
+            "LM"
+        };
         if let Ok(mut text) = query.single_mut() {
             *text = Text::new(format!(
                 "{} optimization done!\n\nChi²: {:.4}\nError: {:.4}\n\nVertices: {}\nEdges: {}",
