@@ -1,10 +1,11 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
+#![allow(clippy::many_single_char_names)]
 extern crate nalgebra;
 use nalgebra as na;
 
 use crate::edges::edge::{BaseEdge, EdgeTrait};
 use crate::lie_types::se2::SE2;
-use crate::lie_types::se3::*;
+use crate::lie_types::se3::{ActJacobianCamPointW, ActJacobianCamW, CamInfo, SE3};
 use crate::vertices::vertex::{PointLieVertex, VertexTrait};
 
 use crate::lie_types::lie::{PointW, ToDMatrix};
@@ -39,8 +40,8 @@ impl EdgeTrait for PointCam3dEdge {
         if p_cam.z < 1e-6 {
             return na::DVector::from_element(2, 1e9);
         }
-        let u = v_cam.intrinsics.fx * p_cam.x * inv_z + v_cam.intrinsics.cx;
-        let v_img = v_cam.intrinsics.fy * p_cam.y * inv_z + v_cam.intrinsics.cy;
+        let u = (v_cam.intrinsics.fx * p_cam.x).mul_add(inv_z, v_cam.intrinsics.cx);
+        let v_img = (v_cam.intrinsics.fy * p_cam.y).mul_add(inv_z, v_cam.intrinsics.cy);
 
         let prediction = na::Vector2::new(u, v_img);
         (self.data.as_inner() - prediction).to_dv()

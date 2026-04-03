@@ -10,7 +10,7 @@ use pyo3::types::PyList;
 
 extern crate nalgebra;
 use crate::edges::binary_lie_between::*;
-use crate::edges::edge::{EdgeTrait, EdgeTraitBase};
+use crate::edges::edge::EdgeTrait;
 use crate::lie_types::lie::*;
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;

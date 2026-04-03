@@ -272,6 +272,7 @@ mod tests {
         test_log_exp(axis_angle([1.0, 1.0, 1.0], 0.0 + EPS_DOUBLE), CMP_E);
     }
 
+    #[test]
     fn log_exp_at_pi_2() {
         test_log_exp(axis_angle([1.0, 1.0, 1.0], 0.0 - EPS_HALF), CMP_E);
     }

@@ -35,10 +35,6 @@ where
 mod test_io {
 
     #![allow(unused_variables)]
-    use crate::{
-        assert_matrices_approx_eq,
-        utils::{is_symetric, is_symetric_d},
-    };
 
     use super::*;
     #[test]

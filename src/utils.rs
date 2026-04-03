@@ -31,7 +31,7 @@ macro_rules! assert_non_zero {
     ($matrix:expr) => {{
         let mut all_zero = true;
         for x in $matrix.iter() {
-            if *x != 0.0 as f64 {
+            if *x != 0.0 {
                 all_zero = false;
                 break;
             }

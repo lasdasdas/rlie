@@ -27,7 +27,7 @@ pub trait IsWrapper: MatrixTrait {}
 impl<T, M, LiePart> IsWrapper for Wrapper<T, M, LiePart> where Self: MatrixTrait {}
 
 //TODO add macro to extend for further indexing, >3
-/// NewTuple jacobians will simply be implemented with tuples.
+/// `NewTuple` jacobians will simply be implemented with tuples.
 impl<T1> NewTupleJacobians for (T1,)
 where
     T1: ToDMatrix + IsWrapper,
@@ -129,6 +129,7 @@ where
     ImplMarkerT: 'static + Copy,
     LiePart: 'static,
 {
+    #[allow(clippy::needless_range_loop)]
     fn get_hessian(&self) -> na::DMatrix<f64> {
         let info = self.get_info();
         assert_non_zero!(info);
@@ -159,7 +160,7 @@ where
 
                 // Block H_ij = Ji^T * Omega * Jj
                 // We use Ji.transpose() * (Omega * Jj)
-                let block = ji.transpose() * (&info * &jj);
+                let block = ji.transpose() * (info * jj);
 
                 hessian
                     .view_mut((row_offset, col_offset), (row_dim, col_dim))
@@ -196,6 +197,7 @@ where
 
 // EdgeTrait will be implemented with different impl traits.
 // Only get_jacobians and get_residuals are mandatory
+#[allow(clippy::needless_range_loop)]
 pub trait EdgeTrait: EdgeTraitBase + BoxCopyEdge + Send + Sync {
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]);
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64>;

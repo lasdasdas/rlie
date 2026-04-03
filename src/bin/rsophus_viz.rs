@@ -1,7 +1,6 @@
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 #[cfg(feature = "viz")]
 use bevy::prelude::*;
-use nalgebra as na;
 use rsophus::solvers::bayes_solver::BayesSolver;
 use std::collections::HashMap;
 
@@ -16,7 +15,6 @@ const COLOR_TEXT: Color = Color::srgb(1.0, 1.0, 1.0); // White
 const COLOR_HIGHLIGHT: Color = Color::srgb(1.0, 1.0, 1.0); // White
 
 use rsophus::io::parse_to_solver;
-use rsophus::lie_types::lie::{LieTrait, ManifoldW, ToDMatrix};
 use rsophus::lie_types::se3::SE3;
 use rsophus::solvers::graph_solver::{GraphSolver, LM, SolverBase};
 use rsophus::solvers::solver_traits::{SolveResult, SolverTraits, StopReason};
@@ -85,10 +83,10 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let g2o_path = args
         .get(1)
-        .map(|s| s.clone())
+        .cloned()
         .unwrap_or_else(|| "./src/rsophus/io/data/MIT.g2o".to_string());
 
-    let mut solver = parse_to_solver(g2o_path).expect("Failed to parse g2o file");
+    let solver = parse_to_solver(g2o_path).expect("Failed to parse g2o file");
 
     let mut app = App::new();
     app.insert_resource(GraphData {
@@ -456,7 +454,7 @@ fn error_to_color(err: f64, min_error: f64, max_error: f64) -> Color {
             }
 
             // Spawn edges from original solver
-            for (edge_id, edge) in original_solver.edges.iter() {
+            for (edge_id_, edge) in original_solver.edges.iter() {
                 let vertices = edge.get_vertices();
 
                 let (start_pos, end_pos) = if vertices.len() >= 2 {
