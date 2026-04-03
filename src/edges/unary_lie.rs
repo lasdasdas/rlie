@@ -8,7 +8,7 @@ use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
 
 use crate::edges::edge::{BaseEdge, EdgeTrait};
-use crate::vertices::vertex::{BaseVertex, LieVertex, VertexTrait};
+use crate::vertices::vertex::{LieVertex, VertexTrait};
 
 #[derive(Clone, Copy)]
 pub struct UnaryEdgeMarker;

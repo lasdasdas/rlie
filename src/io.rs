@@ -1,10 +1,8 @@
-#![allow(dead_code)]
-#![allow(non_snake_case)]
 #![allow(unexpected_cfgs)]
 #![allow(unused_imports)]
 
 use std::env::current_dir;
-use std::fs::{write, File};
+use std::fs::{File, write};
 use std::io::{self, BufRead};
 use std::path::Path;
 
@@ -42,15 +40,6 @@ pub trait Iter {
     fn from_iterator(i: &[f64]) -> Self;
 }
 
-fn wrap_to_pi(angle: f64) -> f64 {
-    const TWO_PI: f64 = 2.0 * std::f64::consts::PI;
-    const PI: f64 = std::f64::consts::PI;
-    let mut result = angle.rem_euclid(TWO_PI);
-    if result > PI {
-        result -= TWO_PI;
-    }
-    result
-}
 impl Iter for ManifoldW<SE2> {
     #[rustfmt::skip]
     fn from_iterator(i: &[f64]) -> Self {
@@ -169,7 +158,7 @@ where
     ManifoldW<T>: Iter,
     MarkerT: Copy,
 {
-    fn write(&self, index: &usize) -> String {
+    fn write(&self, _index: &usize) -> String {
         unimplemented!();
         // Format: TAG ID PARAM1 PARAM2 ...
         // format!(
@@ -208,7 +197,7 @@ where
     PointW<T>: Iter,
     MarkerT: Copy,
 {
-    fn write(&self, index: &usize) -> String {
+    fn write(&self, _index: &usize) -> String {
         unimplemented!();
         // Format: TAG ID PARAM1 PARAM2 ...
         // format!(
@@ -250,7 +239,7 @@ where
     MarkerT: Copy,
     J: Copy + NewTupleJacobians,
 {
-    fn write(&self, index: &usize) -> String {
+    fn write(&self, _index: &usize) -> String {
         unimplemented!();
         // // Format: TAG VERTEX_IDS... MEAS_PARAMS... INFO_PARAMS...
         // // Vertices
@@ -328,7 +317,7 @@ where
 }
 
 impl IO for PointCam3dEdge {
-    fn write(&self, index: &usize) -> String {
+    fn write(&self, _index: &usize) -> String {
         unimplemented!();
         // Format: TAG VERTEX_IDS... MEAS_PARAMS... INFO_PARAMS...
         // Vertices

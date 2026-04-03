@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 #![allow(clippy::similar_names, non_snake_case, clippy::pedantic)]
 #![allow(clippy::unnecessary_box_returns)]
@@ -12,21 +11,13 @@ use faer::sparse::SymbolicSparseColMat;
 
 use crate::assert_no_nan;
 use crate::assert_non_zero;
-use crate::edges::edge::{EdgeTrait, EdgeTraitBase};
+use crate::edges::edge::EdgeTrait;
 use crate::solvers::solver_traits::{
     SolveResult, SolverAlgTrait, SolverTraits, SolverTraitsInterface, StopReason,
 };
 use crate::solvers::sparse_workspace::SparseWorkspace;
 use crate::utils::SillyTimer;
 use crate::vertices::vertex::VertexTrait;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct Block {
-    col_start: usize,
-    row_start: usize,
-    width: usize,
-    height: usize,
-}
 
 #[derive(Clone, Copy, Debug)]
 struct Interval {
@@ -257,11 +248,6 @@ impl SolverBase {
     }
 
     #[must_use]
-    pub fn create_separator(&self, _variables: HashSet<usize>) -> Separator {
-        Separator {}
-    }
-
-    #[must_use]
     pub fn compute_size(&self) -> usize {
         let mut n: usize = 0;
         for vertex in self.vertices.values() {
@@ -475,90 +461,6 @@ impl SolverTraitsInterface for SolverBase {
     }
 }
 
-pub struct Separator;
-
-#[derive(Clone)]
-pub struct GaussianConditional {
-    pub target_id: usize,
-    pub neighbor_ids: Vec<usize>,
-    pub h_jj_inv: na::DMatrix<f64>,
-    pub h_js: na::DMatrix<f64>,
-    pub b_j: na::DVector<f64>,
-}
-
-#[derive(Clone)]
-pub struct MarginalEdge {
-    pub neighbor_ids: Vec<usize>,
-    pub h_marginal: na::DMatrix<f64>,
-    pub b_marginal: na::DVector<f64>,
-    pub jac: na::DMatrix<f64>,
-}
-
-impl EdgeTrait for MarginalEdge {
-    fn compute_jacobians(&mut self, _v: &[&dyn VertexTrait]) {}
-
-    fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        let mut current_delta = na::DVector::zeros(self.b_marginal.len());
-        let mut offset = 0;
-        for vertex in v {
-            let d = vertex.get_local_delta();
-            current_delta.rows_mut(offset, d.len()).copy_from(&d);
-            offset += d.len();
-        }
-
-        let mut h_marginal = self.h_marginal.clone();
-        let eps = 1e-4 * h_marginal.diagonal().amax().max(1.0);
-        for i in 0..h_marginal.nrows() {
-            h_marginal[(i, i)] += eps;
-        }
-        let h_inv_b = h_marginal
-            .clone()
-            .cholesky()
-            .expect("cholesky failed")
-            .solve(&self.b_marginal);
-        h_inv_b + current_delta
-    }
-
-    fn get_residual_i(&self, v: &[&dyn VertexTrait]) -> nalgebra::DVector<f64> {
-        self.get_info() * self.get_residual(v)
-    }
-
-    fn get_b_vec(&self, _v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        self.b_marginal.clone()
-    }
-}
-
-impl EdgeTraitBase for MarginalEdge {
-    fn get_hessian(&self) -> na::DMatrix<f64> {
-        self.h_marginal.clone()
-    }
-
-    fn get_vertices(&self) -> Vec<usize> {
-        self.neighbor_ids.clone()
-    }
-
-    fn get_info(&self) -> na::DMatrixView<'_, f64> {
-        self.h_marginal.as_view()
-    }
-
-    fn get_jacobian(&self, _idx: usize) -> na::DMatrixView<'_, f64> {
-        self.jac.as_view()
-    }
-
-    fn get_vertices_size(&self) -> usize {
-        self.neighbor_ids.len()
-    }
-
-    fn get_residual_size(&self) -> usize {
-        self.h_marginal.nrows()
-    }
-
-    fn get_info_sqrt(&self) -> na::DMatrix<f64> {
-        let n = self.get_residual_size();
-        na::DMatrix::identity(n, n)
-    }
-}
-
 #[derive(Default)]
 pub struct GraphSolver {
     pub base: SolverBase,
@@ -585,15 +487,6 @@ impl From<GraphSolver> for SolverBase {
 impl GraphSolver {
     pub fn get_vertex_mut(&mut self, id: usize) -> Option<&mut dyn VertexTrait> {
         self.base.get_vertex_mut(id)
-    }
-
-    fn count_nnz_blocks(&self) -> usize {
-        let mut nnz = 0;
-        for edge in self.base.edges.values() {
-            let n = edge.get_vertices_size();
-            nnz += n * n;
-        }
-        nnz
     }
 
     fn create_symbolic(&self) -> SymbolicSparseColMat<usize> {
@@ -1013,7 +906,6 @@ pub struct LM;
 pub struct LMparams {
     max_iter: usize,
     grad_tol: f64,
-    step_tol: f64,
     chi2_tol: f64,
     max_lambda: f64,
     init_lambda: f64,
@@ -1024,7 +916,6 @@ impl Default for LMparams {
         Self {
             max_iter: 20,
             grad_tol: 1e-8,
-            step_tol: 1e-5,
             chi2_tol: 1e-3,
             max_lambda: 1e9,
             init_lambda: 1e-4,
@@ -1041,10 +932,7 @@ pub struct GN;
 pub struct GNparams {
     max_iter: usize,
     grad_tol: f64,
-    step_tol: f64,
     chi2_tol: f64,
-    max_lambda: f64,
-    init_lambda: f64,
 }
 
 impl Default for GNparams {
@@ -1052,10 +940,7 @@ impl Default for GNparams {
         Self {
             max_iter: 20,
             grad_tol: 1e-8,
-            step_tol: 1e-8,
             chi2_tol: 1e-8,
-            max_lambda: 1e9,
-            init_lambda: 1e-6,
         }
     }
 }

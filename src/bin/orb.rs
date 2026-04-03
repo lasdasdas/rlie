@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use opencv::calib3d;
 use opencv::{
     core::{self, Vector},
@@ -45,7 +45,8 @@ fn find_se3_transform(
     )?;
 
     let fx = *k_matrix.at_2d::<f64>(0, 0)?;
-    let fy = *k_matrix.at_2d::<f64>(1, 1)?;
+    // TODO: is this ok?
+    //let fy = *k_matrix.at_2d::<f64>(1, 1)?;
     let cx = *k_matrix.at_2d::<f64>(0, 2)?;
     let cy = *k_matrix.at_2d::<f64>(1, 2)?;
 

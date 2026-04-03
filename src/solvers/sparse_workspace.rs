@@ -1,17 +1,13 @@
-// #![allow(dead_code)]
-// #![allow(non_snake_case)]
-// #![allow(unexpected_cfgs)]
-
 use std::ops::Range;
 
 use faer::dyn_stack::{MemBuffer, MemStack, StackReq};
 use faer::linalg::cholesky::llt::factor::LltRegularization;
 use faer::linalg::solvers::Solve;
+use faer::sparse::SparseColMat;
+use faer::sparse::SymbolicSparseColMat;
 use faer::sparse::linalg::amd;
 use faer::sparse::linalg::cholesky::supernodal::SymbolicSupernodalCholesky;
 use faer::sparse::linalg::cholesky::*;
-use faer::sparse::SparseColMat;
-use faer::sparse::SymbolicSparseColMat;
 
 use nalgebra as na;
 

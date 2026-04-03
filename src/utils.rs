@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 #![allow(non_snake_case)]
 
 use crate::na::types::*;
@@ -254,6 +253,7 @@ pub fn Vrot(v: OVectorf<f64, 3>) -> OMatrixf<f64, 3, 3> {
         + (theta - f64::sin(theta)) / theta.powi(3) * th_skew * th_skew
 }
 
+#[allow(dead_code)]
 fn mpow<const N: usize>(arg: OMatrixf<f64, N, N>, n: usize) -> OMatrixf<f64, N, N> {
     if n == 0 {
         return OMatrixf::<f64, N, N>::identity();
@@ -265,6 +265,7 @@ fn mpow<const N: usize>(arg: OMatrixf<f64, N, N>, n: usize) -> OMatrixf<f64, N, 
     ret
 }
 
+#[allow(dead_code)]
 fn factorial(n: usize) -> usize {
     match n {
         0 => 1,

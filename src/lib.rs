@@ -6,6 +6,7 @@ pub mod edges {
     pub mod binary_lie_between;
     pub mod cam_edge;
     pub mod edge;
+    pub mod marginal_edge;
     pub mod pt_lie;
     pub mod unary_lie;
 }

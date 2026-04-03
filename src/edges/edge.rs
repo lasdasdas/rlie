@@ -1,6 +1,4 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
-#![allow(dead_code)]
-#![allow(unreachable_code)]
 
 use std::any::Any;
 use std::marker::PhantomData;

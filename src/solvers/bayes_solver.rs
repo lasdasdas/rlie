@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 #![allow(clippy::similar_names, non_snake_case, clippy::pedantic)]
 #![allow(clippy::unnecessary_box_returns)]
@@ -9,11 +8,12 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use crate::edges::edge::EdgeTrait;
+use crate::edges::marginal_edge::{GaussianConditional, MarginalEdge};
 use crate::solvers::solver_traits::SolverTraitsInterface;
 use crate::vertices::vertex::VertexTrait;
 
 use super::{
-    graph_solver::{GraphSolver, MarginalEdge, SolverBase},
+    graph_solver::{GraphSolver, SolverBase},
     solver_traits::{SolveResult, SolverAlgTrait, SolverTraits, StopReason},
 };
 
@@ -22,6 +22,7 @@ pub struct BayesSolver<'a> {
 }
 
 impl BayesSolver<'_> {
+    #[allow(dead_code)]
     fn get_vertex_mut(&mut self, id: usize) -> Option<&mut dyn VertexTrait> {
         self.base.get_vertex_mut(id)
     }
@@ -136,6 +137,7 @@ impl BayesSolver<'_> {
                 h_marginal,
                 b_marginal,
                 jac: na::DMatrix::identity(separator_dim, separator_dim),
+                delta: na::DVector::zeros(separator_dim),
             },
             GaussianConditional {
                 target_id: curr_id,
@@ -324,15 +326,6 @@ impl SolverTraitsInterface for BayesSolver<'_> {
     fn get_edges_by_vertex(&self, vertex_id: usize) -> Vec<usize> {
         self.base.get_edges_by_vertex(vertex_id)
     }
-}
-
-#[derive(Clone)]
-pub struct GaussianConditional {
-    pub target_id: usize,
-    pub neighbor_ids: Vec<usize>,
-    pub h_jj_inv: na::DMatrix<f64>,
-    pub h_js: na::DMatrix<f64>,
-    pub b_j: na::DVector<f64>,
 }
 
 pub struct BayesGN;

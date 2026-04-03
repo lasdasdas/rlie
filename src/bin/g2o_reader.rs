@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 #![allow(non_snake_case)]
 #![allow(unexpected_cfgs)]
 #![allow(unused_imports)]
@@ -19,7 +18,6 @@ fn main() {
 
     let mut path = "./src/io/data/sphere.g2o".to_string();
     let mut solver = "LM".to_string();
-    let mut chi_target = 64500.0;
 
     let mut i = 1;
     while i < args.len() {
@@ -53,7 +51,6 @@ fn main() {
 
     println!("Parsing: {}", path);
     println!("Solver: {}", solver);
-    println!("Target chi: {}", chi_target);
 
     match solver.as_str() {
         "LM" => run_solver::<LM>(path),

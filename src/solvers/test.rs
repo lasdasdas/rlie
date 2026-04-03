@@ -1,28 +1,12 @@
-#![allow(dead_code)]
 #![allow(non_snake_case)]
-#![allow(unexpected_cfgs)]
-#![allow(unused_imports)]
 
 use core::f64;
-use std::env::current_dir;
-use std::fs::File;
-use std::io::{self, BufRead};
-use std::path::Path;
 
-use regex::Regex;
-
-use nalgebra as na;
-
-use crate::assert_no_nan;
-use crate::edges::binary_lie_between::{EdgeSE2SE2, EdgeSE3SE3};
-use crate::edges::edge::BaseEdge;
 use crate::io::*;
-use crate::lie_types::se3::SE3;
 use crate::solvers::graph_solver::*;
 use crate::solvers::solver_traits::*;
-use crate::utils::{is_symetric, produceNoise, produceNoiseB};
-use crate::vertices::vertex::{BaseVertex, SE2Vertex, SE3Vertex};
 
+#[allow(dead_code)]
 fn generic_test_exec<T: SolverAlgTrait>(path: String, chi_lt: f64, stop_reason: StopReason)
 where
     GraphSolver: SolverTraits<T>,
