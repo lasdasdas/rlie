@@ -126,8 +126,10 @@ impl BayesSolver<'_> {
         let g = chol.solve(&b_t);
         let G = chol.solve(&h_ts);
 
-        let h_marginal = h_ss.into_owned() - (h_st * G);
-        let b_marginal = b_s.into_owned() - (h_st * g);
+        let mut h_marginal = h_ss.into_owned() - (h_st * &G);
+        h_marginal = (&h_marginal + h_marginal.transpose()) * 0.5;
+
+        let b_marginal = b_s.into_owned() - (h_st * &g);
 
         let neighbor_ids: Vec<usize> = sorted_vars.into_iter().skip(1).collect();
 
@@ -142,9 +144,8 @@ impl BayesSolver<'_> {
             GaussianConditional {
                 target_id: curr_id,
                 neighbor_ids,
-                h_jj_inv: chol.inverse(),
-                h_js: h_ts.into_owned(),
-                b_j: b_t.into_owned(),
+                g,
+                G,
             },
         )
     }
@@ -219,7 +220,7 @@ impl BayesSolver<'_> {
                 None => continue,
             };
 
-            let mut separator_delta = na::DVector::zeros(cond.h_js.ncols());
+            let mut separator_delta = na::DVector::zeros(cond.G.ncols());
             let mut cursor = 0;
 
             for n_id in &cond.neighbor_ids {
@@ -230,8 +231,7 @@ impl BayesSolver<'_> {
                 }
             }
 
-            let rhs = &cond.b_j - (&cond.h_js * &separator_delta);
-            let delta_j = cond.h_jj_inv * rhs;
+            let delta_j = &cond.g - (&cond.G * &separator_delta);
             deltas.insert(cond.target_id, delta_j);
         }
 
@@ -369,7 +369,7 @@ mod test_io {
     use crate::solvers::solver_traits::SolverTraitsInterface;
 
     #[test]
-    fn mit_bayes_1() {
+    fn mit_bayes() {
         let mut s = parse_to_solver("./src/io/data/MIT.g2o".to_string()).unwrap();
         let gauge = *s.vertices.keys().max().unwrap();
         let gauge_min = *s.vertices.keys().min().unwrap();

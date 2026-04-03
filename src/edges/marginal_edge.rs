@@ -18,18 +18,27 @@ pub struct MarginalEdge {
 impl EdgeTrait for MarginalEdge {
     fn compute_jacobians(&mut self, _v: &[&dyn VertexTrait]) {}
 
+    // fn get_residual(&self, _v: &[&dyn VertexTrait]) -> na::DVector<f64> {
+    //     let h_marginal = self.h_marginal.clone();
+    //     let h_inv_b = h_marginal
+    //         .cholesky()
+    //         .expect("cholesky failed")
+    //         .solve(&self.b_marginal);
+    //     h_inv_b + &self.delta
+    // }
     fn get_residual(&self, _v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         let mut h_marginal = self.h_marginal.clone();
-        let eps = 1e-4 * h_marginal.diagonal().amax().max(1.0);
+
         for i in 0..h_marginal.nrows() {
-            h_marginal[(i, i)] += eps;
+            h_marginal[(i, i)] += 1e-8;
         }
+
         let h_inv_b = h_marginal
-            .clone()
             .cholesky()
             .expect("cholesky failed")
             .solve(&self.b_marginal);
-        h_inv_b + &self.delta
+
+        self.delta.clone() - h_inv_b
     }
 
     fn get_residual_i(&self, v: &[&dyn VertexTrait]) -> nalgebra::DVector<f64> {
@@ -72,11 +81,19 @@ impl EdgeTraitBase for MarginalEdge {
     }
 }
 
+// #[derive(Clone)]
+// pub struct GaussianConditional {
+//     pub target_id: usize,
+//     pub neighbor_ids: Vec<usize>,
+//     pub h_jj_inv: na::DMatrix<f64>,
+//     pub h_js: na::DMatrix<f64>,
+//     pub b_j: na::DVector<f64>,
+// }
+
 #[derive(Clone)]
 pub struct GaussianConditional {
     pub target_id: usize,
     pub neighbor_ids: Vec<usize>,
-    pub h_jj_inv: na::DMatrix<f64>,
-    pub h_js: na::DMatrix<f64>,
-    pub b_j: na::DVector<f64>,
+    pub g: na::DVector<f64>,
+    pub G: na::DMatrix<f64>,
 }
