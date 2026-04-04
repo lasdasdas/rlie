@@ -199,13 +199,15 @@ impl BayesSolver<'_> {
         None
     }
 
-    fn eliminate_all_3_1(&mut self) -> Vec<Option<GaussianConditional>> {
-        let v_ids: Vec<usize> = self.base.compute_order().into_iter().collect();
+    fn eliminate_all_3_1(graph: &mut SolverBase) -> Vec<Option<GaussianConditional>> {
+        let v_ids: Vec<usize> = graph.compute_order().into_iter().collect();
 
         let mut net = Vec::<Option<GaussianConditional>>::default();
 
+        let mut bayes_solver = BayesSolver { base: graph };
+
         for j in &v_ids {
-            let sep = self.eliminate_one_3_2(*j);
+            let sep = bayes_solver.eliminate_one_3_2(*j);
             net.push(sep);
         }
         net
@@ -233,13 +235,15 @@ impl BayesSolver<'_> {
         None
     }
 
-    fn eliminate_all_lm(&mut self, lambda: f64) -> Vec<Option<GaussianConditional>> {
-        let v_ids: Vec<usize> = self.base.compute_order().into_iter().collect();
+    fn eliminate_all_lm(graph: &mut SolverBase, lambda: f64) -> Vec<Option<GaussianConditional>> {
+        let v_ids: Vec<usize> = graph.compute_order().into_iter().collect();
 
         let mut net = Vec::<Option<GaussianConditional>>::default();
 
+        let mut bayes_solver = BayesSolver { base: graph };
+
         for j in &v_ids {
-            let sep = self.eliminate_one_lm(*j, lambda);
+            let sep = bayes_solver.eliminate_one_lm(*j, lambda);
             net.push(sep);
         }
         net
@@ -285,14 +289,9 @@ impl BayesSolver<'_> {
 
         let vertex_ids: Vec<usize> = self.base.vertices.keys().cloned().collect();
 
-        //TODO clone the whole thing and work on that one.
-        let vertices_original = self.base.vertices.clone();
-        let edges_original = self.base.edges.clone();
+        let mut graph_clone = self.base.clone();
 
-        let net = self.eliminate_all_3_1();
-
-        self.base.vertices = vertices_original;
-        self.base.edges = edges_original;
+        let net = BayesSolver::<'_>::eliminate_all_3_1(&mut graph_clone);
 
         self.back_substitute_and_update(net, &vertex_ids);
 
@@ -306,14 +305,10 @@ impl BayesSolver<'_> {
         self.base.compute_all_jacobians();
 
         let vertex_ids: Vec<usize> = self.base.vertices.keys().cloned().collect();
-        //TODO clone the whole thing and work on that one.
-        let vertices_original = self.base.vertices.clone();
-        let edges_original = self.base.edges.clone();
 
-        let net = self.eliminate_all_lm(lambda);
+        let mut graph_clone = self.base.clone();
 
-        self.base.vertices = vertices_original;
-        self.base.edges = edges_original;
+        let net = BayesSolver::<'_>::eliminate_all_lm(&mut graph_clone, lambda);
 
         self.back_substitute_and_update(net, &vertex_ids);
 
