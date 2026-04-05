@@ -4,8 +4,8 @@
 extern crate nalgebra;
 use crate::io::Iter;
 use crate::lie_types::lie::{
-    lie_part, ActJacobianManifoldW, ActJacobianPointW, AlgebraW, ForceInto, JacobianW, LieTrait,
-    ManifoldW, PointW, SqMatrixTrait, TangentW, Wrapper,
+    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, ForceInto, JacobianW, LieTrait, ManifoldW,
+    PointW, SqMatrixTrait, TangentW, Wrapper, lie_part,
 };
 use crate::lie_types::ops::{CompositionProductEuclidean, CompositionProductEuclideanExtra};
 use crate::lie_types::ops_na::skew_symmetric3;

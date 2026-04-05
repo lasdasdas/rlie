@@ -384,8 +384,8 @@ mod test_io {
     #![allow(unused_variables)]
 
     use super::*;
+    use crate::solvers::solver_traits::{LM, SolverTraits, SolverTraitsInterface};
     use crate::solvers::sparse_solver::SparseSolver;
-    use crate::solvers::solver_traits::{SolverTraits, SolverTraitsInterface, LM};
     #[test]
     fn robot_se3() {
         let mut sf = SolverFactory::<SE3>::new_trajectory(5000);

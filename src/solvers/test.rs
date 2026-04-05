@@ -4,8 +4,8 @@ use core::f64;
 
 use crate::io::*;
 use crate::solvers::graph::*;
-use crate::solvers::sparse_solver::*;
 use crate::solvers::solver_traits::*;
+use crate::solvers::sparse_solver::*;
 
 #[allow(dead_code)]
 fn generic_test_exec<T: SolverAlgTrait>(path: String, chi_lt: f64, stop_reason: StopReason)
@@ -44,7 +44,7 @@ mod test_io {
         generic_test_exec::<LM>(
             "./src/io/data/MIT.g2o".to_string(),
             2000.0,
-            StopReason::IterReached,
+            StopReason::ChiThresh,
         );
     }
 
