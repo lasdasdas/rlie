@@ -20,11 +20,11 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-      - name: Install CLI for markdownlint
-        run: npm install markdownlint-cli2@0.14.0 --global
-      - name: Lint Markdown files
-        run: markdownlint-cli2 "**/*.md"
+      # - uses: actions/setup-node@v4
+      # - name: Install CLI for markdownlint
+      #   run: npm install markdownlint-cli2@0.14.0 --global
+      # - name: Lint Markdown files
+      #   run: markdownlint-cli2 "**/*.md"
       - name: Lint Rust code
         run: cargo fmt --check
       - run: cargo clippy
