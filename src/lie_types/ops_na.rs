@@ -93,6 +93,9 @@ where
     fn comp(rhs: ManifoldW<T>, lhs: ManifoldW<T>) -> ManifoldW<T> {
         ManifoldW::<T>::new(rhs.inner * lhs.inner)
     }
+    fn comp_assign(self_: &mut ManifoldW<T>, rhs: ManifoldW<T>) {
+        self_.inner *= rhs.inner;
+    }
     fn comp_pt(rhs: ManifoldW<T>, lhs: PointW<T>) -> PointW<T> {
         #[allow(clippy::let_unit_value)]
         let () = DimensionGuardRotation::<M, Q>::CHECK;
@@ -102,6 +105,15 @@ where
         //M is the last index on a 0 indexed Q = M + 1 array
         pt[(M, 0)] = 1.0;
         pt.into()
+    }
+    fn comp_pt_assign(self_: &mut PointW<T>, rhs: ManifoldW<T>) {
+        #[allow(clippy::let_unit_value)]
+        let () = DimensionGuardRotation::<M, Q>::CHECK;
+        let mut pt = T::PointT::zeros();
+        pt.fixed_view_mut::<M, 1>(0, 0)
+            .copy_from(&(rhs.inner * self_.inner.fixed_view::<M, 1>(0, 0)));
+        pt[(M, 0)] = 1.0;
+        *self_ = pt.into();
     }
 }
 

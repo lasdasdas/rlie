@@ -4,10 +4,10 @@
 extern crate nalgebra;
 use crate::io::Iter;
 use crate::lie_types::lie::{
-    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, ForceInto, JacobianW, LiePart, LieTrait,
+    lie_part, ActJacobianManifoldW, ActJacobianPointW, AlgebraW, ForceInto, JacobianW, LieTrait,
     ManifoldW, PointW, SqMatrixTrait, TangentW, Wrapper,
 };
-use crate::lie_types::ops::{CompositionProductSpecial, CompositionProductSpecialExtra};
+use crate::lie_types::ops::{CompositionProductEuclidean, CompositionProductEuclideanExtra};
 use crate::lie_types::ops_na::skew_symmetric3;
 use crate::lie_types::so3::SO3;
 use crate::na::types::{OMatrixf, OVectorf};
@@ -15,7 +15,7 @@ use crate::na::types::{OMatrixf, OVectorf};
 #[derive(Debug, Copy, Clone)]
 pub struct SE3;
 
-impl CompositionProductSpecialExtra<Self> for SE3 {
+impl CompositionProductEuclideanExtra<Self> for SE3 {
     fn get_rotation(rhs: ManifoldW<Self>) -> ActJacobianPointW<Self> {
         rhs.into_inner()
             .fixed_view::<3, 3>(0, 0)
@@ -155,12 +155,12 @@ impl CamLie for SE3 {
     type ActJacobianCamPointT = OMatrixf<f64, 2, 3>;
     type JacobianInfoT = OMatrixf<f64, 2, 2>;
 }
-pub type ActJacobianCamW<T> = Wrapper<<T as CamLie>::ActJacobianCamT, T, LiePart::ACTJACOBIANCAM>;
+pub type ActJacobianCamW<T> = Wrapper<<T as CamLie>::ActJacobianCamT, T, lie_part::ACTJACOBIANCAM>;
 
 pub type ActJacobianCamPointW<T> =
-    Wrapper<<T as CamLie>::ActJacobianCamPointT, T, LiePart::ACTJACOBIANCAMPOINT>;
+    Wrapper<<T as CamLie>::ActJacobianCamPointT, T, lie_part::ACTJACOBIANCAMPOINT>;
 
-pub type CamInfo<T> = Wrapper<<T as CamLie>::JacobianInfoT, T, LiePart::INFO>;
+pub type CamInfo<T> = Wrapper<<T as CamLie>::JacobianInfoT, T, lie_part::INFO>;
 
 impl LieTrait for SE3 {
     type ActJacobianManifoldT = OMatrixf<f64, 3, 6>;
@@ -177,7 +177,7 @@ impl LieTrait for SE3 {
     const PTSIZE: usize = 4; // Optimization parameters
     const PTOSIZE: usize = 3; // Underlying representation size (parsing)
 
-    type CompositionT = CompositionProductSpecial;
+    type CompositionT = CompositionProductEuclidean;
 
     fn log(inpt: &ManifoldW<Self>) -> AlgebraW<Self> {
         let R: ManifoldW<SO3> = inpt.get_rotation().finto();

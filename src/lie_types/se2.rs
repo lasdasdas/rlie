@@ -8,7 +8,7 @@ use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieTrait, ManifoldW, PointW,
     TangentW,
 };
-use crate::lie_types::ops::{CompositionProductSpecial, CompositionProductSpecialExtra};
+use crate::lie_types::ops::{CompositionProductEuclidean, CompositionProductEuclideanExtra};
 use crate::lie_types::ops_na::skew_symmetric2;
 use crate::na::types::{OMatrixf, OVectorf};
 
@@ -38,7 +38,7 @@ impl SE2 {
     }
 }
 
-impl CompositionProductSpecialExtra<Self> for SE2 {
+impl CompositionProductEuclideanExtra<Self> for SE2 {
     fn get_rotation(rhs: ManifoldW<Self>) -> ActJacobianPointW<Self> {
         rhs.into_inner()
             .fixed_view::<2, 2>(0, 0)
@@ -74,7 +74,7 @@ impl LieTrait for SE2 {
     type PointT = OVectorf<f64, 2>;
     type TangentT = OMatrixf<f64, 3, 1>;
 
-    type CompositionT = CompositionProductSpecial;
+    type CompositionT = CompositionProductEuclidean;
     const OSIZE: usize = 3;
     const USIZE: usize = 3;
     const PTSIZE: usize = 3;

@@ -46,9 +46,9 @@ pub trait FromDMatrix: Sized {
 /// e.g. Point = Manifold * Point
 pub trait CompositionTrait<T: LieTrait>: Sized {
     fn comp(rhs: ManifoldW<T>, lhs: ManifoldW<T>) -> ManifoldW<T>;
-    fn comp_assign(rhs: ManifoldW<T>) -> ManifoldW<T>;
+    fn comp_assign(self_: &mut ManifoldW<T>, rhs: ManifoldW<T>);
     fn comp_pt(rhs: ManifoldW<T>, lhs: PointW<T>) -> PointW<T>;
-    fn comp_pt_assign(rhs: ManifoldW<T>) -> PointW<T>;
+    fn comp_pt_assign(self_: &mut PointW<T>, rhs: ManifoldW<T>);
 }
 
 pub trait LieWrapperTrait {
