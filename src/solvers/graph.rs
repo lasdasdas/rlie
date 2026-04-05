@@ -50,6 +50,25 @@ impl Graph {
         self.vertex_map = (vertex_map, vertex_acc);
     }
 
+    pub fn graph_vertex_cmp(&self, g: &Self) -> Option<f64> {
+        if self.vertices.len() != g.vertices.len() {
+            return None;
+        }
+
+        let mut total_diff = 0.0;
+        for (&id, vertex) in &self.vertices {
+            let other_vertex = g.vertices.get(&id)?;
+
+            if !vertex.is_same_type(other_vertex.as_ref()) {
+                return None;
+            }
+
+            total_diff += vertex.cmp(other_vertex.as_ref());
+        }
+
+        Some(total_diff)
+    }
+
     #[allow(clippy::missing_panics_doc)]
     pub fn compute_edge_map(&mut self) {
         let mut edge_map = HashMap::<usize, usize>::new();

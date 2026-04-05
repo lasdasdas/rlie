@@ -3,7 +3,9 @@ use std::marker::PhantomData;
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::lie_types::lie::{FromDMatrix, LieTrait, ManifoldW, PointW, TangentW};
+use crate::lie_types::lie::{
+    FromDMatrix, LieTrait, ManifoldW, PointW, SqMatrixTrait, TangentW, ToDMatrix,
+};
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
 use crate::lie_types::so3::SO3;
@@ -51,6 +53,8 @@ pub trait VertexTrait: CastAsAny + BoxCopyVertex + Send + Sync {
     fn is_optimizable(&self) -> bool;
     fn optimizable(&mut self, optimizable: bool);
     fn delta_update(&mut self, d: &na::DVector<f64>);
+    fn is_same_type(&self, other: &dyn VertexTrait) -> bool;
+    fn cmp(&self, v: &dyn VertexTrait) -> f64;
 }
 
 pub trait BoxCopyVertex {
@@ -90,6 +94,13 @@ where
     fn delta_update(&mut self, d: &na::DVector<f64>) {
         self.data += d;
     }
+    fn is_same_type(&self, other: &dyn VertexTrait) -> bool {
+        other.as_any().downcast_ref::<Self>().is_some()
+    }
+    fn cmp(&self, v: &dyn VertexTrait) -> f64 {
+        let v2 = v.as_any().downcast_ref::<Self>().unwrap();
+        (self.data - v2.data).to_dm().norm()
+    }
 }
 
 // Blanket PointW implementation
@@ -109,8 +120,14 @@ where
         self.optimizable
     }
     fn delta_update(&mut self, delta: &na::DVector<f64>) {
-        //TODO: addassing
         self.data = self.data + PointW::<LieType>::from_dv(delta.clone());
+    }
+    fn is_same_type(&self, other: &dyn VertexTrait) -> bool {
+        other.as_any().downcast_ref::<Self>().is_some()
+    }
+    fn cmp(&self, v: &dyn VertexTrait) -> f64 {
+        let v2 = v.as_any().downcast_ref::<Self>().unwrap();
+        (self.data - v2.data).to_dm().norm()
     }
 }
 
@@ -135,9 +152,16 @@ where
         let t = TangentW::<LieType>::from_dv(delta.clone());
         self.data.delta_update(t);
     }
+    fn is_same_type(&self, other: &dyn VertexTrait) -> bool {
+        other.as_any().downcast_ref::<Self>().is_some()
+    }
+    fn cmp(&self, v: &dyn VertexTrait) -> f64 {
+        let v2 = v.as_any().downcast_ref::<Self>().unwrap();
+        (self.data * v2.data.inverse()).to_dm().norm()
+    }
 }
 
-// Blanket ManifoldW implementation
+// Blanket VertexCam ManifoldW implementation
 impl<LieType, MarkerT> VertexTrait for VertexCam<ManifoldW<LieType>, MarkerT>
 where
     LieType: LieTrait,
@@ -158,12 +182,18 @@ where
         let t = TangentW::<LieType>::from_dv(delta.clone());
         self.data.delta_update(t);
     }
+    fn is_same_type(&self, other: &dyn VertexTrait) -> bool {
+        other.as_any().downcast_ref::<Self>().is_some()
+    }
+    fn cmp(&self, v: &dyn VertexTrait) -> f64 {
+        let v2 = v.as_any().downcast_ref::<Self>().unwrap();
+        (self.data * v2.data.inverse()).to_dm().norm()
+    }
 }
 
 // //
 // // ------------------ CUSTOM IMPLEMENTATIONS ------------------
 // //
-//
 
 pub type LieVertex<LieType> = BaseVertex<ManifoldW<LieType>, LieType>;
 pub type PointLieVertex<LieType> = BaseVertex<PointW<LieType>, LieType>;
