@@ -12,16 +12,16 @@ use crate::edges::marginal_edge::{GaussianConditional, MarginalEdge};
 use crate::solvers::solver_traits::SolverTraitsInterface;
 
 use super::{
-    graph::SolverBase,
+    graph::Graph,
     solver_traits::{GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason},
 };
 
 pub struct BayesSolver<'a> {
-    pub base: &'a mut SolverBase,
+    pub base: &'a mut Graph,
 }
 
 impl BayesSolver<'_> {
-    const fn new(g: &mut SolverBase) -> BayesSolver<'_> {
+    const fn new(g: &mut Graph) -> BayesSolver<'_> {
         BayesSolver { base: g }
     }
 }
@@ -186,10 +186,7 @@ impl BayesSolver<'_> {
         None
     }
 
-    fn eliminate_all(
-        graph: &mut SolverBase,
-        lambda: Option<f64>,
-    ) -> Vec<Option<GaussianConditional>> {
+    fn eliminate_all(graph: &mut Graph, lambda: Option<f64>) -> Vec<Option<GaussianConditional>> {
         let v_ids: Vec<usize> = graph.compute_order().into_iter().collect();
 
         let mut net = Vec::<Option<GaussianConditional>>::default();
@@ -325,6 +322,7 @@ impl SolverTraits<LM> for BayesSolver<'_> {
         }
 
         let final_chi = self.base.get_chi2();
+        self.base.compute_edge_map();
         SolveResult {
             chi: final_chi,
             err: self.base.get_residual().norm(),

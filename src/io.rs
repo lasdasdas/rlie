@@ -20,7 +20,7 @@ use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::CamLie;
 use crate::lie_types::se3::SE3;
 use crate::na::types::*;
-use crate::solvers::graph::SolverBase;
+use crate::solvers::graph::Graph;
 use crate::solvers::graph_solver::*;
 use crate::solvers::solver_traits::*;
 use crate::utils::SillyTimer;
@@ -83,8 +83,8 @@ pub trait IO {
     fn read(s: &str) -> Result<(usize, Box<Self>), ParseError>;
 }
 
-pub fn parse_to_solver(path: String) -> Result<SolverBase, ParseError> {
-    let mut s = SolverBase::default();
+pub fn parse_to_solver(path: String) -> Result<Graph, ParseError> {
+    let mut s = Graph::default();
     let lines = match read_lines(path) {
         Ok(lines) => lines,
         Err(_e) => return Err(ParseError::IncorrectFileParse),

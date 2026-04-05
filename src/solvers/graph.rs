@@ -14,7 +14,7 @@ use crate::solvers::solver_traits::SolverTraitsInterface;
 use crate::vertices::vertex::VertexTrait;
 
 #[derive(Default, Clone)]
-pub struct SolverBase {
+pub struct Graph {
     pub edges: HashMap<usize, Box<dyn EdgeTrait>>,
     pub vertices: HashMap<usize, Box<dyn VertexTrait>>,
     pub edge_map: (HashMap<usize, usize>, usize),
@@ -23,7 +23,7 @@ pub struct SolverBase {
     pub edge_id: usize,
 }
 
-impl SolverBase {
+impl Graph {
     #[must_use]
     #[allow(clippy::option_if_let_else)]
     pub fn get_vertex_mut(&mut self, id: usize) -> Option<&mut dyn VertexTrait> {
@@ -67,7 +67,7 @@ impl SolverBase {
     }
 }
 
-impl SolverBase {
+impl Graph {
     #[allow(clippy::missing_panics_doc)]
     pub fn add_vertex_i(&mut self, i: usize, in_: Box<dyn VertexTrait>) -> usize {
         assert!(!self.vertices.contains_key(&i));
@@ -325,7 +325,7 @@ impl SolverBase {
     }
 }
 
-impl SolverTraitsInterface for SolverBase {
+impl SolverTraitsInterface for Graph {
     fn get_chi2(&self) -> f64 {
         let mut acc = 0.0;
         for edge in self.edges.values() {

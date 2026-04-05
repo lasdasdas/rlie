@@ -19,7 +19,7 @@ use crate::solvers::sparse_workspace::SparseWorkspace;
 use crate::utils::SillyTimer;
 use crate::vertices::vertex::VertexTrait;
 
-use super::graph::SolverBase;
+use super::graph::Graph;
 
 #[derive(Clone, Copy, Debug)]
 struct Interval {
@@ -29,14 +29,14 @@ struct Interval {
 }
 
 #[derive(Default)]
-pub struct GraphSolver {
-    pub base: SolverBase,
+pub struct GraphSolver<'a> {
+    pub base: &'a mut Graph,
     pub sparse_ws: Option<SparseWorkspace>,
     pub jacobian_ws: JacobianWorkspace,
 }
 
-impl From<SolverBase> for GraphSolver {
-    fn from(base: SolverBase) -> Self {
+impl GraphSolver<'_> {
+    fn new(base: &mut Graph) -> GraphSolver<'_> {
         Self {
             base,
             sparse_ws: None,
@@ -45,11 +45,15 @@ impl From<SolverBase> for GraphSolver {
     }
 }
 
-impl From<GraphSolver> for SolverBase {
-    fn from(solver: GraphSolver) -> Self {
-        solver.base
-    }
-}
+// impl From<Graph> for GraphSolver {
+//     fn from(base: Graph) -> Self {
+//         Self {
+//             base,
+//             sparse_ws: None,
+//             jacobian_ws: JacobianWorkspace::default(),
+//         }
+//     }
+// }
 
 impl GraphSolver {
     pub fn get_vertex_mut(&mut self, id: usize) -> Option<&mut dyn VertexTrait> {
@@ -247,7 +251,7 @@ impl GraphSolver {
 
         self.base.edges.iter_mut().for_each(|(_key, edge)| {
             let ii = edge.get_vertices();
-            let vvec = SolverBase::query_vertices_static(vertices, &ii);
+            let vvec = Graph::query_vertices_static(vertices, &ii);
             edge.compute_jacobians(&vvec);
             for i in 0..edge.get_vertices_size() {
                 assert_non_zero!(edge.get_jacobian(i));
@@ -658,7 +662,7 @@ impl SolverTraitsInterface for GraphSolver {
         vertices: &'a HashMap<usize, Box<dyn VertexTrait>>,
         indices: &[usize],
     ) -> Vec<&'a dyn VertexTrait> {
-        SolverBase::query_vertices_static(vertices, indices)
+        Graph::query_vertices_static(vertices, indices)
     }
 
     fn query_vertices(&self, indices: &[usize]) -> Vec<&dyn VertexTrait> {

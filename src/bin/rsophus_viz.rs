@@ -2,8 +2,9 @@ use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 #[cfg(feature = "viz")]
 use bevy::prelude::*;
 use rsophus::solvers::bayes_solver::BayesSolver;
-use rsophus::solvers::graph_solver::{GraphSolver, SolverBase};
-use rsophus::solvers::solver_traits::{LMOpts, SolveResult, SolverTraits, StopReason, LM};
+use rsophus::solvers::graph::Graph;
+use rsophus::solvers::graph_solver::GraphSolver;
+use rsophus::solvers::solver_traits::{LM, LMOpts, SolveResult, SolverTraits, StopReason};
 use std::collections::HashMap;
 
 // === COLORS ===
@@ -52,10 +53,10 @@ struct Highlighted;
 
 #[derive(Resource)]
 struct GraphData {
-    solver: SolverBase,
+    solver: Graph,
     vertex_entities: HashMap<usize, Entity>,
     edge_entities: HashMap<usize, Entity>,
-    original_solver: Option<SolverBase>,
+    original_solver: Option<Graph>,
     vertex_positions: HashMap<usize, Vec3>,
     max_error: f64,
     min_error: f64,
@@ -66,7 +67,7 @@ struct GraphData {
 impl Default for GraphData {
     fn default() -> Self {
         Self {
-            solver: SolverBase::default(),
+            solver: Graph::default(),
             vertex_entities: HashMap::new(),
             edge_entities: HashMap::new(),
             original_solver: None,
