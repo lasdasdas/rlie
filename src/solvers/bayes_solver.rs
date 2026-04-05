@@ -14,7 +14,7 @@ use crate::vertices::vertex::VertexTrait;
 
 use super::{
     graph_solver::SolverBase,
-    solver_traits::{SolveResult, SolverAlgTrait, SolverTraits, StopReason},
+    solver_traits::{GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason},
 };
 
 pub struct BayesSolver<'a> {
@@ -22,11 +22,6 @@ pub struct BayesSolver<'a> {
 }
 
 impl BayesSolver<'_> {
-    #[allow(dead_code)]
-    fn get_vertex_mut(&mut self, id: usize) -> Option<&mut dyn VertexTrait> {
-        self.base.get_vertex_mut(id)
-    }
-
     fn perform_variable_elimination_impl(
         &self,
         factors: Vec<Box<dyn EdgeTrait>>,
@@ -136,7 +131,7 @@ impl BayesSolver<'_> {
         let G = chol.solve(&h_ts);
 
         let mut h_marginal = h_ss.into_owned() - (h_st * &G);
-        // Force symetric. // TODO needed?
+        // Force symetric. // TODO: needed?
         h_marginal = (&h_marginal + h_marginal.transpose()) * 0.5;
 
         let b_marginal = b_s.into_owned() - (h_st * &g);
@@ -194,6 +189,8 @@ impl BayesSolver<'_> {
 
         let mut net = Vec::<Option<GaussianConditional>>::default();
 
+        //TODO: Cheap cast but I dont like this interface
+        //or at least that its not consitent wtih graphsolver
         let mut bayes_solver = BayesSolver { base: graph };
 
         for j in &v_ids {
@@ -263,6 +260,8 @@ impl BayesSolver<'_> {
     }
 }
 
+//TODO: what is the benefit really of implementing here. Most of these interface
+// are not used.
 impl SolverTraitsInterface for BayesSolver<'_> {
     fn get_chi2(&self) -> f64 {
         self.base.get_chi2()
@@ -332,30 +331,22 @@ impl SolverTraitsInterface for BayesSolver<'_> {
 // Gauss-Newton solver
 // ---------------------------------------------------------------------------
 //
-pub struct BayesGN;
 
-impl SolverAlgTrait for BayesGN {
-    type Opts = ();
-}
-
-impl SolverTraits<BayesGN> for BayesSolver<'_> {
-    fn solve(&mut self, _opts: ()) -> SolveResult {
+impl SolverTraits<GN> for BayesSolver<'_> {
+    fn solve(&mut self, opts: GNOpts) -> SolveResult {
         let initial_chi = self.base.get_chi2();
-        let mut bayes_solver = BayesSolver {
-            base: &mut self.base,
-        };
 
-        for _i in 0..5 {
-            let _chi = bayes_solver.solve_bayes(None);
+        for _i in 0..opts.max_iter {
+            let _chi = self.solve_bayes(None);
         }
 
         let final_chi = self.base.get_chi2();
 
-        println!("BayesGN: initial={}, final={}", initial_chi, final_chi);
+        println!("GN: initial={}, final={}", initial_chi, final_chi);
 
         SolveResult {
             chi: final_chi,
-            err: 0.0,
+            err: self.base.get_residual().norm(),
             stop_reason: StopReason::IterReached,
         }
     }
@@ -365,37 +356,7 @@ impl SolverTraits<BayesGN> for BayesSolver<'_> {
 // Levenberg–Marquardt solver
 // ---------------------------------------------------------------------------
 
-pub struct LMOpts {
-    pub max_iter: usize,
-    pub lambda_init: f64,
-    pub lambda_factor: f64,
-    pub lambda_max: f64,
-    pub lambda_min: f64,
-    pub chi2_tol: f64,
-    pub step_tol: f64,
-}
-
-impl Default for LMOpts {
-    fn default() -> Self {
-        Self {
-            max_iter: 100,
-            lambda_init: 1e-4,
-            lambda_factor: 10.0,
-            lambda_max: 1e10,
-            lambda_min: 1e-10,
-            chi2_tol: 1e-8,
-            step_tol: 1e-10,
-        }
-    }
-}
-
-pub struct BayesLM;
-
-impl SolverAlgTrait for BayesLM {
-    type Opts = LMOpts;
-}
-
-impl SolverTraits<BayesLM> for BayesSolver<'_> {
+impl SolverTraits<LM> for BayesSolver<'_> {
     fn solve(&mut self, opts: LMOpts) -> SolveResult {
         let mut lambda = opts.lambda_init;
         let mut prev_chi2 = self.base.get_chi2();
@@ -416,7 +377,7 @@ impl SolverTraits<BayesLM> for BayesSolver<'_> {
                 let chi2_reduction = actual.abs();
                 prev_chi2 = trial_chi2;
 
-                println!("BayesLM iter accepted: chi2={trial_chi2:.6e} lambda={lambda:.3e}");
+                println!("LM iter accepted: chi2={trial_chi2:.6e} lambda={lambda:.3e}");
 
                 if chi2_reduction < opts.chi2_tol {
                     stop_reason = StopReason::ChiThresh;
@@ -424,11 +385,12 @@ impl SolverTraits<BayesLM> for BayesSolver<'_> {
                 }
             } else {
                 // Reject step: restore state
+                // TODO: pretty sure this clone might be avoided somehow.
                 *self.base = graph_clone;
 
                 lambda *= opts.lambda_factor;
 
-                println!("BayesLM iter rejected: chi2={trial_chi2:.6e} lambda={lambda:.3e}");
+                println!("LM iter rejected: chi2={trial_chi2:.6e} lambda={lambda:.3e}");
 
                 if lambda > opts.lambda_max {
                     stop_reason = StopReason::MaxLambda;
@@ -451,8 +413,8 @@ mod test_io {
 
     #![allow(unused_variables)]
     use crate::io::parse_to_solver;
-    use crate::solvers::bayes_solver::{BayesLM, BayesSolver, LMOpts};
-    use crate::solvers::solver_traits::{SolverTraits, SolverTraitsInterface};
+    use crate::solvers::bayes_solver::BayesSolver;
+    use crate::solvers::solver_traits::{LM, LMOpts, SolverTraits, SolverTraitsInterface};
 
     #[test]
     fn mit_bayes() {
@@ -537,7 +499,7 @@ mod test_io {
             step_tol: 1e-2,
             ..Default::default()
         };
-        let result = SolverTraits::<BayesLM>::solve(&mut solver, opts);
+        let result = SolverTraits::<LM>::solve(&mut solver, opts);
 
         println!("LM final chi2 = {}", result.chi);
         assert!(
@@ -548,30 +510,29 @@ mod test_io {
         );
     }
 
-    // #[test]
-    // fn sphere_lm() {
-    //     let mut s = parse_to_solver("./src/io/data/sphere.g2o".to_string()).unwrap();
-    //     let gauge = *s.vertices.keys().max().unwrap();
-    //     let gauge_min = *s.vertices.keys().min().unwrap();
-    //
-    //     let v = s.vertices.get_mut(&gauge).unwrap();
-    //     v.optimizable(false);
-    //     let v = s.vertices.get_mut(&gauge_min).unwrap();
-    //     v.optimizable(false);
-    //
-    //     let initial_chi2 = s.get_chi2();
-    //     println!("LM initial chi2 = {}", initial_chi2);
-    //
-    //     use crate::solvers::graph_solver::GraphSolver;
-    //     let mut solver = BayesSolver { base: s };
-    //     let result = SolverTraits::<BayesLM>::solve(&mut solver, LMOpts::default());
-    //
-    //     println!("LM final chi2 = {}", result.chi);
-    //     assert!(
-    //         result.chi < initial_chi2,
-    //         "LM should improve chi2: initial={}, final={}",
-    //         initial_chi2,
-    //         result.chi
-    //     );
-    // }
+    #[test]
+    fn sphere_lm() {
+        let mut s = parse_to_solver("./src/io/data/sphere.g2o".to_string()).unwrap();
+        let gauge = *s.vertices.keys().max().unwrap();
+        let gauge_min = *s.vertices.keys().min().unwrap();
+
+        let v = s.vertices.get_mut(&gauge).unwrap();
+        v.optimizable(false);
+        let v = s.vertices.get_mut(&gauge_min).unwrap();
+        v.optimizable(false);
+
+        let initial_chi2 = s.get_chi2();
+        println!("LM initial chi2 = {}", initial_chi2);
+
+        let mut solver = BayesSolver { base: &mut s };
+        let result = SolverTraits::<LM>::solve(&mut solver, LMOpts::default());
+
+        println!("LM final chi2 = {}", result.chi);
+        assert!(
+            result.chi < initial_chi2,
+            "LM should improve chi2: initial={}, final={}",
+            initial_chi2,
+            result.chi
+        );
+    }
 }

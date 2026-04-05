@@ -59,3 +59,63 @@ pub trait SolverTraits<SolverType: SolverAlgTrait> {
         self.solve(SolverType::Opts::default())
     }
 }
+
+/// Options for Levenberg–Marquardt optimization
+pub struct LMOpts {
+    pub max_iter: usize,
+    pub lambda_init: f64,
+    pub lambda_factor: f64,
+    pub lambda_max: f64,
+    pub lambda_min: f64,
+    pub chi2_tol: f64,
+    pub step_tol: f64,
+    pub grad_tol: f64,
+}
+
+impl Default for LMOpts {
+    fn default() -> Self {
+        Self {
+            max_iter: 100,
+            lambda_init: 1e-4,
+            lambda_factor: 10.0,
+            lambda_max: 1e10,
+            lambda_min: 1e-10,
+            chi2_tol: 1e-8,
+            step_tol: 1e-10,
+            grad_tol: 1e-8,
+        }
+    }
+}
+
+/// Options for Gauss–Newton optimization
+pub struct GNOpts {
+    pub max_iter: usize,
+    pub grad_tol: f64,
+    pub chi2_tol: f64,
+}
+
+impl Default for GNOpts {
+    fn default() -> Self {
+        Self {
+            max_iter: 20,
+            grad_tol: 1e-8,
+            chi2_tol: 1e-8,
+        }
+    }
+}
+
+/// Gauss–Newton solver marker
+#[derive(Default, Debug, Copy, Clone)]
+pub struct GN;
+
+/// Levenberg–Marquardt solver marker
+#[derive(Default, Debug, Copy, Clone)]
+pub struct LM;
+
+impl SolverAlgTrait for GN {
+    type Opts = GNOpts;
+}
+
+impl SolverAlgTrait for LM {
+    type Opts = LMOpts;
+}

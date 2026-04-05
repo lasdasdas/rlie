@@ -13,7 +13,7 @@ use crate::assert_no_nan;
 use crate::assert_non_zero;
 use crate::edges::edge::EdgeTrait;
 use crate::solvers::solver_traits::{
-    SolveResult, SolverAlgTrait, SolverTraits, SolverTraitsInterface, StopReason,
+    GNOpts, LMOpts, SolveResult, SolverTraits, SolverTraitsInterface, StopReason, GN, LM,
 };
 use crate::solvers::sparse_workspace::SparseWorkspace;
 use crate::utils::SillyTimer;
@@ -900,61 +900,8 @@ pub fn compute_schur_complement(
     (h_new, b_new)
 }
 
-#[derive(Debug, Copy, Clone)]
-pub struct LM;
-#[derive(Debug, Copy, Clone)]
-pub struct LMparams {
-    max_iter: usize,
-    grad_tol: f64,
-    chi2_tol: f64,
-    max_lambda: f64,
-    init_lambda: f64,
-}
-
-impl Default for LMparams {
-    fn default() -> Self {
-        Self {
-            max_iter: 20,
-            grad_tol: 1e-8,
-            chi2_tol: 1e-3,
-            max_lambda: 1e9,
-            init_lambda: 1e-4,
-        }
-    }
-}
-
-/// Gauss-Newton solver marker
-#[derive(Default, Debug, Copy, Clone)]
-pub struct GN;
-
-/// Solver options for GN
-#[derive(Debug, Copy, Clone)]
-pub struct GNparams {
-    max_iter: usize,
-    grad_tol: f64,
-    chi2_tol: f64,
-}
-
-impl Default for GNparams {
-    fn default() -> Self {
-        Self {
-            max_iter: 20,
-            grad_tol: 1e-8,
-            chi2_tol: 1e-8,
-        }
-    }
-}
-
-impl SolverAlgTrait for LM {
-    type Opts = LMparams;
-}
-
-impl SolverAlgTrait for GN {
-    type Opts = GNparams;
-}
-
 impl SolverTraits<GN> for GraphSolver {
-    fn solve(&mut self, opts: GNparams) -> SolveResult {
+    fn solve(&mut self, opts: GNOpts) -> SolveResult {
         let mut s = SillyTimer::new("build time");
         self.base.compute_vertex_map();
         self.base.compute_edge_map();
@@ -1024,10 +971,11 @@ impl SolverTraits<GN> for GraphSolver {
 }
 
 impl SolverTraits<LM> for GraphSolver {
-    fn solve(&mut self, opts: LMparams) -> SolveResult {
+    fn solve(&mut self, opts: LMOpts) -> SolveResult {
         let mut s = SillyTimer::new("build time");
         let lm = opts;
-        let mut lambda = lm.init_lambda;
+        let mut lambda = lm.lambda_init;
+        let lambda_factor = 10.0;
 
         self.base.compute_vertex_map();
         self.base.compute_edge_map();
@@ -1084,7 +1032,7 @@ impl SolverTraits<LM> for GraphSolver {
 
             if new_chi2 < curr_chi2 {
                 self.base.vertices = nm;
-                lambda /= 10.0;
+                lambda = (lambda / lambda_factor).max(lm.lambda_min);
                 sf.now_and_reset("update done------------");
 
                 if curr_chi2 - new_chi2 < lm.chi2_tol {
@@ -1100,8 +1048,8 @@ impl SolverTraits<LM> for GraphSolver {
 
                 // println!("{n} , {curr_chi2} , {lambda}");
             } else {
-                lambda *= 10.0;
-                if lambda > lm.max_lambda {
+                lambda *= lambda_factor;
+                if lambda > lm.lambda_max {
                     return SolveResult {
                         chi: curr_chi2,
                         err: self.base.get_residual().norm(),

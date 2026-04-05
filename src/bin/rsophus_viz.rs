@@ -1,9 +1,9 @@
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 #[cfg(feature = "viz")]
 use bevy::prelude::*;
-use rsophus::solvers::bayes_solver::{BayesLM, BayesSolver, LMOpts};
-use rsophus::solvers::graph_solver::{GraphSolver, SolverBase, LM};
-use rsophus::solvers::solver_traits::{SolveResult, SolverTraits, StopReason};
+use rsophus::solvers::bayes_solver::BayesSolver;
+use rsophus::solvers::graph_solver::{GraphSolver, SolverBase};
+use rsophus::solvers::solver_traits::{LMOpts, SolveResult, SolverTraits, StopReason, LM};
 use std::collections::HashMap;
 
 // === COLORS ===
@@ -929,7 +929,7 @@ fn handle_optimize(
                 step_tol: 1e-2,
                 ..Default::default()
             };
-            SolverTraits::<BayesLM>::solve(&mut bayes_solver, opts)
+            SolverTraits::<LM>::solve(&mut bayes_solver, opts)
         } else {
             let mut solver: GraphSolver = graph_data.solver.clone().into();
             let res = <GraphSolver as SolverTraits<LM>>::solve_default(&mut solver);
