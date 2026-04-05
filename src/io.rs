@@ -20,6 +20,7 @@ use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::CamLie;
 use crate::lie_types::se3::SE3;
 use crate::na::types::*;
+use crate::solvers::graph::SolverBase;
 use crate::solvers::graph_solver::*;
 use crate::solvers::solver_traits::*;
 use crate::utils::SillyTimer;

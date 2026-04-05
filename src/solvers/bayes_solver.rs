@@ -10,15 +10,20 @@ use nalgebra as na;
 use crate::edges::edge::EdgeTrait;
 use crate::edges::marginal_edge::{GaussianConditional, MarginalEdge};
 use crate::solvers::solver_traits::SolverTraitsInterface;
-use crate::vertices::vertex::VertexTrait;
 
 use super::{
-    graph_solver::SolverBase,
+    graph::SolverBase,
     solver_traits::{GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason},
 };
 
 pub struct BayesSolver<'a> {
     pub base: &'a mut SolverBase,
+}
+
+impl BayesSolver<'_> {
+    const fn new(g: &mut SolverBase) -> BayesSolver<'_> {
+        BayesSolver { base: g }
+    }
 }
 
 impl BayesSolver<'_> {
@@ -191,7 +196,7 @@ impl BayesSolver<'_> {
 
         //TODO: Cheap cast but I dont like this interface
         //or at least that its not consitent wtih graphsolver
-        let mut bayes_solver = BayesSolver { base: graph };
+        let mut bayes_solver = BayesSolver::new(graph);
 
         for j in &v_ids {
             let sep = bayes_solver.eliminate_one(*j, lambda);
@@ -239,91 +244,10 @@ impl BayesSolver<'_> {
         self.base.compute_all_jacobians();
 
         let vertex_ids: Vec<usize> = self.base.vertices.keys().cloned().collect();
-
         let mut graph_clone = self.base.clone();
-
         let net = BayesSolver::<'_>::eliminate_all(&mut graph_clone, lambda);
-
         self.back_substitute_and_update(net, &vertex_ids);
-
-        let curr_chi2 = self.base.get_chi2();
-
-        match lambda {
-            Some(lam) => {
-                println!("Bayes net LM step: chi2 = {curr_chi2}, lambda = {lam}");
-            }
-            None => {
-                println!("Bayes net GN step: chi2 = {curr_chi2}");
-            }
-        }
-        curr_chi2
-    }
-}
-
-//TODO: what is the benefit really of implementing here. Most of these interface
-// are not used.
-impl SolverTraitsInterface for BayesSolver<'_> {
-    fn get_chi2(&self) -> f64 {
         self.base.get_chi2()
-    }
-
-    fn add_vertex_i(&mut self, i: usize, in_: Box<dyn VertexTrait>) -> usize {
-        self.base.add_vertex_i(i, in_)
-    }
-
-    fn add_edge_i(&mut self, i: usize, in_: Box<dyn EdgeTrait>) -> usize {
-        self.base.add_edge_i(i, in_)
-    }
-
-    fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize {
-        self.base.add_vertex(in_)
-    }
-
-    fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> usize {
-        self.base.add_edge(in_)
-    }
-
-    fn query_vertices_static<'a>(
-        vertices: &'a HashMap<usize, Box<dyn VertexTrait>>,
-        indices: &[usize],
-    ) -> Vec<&'a dyn VertexTrait> {
-        SolverBase::query_vertices_static(vertices, indices)
-    }
-
-    fn query_vertices(&self, indices: &[usize]) -> Vec<&dyn VertexTrait> {
-        self.base.query_vertices(indices)
-    }
-
-    fn get_vertex_id(&self) -> usize {
-        self.base.get_vertex_id()
-    }
-
-    fn get_edge_id(&self) -> usize {
-        self.base.get_edge_id()
-    }
-
-    fn update_delta(&mut self, delta: &na::DVector<f64>) {
-        self.base.update_delta(delta)
-    }
-
-    fn get_residual_i(&self) -> na::DVector<f64> {
-        self.base.get_residual_i()
-    }
-
-    fn get_residual(&self) -> na::DVector<f64> {
-        self.base.get_residual()
-    }
-
-    fn prune_graph_less_than(&mut self, max_vertex: usize) {
-        self.base.prune_graph_less_than(max_vertex)
-    }
-
-    fn compute_all_jacobians(&mut self) {
-        self.base.compute_all_jacobians()
-    }
-
-    fn get_edges_by_vertex(&self, vertex_id: usize) -> Vec<usize> {
-        self.base.get_edges_by_vertex(vertex_id)
     }
 }
 
@@ -337,7 +261,8 @@ impl SolverTraits<GN> for BayesSolver<'_> {
         let initial_chi = self.base.get_chi2();
 
         for _i in 0..opts.max_iter {
-            let _chi = self.solve_bayes(None);
+            let curr_chi = self.solve_bayes(None);
+            println!("Bayes net GM step: chi2 = {curr_chi}");
         }
 
         let final_chi = self.base.get_chi2();
@@ -430,7 +355,7 @@ mod test_io {
         let initial_chi2 = s.get_chi2();
         println!("initial chi2 = {}", initial_chi2);
 
-        let mut bayes_solver = BayesSolver { base: &mut s };
+        let mut bayes_solver = BayesSolver::new(&mut s);
         for i in 0..5 {
             let chi2 = bayes_solver.solve_bayes(None);
             println!("{} , {}", i, chi2);
@@ -461,7 +386,7 @@ mod test_io {
         let initial_chi2 = s.get_chi2();
         println!("initial chi2 = {}", initial_chi2);
 
-        let mut bayes_solver = BayesSolver { base: &mut s };
+        let mut bayes_solver = BayesSolver::new(&mut s);
         for i in 0..20 {
             let chi2 = bayes_solver.solve_bayes(None);
             println!("{} , {}", i, chi2);
@@ -492,7 +417,7 @@ mod test_io {
         let initial_chi2 = s.get_chi2();
         println!("LM initial chi2 = {}", initial_chi2);
 
-        let mut solver = BayesSolver { base: &mut s };
+        let mut solver = BayesSolver::new(&mut s);
         let opts = LMOpts {
             max_iter: 20,
             chi2_tol: 1e-2,
@@ -524,7 +449,7 @@ mod test_io {
         let initial_chi2 = s.get_chi2();
         println!("LM initial chi2 = {}", initial_chi2);
 
-        let mut solver = BayesSolver { base: &mut s };
+        let mut solver = BayesSolver::new(&mut s);
         let result = SolverTraits::<LM>::solve(&mut solver, LMOpts::default());
 
         println!("LM final chi2 = {}", result.chi);
