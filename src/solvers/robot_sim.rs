@@ -16,8 +16,7 @@ use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
 use crate::lie_types::so3::SO3;
 use crate::na::types::*;
-use crate::solvers::graph_solver::*;
-use crate::solvers::solver_traits::*;
+use crate::solvers::graph::Graph;
 use crate::vertices::vertex::{BaseVertex, LieVertex, PointLieVertex};
 
 trait RandTangentProvider<T: LieTrait> {
@@ -148,8 +147,8 @@ impl RandTangentProvider<SO3> for SO3 {
 }
 
 struct SolverContainer {
-    s: GraphSolver,
-    sbr: GraphSolver,
+    s: Graph,
+    sbr: Graph,
 }
 
 struct SolverFactory<T: LieTrait> {
@@ -167,9 +166,9 @@ where
 {
     fn new_trajectory(num_poses: usize) -> Self {
         // type LieVertex<U> = BaseVertex<ManifoldW<U>, U>;
-        let mut s = GraphSolver::default();
+        let mut s = Graph::default();
         // Base reference
-        let mut sbr = GraphSolver::default();
+        let mut sbr = Graph::default();
 
         let x0 = ManifoldW::<LieType>::identity();
 
@@ -214,7 +213,7 @@ where
 
         let mut rng = rand::rng();
 
-        let vertex_ids: Vec<usize> = self.sc.sbr.base.vertices.keys().cloned().collect();
+        let vertex_ids: Vec<usize> = self.sc.sbr.vertices.keys().cloned().collect();
         let n_vertices = vertex_ids.len();
 
         assert!(n_vertices > 2 * num_loop_closures);
@@ -238,7 +237,6 @@ where
             let pose_a = self
                 .sc
                 .sbr
-                .base
                 .vertices
                 .get(&idx_a)
                 .unwrap()
@@ -249,7 +247,6 @@ where
             let pose_b = self
                 .sc
                 .sbr
-                .base
                 .vertices
                 .get(&idx_b)
                 .unwrap()
@@ -276,7 +273,7 @@ where
         let sigma_t = scale * 1e-1;
         let sigma_r = scale * 1e-2;
 
-        let vertex_ids: Vec<usize> = self.sc.sbr.base.vertices.keys().cloned().collect();
+        let vertex_ids: Vec<usize> = self.sc.sbr.vertices.keys().cloned().collect();
 
         type LieVertex<LieTypeHere> = BaseVertex<ManifoldW<LieTypeHere>, LieTypeHere>;
 
@@ -284,7 +281,6 @@ where
             let true_pose = self
                 .sc
                 .sbr
-                .base
                 .vertices
                 .get(&idx)
                 .expect("Vertex ID from keys must exist")
@@ -304,13 +300,12 @@ where
         }
     }
     fn get_pose_vertices(&self) -> Vec<usize> {
-        let all_vertices: Vec<usize> = self.sc.sbr.base.vertices.keys().copied().collect();
+        let all_vertices: Vec<usize> = self.sc.sbr.vertices.keys().copied().collect();
         let mut pose_vertices = Vec::<usize>::default();
         for idx in all_vertices {
             let v = self
                 .sc
                 .sbr
-                .base
                 .vertices
                 .get(&idx)
                 .expect("Vertex ID from keys must exist")
@@ -326,7 +321,6 @@ where
     fn get_manifold(&self, id: usize) -> ManifoldW<LieType> {
         self.sc
             .sbr
-            .base
             .vertices
             .get(&id)
             .expect("Vertex ID from keys must exist")
@@ -390,14 +384,17 @@ mod test_io {
     #![allow(unused_variables)]
 
     use super::*;
+    use crate::solvers::graph_solver::GraphSolver;
+    use crate::solvers::solver_traits::{SolverTraits, SolverTraitsInterface, LM};
     #[test]
     fn robot_se3() {
         let mut sf = SolverFactory::<SE3>::new_trajectory(5000);
         sf.add_random_loop_closures(50);
         sf.add_unary_for_all();
         sf.add_vertex_observations(50);
-        println!("init noise is: {}", sf.sc.s.base.get_chi2());
-        let opt_res = <GraphSolver as SolverTraits<LM>>::solve_default(&mut sf.sc.s);
+        println!("init noise is: {}", sf.sc.s.get_chi2());
+        let opt_res =
+            <GraphSolver as SolverTraits<LM>>::solve_default(&mut GraphSolver::new(&mut sf.sc.s));
     }
     #[test]
     fn robot_se2() {
@@ -405,8 +402,9 @@ mod test_io {
         sf.add_random_loop_closures(50);
         sf.add_unary_for_all();
         sf.add_vertex_observations(20);
-        println!("init noise is: {}", sf.sc.s.base.get_chi2());
-        let opt_res = <GraphSolver as SolverTraits<LM>>::solve_default(&mut sf.sc.s);
+        println!("init noise is: {}", sf.sc.s.get_chi2());
+        let opt_res =
+            <GraphSolver as SolverTraits<LM>>::solve_default(&mut GraphSolver::new(&mut sf.sc.s));
     }
     #[test]
     fn constructest() {}
@@ -415,11 +413,12 @@ mod test_io {
     fn matrix_view() {
         let mut sf = SolverFactory::<SE2>::new_trajectory(4);
         sf.add_random_loop_closures(1);
-        sf.sc.s.base.compute_vertex_map();
-        sf.sc.s.base.compute_edge_map();
-        sf.sc.s.build_ws();
+        sf.sc.s.compute_vertex_map();
+        sf.sc.s.compute_edge_map();
+        let mut gs = GraphSolver::new(&mut sf.sc.s);
+        gs.build_ws();
 
-        let mat = sf.sc.s.sparse_ws.unwrap().mat;
+        let mat = gs.sparse_ws.unwrap().mat;
         dbg!(&mat);
         for t in mat.triplet_iter() {
             assert!(t.row >= t.col)

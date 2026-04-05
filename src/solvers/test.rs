@@ -3,26 +3,28 @@
 use core::f64;
 
 use crate::io::*;
+use crate::solvers::graph::*;
 use crate::solvers::graph_solver::*;
 use crate::solvers::solver_traits::*;
 
 #[allow(dead_code)]
 fn generic_test_exec<T: SolverAlgTrait>(path: String, chi_lt: f64, stop_reason: StopReason)
 where
-    GraphSolver: SolverTraits<T>,
+    for<'a> GraphSolver<'a>: SolverTraits<T>,
 {
-    let mut s: GraphSolver = parse_to_solver(path).unwrap().into();
-    let gauge = *s.base.vertices.keys().max().unwrap();
-    let gauge_min = *s.base.vertices.keys().min().unwrap();
+    let mut graph: Graph = parse_to_solver(path).unwrap();
+    let gauge = *graph.vertices.keys().max().unwrap();
+    let gauge_min = *graph.vertices.keys().min().unwrap();
 
-    let v = s.base.vertices.get_mut(&gauge).unwrap();
+    let v = graph.vertices.get_mut(&gauge).unwrap();
     v.optimizable(false);
-    let v = s.base.vertices.get_mut(&gauge_min).unwrap();
+    let v = graph.vertices.get_mut(&gauge_min).unwrap();
     v.optimizable(false);
 
-    let initial_chi2 = s.base.get_chi2();
+    let initial_chi2 = graph.get_chi2();
     println!("initial chi2 = {:?}", initial_chi2);
 
+    let mut s = GraphSolver::new(&mut graph);
     let opt_res = <GraphSolver as SolverTraits<T>>::solve_default(&mut s);
 
     println!("opt_res = {:?}", opt_res);

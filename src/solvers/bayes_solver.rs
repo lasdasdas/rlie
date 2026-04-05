@@ -20,8 +20,8 @@ pub struct BayesSolver<'a> {
     pub base: &'a mut Graph,
 }
 
-impl BayesSolver<'_> {
-    const fn new(g: &mut Graph) -> BayesSolver<'_> {
+impl<'a> BayesSolver<'a> {
+    const fn new(g: &'a mut Graph) -> Self {
         BayesSolver { base: g }
     }
 }

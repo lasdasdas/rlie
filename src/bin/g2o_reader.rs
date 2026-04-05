@@ -9,7 +9,8 @@ use rsophus::edges::edge::BaseEdge;
 use rsophus::io::*;
 use rsophus::lie_types::se3::SE3;
 use rsophus::solvers::bayes_solver::BayesSolver;
-use rsophus::solvers::graph_solver::*;
+use rsophus::solvers::graph::Graph;
+use rsophus::solvers::graph_solver::GraphSolver;
 use rsophus::solvers::solver_traits::*;
 use rsophus::vertices::vertex::{BaseVertex, SE2Vertex, SE3Vertex};
 
@@ -66,23 +67,25 @@ fn main() {
 
 fn run_solver<T: SolverAlgTrait>(path: String)
 where
-    GraphSolver: SolverTraits<T>,
+    for<'a> GraphSolver<'a>: SolverTraits<T>,
 {
-    let mut s: GraphSolver = parse_to_solver(path).unwrap().into();
-    let v = s.base.vertices.get_mut(&0).unwrap();
+    let mut graph: Graph = parse_to_solver(path).unwrap();
+    let v = graph.vertices.get_mut(&0).unwrap();
     v.optimizable(false);
 
+    let mut s = GraphSolver::new(&mut graph);
     let opt_res = <GraphSolver as SolverTraits<T>>::solve_default(&mut s);
 
     println!("Result: {:?}", opt_res);
 }
 
 fn run_bayes_gn(path: String) {
-    let mut s: GraphSolver = parse_to_solver(path).unwrap().into();
-    let v = s.base.vertices.get_mut(&0).unwrap();
+    let mut graph: Graph = parse_to_solver(path).unwrap();
+    let v = graph.vertices.get_mut(&0).unwrap();
     v.optimizable(false);
 
-    let mut bayes_solver = BayesSolver { base: &mut s.base };
+    let solver = GraphSolver::new(&mut graph);
+    let mut bayes_solver = BayesSolver { base: solver.base };
     let opts = GNOpts::default();
     let result = SolverTraits::<GN>::solve(&mut bayes_solver, opts);
 
@@ -90,11 +93,12 @@ fn run_bayes_gn(path: String) {
 }
 
 fn run_bayes_lm(path: String) {
-    let mut s: GraphSolver = parse_to_solver(path).unwrap().into();
-    let v = s.base.vertices.get_mut(&0).unwrap();
+    let mut graph: Graph = parse_to_solver(path).unwrap();
+    let v = graph.vertices.get_mut(&0).unwrap();
     v.optimizable(false);
 
-    let mut bayes_solver = BayesSolver { base: &mut s.base };
+    let solver = GraphSolver::new(&mut graph);
+    let mut bayes_solver = BayesSolver { base: solver.base };
     let opts = LMOpts::default();
     let result = SolverTraits::<LM>::solve(&mut bayes_solver, opts);
 

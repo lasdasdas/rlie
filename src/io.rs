@@ -1,8 +1,6 @@
 #![allow(unexpected_cfgs)]
-#![allow(unused_imports)]
 
-use std::env::current_dir;
-use std::fs::{File, write};
+use std::fs::File;
 use std::io::{self, BufRead};
 use std::path::Path;
 
@@ -21,9 +19,6 @@ use crate::lie_types::se3::CamLie;
 use crate::lie_types::se3::SE3;
 use crate::na::types::*;
 use crate::solvers::graph::Graph;
-use crate::solvers::graph_solver::*;
-use crate::solvers::solver_traits::*;
-use crate::utils::SillyTimer;
 use crate::vertices::vertex::*;
 // use crate::vertices::vertex::{BaseVertex, SE2Vertex, SE3Vertex};
 
