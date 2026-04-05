@@ -95,5 +95,5 @@ pub struct GaussianConditional {
     pub target_id: usize,
     pub neighbor_ids: Vec<usize>,
     pub g: na::DVector<f64>,
-    pub G: na::DMatrix<f64>,
+    pub gg: na::DMatrix<f64>,
 }

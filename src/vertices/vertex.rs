@@ -1,5 +1,3 @@
-#![allow(non_snake_case)]
-
 use std::marker::PhantomData;
 
 extern crate nalgebra;

@@ -1,5 +1,3 @@
-#![allow(non_snake_case)]
-
 use core::f64;
 
 use crate::io::*;

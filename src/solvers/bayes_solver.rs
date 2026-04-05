@@ -1,6 +1,5 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
-#![allow(clippy::similar_names, non_snake_case, clippy::pedantic)]
-#![allow(clippy::unnecessary_box_returns)]
+#![allow(clippy::similar_names, clippy::pedantic)]
 
 use std::collections::{HashMap, HashSet};
 
@@ -133,10 +132,9 @@ impl BayesSolver<'_> {
         });
 
         let g = chol.solve(&b_t);
-        let G = chol.solve(&h_ts);
+        let gg = chol.solve(&h_ts);
 
-        let mut h_marginal = h_ss.into_owned() - (h_st * &G);
-        // Force symetric. // TODO: needed?
+        let mut h_marginal = h_ss.into_owned() - (h_st * &gg);
         h_marginal = (&h_marginal + h_marginal.transpose()) * 0.5;
 
         let b_marginal = b_s.into_owned() - (h_st * &g);
@@ -155,7 +153,7 @@ impl BayesSolver<'_> {
                 target_id: curr_id,
                 neighbor_ids,
                 g,
-                G,
+                gg,
             },
         )
     }
@@ -214,7 +212,7 @@ impl BayesSolver<'_> {
                 None => continue,
             };
 
-            let mut separator_delta = na::DVector::zeros(cond.G.ncols());
+            let mut separator_delta = na::DVector::zeros(cond.gg.ncols());
             let mut cursor = 0;
 
             for n_id in &cond.neighbor_ids {
@@ -225,7 +223,7 @@ impl BayesSolver<'_> {
                 cursor += dim;
             }
 
-            let delta_j = &cond.g - (&cond.G * &separator_delta);
+            let delta_j = &cond.g - (&cond.gg * &separator_delta);
             deltas.insert(cond.target_id, delta_j);
         }
 

@@ -1,8 +1,5 @@
-#![allow(non_snake_case)]
-
 use crate::na::types::*;
 use nalgebra as na;
-use rand_distr::{Distribution, Normal};
 use std::time::SystemTime;
 
 use std::any::Any;
@@ -237,22 +234,6 @@ pub fn skew(v: &OVectorf<f64, 3>) -> OMatrixf<f64, 3, 3> {
     )
 }
 
-pub fn expR(v: OVectorf<f64, 3>) -> OMatrixf<f64, 3, 3> {
-    let theta = v.norm();
-    let I = OMatrixf::<f64, 3, 3>::identity();
-    let th_skew = skew(&v.normalize());
-
-    I + th_skew * f64::sin(theta) + th_skew * th_skew * (1.0 - f64::cos(theta))
-}
-pub fn Vrot(v: OVectorf<f64, 3>) -> OMatrixf<f64, 3, 3> {
-    let theta = v.norm();
-    let I = OMatrixf::<f64, 3, 3>::identity();
-    let th_skew = skew(&v);
-
-    I + (1.0 - f64::cos(theta)) / theta.powi(2) * th_skew
-        + (theta - f64::sin(theta)) / theta.powi(3) * th_skew * th_skew
-}
-
 #[allow(dead_code)]
 fn mpow<const N: usize>(arg: OMatrixf<f64, N, N>, n: usize) -> OMatrixf<f64, N, N> {
     if n == 0 {
@@ -274,45 +255,9 @@ fn factorial(n: usize) -> usize {
 }
 
 pub fn eq<const R: usize, const C: usize>(
-    M1: OMatrixf<f64, R, C>,
-    M2: OMatrixf<f64, R, C>,
+    m1: OMatrixf<f64, R, C>,
+    m2: OMatrixf<f64, R, C>,
     eps: f64,
 ) -> bool {
-    M1.iter().zip(M2.iter()).all(|(a, b)| (*a - *b).abs() < eps)
-}
-
-pub fn produceNoiseGen<const M: usize, const N: usize>(nt: f64) -> OMatrixf<f64, M, N> {
-    let mut rng = rand::rng();
-    let normal_t = Normal::new(0.0, nt).unwrap();
-    OMatrixf::<f64, M, N>::from_iterator((0..M * N).map(|_x| normal_t.sample(&mut rng)))
-}
-
-pub fn produceNoise(nt: f64, nr: f64) -> OMatrixf<f64, 1, 6> {
-    let mut rng = rand::rng();
-    let normal_t = Normal::new(0.0, nt).unwrap();
-    let normal_r = Normal::new(0.0, nr).unwrap();
-
-    OMatrixf::<f64, 1, 6>::new(
-        normal_t.sample(&mut rng),
-        normal_t.sample(&mut rng),
-        normal_t.sample(&mut rng),
-        normal_r.sample(&mut rng),
-        normal_r.sample(&mut rng),
-        normal_r.sample(&mut rng),
-    )
-}
-
-pub fn produceNoiseB(bt: f64, nt: f64, br: f64, nr: f64) -> OMatrixf<f64, 1, 6> {
-    let mut rng = rand::rng();
-    let normal_t = Normal::new(bt, nt).unwrap();
-    let normal_r = Normal::new(br, nr).unwrap();
-
-    OMatrixf::<f64, 1, 6>::new(
-        normal_t.sample(&mut rng),
-        normal_t.sample(&mut rng),
-        normal_t.sample(&mut rng),
-        normal_r.sample(&mut rng),
-        normal_r.sample(&mut rng),
-        normal_r.sample(&mut rng),
-    )
+    m1.iter().zip(m2.iter()).all(|(a, b)| (*a - *b).abs() < eps)
 }
