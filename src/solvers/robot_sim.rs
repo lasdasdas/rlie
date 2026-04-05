@@ -384,7 +384,7 @@ mod test_io {
     #![allow(unused_variables)]
 
     use super::*;
-    use crate::solvers::graph_solver::GraphSolver;
+    use crate::solvers::sparse_solver::SparseSolver;
     use crate::solvers::solver_traits::{SolverTraits, SolverTraitsInterface, LM};
     #[test]
     fn robot_se3() {
@@ -394,7 +394,7 @@ mod test_io {
         sf.add_vertex_observations(50);
         println!("init noise is: {}", sf.sc.s.get_chi2());
         let opt_res =
-            <GraphSolver as SolverTraits<LM>>::solve_default(&mut GraphSolver::new(&mut sf.sc.s));
+            <SparseSolver as SolverTraits<LM>>::solve_default(&mut SparseSolver::new(&mut sf.sc.s));
     }
     #[test]
     fn robot_se2() {
@@ -404,7 +404,7 @@ mod test_io {
         sf.add_vertex_observations(20);
         println!("init noise is: {}", sf.sc.s.get_chi2());
         let opt_res =
-            <GraphSolver as SolverTraits<LM>>::solve_default(&mut GraphSolver::new(&mut sf.sc.s));
+            <SparseSolver as SolverTraits<LM>>::solve_default(&mut SparseSolver::new(&mut sf.sc.s));
     }
     #[test]
     fn constructest() {}
@@ -415,7 +415,7 @@ mod test_io {
         sf.add_random_loop_closures(1);
         sf.sc.s.compute_vertex_map();
         sf.sc.s.compute_edge_map();
-        let mut gs = GraphSolver::new(&mut sf.sc.s);
+        let mut gs = SparseSolver::new(&mut sf.sc.s);
         gs.build_ws();
 
         let mat = gs.sparse_ws.unwrap().mat;

@@ -4,13 +4,13 @@ use core::f64;
 
 use crate::io::*;
 use crate::solvers::graph::*;
-use crate::solvers::graph_solver::*;
+use crate::solvers::sparse_solver::*;
 use crate::solvers::solver_traits::*;
 
 #[allow(dead_code)]
 fn generic_test_exec<T: SolverAlgTrait>(path: String, chi_lt: f64, stop_reason: StopReason)
 where
-    for<'a> GraphSolver<'a>: SolverTraits<T>,
+    for<'a> SparseSolver<'a>: SolverTraits<T>,
 {
     let mut graph: Graph = parse_to_solver(path).unwrap();
     let gauge = *graph.vertices.keys().max().unwrap();
@@ -24,8 +24,8 @@ where
     let initial_chi2 = graph.get_chi2();
     println!("initial chi2 = {:?}", initial_chi2);
 
-    let mut s = GraphSolver::new(&mut graph);
-    let opt_res = <GraphSolver as SolverTraits<T>>::solve_default(&mut s);
+    let mut s = SparseSolver::new(&mut graph);
+    let opt_res = <SparseSolver as SolverTraits<T>>::solve_default(&mut s);
 
     println!("opt_res = {:?}", opt_res);
 

@@ -31,7 +31,7 @@ pub trait SolverAlgTrait {
 }
 
 /// `SolverTraitsInterface` encompasses all funtionality with factor graph
-/// maniulation. Both `GraphSolver` and `BayesSolver` will use it.
+/// maniulation. Both `SparseSolver` and `BayesSolver` will use it.
 pub trait SolverTraitsInterface {
     fn get_edges_by_vertex(&self, vertex_id: usize) -> Vec<usize>;
     fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize;

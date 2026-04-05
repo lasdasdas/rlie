@@ -28,13 +28,13 @@ struct Interval {
     end: usize,
 }
 
-pub struct GraphSolver<'a> {
+pub struct SparseSolver<'a> {
     pub base: &'a mut Graph,
     pub sparse_ws: Option<SparseWorkspace>,
     pub jacobian_ws: JacobianWorkspace,
 }
 
-impl<'a> GraphSolver<'a> {
+impl<'a> SparseSolver<'a> {
     pub fn new(base: &'a mut Graph) -> Self {
         Self {
             base,
@@ -44,7 +44,7 @@ impl<'a> GraphSolver<'a> {
     }
 }
 
-impl GraphSolver<'_> {
+impl SparseSolver<'_> {
     pub fn get_vertex_mut(&mut self, id: usize) -> Option<&mut dyn VertexTrait> {
         self.base.get_vertex_mut(id)
     }
@@ -460,7 +460,7 @@ pub fn compute_schur_complement(
     (h_new, b_new)
 }
 
-impl SolverTraits<GN> for GraphSolver<'_> {
+impl SolverTraits<GN> for SparseSolver<'_> {
     fn solve(&mut self, opts: GNOpts) -> SolveResult {
         let mut s = SillyTimer::new("build time");
         self.base.compute_vertex_map();
@@ -530,7 +530,7 @@ impl SolverTraits<GN> for GraphSolver<'_> {
     }
 }
 
-impl SolverTraits<LM> for GraphSolver<'_> {
+impl SolverTraits<LM> for SparseSolver<'_> {
     fn solve(&mut self, opts: LMOpts) -> SolveResult {
         let mut s = SillyTimer::new("build time");
         let lm = opts;
@@ -626,7 +626,7 @@ impl SolverTraits<LM> for GraphSolver<'_> {
     }
 }
 
-impl SolverTraitsInterface for GraphSolver<'_> {
+impl SolverTraitsInterface for SparseSolver<'_> {
     fn get_chi2(&self) -> f64 {
         self.base.get_chi2()
     }
