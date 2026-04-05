@@ -27,23 +27,6 @@ impl BayesSolver<'_> {
         self.base.get_vertex_mut(id)
     }
 
-    fn perform_variable_elimination(
-        &self,
-        factors: Vec<Box<dyn EdgeTrait>>,
-        curr_id: usize,
-    ) -> (MarginalEdge, GaussianConditional) {
-        self.perform_variable_elimination_impl(factors, curr_id, None)
-    }
-
-    fn perform_variable_elimination_lm(
-        &self,
-        factors: Vec<Box<dyn EdgeTrait>>,
-        curr_id: usize,
-        lambda: f64, // FIXME: Implement as an actual lambda for damping
-    ) -> (MarginalEdge, GaussianConditional) {
-        self.perform_variable_elimination_impl(factors, curr_id, Some(lambda))
-    }
-
     fn perform_variable_elimination_impl(
         &self,
         factors: Vec<Box<dyn EdgeTrait>>,
@@ -177,7 +160,11 @@ impl BayesSolver<'_> {
         )
     }
 
-    fn eliminate_one_3_2(&mut self, curr_id: usize) -> Option<GaussianConditional> {
+    fn eliminate_one(
+        &mut self,
+        curr_id: usize,
+        lambda: Option<f64>,
+    ) -> Option<GaussianConditional> {
         let (adj_edges_ids, _adj_vertices_ids) = self.base.find_adjacent(curr_id);
 
         let mut factors_to_combine = Vec::new();
@@ -191,7 +178,7 @@ impl BayesSolver<'_> {
 
         if !factors_to_combine.is_empty() {
             let (new_factor, conditional) =
-                self.perform_variable_elimination(factors_to_combine, curr_id);
+                self.perform_variable_elimination_impl(factors_to_combine, curr_id, lambda);
             self.base.add_edge(new_factor);
             self.base.vertices.remove(&curr_id);
             return Some(conditional);
@@ -199,7 +186,10 @@ impl BayesSolver<'_> {
         None
     }
 
-    fn eliminate_all_3_1(graph: &mut SolverBase) -> Vec<Option<GaussianConditional>> {
+    fn eliminate_all(
+        graph: &mut SolverBase,
+        lambda: Option<f64>,
+    ) -> Vec<Option<GaussianConditional>> {
         let v_ids: Vec<usize> = graph.compute_order().into_iter().collect();
 
         let mut net = Vec::<Option<GaussianConditional>>::default();
@@ -207,43 +197,7 @@ impl BayesSolver<'_> {
         let mut bayes_solver = BayesSolver { base: graph };
 
         for j in &v_ids {
-            let sep = bayes_solver.eliminate_one_3_2(*j);
-            net.push(sep);
-        }
-        net
-    }
-
-    fn eliminate_one_lm(&mut self, curr_id: usize, lambda: f64) -> Option<GaussianConditional> {
-        let (adj_edges_ids, _adj_vertices_ids) = self.base.find_adjacent(curr_id);
-
-        let mut factors_to_combine = Vec::new();
-        for key in &adj_edges_ids {
-            if let Some(f) = self.base.edges.remove(key) {
-                factors_to_combine.push(f);
-            }
-        }
-
-        assert!(adj_edges_ids.len() == factors_to_combine.len());
-
-        if !factors_to_combine.is_empty() {
-            let (new_factor, conditional) =
-                self.perform_variable_elimination_lm(factors_to_combine, curr_id, lambda);
-            self.base.add_edge(new_factor);
-            self.base.vertices.remove(&curr_id);
-            return Some(conditional);
-        }
-        None
-    }
-
-    fn eliminate_all_lm(graph: &mut SolverBase, lambda: f64) -> Vec<Option<GaussianConditional>> {
-        let v_ids: Vec<usize> = graph.compute_order().into_iter().collect();
-
-        let mut net = Vec::<Option<GaussianConditional>>::default();
-
-        let mut bayes_solver = BayesSolver { base: graph };
-
-        for j in &v_ids {
-            let sep = bayes_solver.eliminate_one_lm(*j, lambda);
+            let sep = bayes_solver.eliminate_one(*j, lambda);
             net.push(sep);
         }
         net
@@ -284,37 +238,27 @@ impl BayesSolver<'_> {
         }
     }
 
-    pub fn solve_bayes(&mut self) -> f64 {
+    pub fn solve_bayes(&mut self, lambda: Option<f64>) -> f64 {
         self.base.compute_all_jacobians();
 
         let vertex_ids: Vec<usize> = self.base.vertices.keys().cloned().collect();
 
         let mut graph_clone = self.base.clone();
 
-        let net = BayesSolver::<'_>::eliminate_all_3_1(&mut graph_clone);
+        let net = BayesSolver::<'_>::eliminate_all(&mut graph_clone, lambda);
 
         self.back_substitute_and_update(net, &vertex_ids);
 
         let curr_chi2 = self.base.get_chi2();
 
-        println!("Bayes net GN step: chi2 = {curr_chi2}");
-        curr_chi2
-    }
-
-    pub fn solve_bayes_lm(&mut self, lambda: f64) -> f64 {
-        self.base.compute_all_jacobians();
-
-        let vertex_ids: Vec<usize> = self.base.vertices.keys().cloned().collect();
-
-        let mut graph_clone = self.base.clone();
-
-        let net = BayesSolver::<'_>::eliminate_all_lm(&mut graph_clone, lambda);
-
-        self.back_substitute_and_update(net, &vertex_ids);
-
-        let curr_chi2 = self.base.get_chi2();
-
-        println!("Bayes net LM step: chi2 = {curr_chi2}, lambda = {lambda}");
+        match lambda {
+            Some(lam) => {
+                println!("Bayes net LM step: chi2 = {curr_chi2}, lambda = {lam}");
+            }
+            None => {
+                println!("Bayes net GN step: chi2 = {curr_chi2}");
+            }
+        }
         curr_chi2
     }
 }
@@ -384,6 +328,10 @@ impl SolverTraitsInterface for BayesSolver<'_> {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Gauss-Newton solver
+// ---------------------------------------------------------------------------
+//
 pub struct BayesGN;
 
 impl SolverAlgTrait for BayesGN {
@@ -398,7 +346,7 @@ impl SolverTraits<BayesGN> for BayesSolver<'_> {
         };
 
         for _i in 0..5 {
-            let _chi = bayes_solver.solve_bayes();
+            let _chi = bayes_solver.solve_bayes(None);
         }
 
         let final_chi = self.base.get_chi2();
@@ -454,22 +402,10 @@ impl SolverTraits<BayesLM> for BayesSolver<'_> {
         let mut stop_reason = StopReason::IterReached;
 
         for _iter in 0..opts.max_iter {
-            // Backup state before trial
-            let vertices_backup: HashMap<usize, Box<dyn VertexTrait>> = self
-                .base
-                .vertices
-                .iter()
-                .map(|(k, v)| (*k, v.clone()))
-                .collect();
-            let edges_backup: HashMap<usize, Box<dyn EdgeTrait>> = self
-                .base
-                .edges
-                .iter()
-                .map(|(k, v)| (*k, v.clone()))
-                .collect();
+            let graph_clone = self.base.clone();
 
             // Trial step: run Bayes net elimination with LM damping
-            let trial_chi2 = self.solve_bayes_lm(lambda);
+            let trial_chi2 = self.solve_bayes(Some(lambda));
 
             let actual = prev_chi2 - trial_chi2;
 
@@ -483,20 +419,19 @@ impl SolverTraits<BayesLM> for BayesSolver<'_> {
                 println!("BayesLM iter accepted: chi2={trial_chi2:.6e} lambda={lambda:.3e}");
 
                 if chi2_reduction < opts.chi2_tol {
-                    stop_reason = StopReason::IterReached;
+                    stop_reason = StopReason::ChiThresh;
                     break;
                 }
             } else {
                 // Reject step: restore state
-                self.base.vertices = vertices_backup;
-                self.base.edges = edges_backup;
+                *self.base = graph_clone;
 
                 lambda *= opts.lambda_factor;
 
                 println!("BayesLM iter rejected: chi2={trial_chi2:.6e} lambda={lambda:.3e}");
 
                 if lambda > opts.lambda_max {
-                    stop_reason = StopReason::IterReached;
+                    stop_reason = StopReason::MaxLambda;
                     break;
                 }
             }
@@ -505,7 +440,7 @@ impl SolverTraits<BayesLM> for BayesSolver<'_> {
         let final_chi = self.base.get_chi2();
         SolveResult {
             chi: final_chi,
-            err: 0.0,
+            err: self.base.get_residual().norm(),
             stop_reason,
         }
     }
@@ -535,7 +470,7 @@ mod test_io {
 
         let mut bayes_solver = BayesSolver { base: &mut s };
         for i in 0..5 {
-            let chi2 = bayes_solver.solve_bayes();
+            let chi2 = bayes_solver.solve_bayes(None);
             println!("{} , {}", i, chi2);
         }
 
@@ -566,7 +501,7 @@ mod test_io {
 
         let mut bayes_solver = BayesSolver { base: &mut s };
         for i in 0..20 {
-            let chi2 = bayes_solver.solve_bayes();
+            let chi2 = bayes_solver.solve_bayes(None);
             println!("{} , {}", i, chi2);
         }
 

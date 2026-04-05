@@ -84,7 +84,7 @@ fn run_bayes_gn(path: String) {
 
     let mut bayes_solver = BayesSolver { base: &mut s.base };
     for _i in 0..5 {
-        let _chi = bayes_solver.solve_bayes();
+        let _chi = bayes_solver.solve_bayes(None);
     }
 
     let final_chi = s.base.get_chi2();

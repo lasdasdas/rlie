@@ -913,7 +913,7 @@ fn handle_optimize(
             let mut bayes_solver = BayesSolver {
                 base: &mut graph_data.solver,
             };
-            let chi = bayes_solver.solve_bayes();
+            let chi = bayes_solver.solve_bayes(None);
             SolveResult {
                 chi,
                 err: chi.sqrt(),
