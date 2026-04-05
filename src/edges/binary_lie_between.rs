@@ -48,7 +48,7 @@ impl<LieType: LieTrait> EdgeTrait for BinaryLieEdgeBetween<LieType> {
                 )
             });
 
-        let e = (self.data.inverse() * (v1.data.inverse() * v2.data)).Log();
+        let e = (self.data.inverse() * (v1.data.inverse() * v2.data)).llog();
         e.to_dv()
     }
 

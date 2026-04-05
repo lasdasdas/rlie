@@ -35,7 +35,7 @@ impl<LieType: LieTrait> EdgeTrait for UnaryLieEdge<LieType> {
                 )
             });
 
-        let e = (self.data.inverse() * v1.data).Log();
+        let e = (self.data.inverse() * v1.data).llog();
 
         e.to_dv()
     }
@@ -54,7 +54,7 @@ impl<LieType: LieTrait> EdgeTrait for UnaryLieEdge<LieType> {
         let z = self.data;
         let xi = v1.data;
 
-        let e = (z.inverse() * xi).Log();
+        let e = (z.inverse() * xi).llog();
         let jr_inv = e.right_jacobian_inv();
 
         self.jacobians.0 = jr_inv;

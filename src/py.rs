@@ -42,7 +42,7 @@ macro_rules! pyrophus_export_type {
                                 Ok(Self([<$wrapper_type W>]::<$lie_t>::new(v)))
                             } else {
                                 Err(pyo3::exceptions::PyTypeError::new_err(
-                                    "Expected either a 1D or 2D numpy array of floats",
+                                    "expected either a 1D or 2D numpy array of floats",
                                 ))
                             }
                         }
@@ -82,8 +82,8 @@ macro_rules! pyrophus_interface {
         paste! {
             #[pymethods]
             impl [<Py $lie_t M >]{
-                pub fn Log(&self) -> [<Py $lie_t T >] {
-                    self.0.Log().into()
+                pub fn llog(&self) -> [<Py $lie_t T >] {
+                    self.0.llog().into()
                 }
                 pub fn log(&self) -> [<Py $lie_t A >] {
                     self.0.log().into()
@@ -103,8 +103,8 @@ macro_rules! pyrophus_interface {
             }
             #[pymethods]
             impl [<Py $lie_t T >]{
-                pub fn Exp(&self) -> [<Py $lie_t M >] {
-                    self.0.Exp().into()
+                pub fn eexp(&self) -> [<Py $lie_t M >] {
+                    self.0.eexp().into()
                 }
                 pub fn hat(&self) -> [<Py $lie_t A >] {
                     self.0.hat().into()
@@ -174,7 +174,7 @@ macro_rules! pyrophus_export_vertex {
                             Ok((Self, pyv))
                         } else {
                             Err(pyo3::exceptions::PyTypeError::new_err(
-                                "Expected either a 1D or 2D numpy array of floats",
+                                "expected either a 1D or 2D numpy array of floats",
                             ))
                         }
                     }
@@ -215,7 +215,7 @@ macro_rules! pyrophus_export_edge {
                     Ok(ret)
                 } else {
                     Err(pyo3::exceptions::PyTypeError::new_err(
-                        "Expected either a 1D or 2D numpy array of floats",
+                        "expected either a 1D or 2D numpy array of floats",
                     ))
                 }
             }

@@ -182,12 +182,12 @@ where
             //x_meas will be the true pose of the robot.
             //x its SE3 representation in step
             //we update state_sbr
-            let x_true = LieType::rand_tangent_0(1.4, 1e-1).Exp();
+            let x_true = LieType::rand_tangent_0(1.4, 1e-1).eexp();
             state_sbr *= x_true;
             sbr.add_vertex(LieVertex::new(state_sbr, true));
 
             //We add noise to the noised measurement
-            let x_meas = x_true * LieType::rand_tangent_0(1e-10, 1e-10).Exp();
+            let x_meas = x_true * LieType::rand_tangent_0(1e-10, 1e-10).eexp();
 
             state_s *= x_meas;
             s.add_vertex(LieVertex::new(state_s, true));
@@ -257,7 +257,7 @@ where
 
             let relative_pose_true = pose_a.inverse() * pose_b;
 
-            let noise_exp = LieType::rand_tangent_0(sigma_t, sigma_r).Exp();
+            let noise_exp = LieType::rand_tangent_0(sigma_t, sigma_r).eexp();
             let measurement = relative_pose_true * noise_exp;
             let information = LieType::info(sigma_t, sigma_r);
 
@@ -289,7 +289,7 @@ where
                 .expect("Failed to downcast vertex to SE3 type")
                 .data;
 
-            let noise_exp = LieType::rand_tangent_0(sigma_t, sigma_r).Exp();
+            let noise_exp = LieType::rand_tangent_0(sigma_t, sigma_r).eexp();
 
             let measurement = true_pose * noise_exp;
 

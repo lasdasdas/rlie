@@ -204,7 +204,7 @@ mod tests {
     #[test]
     fn edge_cases_so3() {
         let a1: TangentW<SO3> = TangentW::na_new([0.0, 0.0, 0.0]);
-        let a1_cmp = a1.Exp().Log();
+        let a1_cmp = a1.eexp().llog();
         assert_matrices_approx_eq!(a1.as_inner(), a1_cmp.as_inner(), 1e-5);
     }
 
@@ -217,8 +217,8 @@ mod tests {
     const EPS_DOUBLE: f64 = SO3::EPS * 2.0;
     const EPS_HALF: f64 = SO3::EPS * 0.5;
     fn test_log_exp(t: TangentW<SO3>, tol: f64) {
-        let R = t.Exp();
-        let t_back = R.Log();
+        let R = t.eexp();
+        let t_back = R.llog();
 
         let qtn1 = t.to_qtn().quaternion().clone().standard();
         let qtn2 = t_back.to_qtn().quaternion().clone().standard();
@@ -227,8 +227,8 @@ mod tests {
     }
 
     fn test_exp_log(R: ManifoldW<SO3>, tol: f64) {
-        let t = R.Log();
-        let R_back = t.Exp();
+        let t = R.llog();
+        let R_back = t.eexp();
         assert_matrices_approx_eq!(R.as_inner(), R_back.as_inner(), tol);
     }
 
@@ -387,7 +387,7 @@ mod tests {
     #[test]
     fn exp_log_frac_0() {
         test_exp_log(
-            axis_angle([1.0, 0.0, 0.0], std::f64::consts::FRAC_PI_2).Exp(),
+            axis_angle([1.0, 0.0, 0.0], std::f64::consts::FRAC_PI_2).eexp(),
             CMP_E,
         );
     }
@@ -395,7 +395,7 @@ mod tests {
     #[test]
     fn exp_log_frac_1() {
         test_exp_log(
-            axis_angle([1.0, 1.0, 1.0], std::f64::consts::PI).Exp(),
+            axis_angle([1.0, 1.0, 1.0], std::f64::consts::PI).eexp(),
             CMP_E,
         );
     }
@@ -406,8 +406,8 @@ mod tests {
         let t_small = axis_angle([1.0, 0.0, 0.0], EPS_HALF);
         let t_normal = axis_angle([1.0, 0.0, 0.0], EPS_DOUBLE);
 
-        let R_small = t_small.Exp();
-        let R_normal = t_normal.Exp();
+        let R_small = t_small.eexp();
+        let R_normal = t_normal.eexp();
         let qq = R_normal * PointW::<SO3>::new(OVectorf::<f64, 4>::zeros());
 
         assert_matrices_approx_eq!(R_small.as_inner(), R_normal.as_inner(), CMP_E);
@@ -419,8 +419,8 @@ mod tests {
         let t_small = axis_angle([1.0, 0.0, 0.0], -EPS_HALF);
         let t_normal = axis_angle([1.0, 0.0, 0.0], -EPS_DOUBLE);
 
-        let R_small = t_small.Exp();
-        let R_normal = t_normal.Exp();
+        let R_small = t_small.eexp();
+        let R_normal = t_normal.eexp();
 
         assert_matrices_approx_eq!(R_small.as_inner(), R_normal.as_inner(), CMP_E);
     }
@@ -430,8 +430,8 @@ mod tests {
         let t_below = axis_angle([0.0, 1.0, 0.0], std::f64::consts::PI - EPS_HALF);
         let t_pi = axis_angle([0.0, 1.0, 0.0], std::f64::consts::PI);
 
-        let R_below = t_below.Exp();
-        let R_pi = t_pi.Exp();
+        let R_below = t_below.eexp();
+        let R_pi = t_pi.eexp();
 
         // should be nearly equal
         assert_matrices_approx_eq!(R_below.as_inner(), R_pi.as_inner(), CMP_E);
@@ -442,8 +442,8 @@ mod tests {
         let t_above = axis_angle([0.0, 0.0, 1.0], std::f64::consts::PI + EPS_DOUBLE);
         let t_pi = axis_angle([0.0, 0.0, 1.0], std::f64::consts::PI);
 
-        let R_above = t_above.Exp();
-        let R_pi = t_pi.Exp();
+        let R_above = t_above.eexp();
+        let R_pi = t_pi.eexp();
 
         assert_matrices_approx_eq!(R_above.as_inner(), R_pi.as_inner(), CMP_E);
     }
@@ -451,8 +451,8 @@ mod tests {
     #[test]
     fn ref_view() {
         let t_above = axis_angle([0.0, 0.0, 1.0], std::f64::consts::PI + EPS_DOUBLE);
-        let R_above = t_above.Exp();
-        let R_underlying = t_above.Exp().into_inner();
+        let R_above = t_above.eexp();
+        let R_underlying = t_above.eexp().into_inner();
         // let R_view: &ManifoldW<SO3> = (&R_underlying).into();
 
         // assert_matrices_approx_eq!(R_above.as_inner(), R_pi.as_inner(), CMP_E);

@@ -1,6 +1,5 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 #![allow(clippy::similar_names, non_snake_case, clippy::pedantic)]
-#![allow(clippy::unnecessary_box_returns)]
 
 use std::collections::HashMap;
 
@@ -80,7 +79,7 @@ impl SparseSolver<'_> {
                 }
             }
         }
-
+        // TODO: FIXME: hardcoded values here. performance hit
         let mut intervals = Vec::with_capacity(self.base.edges.len() * 6 * 4);
 
         for edge in self.base.edges.values() {

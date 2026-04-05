@@ -40,12 +40,8 @@ pub struct SparseWorkspace {
 }
 
 impl SparseWorkspace {
-    // TODO review order
     #[inline]
     pub fn get_value_index_k(&self, i: usize, j: usize) -> usize {
-        // if i < j {
-        //     panic!("not lower triangle.")
-        // }
         let col_ptrs = &self.mat.as_ref().col_ptr();
         let row_indices = &self.mat.as_ref().row_idx();
 
@@ -329,6 +325,7 @@ impl SparseWorkspace {
 
     // Insert a matrix block into the offset position
     // Used on each LM loop to load the linearized system.
+    #[deprecated(since = "0.0.0", note = "use insert_matrix_lut")]
     pub fn insert_matrix_optim(
         &mut self,
         offset: (usize, usize),
@@ -372,6 +369,7 @@ impl SparseWorkspace {
         }
     }
 
+    #[deprecated(since = "0.0.0", note = "use insert_matrix_lut")]
     pub fn insert_matrix(
         &mut self,
         offset: (usize, usize),

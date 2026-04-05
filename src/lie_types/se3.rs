@@ -183,7 +183,7 @@ impl LieTrait for SE3 {
         let R: ManifoldW<SO3> = inpt.get_rotation().finto();
         let t = inpt.get_translation().into_inner();
 
-        let thetas = R.Log();
+        let thetas = R.llog();
 
         let V = thetas.left_jacobian();
         let Vinv = V.as_inner().inverse();
@@ -290,7 +290,7 @@ impl LieTrait for SE3 {
 impl SE3 {
     #[must_use]
     pub fn from_xyzrpy(x: f64, y: f64, z: f64, roll: f64, pitch: f64, yaw: f64) -> ManifoldW<Self> {
-        TangentW::<Self>::na_new([x, y, z, roll, pitch, yaw]).Exp()
+        TangentW::<Self>::na_new([x, y, z, roll, pitch, yaw]).eexp()
     }
 }
 
@@ -312,9 +312,9 @@ mod tests {
 
     fn test_log_exp_back_and_forth(t: TangentW<SE3>, tol: f64) {
         println!("inner {}", t.as_inner());
-        let _new_t = t.Exp().Log();
-        println!("exp {}", t.Exp().as_inner());
-        println!("log {}", t.Exp().Log().as_inner());
+        let _new_t = t.eexp().llog();
+        println!("exp {}", t.eexp().as_inner());
+        println!("log {}", t.eexp().llog().as_inner());
         assert_matrices_approx_eq!(t.as_inner(), _new_t.as_inner(), tol);
     }
 
@@ -398,7 +398,7 @@ mod tests {
     #[test]
     fn se3_adjoint() {
         let t1: TangentW<SE3> = TangentW::na_new([1.0, 1.2, 1.3, 0.1, 0.2, 0.3]);
-        let se3 = t1.Exp();
+        let se3 = t1.eexp();
         let adj = se3.adjoint();
         println!("adjoint: {}", adj.as_inner());
     }
@@ -406,7 +406,7 @@ mod tests {
     #[test]
     fn se3_point_jacobians() {
         let t1: TangentW<SE3> = TangentW::na_new([1.0, 1.2, 1.3, 0.1, 0.2, 0.3]);
-        let se3 = t1.Exp();
+        let se3 = t1.eexp();
         let pt: PointW<SE3> = PointW::na_new([2.0, 3.0, 1.0]);
 
         let j_manifold = se3.point_jacobian_wrt_manifold(&pt);
@@ -419,7 +419,7 @@ mod tests {
     fn se3_from_xyzrpy() {
         let se3_1 = SE3::from_xyzrpy(1.0, 2.0, 3.0, 0.1, 0.2, 0.3);
         let se3_2: TangentW<SE3> = TangentW::na_new([1.0, 2.0, 3.0, 0.1, 0.2, 0.3]);
-        let se3_2_exp = se3_2.Exp();
+        let se3_2_exp = se3_2.eexp();
         assert_matrices_approx_eq!(se3_1.as_inner(), se3_2_exp.as_inner(), 1e-10);
     }
 
@@ -433,7 +433,7 @@ mod tests {
     #[test]
     fn se3_rotation_translation() {
         let t1: TangentW<SE3> = TangentW::na_new([1.0, 2.0, 3.0, 0.3, 0.2, 0.1]);
-        let se3 = t1.Exp();
+        let se3 = t1.eexp();
 
         let R = se3.get_rotation();
         let t = se3.get_translation();
@@ -445,7 +445,7 @@ mod tests {
     #[test]
     fn compositiontest() {
         let t: TangentW<SE3> = TangentW::na_new([1.1, 1.2, 1.3, 0.1, 0.2, 0.3]);
-        let x = t.Exp();
+        let x = t.eexp();
 
         // Original point
         let pt_us: PointW<SE3> = PointW::na_new([2.0, 3.0, 1.3]);

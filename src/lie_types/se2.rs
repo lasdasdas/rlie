@@ -226,17 +226,17 @@ mod test_se2 {
     #[test]
     fn se2_exp_log() {
         let t1: TangentW<SE2> = TangentW::na_new([1.0, 1.0, 1e-10]);
-        let t2 = t1.Exp().Log();
+        let t2 = t1.eexp().llog();
         assert_matrices_approx_eq!(t1.as_inner(), t2.as_inner(), 1e-13);
     }
 
     #[test]
     fn se2_adj() {
         let t1: TangentW<SE2> = TangentW::na_new([1.0, 1.0, 1.0]);
-        let t2 = t1.Exp();
+        let t2 = t1.eexp();
         println!("{}", t2.as_inner());
 
-        let t2 = t1.Exp().adjoint();
+        let t2 = t1.eexp().adjoint();
         println!("{}", t2.as_inner());
         // assert_matrices_approx_eq!(t1.as_inner(), t2.as_inner(), 1e-13);
     }

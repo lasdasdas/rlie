@@ -1,5 +1,3 @@
-#![allow(non_snake_case)]
-#![allow(unused_variables)]
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 use core::fmt;
@@ -48,17 +46,16 @@ pub trait FromDMatrix: Sized {
 /// e.g. Point = Manifold * Point
 pub trait CompositionTrait<T: LieTrait>: Sized {
     fn comp(rhs: ManifoldW<T>, lhs: ManifoldW<T>) -> ManifoldW<T>;
-    fn comp_assign(rhs: ManifoldW<T>) -> ManifoldW<T> {
-        unimplemented!("This functionality is still not needed");
-    }
+    fn comp_assign(rhs: ManifoldW<T>) -> ManifoldW<T>;
     fn comp_pt(rhs: ManifoldW<T>, lhs: PointW<T>) -> PointW<T>;
+    fn comp_pt_assign(rhs: ManifoldW<T>) -> PointW<T>;
 }
 
 pub trait LieWrapperTrait {
     type LieType: LieTrait;
 }
 
-pub mod LiePart {
+pub mod lie_part {
     #[derive(Default, Clone, Copy)]
     pub struct ACTJACOBIANMANIFOLD;
 
@@ -126,15 +123,15 @@ impl<T, LieGroup, LiePart> Wrapper<T, LieGroup, LiePart> {
 }
 
 pub type ActJacobianManifoldW<T> =
-    Wrapper<<T as LieTrait>::ActJacobianManifoldT, T, LiePart::ACTJACOBIANMANIFOLD>;
+    Wrapper<<T as LieTrait>::ActJacobianManifoldT, T, lie_part::ACTJACOBIANMANIFOLD>;
 pub type ActJacobianPointW<T> =
-    Wrapper<<T as LieTrait>::ActJacobianPointT, T, LiePart::ACTJACOBIANPOINT>;
+    Wrapper<<T as LieTrait>::ActJacobianPointT, T, lie_part::ACTJACOBIANPOINT>;
 
-pub type AlgebraW<T> = Wrapper<<T as LieTrait>::AlgebraT, T, LiePart::ALGEBRA>;
-pub type JacobianW<T> = Wrapper<<T as LieTrait>::JacobianT, T, LiePart::JACOBIAN>;
-pub type ManifoldW<T> = Wrapper<<T as LieTrait>::ManifoldT, T, LiePart::MANIFOLD>;
-pub type PointW<T> = Wrapper<<T as LieTrait>::PointT, T, LiePart::POINT>;
-pub type TangentW<T> = Wrapper<<T as LieTrait>::TangentT, T, LiePart::TANGENT>;
+pub type AlgebraW<T> = Wrapper<<T as LieTrait>::AlgebraT, T, lie_part::ALGEBRA>;
+pub type JacobianW<T> = Wrapper<<T as LieTrait>::JacobianT, T, lie_part::JACOBIAN>;
+pub type ManifoldW<T> = Wrapper<<T as LieTrait>::ManifoldT, T, lie_part::MANIFOLD>;
+pub type PointW<T> = Wrapper<<T as LieTrait>::PointT, T, lie_part::POINT>;
+pub type TangentW<T> = Wrapper<<T as LieTrait>::TangentT, T, lie_part::TANGENT>;
 
 impl<LieGroup: LieTrait, T, LiePart> From<T> for Wrapper<T, LieGroup, LiePart> {
     fn from(value: T) -> Self {
@@ -323,7 +320,7 @@ where
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self>;
 
     fn delta_update_impl(self_: &ManifoldW<Self>, a: TangentW<Self>) -> ManifoldW<Self> {
-        Self::CompositionT::comp(*self_, a.Exp())
+        Self::CompositionT::comp(*self_, a.eexp())
     }
 }
 
@@ -338,7 +335,7 @@ impl<LieType: LieTrait> ManifoldW<LieType> {
         LieType::log(self)
     }
 
-    pub fn Log(&self) -> TangentW<LieType> {
+    pub fn llog(&self) -> TangentW<LieType> {
         LieType::vee(&LieType::log(self))
     }
 
@@ -373,7 +370,7 @@ impl<LieType: LieTrait> AlgebraW<LieType> {
 }
 
 impl<LieType: LieTrait> TangentW<LieType> {
-    pub fn Exp(&self) -> ManifoldW<LieType> {
+    pub fn eexp(&self) -> ManifoldW<LieType> {
         LieType::exp(&self.hat())
     }
 
