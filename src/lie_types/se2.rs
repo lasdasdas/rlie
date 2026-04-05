@@ -1,8 +1,6 @@
-#![allow(non_snake_case)]
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 extern crate nalgebra;
-use nalgebra::{self as na};
 
 use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieTrait, ManifoldW, PointW,
@@ -27,14 +25,14 @@ fn wrap_to_pi(angle: f64) -> f64 {
 
 impl SE2 {
     fn get_v(theta: f64) -> OMatrixf<f64, 2, 2> {
-        let I = OMatrixf::<f64, 2, 2>::identity();
+        let i = OMatrixf::<f64, 2, 2>::identity();
         let x1 = skew_symmetric2(1.0);
 
         if theta.abs() < Self::EPS {
-            return I;
+            return i;
         }
 
-        theta.sin() / theta * I + (1.0 - theta.cos()) / theta * x1
+        theta.sin() / theta * i + (1.0 - theta.cos()) / theta * x1
     }
 }
 
@@ -81,17 +79,17 @@ impl LieTrait for SE2 {
     const PTOSIZE: usize = 2;
 
     fn log(inpt: &ManifoldW<Self>) -> AlgebraW<Self> {
-        let M = inpt.as_inner();
+        let m = inpt.as_inner();
 
-        let cos_th = M[(0, 0)].clamp(-1.0, 1.0);
-        let sin_th = M[(1, 0)].clamp(-1.0, 1.0);
+        let cos_th = m[(0, 0)].clamp(-1.0, 1.0);
+        let sin_th = m[(1, 0)].clamp(-1.0, 1.0);
 
         let theta = f64::atan2(sin_th, cos_th);
 
-        let Vinv = Self::get_v(theta).try_inverse().unwrap();
-        let Vinvp = Vinv * inpt.get_translation().into_inner();
+        let v_inv = Self::get_v(theta).try_inverse().unwrap();
+        let v_invp = v_inv * inpt.get_translation().into_inner();
 
-        TangentW::<Self>::na_new(OVectorf::<f64, 3>::new(Vinvp[0], Vinvp[1], theta)).hat()
+        TangentW::<Self>::na_new(OVectorf::<f64, 3>::new(v_invp[0], v_invp[1], theta)).hat()
     }
 
     #[rustfmt::skip]
@@ -103,12 +101,12 @@ impl LieTrait for SE2 {
         let sin_th = t[2].sin();
 
 
-        let V = Self::get_v(t[2]);
-        let Vp = V * t.fixed_view::<2, 1>(0, 0);
+        let v = Self::get_v(t[2]);
+        let vp = v * t.fixed_view::<2, 1>(0, 0);
 
         ManifoldW::<Self>::na_new(OMatrixf::<f64,3,3>::new(
-            cos_th, -sin_th, Vp[0],
-            sin_th, cos_th, Vp[1],
+            cos_th, -sin_th, vp[0],
+            sin_th, cos_th, vp[1],
             0.0, 0.0, 1.0,
         ))
 
@@ -171,10 +169,10 @@ impl LieTrait for SE2 {
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {
         let mut ret = OMatrixf::<f64, 3, 3>::zeros();
 
-        let R = a.get_rotation().into_inner();
+        let r = a.get_rotation().into_inner();
         let t = a.get_translation().into_inner();
 
-        ret.fixed_view_mut::<2, 2>(0, 0).copy_from(&R);
+        ret.fixed_view_mut::<2, 2>(0, 0).copy_from(&r);
 
         ret[(0, 2)] = t[1];
         ret[(1, 2)] = -t[0];
@@ -188,15 +186,13 @@ impl LieTrait for SE2 {
         pt: &PointW<Self>,
     ) -> ActJacobianManifoldW<Self> {
         let mut ret = Self::ActJacobianManifoldT::zeros();
-        let R = a.get_rotation().into_inner();
-        let mut ones = na::Vector2::<f64>::default();
-        ones.fill(1.0);
+        let r = a.get_rotation().into_inner();
 
         let sk = skew_symmetric2(1.0);
 
-        ret.fixed_view_mut::<2, 2>(0, 0).copy_from(&R);
+        ret.fixed_view_mut::<2, 2>(0, 0).copy_from(&r);
 
-        let col = R * sk * pt.into_inner().fixed_view::<2, 1>(0, 0);
+        let col = r * sk * pt.into_inner().fixed_view::<2, 1>(0, 0);
         ret.fixed_view_mut::<2, 1>(0, 2).copy_from(&col);
         ret.into()
     }
@@ -211,6 +207,8 @@ impl LieTrait for SE2 {
 mod test_se2 {
 
     #![allow(unused_variables)]
+    use nalgebra as na;
+
     use crate::{
         assert_matrices_approx_eq,
         lie_types::lie::{FromDMatrix, ToDMatrix},

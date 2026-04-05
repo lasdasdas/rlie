@@ -1,4 +1,3 @@
-#![allow(non_snake_case)]
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 extern crate nalgebra;
@@ -180,21 +179,21 @@ impl LieTrait for SE3 {
     type CompositionT = CompositionProductEuclidean;
 
     fn log(inpt: &ManifoldW<Self>) -> AlgebraW<Self> {
-        let R: ManifoldW<SO3> = inpt.get_rotation().finto();
+        let r: ManifoldW<SO3> = inpt.get_rotation().finto();
         let t = inpt.get_translation().into_inner();
 
-        let thetas = R.llog();
+        let thetas = r.llog();
 
-        let V = thetas.left_jacobian();
-        let Vinv = V.as_inner().inverse();
-        let Vinvpt = Vinv * t;
+        let v = thetas.left_jacobian();
+        let v_inv = v.as_inner().inverse();
+        let v_invpt = v_inv * t;
 
         let mut ret = Self::TangentT::zeros();
 
         ret.fixed_view_mut::<3, 1>(3, 0)
             .copy_from(thetas.as_inner());
 
-        ret.fixed_view_mut::<3, 1>(0, 0).copy_from(&Vinvpt);
+        ret.fixed_view_mut::<3, 1>(0, 0).copy_from(&v_invpt);
 
         TangentW::<Self>::new(ret).hat()
     }
@@ -202,7 +201,7 @@ impl LieTrait for SE3 {
         let m = inpt.get_rotation();
         let t = inpt.get_translation();
 
-        let Vp = m.vee().left_jacobian().as_inner() * t;
+        let vp = m.vee().left_jacobian().as_inner() * t;
         let exp_theta = m.exp();
 
         let mut ret = Self::ManifoldT::identity();
@@ -210,7 +209,7 @@ impl LieTrait for SE3 {
         ret.fixed_view_mut::<3, 3>(0, 0)
             .copy_from(exp_theta.as_inner());
 
-        ret.fixed_view_mut::<3, 1>(0, 3).copy_from(&Vp);
+        ret.fixed_view_mut::<3, 1>(0, 3).copy_from(&vp);
         ret.into()
     }
 
@@ -238,30 +237,30 @@ impl LieTrait for SE3 {
     }
     fn left_jacobian(a: &TangentW<Self>) -> JacobianW<Self> {
         let thetas = a.get_rotation();
-        let Jl = thetas.left_jacobian();
-        let Ql = Self::get_q(*a);
+        let jl = thetas.left_jacobian();
+        let ql = Self::get_q(*a);
 
-        let mut J = Self::JacobianT::zeros();
+        let mut j = Self::JacobianT::zeros();
 
-        J.fixed_view_mut::<3, 3>(0, 0).copy_from(Jl.as_inner());
-        J.fixed_view_mut::<3, 3>(3, 3).copy_from(Jl.as_inner());
-        J.fixed_view_mut::<3, 3>(0, 3).copy_from(&Ql);
-        J.into()
+        j.fixed_view_mut::<3, 3>(0, 0).copy_from(jl.as_inner());
+        j.fixed_view_mut::<3, 3>(3, 3).copy_from(jl.as_inner());
+        j.fixed_view_mut::<3, 3>(0, 3).copy_from(&ql);
+        j.into()
     }
 
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {
         let t = a.get_translation().into_inner();
 
         // TODO implement into for views in nalgebra
-        let R: ManifoldW<SO3> = a.get_rotation().finto();
-        let R = R.into_inner();
+        let r: ManifoldW<SO3> = a.get_rotation().finto();
+        let r = r.into_inner();
         let t_sk = skew_symmetric3(t);
 
         let mut adj = Self::JacobianT::zeros();
 
-        adj.fixed_view_mut::<3, 3>(0, 0).copy_from(&R);
-        adj.fixed_view_mut::<3, 3>(3, 3).copy_from(&R);
-        adj.fixed_view_mut::<3, 3>(0, 3).copy_from(&(t_sk * R));
+        adj.fixed_view_mut::<3, 3>(0, 0).copy_from(&r);
+        adj.fixed_view_mut::<3, 3>(3, 3).copy_from(&r);
+        adj.fixed_view_mut::<3, 3>(0, 3).copy_from(&(t_sk * r));
         adj.into()
     }
     fn point_jacobian_wrt_manifold(
@@ -269,14 +268,14 @@ impl LieTrait for SE3 {
         pt: &PointW<Self>,
     ) -> ActJacobianManifoldW<Self> {
         let mut ret = Self::ActJacobianManifoldT::zeros();
-        let R = a.get_rotation().into_inner();
+        let r = a.get_rotation().into_inner();
 
         let pt3 = pt.into_inner().fixed_view::<3, 1>(0, 0).into_owned();
 
         let sk = skew_symmetric3(pt3);
 
-        ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&R);
-        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&(-R * sk));
+        ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&r);
+        ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&(-r * sk));
 
         ret.into()
     }

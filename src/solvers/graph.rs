@@ -1,5 +1,5 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
-#![allow(clippy::similar_names, non_snake_case, clippy::pedantic)]
+#![allow(clippy::similar_names, clippy::pedantic)]
 #![allow(clippy::unnecessary_box_returns)]
 
 use std::collections::{HashMap, HashSet};

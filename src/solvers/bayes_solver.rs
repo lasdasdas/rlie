@@ -10,7 +10,7 @@ use crate::edges::edge::EdgeTrait;
 use crate::edges::marginal_edge::{GaussianConditional, MarginalEdge};
 use crate::solvers::solver_traits::SolverTraitsInterface;
 
-use super::{
+use crate::solvers::{
     graph::Graph,
     solver_traits::{GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason},
 };

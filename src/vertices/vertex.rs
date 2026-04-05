@@ -9,7 +9,7 @@ use crate::lie_types::se3::SE3;
 use crate::lie_types::so3::SO3;
 use crate::na::types::OVectorf;
 
-use super::super::utils::CastAsAny;
+use crate::utils::CastAsAny;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CameraIntrinsics {

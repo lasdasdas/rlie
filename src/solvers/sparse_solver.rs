@@ -1,5 +1,5 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
-#![allow(clippy::similar_names, non_snake_case, clippy::pedantic)]
+#![allow(clippy::similar_names, clippy::pedantic)]
 
 use std::collections::HashMap;
 
@@ -11,14 +11,13 @@ use faer::sparse::SymbolicSparseColMat;
 use crate::assert_no_nan;
 use crate::assert_non_zero;
 use crate::edges::edge::EdgeTrait;
+use crate::solvers::graph::Graph;
 use crate::solvers::solver_traits::{
     GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, SolverTraitsInterface, StopReason,
 };
 use crate::solvers::sparse_workspace::SparseWorkspace;
 use crate::utils::SillyTimer;
 use crate::vertices::vertex::VertexTrait;
-
-use super::graph::Graph;
 
 #[derive(Clone, Copy, Debug)]
 struct Interval {
