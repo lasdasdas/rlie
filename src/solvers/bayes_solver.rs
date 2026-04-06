@@ -9,23 +9,276 @@ use nalgebra as na;
 use crate::edges::edge::EdgeTrait;
 use crate::edges::marginal_edge::{GaussianConditional, MarginalEdge};
 use crate::solvers::solver_traits::SolverTraitsInterface;
+use crate::vertices::vertex::VertexTrait;
 
 use crate::solvers::{
     graph::Graph,
     solver_traits::{GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason},
 };
 
+pub type BayesNet = Vec<Option<GaussianConditional>>;
+
 pub struct BayesSolver<'a> {
     pub base: &'a mut Graph,
+    pub net: BayesNet,
 }
 
 impl<'a> BayesSolver<'a> {
-    const fn new(g: &'a mut Graph) -> Self {
-        BayesSolver { base: g }
+    pub fn new(g: &'a mut Graph) -> Self {
+        BayesSolver {
+            base: g,
+            net: BayesNet::default(),
+        }
     }
 }
 
 impl BayesSolver<'_> {
+    //     Algorithm 5.1 Updating the Bayes tree by recalculating a new Bayes
+    // tree from all affected cliques.
+    // 1: function UpdateBayesTree(Bayes tree T , new factor f (J ))
+    // 2:
+    // For each affected variable in J :
+    // 3:
+    // Remove corresponding clique and all parent cliques up to root.
+    // 4:
+    // Store orphaned sub-trees Torph of removed cliques.
+    // 5:
+    // Convert removed cliques to factor graph and add factor f (J ).
+    // 6:
+    // Eliminate the factor graph into a chordal Bayes net (using any
+    // convenient ordering).
+    // 7:
+    // Create a new Bayes tree T ' from this new chordal Bayes net.
+    // 8:
+    // Insert the orphans Torph back into the new Bayes tree T '.
+    // 9:
+    // return the updated Bayes Tree T '.
+    pub fn update_bayes_tree(
+        &mut self,
+        new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
+        new_factors: Vec<Box<dyn EdgeTrait>>,
+    ) -> BayesNet {
+        // Step 1-2: Identify affected variables J from new factors
+        let mut affected_vars: HashSet<usize> = HashSet::new();
+        for f in &new_factors {
+            for v_id in f.get_vertices() {
+                affected_vars.insert(v_id);
+            }
+        }
+
+        // Build parent-child relationships from the existing net.
+        // Map: target_id -> index in self.net
+        let mut target_to_idx: HashMap<usize, usize> = HashMap::new();
+        for (i, cond) in self.net.iter().enumerate() {
+            if let Some(c) = cond {
+                target_to_idx.insert(c.target_id, i);
+            }
+        }
+
+        // Build children map: target_id -> Vec of child target_ids
+        let mut children: HashMap<usize, Vec<usize>> = HashMap::new();
+        for cond in self.net.iter().flatten() {
+            for &n_id in &cond.neighbor_ids {
+                if let Some(&parent_idx) = target_to_idx.get(&n_id) {
+                    if let Some(parent_cond) = &self.net[parent_idx] {
+                        children
+                            .entry(parent_cond.target_id)
+                            .or_default()
+                            .push(cond.target_id);
+                    }
+                }
+            }
+        }
+
+        // Step 3: Find affected cliques and all ancestors up to root.
+        // A clique is affected if its variables (target + neighbors) intersect J.
+        let mut removed_targets: HashSet<usize> = HashSet::new();
+
+        // Find initially affected cliques
+        let mut initial_affected: Vec<usize> = Vec::new();
+        for cond in self.net.iter().flatten() {
+            let mut clique_vars: HashSet<usize> = HashSet::from_iter([cond.target_id]);
+            clique_vars.extend(cond.neighbor_ids.iter().copied());
+            if clique_vars.iter().any(|v| affected_vars.contains(v)) {
+                initial_affected.push(cond.target_id);
+            }
+        }
+
+        // Walk up from each affected clique to root
+        for &target in &initial_affected {
+            let mut current = target;
+            loop {
+                removed_targets.insert(current);
+                // Find parent: the conditional whose target is one of current's neighbors
+                let Some(current_cond) = target_to_idx
+                    .get(&current)
+                    .and_then(|&i| self.net[i].as_ref())
+                else {
+                    break;
+                };
+                let parent = current_cond
+                    .neighbor_ids
+                    .iter()
+                    .find(|&&n| target_to_idx.contains_key(&n));
+                match parent {
+                    Some(&p) => current = p,
+                    None => break,
+                }
+            }
+        }
+
+        // Step 4: Store orphaned sub-trees.
+        // Orphans are children of removed nodes that are NOT themselves removed.
+        let mut orphans: Vec<GaussianConditional> = Vec::new();
+        for &removed_target in &removed_targets {
+            if let Some(child_list) = children.get(&removed_target) {
+                for &child_target in child_list {
+                    if !removed_targets.contains(&child_target) {
+                        if let Some(&idx) = target_to_idx.get(&child_target) {
+                            if let Some(c) = &self.net[idx] {
+                                orphans.push(c.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Step 5: Convert removed cliques to factor graph and add new factors.
+        // Collect all variables in the removed subgraph
+        let mut subgraph = Graph::default();
+
+        // Add removed vertices to subgraph
+        for &target in &removed_targets {
+            if let Some(v) = self.base.vertices.remove(&target) {
+                subgraph.add_vertex_i(target, v);
+            }
+        }
+
+        // Add new vertices to subgraph
+        for (id, vertex) in new_vertices {
+            subgraph.add_vertex_i(id, vertex);
+        }
+
+        // Add new factors to subgraph
+        for f in new_factors {
+            let newid = subgraph.get_edge_id();
+            subgraph.add_edge_i(newid, f);
+        }
+
+        // Ensure all vertices referenced by new factors exist in the subgraph
+        let missing_vertices: HashSet<_> = subgraph
+            .edges
+            .values()
+            .flat_map(|edge| edge.get_vertices())
+            .filter(|v_id| !subgraph.vertices.contains_key(v_id))
+            .collect();
+        for v_id in missing_vertices {
+            if let Some(v) = self.base.vertices.get(&v_id) {
+                let mut v_clone = v.clone();
+                v_clone.optimizable(false);
+                subgraph.add_vertex_i(v_id, v_clone);
+            }
+        }
+
+        // Also collect separator vertices (neighbors of removed targets not in removed_targets)
+        // These are needed for jacobian computation but should not be eliminated.
+        let mut separator_vars: HashSet<usize> = HashSet::new();
+        let edge_ids_to_remove: Vec<usize> = self
+            .base
+            .edges
+            .keys()
+            .copied()
+            .filter(|&edge_id| {
+                if let Some(edge) = self.base.edges.get(&edge_id) {
+                    let has_affected = edge
+                        .get_vertices()
+                        .iter()
+                        .any(|v| removed_targets.contains(v));
+                    if has_affected {
+                        for v in edge.get_vertices() {
+                            if !removed_targets.contains(&v) {
+                                separator_vars.insert(v);
+                            }
+                        }
+                    }
+                    has_affected
+                } else {
+                    false
+                }
+            })
+            .collect();
+
+        // Add separator vertices to subgraph (as non-optimizable)
+        for &v_id in &separator_vars {
+            if !subgraph.vertices.contains_key(&v_id) {
+                if let Some(v) = self.base.vertices.get(&v_id) {
+                    let mut v_clone = v.clone();
+                    v_clone.optimizable(false);
+                    subgraph.add_vertex_i(v_id, v_clone);
+                }
+            }
+        }
+
+        for edge_id in edge_ids_to_remove {
+            if let Some(edge) = self.base.edges.remove(&edge_id) {
+                let newid = subgraph.get_edge_id();
+                subgraph.add_edge_i(newid, edge);
+            }
+        }
+
+        // Remove affected conditionals from the net
+        for cond in self.net.iter_mut() {
+            if let Some(c) = cond {
+                if removed_targets.contains(&c.target_id) {
+                    *cond = None;
+                }
+            }
+        }
+
+        // Compute jacobians before elimination
+        subgraph.compute_vertex_map();
+        subgraph.compute_edge_map();
+        subgraph.compute_all_jacobians();
+
+        // Step 6: Eliminate a clone of the subgraph into a chordal Bayes net
+        // (eliminate_all mutates the graph by removing vertices)
+        let mut subgraph_for_elim = subgraph.clone();
+        let subgraph_net = BayesSolver::eliminate_all(&mut subgraph_for_elim, None);
+
+        // Step 7: Create new Bayes tree from the new chordal Bayes net.
+        // Step 8: Insert orphans back into the new Bayes tree.
+        // Re-add eliminated vertices and marginal edges back to the main graph
+        for (v_id, vertex) in subgraph.vertices {
+            if !self.base.vertices.contains_key(&v_id) {
+                self.base.add_vertex_i(v_id, vertex);
+            }
+        }
+        for (edge_id, edge) in subgraph.edges {
+            if !self.base.edges.contains_key(&edge_id) {
+                self.base.add_edge_i(edge_id, edge);
+            }
+        }
+
+        // Merge the new subgraph net with the orphans and the remaining net.
+        let mut merged_net: BayesNet = self.net.clone();
+
+        // Add new conditionals from subgraph elimination
+        for cond in subgraph_net {
+            if let Some(c) = cond {
+                merged_net.push(Some(c));
+            }
+        }
+
+        // Add orphaned conditionals back
+        for orphan in orphans {
+            merged_net.push(Some(orphan));
+        }
+
+        // Step 9: Return the updated Bayes tree
+        merged_net
+    }
+
     fn perform_variable_elimination_impl(
         &self,
         factors: Vec<Box<dyn EdgeTrait>>,
@@ -184,10 +437,10 @@ impl BayesSolver<'_> {
         None
     }
 
-    fn eliminate_all(graph: &mut Graph, lambda: Option<f64>) -> Vec<Option<GaussianConditional>> {
+    fn eliminate_all(graph: &mut Graph, lambda: Option<f64>) -> BayesNet {
         let v_ids: Vec<usize> = graph.compute_order().into_iter().collect();
 
-        let mut net = Vec::<Option<GaussianConditional>>::default();
+        let mut net = BayesNet::default();
 
         //TODO: Cheap cast but I dont like this interface
         //or at least that its not consitent wtih graphsolver
@@ -200,11 +453,7 @@ impl BayesSolver<'_> {
         net
     }
 
-    fn back_substitute_and_update(
-        &mut self,
-        net: Vec<Option<GaussianConditional>>,
-        vertex_ids: &[usize],
-    ) {
+    fn back_substitute_and_update(&mut self, net: BayesNet, vertex_ids: &[usize]) {
         let mut deltas: HashMap<usize, na::DVector<f64>> = HashMap::new();
         for cond in net.into_iter().rev() {
             let cond = match cond {
@@ -230,7 +479,9 @@ impl BayesSolver<'_> {
         for key in vertex_ids {
             let Some(d) = deltas.get(key) else { continue };
             if let Some(vertex) = self.base.vertices.get_mut(key) {
-                vertex.delta_update(d);
+                if vertex.is_optimizable() {
+                    vertex.delta_update(d);
+                }
             }
         }
     }
@@ -240,8 +491,16 @@ impl BayesSolver<'_> {
 
         let vertex_ids: Vec<usize> = self.base.vertices.keys().cloned().collect();
         let mut graph_clone = self.base.clone();
-        let net = BayesSolver::<'_>::eliminate_all(&mut graph_clone, lambda);
-        self.back_substitute_and_update(net, &vertex_ids);
+        self.net = BayesSolver::<'_>::eliminate_all(&mut graph_clone, lambda);
+
+        self.back_substitute_and_update(self.net.clone(), &vertex_ids);
+        self.base.get_chi2()
+    }
+
+    pub fn solve_bayes_incremental(&mut self) -> f64 {
+        self.base.compute_all_jacobians();
+        let vertex_ids: Vec<usize> = self.base.vertices.keys().cloned().collect();
+        self.back_substitute_and_update(self.net.clone(), &vertex_ids);
         self.base.get_chi2()
     }
 }

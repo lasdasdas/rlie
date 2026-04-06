@@ -8,7 +8,7 @@ use rsophus::edges::binary_lie_between::{EdgeSE2SE2, EdgeSE3SE3};
 use rsophus::edges::edge::BaseEdge;
 use rsophus::io::*;
 use rsophus::lie_types::se3::SE3;
-use rsophus::solvers::bayes_solver::BayesSolver;
+use rsophus::solvers::bayes_solver::{BayesNet, BayesSolver};
 use rsophus::solvers::graph::Graph;
 use rsophus::solvers::solver_traits::*;
 use rsophus::solvers::sparse_solver::SparseSolver;
@@ -85,7 +85,10 @@ fn run_bayes_gn(path: String) {
     v.optimizable(false);
 
     let solver = SparseSolver::new(&mut graph);
-    let mut bayes_solver = BayesSolver { base: solver.base };
+    let mut bayes_solver = BayesSolver {
+        base: solver.base,
+        net: BayesNet::default(),
+    };
     let opts = GNOpts::default();
     let result = SolverTraits::<GN>::solve(&mut bayes_solver, opts);
 
@@ -98,7 +101,10 @@ fn run_bayes_lm(path: String) {
     v.optimizable(false);
 
     let solver = SparseSolver::new(&mut graph);
-    let mut bayes_solver = BayesSolver { base: solver.base };
+    let mut bayes_solver = BayesSolver {
+        base: solver.base,
+        net: BayesNet::default(),
+    };
     let opts = LMOpts::default();
     let result = SolverTraits::<LM>::solve(&mut bayes_solver, opts);
 
