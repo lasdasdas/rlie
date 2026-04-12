@@ -57,7 +57,7 @@ impl BayesSolver<'_> {
         &mut self,
         new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
         new_factors: Vec<Box<dyn EdgeTrait>>,
-    ) -> BayesNet {
+    ) {
         // Step 1-2: Identify affected variables J from new factors
         let mut affected_vars: HashSet<usize> = HashSet::new();
         for f in &new_factors {
@@ -184,6 +184,7 @@ impl BayesSolver<'_> {
         // Also collect separator vertices (neighbors of removed targets not in removed_targets)
         // These are needed for jacobian computation but should not be eliminated.
         let mut separator_vars: HashSet<usize> = HashSet::new();
+        let mut edge_id_mapping: HashMap<usize, usize> = HashMap::new();
         let edge_ids_to_remove: Vec<usize> = self
             .base
             .edges
@@ -224,6 +225,7 @@ impl BayesSolver<'_> {
             if let Some(edge) = self.base.edges.remove(&edge_id) {
                 let newid = subgraph.get_edge_id();
                 subgraph.add_edge_i(newid, edge);
+                edge_id_mapping.insert(newid, edge_id);
             }
         }
 
@@ -260,23 +262,41 @@ impl BayesSolver<'_> {
             }
         }
 
-        // Merge the new subgraph net with the orphans and the remaining net.
-        let mut merged_net: BayesNet = self.net.clone();
+        // Build set of eliminated vertex IDs for lookup
+        let eliminated_ids: HashSet<usize> =
+            subgraph_net.iter().flatten().map(|c| c.target_id).collect();
+
+        // Remove old conditionals for eliminated vertices from the net
+        let mut new_net: BayesNet = self
+            .net
+            .iter()
+            .filter_map(|c| {
+                if let Some(cond) = c {
+                    if eliminated_ids.contains(&cond.target_id) {
+                        None
+                    } else {
+                        Some(Some(cond.clone()))
+                    }
+                } else {
+                    Some(None)
+                }
+            })
+            .collect();
 
         // Add new conditionals from subgraph elimination
         for cond in subgraph_net {
             if let Some(c) = cond {
-                merged_net.push(Some(c));
+                new_net.push(Some(c));
             }
         }
 
-        // Add orphaned conditionals back
+        // Add orphaned conditionals back (these are for vertices that were NOT re-eliminated)
         for orphan in orphans {
-            merged_net.push(Some(orphan));
+            new_net.push(Some(orphan));
         }
 
-        // Step 9: Return the updated Bayes tree
-        merged_net
+        // Update the net with the merged result
+        self.net = new_net;
     }
 
     fn perform_variable_elimination_impl(
@@ -486,6 +506,74 @@ impl BayesSolver<'_> {
         }
     }
 
+    pub fn build_tree(&mut self) {
+        self.base.compute_all_jacobians();
+        let mut graph_clone = self.base.clone();
+        self.net = BayesSolver::<'_>::eliminate_all(&mut graph_clone, None);
+    }
+
+    pub fn solve_with_damping(&mut self, lambda: f64) -> f64 {
+        let vertex_ids: Vec<usize> = self.base.vertices.keys().cloned().collect();
+        let net_clone = self.net.clone();
+        self.back_substitute_with_damping(lambda, &net_clone, &vertex_ids);
+        self.base.get_chi2()
+    }
+
+    fn back_substitute_with_damping(&mut self, lambda: f64, net: &BayesNet, vertex_ids: &[usize]) {
+        let mut deltas: HashMap<usize, na::DVector<f64>> = HashMap::new();
+        for cond in net.into_iter().rev() {
+            let cond = match cond {
+                Some(c) => c,
+                None => continue,
+            };
+
+            let mut separator_delta = na::DVector::zeros(cond.gg.ncols());
+            let mut cursor = 0;
+
+            for n_id in &cond.neighbor_ids {
+                let dim = self.base.vertices[n_id].get_optim_size();
+                if let Some(d_neighbor) = deltas.get(n_id) {
+                    separator_delta.rows_mut(cursor, dim).copy_from(d_neighbor);
+                }
+                cursor += dim;
+            }
+
+            let target_dim = cond.gg.nrows();
+            let mut gg_lambda = cond.gg.clone();
+            for i in 0..target_dim {
+                gg_lambda[(i, i)] += lambda;
+            }
+            let g_lambda = cond.g.clone();
+
+            let delta_j = &g_lambda - (&gg_lambda * &separator_delta);
+
+            let chol = gg_lambda.cholesky().unwrap_or_else(|| {
+                let mut gg_reg = cond.gg.clone();
+                for i in 0..target_dim {
+                    gg_reg[(i, i)] += lambda;
+                }
+                let eps = 1e-4 * gg_reg.diagonal().amax().max(1.0);
+                for i in 0..gg_reg.nrows() {
+                    gg_reg[(i, i)] += eps;
+                }
+                gg_reg
+                    .cholesky()
+                    .expect("GG not PSD even after regularization")
+            });
+            let delta_t = chol.solve(&delta_j);
+            deltas.insert(cond.target_id, delta_t);
+        }
+
+        for key in vertex_ids {
+            let Some(d) = deltas.get(key) else { continue };
+            if let Some(vertex) = self.base.vertices.get_mut(key) {
+                if vertex.is_optimizable() {
+                    vertex.delta_update(d);
+                }
+            }
+        }
+    }
+
     pub fn solve_bayes(&mut self, lambda: Option<f64>) -> f64 {
         self.base.compute_all_jacobians();
 
@@ -499,6 +587,8 @@ impl BayesSolver<'_> {
 
     pub fn solve_bayes_incremental(&mut self) -> f64 {
         self.base.compute_all_jacobians();
+
+        // Only do back-substitution on existing net - don't rebuild!
         let vertex_ids: Vec<usize> = self.base.vertices.keys().cloned().collect();
         self.back_substitute_and_update(self.net.clone(), &vertex_ids);
         self.base.get_chi2()
@@ -539,20 +629,24 @@ impl SolverTraits<LM> for BayesSolver<'_> {
     fn solve(&mut self, opts: LMOpts) -> SolveResult {
         let mut lambda = opts.lambda_init;
         let mut prev_chi2 = self.base.get_chi2();
+        let vertex_ids: Vec<usize> = self.base.vertices.keys().cloned().collect();
+
+        self.base.compute_all_jacobians();
+        let mut graph_clone = self.base.clone();
+        self.net = BayesSolver::<'_>::eliminate_all(&mut graph_clone, None);
+        let net_cache = self.net.clone();
+
         let mut stop_reason = StopReason::IterReached;
 
         for _iter in 0..opts.max_iter {
-            let graph_clone = self.base.clone();
-
-            // Trial step: run Bayes net elimination with LM damping
-            let trial_chi2 = self.solve_bayes(Some(lambda));
+            let saved_state = self.base.save_state();
+            self.back_substitute_with_damping(lambda, &net_cache, &vertex_ids);
+            let trial_chi2 = self.base.get_chi2();
 
             let actual = prev_chi2 - trial_chi2;
 
             if actual > 0.0 {
-                // Accept step
                 lambda = (lambda / opts.lambda_factor).max(opts.lambda_min);
-
                 let chi2_reduction = actual.abs();
                 prev_chi2 = trial_chi2;
 
@@ -563,10 +657,7 @@ impl SolverTraits<LM> for BayesSolver<'_> {
                     break;
                 }
             } else {
-                // Reject step: restore state
-                // TODO: pretty sure this clone might be avoided somehow.
-                *self.base = graph_clone;
-
+                self.base.restore_from_state(&saved_state);
                 lambda *= opts.lambda_factor;
 
                 println!("LM iter rejected: chi2={trial_chi2:.6e} lambda={lambda:.3e}");

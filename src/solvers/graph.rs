@@ -24,6 +24,26 @@ pub struct Graph {
 }
 
 impl Graph {
+    pub fn save_state(&self) -> Graph {
+        Graph {
+            edges: self.edges.clone(),
+            vertices: self.vertices.clone(),
+            edge_map: self.edge_map.clone(),
+            vertex_map: self.vertex_map.clone(),
+            vertex_id: self.vertex_id,
+            edge_id: self.edge_id,
+        }
+    }
+
+    pub fn restore_from_state(&mut self, state: &Graph) {
+        self.edges.clone_from(&state.edges);
+        self.vertices.clone_from(&state.vertices);
+        self.edge_map.clone_from(&state.edge_map);
+        self.vertex_map.clone_from(&state.vertex_map);
+        self.vertex_id = state.vertex_id;
+        self.edge_id = state.edge_id;
+    }
+
     #[must_use]
     #[allow(clippy::option_if_let_else)]
     pub fn get_vertex_mut(&mut self, id: usize) -> Option<&mut dyn VertexTrait> {

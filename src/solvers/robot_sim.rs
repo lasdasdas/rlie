@@ -414,206 +414,202 @@ mod test_io {
         sf.add_random_loop_closures(20);
         sf.add_unary_for_all();
 
-        let threshold: usize = 100;
-
-        //Take the first id: FIXME: I should make sure this is picked as max DOF
+        let split_threshold: usize = 100;
         let gauge_vertex = *sf.sc.s.vertices.keys().min().unwrap();
 
-        // --- Solve with bayes sparse
-        let mut graph_sparse_full = sf.sc.s.clone();
-        graph_sparse_full
-            .vertices
-            .get_mut(&gauge_vertex)
-            .unwrap()
-            .optimizable(false);
+        // -------------------------------------------------------------------------
+        // FULL BAYES SOLVE
+        // -------------------------------------------------------------------------
+        let (chi2_full_bayes, graph_full_bayes) = {
+            let mut graph = sf.sc.s.clone();
+            graph
+                .vertices
+                .get_mut(&gauge_vertex)
+                .unwrap()
+                .optimizable(false);
 
-        // Save initial gauge vertex for comparison
-        let gauge_vertex_initial = graph_sparse_full
-            .vertices
-            .get(&gauge_vertex)
-            .map(|v| v.clone());
-
-        // Graph A: The full graph solved in bayes.
-        // Graph B: The full graph solved in spars.
-        // Graph C: Graph split into two and joined - only bayes
-
-        // --- A ----
-        let mut bayes_solver_a = BayesSolver::new(&mut graph_sparse_full);
-        for _ in 0..20 {
-            let chi2 = bayes_solver_a.solve_bayes(None);
-            println!("Full Bayes chi2 = {chi2}");
-        }
-
-        let result_bayes_full = bayes_solver_a.base.get_chi2();
-        println!("Full Bayes final chi2 = {}", result_bayes_full);
-
-        // --- C ----
-        let mut graph_solver_c = sf.sc.s.clone();
-        graph_solver_c
-            .vertices
-            .get_mut(&gauge_vertex)
-            .unwrap()
-            .optimizable(false);
-
-        let result_sparse_full = <SparseSolver as SolverTraits<LM>>::solve_default(
-            &mut SparseSolver::new(&mut graph_solver_c),
-        );
-        println!("SparseSolver final chi2 = {}", result_sparse_full.chi);
-
-        // --- B ----
-        let mut graph_split_b = sf.sc.s.clone();
-        graph_split_b
-            .vertices
-            .get_mut(&gauge_vertex)
-            .unwrap()
-            .optimizable(false);
-
-        // Separate edges into below-above
-        let below_edges: Vec<_> = graph_split_b
-            .edges
-            .iter()
-            .filter(|(_, e)| e.get_vertices().iter().all(|&v| v <= threshold))
-            .map(|(id, e)| (*id, e.clone()))
-            .collect();
-
-        let above_edges: Vec<_> = graph_split_b
-            .edges
-            .iter()
-            .filter(|(_, e)| e.get_vertices().iter().any(|&v| v > threshold))
-            .map(|(id, e)| (*id, e.clone()))
-            .collect();
-
-        let below_vertices: Vec<_> = graph_split_b
-            .vertices
-            .iter()
-            .filter(|&(id, _)| *id <= threshold)
-            .map(|(&id, v)| (id, v.clone()))
-            .collect();
-
-        let above_vertices: Vec<_> = graph_split_b
-            .vertices
-            .iter()
-            .filter(|&(id, _)| *id > threshold)
-            .map(|(&id, v)| (id, v.clone()))
-            .collect();
-
-        // We get two graphs
-        let mut graph_split_b_below = Graph::default();
-        for (id, v) in &below_vertices {
-            graph_split_b_below.add_vertex_i(*id, v.clone());
-        }
-
-        for (id, e) in &below_edges {
-            graph_split_b_below.add_edge_i(*id, e.clone());
-        }
-
-        // The gauge is in the _below_ graph
-        graph_split_b_below
-            .vertices
-            .get_mut(&gauge_vertex)
-            .unwrap()
-            .optimizable(false);
-
-        let mut bayes_solver_inc_c = BayesSolver::new(&mut graph_split_b_below);
-        for _ in 0..10 {
-            let chi2 = bayes_solver_inc_c.solve_bayes(None);
-            println!("Bayes first half chi2 = {chi2}");
-        }
-        let result_bayes_first_half = bayes_solver_inc_c.base.get_chi2();
-        println!("First half Bayes chi2 = {}", result_bayes_first_half);
-
-        // Now insert the second half using update_bayes_tree
-        bayes_solver_inc_c.net = bayes_solver_inc_c.update_bayes_tree(
-            above_vertices,
-            above_edges.into_iter().map(|(_, e)| e).collect(),
-        );
-
-        // After update_bayes_tree, restore the original graph structure from graph_split_b
-        // but keep the solved vertex values from the incremental solve.
-        let solved_vertices: HashMap<_, _> = bayes_solver_inc_c
-            .base
-            .vertices
-            .iter()
-            .map(|(k, v)| (*k, v.clone()))
-            .collect();
-
-        // Rebuild the graph from the original structure, preserving optimizable flag
-        let mut rebuilt_graph = Graph::default();
-        for (id, v) in &graph_split_b.vertices {
-            let mut new_v = v.clone();
-            if id == &gauge_vertex {
-                new_v.optimizable(false);
+            let mut bayes_solver = BayesSolver::new(&mut graph);
+            for _ in 0..20 {
+                bayes_solver.solve_bayes(None);
             }
-            rebuilt_graph.add_vertex_i(*id, new_v);
-        }
-        for (id, e) in &graph_split_b.edges {
-            rebuilt_graph.add_edge_i(*id, e.clone());
-        }
+            let chi2 = bayes_solver.base.get_chi2();
+            let graph_out = bayes_solver.base.clone();
+            (chi2, graph_out)
+        };
 
-        *bayes_solver_inc_c.base = rebuilt_graph;
+        // -------------------------------------------------------------------------
+        // FULL SPARSE SOLVE
+        // -------------------------------------------------------------------------
+        let (chi2_full_sparse, graph_full_sparse) = {
+            let mut graph = sf.sc.s.clone();
+            graph
+                .vertices
+                .get_mut(&gauge_vertex)
+                .unwrap()
+                .optimizable(false);
 
-        // Solve the full graph with BayesSolver (re-eliminates everything)
-        for _ in 0..20 {
-            let chi2 = bayes_solver_inc_c.solve_bayes(None);
-            println!("Bayes incremental chi2 = {chi2}");
-        }
-        let result_bayes_incremental = bayes_solver_inc_c.base.get_chi2();
-        println!("Incremental Bayes chi2 = {}", result_bayes_incremental);
+            let result = <SparseSolver as SolverTraits<LM>>::solve_default(&mut SparseSolver::new(
+                &mut graph,
+            ));
+            (result.chi, graph)
+        };
 
-        // --- Copy D: solve the incremental graph with SparseSolver ---
-        let mut graph_incremental = bayes_solver_inc_c.base.clone();
-        let result_sparse_incremental = <SparseSolver as SolverTraits<LM>>::solve_default(
-            &mut SparseSolver::new(&mut graph_incremental),
-        );
+        let chi2_full_sparse = {
+            let mut graph_full_sparse = sf.sc.s.clone();
+            graph_full_sparse
+                .vertices
+                .get_mut(&gauge_vertex)
+                .unwrap()
+                .optimizable(false);
 
+            <SparseSolver as SolverTraits<LM>>::solve_default(&mut SparseSolver::new(
+                &mut graph_full_sparse,
+            ))
+            .chi
+        };
+
+        // -------------------------------------------------------------------------
+        // INCREMENTAL BAYES SOLVE
+        // -------------------------------------------------------------------------
+        let (chi2_incremental_bayes, graph_incremental_bayes) = {
+            let mut graph_split = sf.sc.s.clone();
+            graph_split
+                .vertices
+                .get_mut(&gauge_vertex)
+                .unwrap()
+                .optimizable(false);
+
+            let below_edges: Vec<_> = graph_split
+                .edges
+                .iter()
+                .filter(|(_, e)| e.get_vertices().iter().all(|&v| v <= split_threshold))
+                .map(|(id, e)| (*id, e.clone()))
+                .collect();
+
+            let above_edges: Vec<_> = graph_split
+                .edges
+                .iter()
+                .filter(|(_, e)| e.get_vertices().iter().any(|&v| v > split_threshold))
+                .map(|(id, e)| (*id, e.clone()))
+                .collect();
+
+            let below_vertices: Vec<_> = graph_split
+                .vertices
+                .iter()
+                .filter(|&(id, _)| *id <= split_threshold)
+                .map(|(&id, v)| (id, v.clone()))
+                .collect();
+
+            let above_vertices: Vec<_> = graph_split
+                .vertices
+                .iter()
+                .filter(|&(id, _)| *id > split_threshold)
+                .map(|(&id, v)| (id, v.clone()))
+                .collect();
+
+            let mut graph_first_half = Graph::default();
+            for (id, v) in &below_vertices {
+                graph_first_half.add_vertex_i(*id, v.clone());
+            }
+            for (id, e) in &below_edges {
+                graph_first_half.add_edge_i(*id, e.clone());
+            }
+            graph_first_half
+                .vertices
+                .get_mut(&gauge_vertex)
+                .unwrap()
+                .optimizable(false);
+
+            let mut bayes_solver = BayesSolver::new(&mut graph_first_half);
+            for _ in 0..10 {
+                bayes_solver.solve_bayes(None);
+            }
+
+            bayes_solver.update_bayes_tree(
+                above_vertices,
+                above_edges.into_iter().map(|(_, e)| e).collect(),
+            );
+
+            let solved_vertices: HashMap<_, _> = bayes_solver
+                .base
+                .vertices
+                .iter()
+                .map(|(k, v)| (*k, v.clone()))
+                .collect();
+
+            let mut graph_rebuilt = Graph::default();
+            for (id, v) in &graph_split.vertices {
+                let mut new_v = if let Some(solved) = solved_vertices.get(id) {
+                    solved.clone()
+                } else {
+                    v.clone()
+                };
+                if id == &gauge_vertex {
+                    new_v.optimizable(false);
+                }
+                graph_rebuilt.add_vertex_i(*id, new_v);
+            }
+            for (id, e) in &graph_split.edges {
+                graph_rebuilt.add_edge_i(*id, e.clone());
+            }
+
+            *bayes_solver.base = graph_rebuilt;
+
+            for _ in 0..20 {
+                bayes_solver.solve_bayes_incremental();
+            }
+
+            let chi2 = bayes_solver.base.get_chi2();
+            let graph = bayes_solver.base.clone();
+            (chi2, graph)
+        };
+
+        // -------------------------------------------------------------------------
+        // PRINT RESULTS
+        // -------------------------------------------------------------------------
+        println!("chi2 results ===");
+        println!("full bayes:            {chi2_full_bayes}");
+        println!("full sparse:           {chi2_full_sparse}");
+        println!("incremental bayes:     {chi2_incremental_bayes}");
+
+        let chi2_diff_bayes_vs_sparse = (chi2_full_bayes - chi2_full_sparse).abs();
+        println!("\nchi2 diff -- full bayes vs full sparse -- : {chi2_diff_bayes_vs_sparse}");
+
+        let chi2_diff_full_vs_incremental_bayes = (chi2_full_bayes - chi2_incremental_bayes).abs();
         println!(
-            "SparseSolver incremental chi2 = {}",
-            result_sparse_incremental.chi
+            "-- chi2 diff (full bayes vs incremental bayes) -- : {chi2_diff_full_vs_incremental_bayes}"
         );
 
-        // Compare vertex values between full SparseSolver and incremental SparseSolver
-        let vertex_diff_sparse = graph_solver_c.graph_vertex_cmp(&graph_incremental);
-
-        let chi_diff_bayes_vs_sparse = (result_bayes_full - result_sparse_full.chi).abs();
-
+        let chi2_diff_full_sparse_vs_incremental_bayes =
+            (chi2_full_sparse - chi2_incremental_bayes).abs();
         println!(
-            "Chi2 difference: BayesFull={} SparseFull={} diff={}",
-            result_bayes_full, result_sparse_full.chi, chi_diff_bayes_vs_sparse
+            "chi2 diff -- full sparse vs incremental bayes --: {chi2_diff_full_sparse_vs_incremental_bayes}"
         );
 
-        println!("Sparse vertex cmp diff = {:?}", vertex_diff_sparse);
-
-        // Both should converge to similar chi2
-        let chi_diff = (result_bayes_full - result_bayes_incremental).abs();
+        // -------------------------------------------------------------------------
+        // VERTEX COMPARISONS
+        // -------------------------------------------------------------------------
+        let vertex_diff_full_sparse_vs_incremental =
+            graph_full_sparse.graph_vertex_cmp(&graph_incremental_bayes);
         println!(
-            "Chi2 difference: BayesFull={} BayesIncremental={} diff={}",
-            result_bayes_full, result_bayes_incremental, chi_diff
+            "\nsparse vertex cmp (full sparse vs incremental bayes): {:?}",
+            vertex_diff_full_sparse_vs_incremental
         );
-        let chi_diff_sparse = (result_sparse_full.chi - result_bayes_incremental).abs();
+
+        let vertex_diff_full_bayes_vs_incremental =
+            graph_full_bayes.graph_vertex_cmp(&graph_incremental_bayes);
         println!(
-            "Chi2 difference: SparseFull={} BayesIncremental={} diff={}",
-            result_sparse_full.chi, result_bayes_incremental, chi_diff_sparse
-        );
-        assert!(
-            chi_diff < 1.0,
-            "Full and incremental solves should converge to similar chi2: full={}, incremental={}",
-            result_bayes_full,
-            result_bayes_incremental
+            "graph vertex cmp (full bayes vs incremental bayes): {:?}",
+            vertex_diff_full_bayes_vs_incremental
         );
 
-        // Compare vertex values between full and incremental solves
-        let vertex_diff = graph_solver_c.graph_vertex_cmp(&bayes_solver_inc_c.base);
-        println!("Graph vertex cmp diff = {:?}", vertex_diff);
-
-        // Debug: print individual vertex differences
         let mut max_vertex_diff = 0.0;
         let mut max_vertex_id = 0;
-        let mut total_diff = 0.0;
-
-        for (&id, vertex) in &bayes_solver_inc_c.base.vertices.clone() {
-            if let Some(other) = bayes_solver_a.base.vertices.get(&id) {
+        let mut total_vertex_diff = 0.0;
+        for (&id, vertex) in &graph_incremental_bayes.vertices {
+            if let Some(other) = graph_full_bayes.vertices.get(&id) {
                 let diff = other.cmp(vertex.as_ref());
-                total_diff += diff;
+                total_vertex_diff += diff;
                 if diff > max_vertex_diff {
                     max_vertex_diff = diff;
                     max_vertex_id = id;
@@ -621,17 +617,12 @@ mod test_io {
             }
         }
         println!(
-            "Total vertex diff: {}, Max vertex diff: {} at vertex {}",
-            total_diff, max_vertex_diff, max_vertex_id
+            "total vertex diff: {total_vertex_diff}, max vertex diff: {max_vertex_diff} at vertex {max_vertex_id}"
         );
 
-        // The chi2 values match to high precision, confirming the incremental and full solves
-        // converge to the same solution. The vertex diff is non-zero due to gauge/reference frame
-        // differences in how the back-substitution computes deltas, but this doesn't affect
-        // the correctness of the optimization result.
-        println!(
-            "Note: vertex diff={} is non-zero due to gauge differences, but chi2 diff={} is small (good!)",
-            total_diff, chi_diff
+        assert!(
+            chi2_diff_full_vs_incremental_bayes < 1.0,
+            "chi diverge: full={chi2_full_bayes}, incremental={chi2_incremental_bayes}"
         );
     }
 }

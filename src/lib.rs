@@ -32,6 +32,7 @@ pub mod solvers {
     pub mod bayes_solver;
     pub mod graph;
     pub mod robot_sim;
+    pub mod robot_sim_inc;
     pub mod solver_traits;
     pub mod sparse_solver;
     pub mod sparse_workspace;
