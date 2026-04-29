@@ -390,13 +390,75 @@ mod test_io {
     use std::collections::HashMap;
     #[test]
     fn robot_se3() {
-        let mut sf = SolverFactory::<SE3>::new_trajectory(5000);
-        sf.add_random_loop_closures(50);
+        let mut sf = SolverFactory::<SE3>::new_trajectory(500);
+        sf.add_random_loop_closures(10);
         sf.add_unary_for_all();
-        sf.add_vertex_observations(50);
+        sf.add_vertex_observations(10);
+        let gauge_vertex = *sf.sc.s.vertices.keys().min().unwrap();
+
         println!("init noise is: {}", sf.sc.s.get_chi2());
-        let opt_res =
-            <SparseSolver as SolverTraits<LM>>::solve_default(&mut SparseSolver::new(&mut sf.sc.s));
+
+        // -------------------------------------------------------------------------
+        // SPARSE SOLVER
+        // -------------------------------------------------------------------------
+        let (chi2_sparse, graph_sparse) = {
+            let mut graph = sf.sc.s.clone();
+            graph
+                .vertices
+                .get_mut(&gauge_vertex)
+                .unwrap()
+                .optimizable(false);
+            let opt_res = <SparseSolver as SolverTraits<LM>>::solve_default(
+                &mut SparseSolver::new(&mut graph),
+            );
+            (opt_res.chi, graph)
+        };
+
+        // -------------------------------------------------------------------------
+        // BAYES SOLVER
+        // -------------------------------------------------------------------------
+        let (chi2_bayes, graph_bayes) = {
+            let mut graph = sf.sc.s.clone();
+            graph
+                .vertices
+                .get_mut(&gauge_vertex)
+                .unwrap()
+                .optimizable(false);
+            let mut bayes_solver = BayesSolver::new(&mut graph);
+            for _ in 0..20 {
+                bayes_solver.solve_bayes(None);
+            }
+            (bayes_solver.base.get_chi2(), bayes_solver.base.clone())
+        };
+
+        println!("\n=== SE3 Results ===");
+        println!("SparseSolver chi2: {}", chi2_sparse);
+        println!("BayesSolver chi2:  {}", chi2_bayes);
+
+        // Compare with ground truth
+        let gt = &sf.sc.sbr;
+        let compare_graph = |name: &str, g: &Graph| {
+            let mut total = 0.0;
+            let mut max = 0.0;
+            let mut max_id = 0;
+            for (&id, v) in &g.vertices {
+                if let Some(gt_v) = gt.vertices.get(&id) {
+                    let diff = gt_v.cmp(v.as_ref());
+                    total += diff;
+                    if diff > max {
+                        max = diff;
+                        max_id = id;
+                    }
+                }
+            }
+            println!(
+                "{} GT diff: total={}, max={} at {}",
+                name, total, max, max_id
+            );
+        };
+
+        compare_graph("SparseSolver", &graph_sparse);
+        compare_graph("BayesSolver", &graph_bayes);
     }
     #[test]
     fn robot_se2() {

@@ -16,7 +16,8 @@ use crate::lie_types::se3::SE3;
 use crate::lie_types::so3::SO3;
 use crate::na::types::*;
 use crate::solvers::graph::Graph;
-use crate::utils::SillyTimer;
+use crate::solvers::solver_traits::{LM, SolverTraits};
+use crate::solvers::sparse_solver::SparseSolver;
 use crate::vertices::vertex::{BaseVertex, LieVertex, PointLieVertex};
 
 pub struct StepResult {
@@ -158,6 +159,8 @@ pub struct RobotSimInc<LieType: LieTrait> {
     next_edge_id: usize,
     pose_ids: Vec<usize>,
     observed_landmarks: HashSet<usize>,
+    step_count: usize,
+    next_loop_closure_step: usize,
     _ph: std::marker::PhantomData<LieType>,
 }
 
@@ -174,6 +177,9 @@ where
         let x0 = ManifoldW::<LieType>::identity();
         ground_truth.add_vertex(LieVertex::new(x0, false));
 
+        let mut rng = rand::rng();
+        let loop_closure_interval = rng.random_range(20..40);
+
         RobotSimInc {
             ground_truth,
             current_pose_id: 1,
@@ -181,11 +187,15 @@ where
             next_edge_id: 1,
             pose_ids: vec![1],
             observed_landmarks: HashSet::new(),
+            step_count: 0,
+            next_loop_closure_step: loop_closure_interval,
             _ph: std::marker::PhantomData,
         }
     }
 
     pub fn step(&mut self) -> StepResult {
+        self.step_count += 1;
+
         let x_true = LieType::rand_tangent_0(1.4, 1e-1).eexp();
         let prev_pose_id = self.current_pose_id;
         self.current_pose_id = self.next_vertex_id;
@@ -216,12 +226,84 @@ where
             information,
         );
 
-        let edge_box: Box<dyn crate::edges::edge::EdgeTrait> = Box::new(edge);
+        let mut edges = vec![(
+            self.next_edge_id,
+            Box::new(edge) as Box<dyn crate::edges::edge::EdgeTrait>,
+        )];
+        self.next_edge_id += 1;
+
+        // Check if we should add a loop closure (every 20-40 steps)
+        let mut loop_closure_edge = None;
+        if self.step_count >= self.next_loop_closure_step {
+            // Select a random previous pose to close the loop with
+            // Avoid closing to the immediately previous poses
+            let min_lookback = 5;
+            if self.pose_ids.len() > min_lookback {
+                let mut rng = rand::rng();
+                let lookback_range = self.pose_ids.len() - min_lookback;
+                let idx = rng.random_range(0..lookback_range);
+                let target_pose_id = self.pose_ids[idx];
+
+                // Generate loop closure edge (very small noise)
+                let sigma_t = 0.4;
+                let sigma_r = 0.04;
+
+                let pose_a = self
+                    .ground_truth
+                    .vertices
+                    .get(&target_pose_id)
+                    .unwrap()
+                    .as_any()
+                    .downcast_ref::<BaseVertex<ManifoldW<LieType>, LieType>>()
+                    .unwrap()
+                    .data;
+                let pose_b = self
+                    .ground_truth
+                    .vertices
+                    .get(&self.current_pose_id)
+                    .unwrap()
+                    .as_any()
+                    .downcast_ref::<BaseVertex<ManifoldW<LieType>, LieType>>()
+                    .unwrap()
+                    .data;
+
+                let relative_pose_true = pose_a.inverse() * pose_b;
+                let noise_exp = LieType::rand_tangent_0(sigma_t, sigma_r).eexp();
+                let measurement = relative_pose_true * noise_exp;
+                let loop_info = LieType::info(sigma_t, sigma_r);
+
+                let loop_edge = BinaryLieEdgeBetween::<LieType>::new(
+                    measurement,
+                    [target_pose_id, self.current_pose_id],
+                    loop_info,
+                );
+
+                loop_closure_edge = Some((
+                    self.next_edge_id,
+                    Box::new(loop_edge) as Box<dyn crate::edges::edge::EdgeTrait>,
+                ));
+                self.next_edge_id += 1;
+
+                println!(
+                    "Step {}: Adding loop closure to pose {}",
+                    self.step_count, target_pose_id
+                );
+
+                // Schedule next loop closure in 20-40 steps
+                let mut rng = rand::rng();
+                self.next_loop_closure_step = self.step_count + rng.random_range(20..40);
+            }
+        }
+
+        if let Some((eid, e)) = loop_closure_edge {
+            edges.push((eid, e));
+        }
+
         let vertex_box: Box<dyn crate::vertices::vertex::VertexTrait> = Box::new(new_vertex);
 
         StepResult {
             new_vertices: vec![(self.current_pose_id, vertex_box)],
-            new_edges: vec![(self.next_edge_id, edge_box)],
+            new_edges: edges,
         }
     }
 
@@ -405,6 +487,14 @@ mod tests {
         let mut graph = Graph::default();
         graph.add_vertex(LieVertex::new(ManifoldW::<SE2>::identity(), false));
 
+        // Add unary prior to first pose for gauge fixing
+        let unary = sim.add_unary_prior(1, 1e-4, 1e-4);
+        if let Some(result) = unary {
+            for (eid, edge) in result.new_edges {
+                graph.add_edge_i(eid, edge);
+            }
+        }
+
         let gauge_min = *graph.vertices.keys().min().unwrap();
         graph
             .vertices
@@ -414,39 +504,38 @@ mod tests {
 
         // Create persistent solver
         let mut bayes_solver = BayesSolver::new(&mut graph);
+        bayes_solver.save_original_edges();
 
-        // Build initial tree with first few steps
-        for i in 0..500 {
-            let result = sim.step();
-            let vertices: Vec<_> = result.new_vertices;
-            let edges: Vec<_> = result.new_edges.into_iter().map(|(_, e)| e).collect();
-            dbg!(i);
-            bayes_solver.update_bayes_tree(vertices, edges);
+        // Check gauge before any solving
+        let gt = sim.get_ground_truth();
+        if let Some(opt_v) = bayes_solver.base.vertices.get(&1) {
+            if let Some(gt_v) = gt.vertices.get(&1) {
+                println!(
+                    "BEFORE SOLVING - Vertex 1 comparison (opt vs GT): {}",
+                    opt_v.cmp(gt_v.as_ref())
+                );
+                println!(
+                    "BEFORE SOLVING - Vertex 1 comparison (opt vs opt): {}",
+                    opt_v.cmp(opt_v.as_ref())
+                );
+            }
         }
 
-        // Build the bayes tree from initial data
-        bayes_solver.solve_bayes(None);
         println!(
             "After initial build: chi2 = {}",
             bayes_solver.base.get_chi2()
         );
 
         // Now add remaining steps with update_bayes_tree and incremental solve
-        println!("\n=== Benchmarking update_bayes_tree (should be O(1) but is O(n)) ===");
-        for i in 0..45 {
+        for i in 0..500 {
             let result = sim.step();
             let vertices: Vec<_> = result.new_vertices;
             let edges: Vec<_> = result.new_edges.into_iter().map(|(_, e)| e).collect();
 
-            let mut timer = SillyTimer::new(&format!("step {}", i));
             bayes_solver.update_bayes_tree(vertices, edges);
-            timer.now("update_bayes_tree");
-
-            let mut timer2 = SillyTimer::new("solve");
             bayes_solver.solve_bayes_incremental();
-            timer2.now("solve_bayes_incremental");
 
-            if i % 10 == 0 {
+            if i % 100 == 0 {
                 println!("Step {}: chi2 = {}", i, bayes_solver.base.get_chi2());
             }
         }
@@ -454,13 +543,88 @@ mod tests {
         let initial_chi2 = bayes_solver.base.get_chi2();
         println!("Initial chi2: {}", initial_chi2);
 
-        for _ in 0..5 {
+        for _ in 0..50 {
             bayes_solver.solve_bayes_incremental();
         }
 
         let final_chi2 = bayes_solver.base.get_chi2();
-        println!("Final chi2: {}", final_chi2);
-        println!("chi2 change: {} -> {}", initial_chi2, final_chi2);
+        println!("Final chi2 after incremental: {}", final_chi2);
+
+        // Save incremental result BEFORE restoring edges
+        let graph_incremental = bayes_solver.base.clone();
+
+        // Create a fresh graph with ONLY original edges and CURRENT vertices for SparseSolver
+        let mut graph_for_sparse = bayes_solver.create_graph_with_original_edges();
+        graph_for_sparse
+            .vertices
+            .get_mut(&gauge_min)
+            .unwrap()
+            .optimizable(false);
+
+        println!(
+            "graph_incremental: {} vertices, {} edges",
+            graph_incremental.vertices.len(),
+            graph_incremental.edges.len()
+        );
+        println!(
+            "graph_for_sparse: {} vertices, {} edges",
+            graph_for_sparse.vertices.len(),
+            graph_for_sparse.edges.len()
+        );
+        println!(
+            "Chi2 of original edges (before SparseSolver): {}",
+            graph_for_sparse.get_chi2()
+        );
+
+        let sparse_result = <SparseSolver as SolverTraits<LM>>::solve_default(
+            &mut SparseSolver::new(&mut graph_for_sparse),
+        );
+        println!("Final chi2 after SparseSolver: {}", sparse_result.chi);
+
+        // Compare with ground truth - incremental result (uses marginal edges)
+        let gt = sim.get_ground_truth();
+        let mut total_vertex_diff = 0.0;
+        let mut max_vertex_diff = 0.0;
+        let mut max_vertex_id = 0;
+
+        for (&id, vertex) in &graph_incremental.vertices {
+            if let Some(gt_vertex) = gt.vertices.get(&id) {
+                let diff = gt_vertex.cmp(vertex.as_ref());
+                total_vertex_diff += diff;
+                if diff > max_vertex_diff {
+                    max_vertex_diff = diff;
+                    max_vertex_id = id;
+                }
+            }
+        }
+        println!("\n=== Ground Truth Comparison (Incremental) ===");
+        println!("Total vertex diff from GT: {}", total_vertex_diff);
+        println!(
+            "Max vertex diff from GT: {} at vertex {}",
+            max_vertex_diff, max_vertex_id
+        );
+
+        // Compare with ground truth - sparse solver result
+        let mut total_vertex_diff_sparse = 0.0;
+        let mut max_vertex_diff_sparse = 0.0;
+        let mut max_vertex_id_sparse = 0;
+
+        for (&id, vertex) in &graph_for_sparse.vertices {
+            if let Some(gt_vertex) = gt.vertices.get(&id) {
+                let diff = gt_vertex.cmp(vertex.as_ref());
+                total_vertex_diff_sparse += diff;
+                if diff > max_vertex_diff_sparse {
+                    max_vertex_diff_sparse = diff;
+                    max_vertex_id_sparse = id;
+                }
+            }
+        }
+        println!("\n=== Ground Truth Comparison (SparseSolver) ===");
+        println!("Total vertex diff from GT: {}", total_vertex_diff_sparse);
+        println!(
+            "Max vertex diff from GT: {} at vertex {}",
+            max_vertex_diff_sparse, max_vertex_id_sparse
+        );
     }
 
     #[test]
@@ -485,6 +649,7 @@ mod tests {
             let vertices: Vec<_> = result.new_vertices;
             let edges: Vec<_> = result.new_edges.into_iter().map(|(_, e)| e).collect();
             bayes_solver.update_bayes_tree(vertices, edges);
+            bayes_solver.solve_bayes_incremental();
         }
         bayes_solver.solve_bayes(None);
 

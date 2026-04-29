@@ -85,10 +85,7 @@ fn run_bayes_gn(path: String) {
     v.optimizable(false);
 
     let solver = SparseSolver::new(&mut graph);
-    let mut bayes_solver = BayesSolver {
-        base: solver.base,
-        net: BayesNet::default(),
-    };
+    let mut bayes_solver = BayesSolver::new(solver.base);
     let opts = GNOpts::default();
     let result = SolverTraits::<GN>::solve(&mut bayes_solver, opts);
 
@@ -101,10 +98,7 @@ fn run_bayes_lm(path: String) {
     v.optimizable(false);
 
     let solver = SparseSolver::new(&mut graph);
-    let mut bayes_solver = BayesSolver {
-        base: solver.base,
-        net: BayesNet::default(),
-    };
+    let mut bayes_solver = BayesSolver::new(solver.base);
     let opts = LMOpts::default();
     let result = SolverTraits::<LM>::solve(&mut bayes_solver, opts);
 

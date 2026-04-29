@@ -157,7 +157,7 @@ where
     }
     fn cmp(&self, v: &dyn VertexTrait) -> f64 {
         let v2 = v.as_any().downcast_ref::<Self>().unwrap();
-        (self.data * v2.data.inverse()).to_dm().norm()
+        (self.data * v2.data.inverse()).log().to_dm().norm()
     }
 }
 
