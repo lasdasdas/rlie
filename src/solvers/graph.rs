@@ -313,14 +313,14 @@ impl Graph {
             order.push(best_var);
             remaining.remove(&best_var);
 
-            let eliminated_neighbors: Vec<usize> = {
-                let mut neighbors = Vec::new();
+            let eliminated_neighbors: HashSet<usize> = {
+                let mut neighbors = HashSet::new();
                 for edge in self.edges.values() {
                     let verts = edge.get_vertices();
                     if verts.contains(&best_var) {
                         for &v in &verts {
                             if v != best_var && remaining.contains(&v) {
-                                neighbors.push(v);
+                                neighbors.insert(v);
                             }
                         }
                     }

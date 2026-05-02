@@ -63,20 +63,22 @@ impl RandTangentProvider<SE3> for SE3 {
     }
 
     fn info(sigma_t: f64, sigma_r: f64) -> JacobianW<Self> {
+        let inv_sigma2_t = 1.0 / (sigma_t * sigma_t);
+        let inv_sigma2_r = 1.0 / (sigma_r * sigma_r);
         let diagonal_elements = OVectorf::<f64, 6>::new(
-            sigma_t.inv(),
-            sigma_t.inv(),
-            sigma_t.inv(),
-            sigma_r.inv(),
-            sigma_r.inv(),
-            sigma_r.inv(),
+            inv_sigma2_t,
+            inv_sigma2_t,
+            inv_sigma2_t,
+            inv_sigma2_r,
+            inv_sigma2_r,
+            inv_sigma2_r,
         );
         let diagonal_matrix = OMatrixf::<f64, 6, 6>::from_diagonal(&diagonal_elements);
         diagonal_matrix.into()
     }
     fn info_pt(sigma_t: f64, _sigma_r: f64) -> ActJacobianPointW<Self> {
-        let diagonal_elements =
-            OVectorf::<f64, 3>::new(sigma_t.inv(), sigma_t.inv(), sigma_t.inv());
+        let inv_sigma2_t = 1.0 / (sigma_t * sigma_t);
+        let diagonal_elements = OVectorf::<f64, 3>::new(inv_sigma2_t, inv_sigma2_t, inv_sigma2_t);
         let diagonal_matrix = OMatrixf::<f64, 3, 3>::from_diagonal(&diagonal_elements);
         diagonal_matrix.into()
     }
@@ -102,13 +104,15 @@ impl RandTangentProvider<SE2> for SE2 {
         OMatrixf::<f64, 2, 1>::new(normal_t.sample(&mut rng), normal_t.sample(&mut rng)).into()
     }
     fn info(sigma_t: f64, sigma_r: f64) -> JacobianW<Self> {
-        let diagonal_elements =
-            OVectorf::<f64, 3>::new(sigma_t.inv(), sigma_t.inv(), sigma_r.inv());
+        let inv_sigma2_t = 1.0 / (sigma_t * sigma_t);
+        let inv_sigma2_r = 1.0 / (sigma_r * sigma_r);
+        let diagonal_elements = OVectorf::<f64, 3>::new(inv_sigma2_t, inv_sigma2_t, inv_sigma2_r);
         let diagonal_matrix = OMatrixf::<f64, 3, 3>::from_diagonal(&diagonal_elements);
         diagonal_matrix.into()
     }
     fn info_pt(sigma_t: f64, _sigma_r: f64) -> ActJacobianPointW<Self> {
-        let diagonal_elements = OVectorf::<f64, 2>::new(sigma_t.inv(), sigma_t.inv());
+        let inv_sigma2_t = 1.0 / (sigma_t * sigma_t);
+        let diagonal_elements = OVectorf::<f64, 2>::new(inv_sigma2_t, inv_sigma2_t);
         let diagonal_matrix = OMatrixf::<f64, 2, 2>::from_diagonal(&diagonal_elements);
         diagonal_matrix.into()
     }
@@ -139,14 +143,14 @@ impl RandTangentProvider<SO3> for SO3 {
         .into()
     }
     fn info(_sigma_t: f64, sigma_r: f64) -> JacobianW<Self> {
-        let diagonal_elements =
-            OVectorf::<f64, 3>::new(sigma_r.inv(), sigma_r.inv(), sigma_r.inv());
+        let inv_sigma2_r = 1.0 / (sigma_r * sigma_r);
+        let diagonal_elements = OVectorf::<f64, 3>::new(inv_sigma2_r, inv_sigma2_r, inv_sigma2_r);
         let diagonal_matrix = OMatrixf::<f64, 3, 3>::from_diagonal(&diagonal_elements);
         diagonal_matrix.into()
     }
     fn info_pt(sigma_t: f64, _sigma_r: f64) -> ActJacobianPointW<Self> {
-        let diagonal_elements =
-            OVectorf::<f64, 3>::new(sigma_t.inv(), sigma_t.inv(), sigma_t.inv());
+        let inv_sigma2_t = 1.0 / (sigma_t * sigma_t);
+        let diagonal_elements = OVectorf::<f64, 3>::new(inv_sigma2_t, inv_sigma2_t, inv_sigma2_t);
         let diagonal_matrix = OMatrixf::<f64, 3, 3>::from_diagonal(&diagonal_elements);
         diagonal_matrix.into()
     }
@@ -216,10 +220,12 @@ where
             .add_vertex(LieVertex::new(new_gt_pose, true));
         self.pose_ids.push(self.current_pose_id);
 
-        let x_meas = x_true * LieType::rand_tangent_0(1e-10, 1e-10).eexp();
+        let x_meas = x_true * LieType::rand_tangent(0.0, 0.0, 0.1, 0.05).eexp();
         let new_vertex = LieVertex::new(prev_gt_pose * x_meas, true);
 
-        let information = LieType::JacobianT::identity().into();
+        let sigma_t = 0.1;
+        let sigma_r = 0.05;
+        let information = LieType::info(sigma_t, sigma_r);
         let edge = BinaryLieEdgeBetween::<LieType>::new(
             x_meas,
             [prev_pose_id, self.current_pose_id],
