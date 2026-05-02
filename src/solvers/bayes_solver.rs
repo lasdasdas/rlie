@@ -85,9 +85,6 @@ impl BayesSolver<'_> {
         new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
         mut new_factors: Vec<Box<dyn EdgeTrait>>,
     ) {
-        // TRULY INCREMENTAL: Only eliminate the NEW vertices
-        // Don't re-eliminate existing vertices or their marginals
-
         // Add new vertices to the graph
         for (vid, v) in new_vertices.iter().cloned() {
             self.base.add_vertex_i(vid, v);
@@ -97,50 +94,63 @@ impl BayesSolver<'_> {
         self.base.compute_vertex_map();
         self.base.compute_edge_map();
 
-        // Add new factors to the graph and collect their IDs
-        let mut new_edge_ids = Vec::new();
+        // Check if any new factor is a loop closure (connects two existing vertices)
+        let has_loop_closure = new_factors.iter().any(|f| {
+            let verts = f.get_vertices();
+            verts.len() >= 2 && new_vertices.iter().all(|(vid, _)| !verts.contains(vid))
+        });
+
+        // Add new factors to the graph
         for f in new_factors.drain(..) {
-            let eid = self.base.add_edge_i(self.base.get_edge_id(), f);
-            new_edge_ids.push(eid);
+            let _eid = self.base.add_edge_i(self.base.get_edge_id(), f);
         }
 
+        // Save ALL current edges ONCE, before any elimination replaces them with marginals
+        if !self.has_original_edges() {
+            self.save_original_edges();
+        }
+
+        // Relinearize ALL edges at current state
         self.base.compute_all_jacobians();
 
-        // Save original edges before elimination (for later SparseSolver comparison)
-        for &eid in &new_edge_ids {
-            if let Some(edge) = self.base.edges.get(&eid).cloned() {
-                self.original_edges.insert(eid, edge);
+        let vertex_ids: Vec<usize> = self.base.vertices.keys().cloned().collect();
+
+        if has_loop_closure {
+            // Use LM-style iteration for loop closures
+            let mut lambda = 1e-3;
+            let mut prev_chi2 = self.base.get_chi2();
+
+            for _iter in 0..20 {
+                let saved_state = self.base.save_state();
+
+                self.base.compute_all_jacobians();
+                let mut graph_clone = self.base.clone();
+                let net = BayesSolver::<'_>::eliminate_all(&mut graph_clone, Some(lambda));
+                self.net = net.clone();
+                self.back_substitute_and_update(net, &vertex_ids);
+
+                let trial_chi2 = self.base.get_chi2();
+
+                if trial_chi2 < prev_chi2 {
+                    lambda = (lambda / 2.0).max(1e-8);
+                    prev_chi2 = trial_chi2;
+                    if (prev_chi2 - trial_chi2).abs() < 1e-4 {
+                        break;
+                    }
+                } else {
+                    self.base.restore_from_state(&saved_state);
+                    lambda *= 4.0;
+                    if lambda > 1e6 {
+                        break;
+                    }
+                }
             }
-        }
-
-        // For each new vertex, eliminate it and add its conditional to the net
-        for &(vid, _) in &new_vertices {
-            // Collect all edges connected to this vertex
-            let (adj_edge_ids, _adj_vert_ids) = self.base.find_adjacent(vid);
-
-            if adj_edge_ids.is_empty() {
-                continue;
-            }
-
-            // Get factors to combine (clone them)
-            let factors: Vec<_> = adj_edge_ids
-                .iter()
-                .filter_map(|eid| self.base.edges.get(eid).cloned())
-                .collect();
-
-            if factors.is_empty() {
-                continue;
-            }
-
-            // Perform variable elimination for this vertex
-            let (marginal, conditional) =
-                self.perform_variable_elimination_impl(factors, vid, None);
-
-            // Add marginal edge back to graph
-            self.base.add_edge(marginal);
-
-            // Add conditional to the net
-            self.net.push(Some(conditional));
+        } else {
+            // Single pass for odometry-only steps
+            let mut graph_clone = self.base.clone();
+            let net = BayesSolver::<'_>::eliminate_all(&mut graph_clone, None);
+            self.net = net.clone();
+            self.back_substitute_and_update(net, &vertex_ids);
         }
     }
 
@@ -239,14 +249,18 @@ impl BayesSolver<'_> {
         let b_s = big_b.rows(target_dim, separator_dim);
 
         let chol = h_tt.clone_owned().cholesky().unwrap_or_else(|| {
-            let mut h_tt_reg = h_tt.clone_owned();
-            let eps = 1e-4 * h_tt_reg.diagonal().amax().max(1.0);
-            for i in 0..h_tt_reg.nrows() {
-                h_tt_reg[(i, i)] += eps;
+            let diag_max = h_tt.diagonal().amax();
+            for scale in [1e-4, 1e-2, 1e-1, 1.0, 10.0, 100.0] {
+                let mut h_tt_reg = h_tt.clone_owned();
+                let eps = scale * diag_max.max(1.0);
+                for i in 0..h_tt_reg.nrows() {
+                    h_tt_reg[(i, i)] += eps;
+                }
+                if let Some(c) = h_tt_reg.cholesky() {
+                    return c;
+                }
             }
-            h_tt_reg
-                .cholesky()
-                .expect("Htt not PSD even after regularization")
+            panic!("Htt not PSD even after aggressive regularization")
         });
 
         let g = chol.solve(&b_t);
@@ -433,8 +447,10 @@ impl BayesSolver<'_> {
     pub fn solve_bayes_incremental(&mut self) -> f64 {
         self.base.compute_all_jacobians();
 
-        // Only do back-substitution on existing net - don't rebuild!
         let vertex_ids: Vec<usize> = self.base.vertices.keys().cloned().collect();
+        let mut graph_clone = self.base.clone();
+        self.net = BayesSolver::<'_>::eliminate_all(&mut graph_clone, None);
+
         self.back_substitute_and_update(self.net.clone(), &vertex_ids);
         self.base.get_chi2()
     }
@@ -474,30 +490,29 @@ impl SolverTraits<LM> for BayesSolver<'_> {
     fn solve(&mut self, opts: LMOpts) -> SolveResult {
         let mut lambda = opts.lambda_init;
         let mut prev_chi2 = self.base.get_chi2();
-        let vertex_ids: Vec<usize> = self.base.vertices.keys().cloned().collect();
-
-        self.base.compute_all_jacobians();
-        let mut graph_clone = self.base.clone();
-        self.net = BayesSolver::<'_>::eliminate_all(&mut graph_clone, None);
-        let net_cache = self.net.clone();
-
         let mut stop_reason = StopReason::IterReached;
 
         for _iter in 0..opts.max_iter {
             let saved_state = self.base.save_state();
-            self.back_substitute_with_damping(lambda, &net_cache, &vertex_ids);
-            let trial_chi2 = self.base.get_chi2();
 
+            self.base.compute_all_jacobians();
+            let mut graph_clone = self.base.clone();
+            let net = BayesSolver::<'_>::eliminate_all(&mut graph_clone, Some(lambda));
+
+            let vertex_ids: Vec<usize> = self.base.vertices.keys().cloned().collect();
+            self.back_substitute_and_update(net.clone(), &vertex_ids);
+
+            let trial_chi2 = self.base.get_chi2();
             let actual = prev_chi2 - trial_chi2;
 
             if actual > 0.0 {
+                self.net = net;
                 lambda = (lambda / opts.lambda_factor).max(opts.lambda_min);
-                let chi2_reduction = actual.abs();
                 prev_chi2 = trial_chi2;
 
                 println!("LM iter accepted: chi2={trial_chi2:.6e} lambda={lambda:.3e}");
 
-                if chi2_reduction < opts.chi2_tol {
+                if actual.abs() < opts.chi2_tol {
                     stop_reason = StopReason::ChiThresh;
                     break;
                 }
