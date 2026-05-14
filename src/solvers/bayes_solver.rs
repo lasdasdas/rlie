@@ -414,28 +414,45 @@ impl BayesSolver<'_> {
     }
 
     /// Full elimination returning a Bayes net *and* a populated `BayesTree`.
+    /// The Bayes tree is built in reverse elimination order so that parent
+    /// relationships are correctly established (later-eliminated variables
+    /// become rootward cliques, and earlier-eliminated ones become children).
     fn eliminate_all_with_tree(graph: &mut Graph, lambda: Option<f64>) -> (BayesNet, BayesTree) {
         let v_ids = graph.compute_order();
         let mut net = BayesNet::default();
+        let mut pairs: Vec<Option<(GaussianConditional, MarginalEdge)>> = Vec::new();
         let mut tree = BayesTree::new();
         let mut solver = BayesSolver::new(graph);
 
-        for j in &v_ids {
-            if let Some((cond, marginal)) = solver.eliminate_one_with_marginal(*j, lambda) {
-                let clique_id = tree.next_clique_id();
-                let separator = cond.neighbor_ids.clone();
-                tree.add_clique(Clique {
-                    id: clique_id,
-                    front: *j,
-                    separator,
-                    conditional: cond.clone(),
-                    marginal,
-                });
-                net.push(Some(cond));
+        for _j in &v_ids {
+            pairs.push(None);
+        }
+
+        for (idx, j) in v_ids.iter().enumerate() {
+            if let Some(pair) = solver.eliminate_one_with_marginal(*j, lambda) {
+                let (ref cond, _) = pair;
+                net.push(Some(cond.clone()));
+                pairs[idx] = Some(pair);
             } else {
                 net.push(None);
             }
         }
+
+        // Build Bayes tree in reverse elimination order so parent
+        // relationships based on separator variable front-owners are correct.
+        for (i, j) in v_ids.iter().enumerate().rev() {
+            if let Some((cond, marginal)) = &pairs[i] {
+                let cid = tree.next_clique_id();
+                tree.add_clique(Clique {
+                    id: cid,
+                    front: *j,
+                    separator: cond.neighbor_ids.clone(),
+                    conditional: cond.clone(),
+                    marginal: marginal.clone(),
+                });
+            }
+        }
+
         (net, tree)
     }
 
@@ -498,6 +515,19 @@ impl BayesSolver<'_> {
         for (vid, v) in new_vertices {
             self.base.add_vertex_i(vid, v);
         }
+
+        // Compute affected existing variables from new factors
+        // BEFORE draining them into the graph.
+        let mut affected_vars: HashSet<usize> = HashSet::new();
+        for f in &new_factors {
+            for v in f.get_vertices() {
+                if self.bayes_tree.var_to_clique.contains_key(&v) {
+                    affected_vars.insert(v);
+                }
+            }
+        }
+
+        // Now add new factors to the graph
         for f in new_factors.drain(..) {
             self.base.add_edge_i(self.base.get_edge_id(), f);
         }
@@ -520,17 +550,7 @@ impl BayesSolver<'_> {
             return;
         }
 
-        // --- 1. Affected variables ------------------------------------------
-        // Variables already in the tree that appear in any current edge,
-        // plus brand-new variables not yet in the tree.
-        let mut affected_vars: HashSet<usize> = HashSet::new();
-        for edge in self.base.edges.values() {
-            for v in edge.get_vertices() {
-                if self.bayes_tree.var_to_clique.contains_key(&v) {
-                    affected_vars.insert(v);
-                }
-            }
-        }
+        // Brand-new variables (no clique yet) are also affected
         for &v in self.base.vertices.keys() {
             if !self.bayes_tree.var_to_clique.contains_key(&v) {
                 affected_vars.insert(v);
@@ -611,7 +631,7 @@ impl BayesSolver<'_> {
             })
             .collect();
 
-        for mut clique in remapped {
+        for clique in remapped {
             self.bayes_tree.next_id = self.bayes_tree.next_id.max(clique.id + 1);
             self.bayes_tree.add_clique(clique);
         }
