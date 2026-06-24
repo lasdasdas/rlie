@@ -352,6 +352,7 @@ impl BayesSolver<'_> {
                 neighbor_ids,
                 g,
                 gg,
+                l: chol.l().into_owned(),
             },
         )
     }
@@ -373,7 +374,9 @@ impl BayesSolver<'_> {
             return None;
         }
         let (marginal, cond) = self.perform_variable_elimination_impl(factors, curr_id, lambda);
-        self.base.add_edge(marginal);
+        if !marginal.neighbor_ids.is_empty() {
+            self.base.add_edge(marginal);
+        }
         self.base.vertices.remove(&curr_id);
         Some(cond)
     }
@@ -397,7 +400,9 @@ impl BayesSolver<'_> {
             return None;
         }
         let (marginal, cond) = self.perform_variable_elimination_impl(factors, curr_id, lambda);
-        self.base.add_edge(marginal.clone());
+        if !marginal.neighbor_ids.is_empty() {
+            self.base.add_edge(marginal.clone());
+        }
         self.base.vertices.remove(&curr_id);
         Some((cond, marginal))
     }
@@ -598,9 +603,13 @@ impl BayesSolver<'_> {
         }
 
         // MarginalEdges from removed cliques — they encode information from
-        // the rest of the graph and act as priors on the separator variables
+        // the rest of the graph and act as priors on the separator variables.
+        // Skip marginals with no neighbors (root clique with zero separator).
         for &cid in &cliques_to_remove {
             if let Some(c) = self.bayes_tree.cliques.get(&cid) {
+                if c.marginal.neighbor_ids.is_empty() {
+                    continue;
+                }
                 let verts = c.marginal.get_vertices();
                 if verts.iter().all(|v| sub_graph.vertices.contains_key(v)) {
                     let new_eid = sub_graph.get_edge_id();
@@ -646,13 +655,20 @@ impl BayesSolver<'_> {
 
         self.back_substitute_and_update(sub_net.clone(), &re_elim_vars);
 
-        // Rebuild self.net from the current tree
-        self.net = self
-            .bayes_tree
-            .cliques
-            .values()
-            .map(|c| Some(c.conditional.clone()))
-            .collect();
+        // Merge conditionals from the sub-graph re-elimination into self.net,
+        // replacing stale entries for the affected variables while preserving
+        // the original elimination order for untouched variables.
+        for new_cond in &sub_net {
+            if let Some(c) = new_cond {
+                if let Some(old_pos) = self
+                    .net
+                    .iter()
+                    .position(|oc| matches!(oc, Some(oc) if oc.target_id == c.target_id))
+                {
+                    self.net[old_pos] = Some(c.clone());
+                }
+            }
+        }
     }
 }
 
@@ -692,9 +708,19 @@ impl BayesSolver<'_> {
 impl SolverTraits<GN> for BayesSolver<'_> {
     fn solve(&mut self, opts: GNOpts) -> SolveResult {
         let initial_chi = self.base.get_chi2();
+        let mut prev_chi2 = initial_chi;
         for _i in 0..opts.max_iter {
             let chi2 = self.solve_bayes(None);
             println!("GN step: chi2 = {chi2:.6e}");
+            if (prev_chi2 - chi2).abs() < opts.chi2_tol {
+                println!("GN converged: chi2 = {chi2:.6e}");
+                return SolveResult {
+                    chi: chi2,
+                    err: self.base.get_residual().norm(),
+                    stop_reason: StopReason::ChiThresh,
+                };
+            }
+            prev_chi2 = chi2;
         }
         let final_chi = self.base.get_chi2();
         println!("GN: initial={initial_chi:.6e}  final={final_chi:.6e}");
@@ -718,6 +744,7 @@ impl SolverTraits<LM> for BayesSolver<'_> {
 
         for _iter in 0..opts.max_iter {
             let saved_state = self.base.save_state();
+            let saved_net = self.net.clone();
 
             self.base.compute_all_jacobians();
             let mut g = self.base.clone();
@@ -739,6 +766,7 @@ impl SolverTraits<LM> for BayesSolver<'_> {
                 }
             } else {
                 self.base.restore_from_state(&saved_state);
+                self.net = saved_net;
                 lambda *= opts.lambda_factor;
                 println!("LM rejected: chi2={trial_chi2:.6e}  lambda={lambda:.3e}");
                 if lambda > opts.lambda_max {
@@ -768,6 +796,7 @@ mod test_io {
     use crate::io::parse_to_solver;
     use crate::solvers::bayes_solver::BayesSolver;
     use crate::solvers::solver_traits::{LM, LMOpts, SolverTraits, SolverTraitsInterface};
+    use crate::solvers::sparse_solver::SparseSolver;
 
     fn fix_gauge(s: &mut crate::solvers::graph::Graph) {
         let max = *s.vertices.keys().max().unwrap();
@@ -848,6 +877,76 @@ mod test_io {
         assert!(
             result.chi < initial_chi2,
             "LM should improve chi2: initial={initial_chi2}, final={}",
+            result.chi
+        );
+    }
+
+    #[ignore = "slow parse: venice has 3.3M lines"]
+    #[test]
+    fn venice_sparse() {
+        let mut graph = parse_to_solver("./src/io/data/venice_inc_sorted.txt".to_string()).unwrap();
+        let n_verts = graph.vertices.len();
+        let n_edges = graph.edges.len();
+        println!("venice: {n_verts} vertices, {n_edges} edges");
+
+        let max = *graph.vertices.keys().max().unwrap();
+        let min = *graph.vertices.keys().min().unwrap();
+        graph.vertices.get_mut(&max).unwrap().optimizable(false);
+        graph.vertices.get_mut(&min).unwrap().optimizable(false);
+        println!("gauge fix: vertex {min} and vertex {max} fixed");
+
+        let initial_chi2 = graph.get_chi2();
+        println!("initial chi2 = {initial_chi2:.6e}");
+        let mut solver = SparseSolver::new(&mut graph);
+        let result = SolverTraits::<LM>::solve(
+            &mut solver,
+            LMOpts {
+                lambda_init: 1e2,
+                lambda_max: 1e12,
+                max_iter: 50,
+                chi2_tol: 1e-4,
+                ..Default::default()
+            },
+        );
+        println!("sparse final chi2 = {:.6e}", result.chi);
+        assert!(
+            result.chi < initial_chi2,
+            "Sparse solver should improve chi2: initial={initial_chi2:.6e}, final={:.6e}",
+            result.chi
+        );
+    }
+
+    #[test]
+    fn cathedral_sparse() {
+        let mut graph =
+            parse_to_solver("./src/io/data/cathedral_inc_sorted.txt".to_string()).unwrap();
+        let n_verts = graph.vertices.len();
+        let n_edges = graph.edges.len();
+        println!("cathedral: {n_verts} vertices, {n_edges} edges");
+
+        let max = *graph.vertices.keys().max().unwrap();
+        let min = *graph.vertices.keys().min().unwrap();
+        graph.vertices.get_mut(&max).unwrap().optimizable(false);
+        graph.vertices.get_mut(&min).unwrap().optimizable(false);
+        println!("gauge fix: vertex {min} and vertex {max} fixed");
+
+        let initial_chi2 = graph.get_chi2();
+        println!("initial chi2 = {initial_chi2:.6e}");
+        let mut solver = SparseSolver::new(&mut graph);
+        let result = SolverTraits::<LM>::solve(
+            &mut solver,
+            LMOpts {
+                lambda_init: 1e2,
+                lambda_max: 1e12,
+                max_iter: 50,
+                chi2_tol: 1e-4,
+                ..Default::default()
+            },
+        );
+        println!("sparse final chi2 = {:.6e}", result.chi);
+        assert!(
+            result.chi < initial_chi2,
+            "Sparse solver should improve chi2: initial={initial_chi2:.6e}, final={:.6e}",
             result.chi
         );
     }

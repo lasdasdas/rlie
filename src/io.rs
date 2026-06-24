@@ -85,15 +85,6 @@ pub fn parse_to_solver(path: String) -> Result<Graph, ParseError> {
         Err(_e) => return Err(ParseError::IncorrectFileParse),
     };
 
-    let se3se3edge_re = Regex::new(r"^EDGE_SE3:QUAT").unwrap();
-    let se2se2edge_re = Regex::new(r"^EDGE_SE2").unwrap();
-    let cam_edge = Regex::new(r"^EDGE_PROJECT_P2MC").unwrap();
-
-    let se3_re = Regex::new(r"^VERTEX_SE3:QUAT").unwrap();
-    let se2_re = Regex::new(r"^VERTEX_SE2").unwrap();
-    let pt3_re = Regex::new(r"^VERTEX_XYZ").unwrap();
-    let cam_re = Regex::new(r"^VERTEX_CAM").unwrap();
-
     let mut count = 0;
 
     for line in lines.into_iter() {
@@ -109,42 +100,34 @@ pub fn parse_to_solver(path: String) -> Result<Graph, ParseError> {
                 return Err(ParseError::IncorrectFileParse);
             }
         };
-        // println!("{line_v}");
 
-        if se3_re.is_match(&line_v) {
-            let (i, v) = SE3Vertex::read(line_v.as_str())?;
+        let line_str = line_v.as_str();
+
+        if line_str.starts_with("VERTEX_SE3:QUAT") {
+            let (i, v) = SE3Vertex::read(line_str)?;
             s.add_vertex_i(i, v);
-        } else if se2_re.is_match(&line_v) {
-            let (i, v) = SE2Vertex::read(line_v.as_str())?;
+        } else if line_str.starts_with("VERTEX_SE2") {
+            let (i, v) = SE2Vertex::read(line_str)?;
             s.add_vertex_i(i, v);
-        }
-        //CAM
-        else if pt3_re.is_match(&line_v) {
-            let (i, v) = SE3PtVertex::read(line_v.as_str())?;
+        } else if line_str.starts_with("VERTEX_XYZ") {
+            let (i, v) = SE3PtVertex::read(line_str)?;
             s.add_vertex_i(i, v);
-        } else if cam_re.is_match(&line_v) {
-            let (i, v) = CamVertex::read(line_v.as_str())?;
+        } else if line_str.starts_with("VERTEX_CAM") {
+            let (i, v) = CamVertex::read(line_str)?;
             s.add_vertex_i(i, v);
-        }
-        //Edges
-        else if se3se3edge_re.is_match(&line_v) {
-            let (_i, e) = EdgeSE3SE3::read(line_v.as_str())?;
+        } else if line_str.starts_with("EDGE_SE3:QUAT") {
+            let (_i, e) = EdgeSE3SE3::read(line_str)?;
             s.add_edge(*e);
-        } else if se2se2edge_re.is_match(&line_v) {
-            let (_i, e) = EdgeSE2SE2::read(line_v.as_str())?;
+        } else if line_str.starts_with("EDGE_SE2") {
+            let (_i, e) = EdgeSE2SE2::read(line_str)?;
             s.add_edge(*e);
-        } else if cam_edge.is_match(&line_v) {
-            let (_i, e) = PointCam3dEdge::read(line_v.as_str())?;
+        } else if line_str.starts_with("EDGE_PROJECT_P2MC") {
+            let (_i, e) = PointCam3dEdge::read(line_str)?;
             s.add_edge(*e);
         } else {
-            println!("In line:{} {}", count, line_v.as_str());
-            // TODO
-            // panic!(
-            //     "if you see this, probably there are types that are uncovered and your program will fail"
-            // );
+            println!("In line:{} {}", count, line_str);
         }
     }
-
     Ok(s)
 }
 
@@ -381,7 +364,7 @@ impl IO for PointCam3dEdge {
                 }
             }
         }
-        dbg!(info);
+        // dbg!(info);
         assert_no_nan!(info);
         Ok((
             1,

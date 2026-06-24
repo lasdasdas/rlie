@@ -30,6 +30,7 @@ pub mod na {
 
 pub mod solvers {
     pub mod bayes_solver;
+    pub mod bayes_solver2;
     pub mod graph;
     pub mod robot_sim;
     pub mod robot_sim_inc;

@@ -6,7 +6,7 @@ use nalgebra as na;
 use crate::edges::edge::{EdgeTrait, EdgeTraitBase};
 use crate::vertices::vertex::VertexTrait;
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct MarginalEdge {
     pub neighbor_ids: Vec<usize>,
     pub h_marginal: na::DMatrix<f64>,
@@ -73,10 +73,11 @@ impl EdgeTraitBase for MarginalEdge {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct GaussianConditional {
     pub target_id: usize,
     pub neighbor_ids: Vec<usize>,
     pub g: na::DVector<f64>,
     pub gg: na::DMatrix<f64>,
+    pub l: na::DMatrix<f64>,
 }
