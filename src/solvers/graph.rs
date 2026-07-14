@@ -234,29 +234,21 @@ impl Graph {
                 .iter()
                 .all(|v_id| self.vertices.contains_key(v_id));
 
-            if in_keep_list && !all_vertices_alive {
-                println!("WARNING: Edge {id} tried to stay alive but refers to deleted vertex!");
-            }
-
             in_keep_list && all_vertices_alive
         });
     }
 
-    #[must_use]
-    pub fn partition_edges_by_vertex(&self, id: usize) -> (Vec<usize>, Vec<usize>) {
-        let connected_edge_ids = self.get_edges_by_vertex(id);
-
-        let other_edge_ids = self
-            .edges
-            .keys()
-            .copied()
-            .filter(|k| !connected_edge_ids.contains(k))
-            .collect();
-
-        (connected_edge_ids, other_edge_ids)
+    pub fn compute_size(&self) -> usize {
+        let mut n: usize = 0;
+        for vertex in self.vertices.values() {
+            if vertex.is_optimizable() {
+                n += vertex.get_optim_size();
+            }
+        }
+        n
     }
 
-    pub fn find_adjacent(&mut self, id: usize) -> (Vec<usize>, HashSet<usize>) {
+    pub fn find_adjacent(&self, id: usize) -> (Vec<usize>, HashSet<usize>) {
         let mut v_v = HashSet::<usize>::default();
         let mut e_v = Vec::<usize>::default();
         for e in &self.edges {
@@ -272,19 +264,7 @@ impl Graph {
         (e_v, v_v)
     }
 
-    #[must_use]
-    pub fn compute_size(&self) -> usize {
-        let mut n: usize = 0;
-        for vertex in self.vertices.values() {
-            if vertex.is_optimizable() {
-                n += vertex.get_optim_size();
-            }
-        }
-        n
-    }
-
-    #[allow(clippy::missing_panics_doc)]
-    pub fn compute_order(&mut self) -> Vec<usize> {
+    pub fn compute_order(&self) -> Vec<usize> {
         let mut order: Vec<usize> = Vec::new();
         let mut remaining: HashSet<usize> = self
             .vertices
