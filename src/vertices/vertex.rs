@@ -32,17 +32,19 @@ pub struct VertexCam<T, MarkerT: Clone> {
 }
 
 #[derive(Default, PartialEq, Clone)]
-pub struct BaseVertex<T, MarkerT: Clone> {
+pub struct BaseVertex<T, Q, MarkerT: Clone> {
     pub data: T,
     pub optimizable: bool,
+    pub delta_cache: Option<Q>,
     _pd: PhantomData<MarkerT>,
 }
 
-impl<T: Clone, MarkerT: Clone> BaseVertex<T, MarkerT> {
+impl<T: Clone, Q, MarkerT: Clone> BaseVertex<T, Q, MarkerT> {
     pub fn new(d: T, o: bool) -> Self {
         Self {
             data: d,
             optimizable: o,
+            delta_cache: None,
             _pd: PhantomData,
         }
     }
@@ -53,6 +55,8 @@ pub trait VertexTrait: CastAsAny + BoxCopyVertex + Send + Sync {
     fn is_optimizable(&self) -> bool;
     fn optimizable(&mut self, optimizable: bool);
     fn delta_update(&mut self, d: &na::DVector<f64>);
+    fn delta_update_c(&mut self);
+
     fn is_same_type(&self, other: &dyn VertexTrait) -> bool;
     fn cmp(&self, v: &dyn VertexTrait) -> f64;
 }
@@ -78,7 +82,7 @@ where
 
 // Blanket euclidean implementation
 impl<const OSIZE: usize, MarkerT: 'static + Clone> VertexTrait
-    for BaseVertex<OVectorf<f64, OSIZE>, MarkerT>
+    for BaseVertex<OVectorf<f64, OSIZE>, OVectorf<f64, OSIZE>, MarkerT>
 where
     MarkerT: 'static + Clone + Send + Sync,
 {
@@ -94,6 +98,10 @@ where
     fn delta_update(&mut self, d: &na::DVector<f64>) {
         self.data += d;
     }
+    fn delta_update_c(&mut self) {
+        let d = self.delta_cache.unwrap();
+        self.data += d;
+    }
     fn is_same_type(&self, other: &dyn VertexTrait) -> bool {
         other.as_any().downcast_ref::<Self>().is_some()
     }
@@ -104,7 +112,8 @@ where
 }
 
 // Blanket PointW implementation
-impl<LieType, MarkerT: 'static + Clone> VertexTrait for BaseVertex<PointW<LieType>, MarkerT>
+impl<LieType, MarkerT: 'static + Clone> VertexTrait
+    for BaseVertex<PointW<LieType>, PointW<LieType>, MarkerT>
 where
     MarkerT: 'static + Clone + Send + Sync,
     LieType: LieTrait + Send + Sync,
@@ -122,6 +131,9 @@ where
     fn delta_update(&mut self, delta: &na::DVector<f64>) {
         self.data = self.data + PointW::<LieType>::from_dv(delta.clone());
     }
+    fn delta_update_c(&mut self) {
+        self.data = self.data + self.delta_cache.unwrap();
+    }
     fn is_same_type(&self, other: &dyn VertexTrait) -> bool {
         other.as_any().downcast_ref::<Self>().is_some()
     }
@@ -132,7 +144,7 @@ where
 }
 
 // Blanket ManifoldW implementation
-impl<LieType, MarkerT> VertexTrait for BaseVertex<ManifoldW<LieType>, MarkerT>
+impl<LieType, MarkerT> VertexTrait for BaseVertex<ManifoldW<LieType>, TangentW<LieType>, MarkerT>
 where
     LieType: LieTrait,
     ManifoldW<LieType>: FromDMatrix,
@@ -150,6 +162,11 @@ where
     }
     fn delta_update(&mut self, delta: &na::DVector<f64>) {
         let t = TangentW::<LieType>::from_dv(delta.clone());
+        self.data.delta_update(t);
+    }
+
+    fn delta_update_c(&mut self) {
+        let t = self.delta_cache.unwrap();
         self.data.delta_update(t);
     }
     fn is_same_type(&self, other: &dyn VertexTrait) -> bool {
@@ -182,6 +199,7 @@ where
         let t = TangentW::<LieType>::from_dv(delta.clone());
         self.data.delta_update(t);
     }
+    fn delta_update_c(&mut self) {}
     fn is_same_type(&self, other: &dyn VertexTrait) -> bool {
         other.as_any().downcast_ref::<Self>().is_some()
     }
@@ -195,8 +213,8 @@ where
 // // ------------------ CUSTOM IMPLEMENTATIONS ------------------
 // //
 
-pub type LieVertex<LieType> = BaseVertex<ManifoldW<LieType>, LieType>;
-pub type PointLieVertex<LieType> = BaseVertex<PointW<LieType>, LieType>;
+pub type LieVertex<LieType> = BaseVertex<ManifoldW<LieType>, TangentW<LieType>, LieType>;
+pub type PointLieVertex<LieType> = BaseVertex<PointW<LieType>, PointW<LieType>, LieType>;
 
 pub type SE2Vertex = LieVertex<SE2>;
 pub type SE3Vertex = LieVertex<SE3>;

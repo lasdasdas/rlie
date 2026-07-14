@@ -4,8 +4,6 @@ use std::fs::File;
 use std::io::{self, BufRead};
 use std::path::Path;
 
-use regex::Regex;
-
 extern crate nalgebra;
 use nalgebra as na;
 
@@ -131,7 +129,7 @@ pub fn parse_to_solver(path: String) -> Result<Graph, ParseError> {
     Ok(s)
 }
 
-impl<T, MarkerT> IO for BaseVertex<ManifoldW<T>, MarkerT>
+impl<T, M, MarkerT> IO for BaseVertex<ManifoldW<T>, M, MarkerT>
 where
     T: LieTrait,
     ManifoldW<T>: Iter,
@@ -170,7 +168,7 @@ where
     }
 }
 
-impl<T, MarkerT> IO for BaseVertex<PointW<T>, MarkerT>
+impl<T, Q, MarkerT> IO for BaseVertex<PointW<T>, Q, MarkerT>
 where
     T: LieTrait,
     PointW<T>: Iter,

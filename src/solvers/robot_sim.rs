@@ -17,7 +17,7 @@ use crate::lie_types::se3::SE3;
 use crate::lie_types::so3::SO3;
 use crate::na::types::*;
 use crate::solvers::graph::Graph;
-use crate::vertices::vertex::{BaseVertex, LieVertex, PointLieVertex};
+use crate::vertices::vertex::{LieVertex, PointLieVertex};
 
 trait RandTangentProvider<T: LieTrait> {
     fn rand_tangent_0(sigma_t: f64, sigma_r: f64) -> TangentW<T> {
@@ -233,7 +233,6 @@ where
                 continue;
             }
 
-            type LieVertex<LieTypeHere> = BaseVertex<ManifoldW<LieTypeHere>, LieTypeHere>;
             let pose_a = self
                 .sc
                 .sbr
@@ -274,8 +273,6 @@ where
         let sigma_r = scale * 1e-2;
 
         let vertex_ids: Vec<usize> = self.sc.sbr.vertices.keys().cloned().collect();
-
-        type LieVertex<LieTypeHere> = BaseVertex<ManifoldW<LieTypeHere>, LieTypeHere>;
 
         for idx in vertex_ids {
             let true_pose = self
@@ -387,7 +384,9 @@ mod test_io {
     use crate::solvers::bayes_solver::BayesSolver;
     use crate::solvers::solver_traits::{LM, SolverTraits, SolverTraitsInterface};
     use crate::solvers::sparse_solver::SparseSolver;
+    use std::cell::RefCell;
     use std::collections::HashMap;
+    use std::rc::Rc;
     #[test]
     fn robot_se3() {
         let mut sf = SolverFactory::<SE3>::new_trajectory(500);
@@ -418,17 +417,19 @@ mod test_io {
         // BAYES SOLVER
         // -------------------------------------------------------------------------
         let (chi2_bayes, graph_bayes) = {
-            let mut graph = sf.sc.s.clone();
-            graph
+            let graph = sf.sc.s.clone();
+            let rc = Rc::new(RefCell::new(graph));
+            rc.borrow_mut()
                 .vertices
                 .get_mut(&gauge_vertex)
                 .unwrap()
                 .optimizable(false);
-            let mut bayes_solver = BayesSolver::new(&mut graph);
-            for _ in 0..20 {
-                bayes_solver.solve_bayes(None);
-            }
-            (bayes_solver.base.get_chi2(), bayes_solver.base.clone())
+            let mut bayes_solver = BayesSolver::new(rc);
+            bayes_solver.solve(20, 1e-10);
+            (
+                bayes_solver.base.borrow().get_chi2(),
+                bayes_solver.base.borrow().clone(),
+            )
         };
 
         println!("\n=== SE3 Results ===");
@@ -483,19 +484,20 @@ mod test_io {
         // FULL BAYES SOLVE
         // -------------------------------------------------------------------------
         let (chi2_full_bayes, graph_full_bayes) = {
-            let mut graph = sf.sc.s.clone();
-            graph
+            let graph = sf.sc.s.clone();
+            let rc = Rc::new(RefCell::new(graph));
+            rc.borrow_mut()
                 .vertices
                 .get_mut(&gauge_vertex)
                 .unwrap()
                 .optimizable(false);
 
-            let mut bayes_solver = BayesSolver::new(&mut graph);
+            let mut bayes_solver = BayesSolver::new(rc);
             for _ in 0..20 {
-                bayes_solver.solve_bayes(None);
+                bayes_solver.solve(20, 1e-10);
             }
-            let chi2 = bayes_solver.base.get_chi2();
-            let graph_out = bayes_solver.base.clone();
+            let chi2 = bayes_solver.base.borrow().get_chi2();
+            let graph_out = bayes_solver.base.borrow().clone();
             (chi2, graph_out)
         };
 
@@ -582,18 +584,19 @@ mod test_io {
                 .unwrap()
                 .optimizable(false);
 
-            let mut bayes_solver = BayesSolver::new(&mut graph_first_half);
+            let mut bayes_solver = BayesSolver::new(Rc::new(RefCell::new(graph_first_half)));
             for _ in 0..10 {
-                bayes_solver.solve_bayes(None);
+                bayes_solver.solve(20, 1e-10);
             }
 
-            bayes_solver.update_bayes_tree(
+            bayes_solver.update(
                 above_vertices,
                 above_edges.into_iter().map(|(_, e)| e).collect(),
             );
 
             let solved_vertices: HashMap<_, _> = bayes_solver
                 .base
+                .borrow()
                 .vertices
                 .iter()
                 .map(|(k, v)| (*k, v.clone()))
@@ -615,14 +618,12 @@ mod test_io {
                 graph_rebuilt.add_edge_i(*id, e.clone());
             }
 
-            *bayes_solver.base = graph_rebuilt;
+            *bayes_solver.base.borrow_mut() = graph_rebuilt;
 
-            for _ in 0..20 {
-                bayes_solver.solve_bayes_incremental();
-            }
+            bayes_solver.solve(20, 1e-10);
 
-            let chi2 = bayes_solver.base.get_chi2();
-            let graph = bayes_solver.base.clone();
+            let chi2 = bayes_solver.base.borrow().get_chi2();
+            let graph = bayes_solver.base.borrow().clone();
             (chi2, graph)
         };
 

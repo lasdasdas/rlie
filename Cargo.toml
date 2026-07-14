@@ -57,16 +57,6 @@ orb = [
 
 
 [[bin]]
-name = "rsophus_viz"
-path = "src/bin/rsophus_viz.rs"
-required-features = ["viz"]
-
-
-[[bin]]
 name = "orbview"
 path = "src/bin/orb.rs"
 required-features = ["orb"]
-
-[[bin]]
-name = "g2o_reader"
-path = "src/bin/g2o_reader.rs"

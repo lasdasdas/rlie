@@ -24,8 +24,8 @@ pub struct Graph {
 }
 
 impl Graph {
-    pub fn save_state(&self) -> Graph {
-        Graph {
+    pub fn save_state(&self) -> Self {
+        Self {
             edges: self.edges.clone(),
             vertices: self.vertices.clone(),
             edge_map: self.edge_map.clone(),
@@ -35,7 +35,7 @@ impl Graph {
         }
     }
 
-    pub fn restore_from_state(&mut self, state: &Graph) {
+    pub fn restore_from_state(&mut self, state: &Self) {
         self.edges.clone_from(&state.edges);
         self.vertices.clone_from(&state.vertices);
         self.edge_map.clone_from(&state.edge_map);

@@ -4,7 +4,6 @@ use core::f64;
 use std::collections::HashSet;
 
 use rand::Rng;
-use rand_distr::num_traits::Inv;
 use rand_distr::{Distribution, Normal};
 
 use crate::edges::binary_lie_between::BinaryLieEdgeBetween;
@@ -16,9 +15,8 @@ use crate::lie_types::se3::SE3;
 use crate::lie_types::so3::SO3;
 use crate::na::types::*;
 use crate::solvers::graph::Graph;
-use crate::solvers::solver_traits::{LM, SolverTraits};
-use crate::solvers::sparse_solver::SparseSolver;
-use crate::vertices::vertex::{BaseVertex, LieVertex, PointLieVertex};
+
+use crate::vertices::vertex::{LieVertex, PointLieVertex};
 
 pub struct StepResult {
     pub new_vertices: Vec<(usize, Box<dyn crate::vertices::vertex::VertexTrait>)>,
@@ -211,7 +209,7 @@ where
             .get(&prev_pose_id)
             .unwrap()
             .as_any()
-            .downcast_ref::<BaseVertex<ManifoldW<LieType>, LieType>>()
+            .downcast_ref::<LieVertex<LieType>>()
             .unwrap()
             .data;
         let new_gt_pose = prev_gt_pose * x_true;
@@ -260,7 +258,7 @@ where
                     .get(&target_pose_id)
                     .unwrap()
                     .as_any()
-                    .downcast_ref::<BaseVertex<ManifoldW<LieType>, LieType>>()
+                    .downcast_ref::<LieVertex<LieType>>()
                     .unwrap()
                     .data;
                 let pose_b = self
@@ -269,7 +267,7 @@ where
                     .get(&self.current_pose_id)
                     .unwrap()
                     .as_any()
-                    .downcast_ref::<BaseVertex<ManifoldW<LieType>, LieType>>()
+                    .downcast_ref::<LieVertex<LieType>>()
                     .unwrap()
                     .data;
 
@@ -328,7 +326,7 @@ where
             .get(&target_pose_id)
             .unwrap()
             .as_any()
-            .downcast_ref::<BaseVertex<ManifoldW<LieType>, LieType>>()
+            .downcast_ref::<LieVertex<LieType>>()
             .unwrap()
             .data;
         let pose_b = self
@@ -337,7 +335,7 @@ where
             .get(&self.current_pose_id)
             .unwrap()
             .as_any()
-            .downcast_ref::<BaseVertex<ManifoldW<LieType>, LieType>>()
+            .downcast_ref::<LieVertex<LieType>>()
             .unwrap()
             .data;
 
@@ -373,7 +371,7 @@ where
             .get(&observing_pose_id)
             .unwrap()
             .as_any()
-            .downcast_ref::<BaseVertex<ManifoldW<LieType>, LieType>>()
+            .downcast_ref::<LieVertex<LieType>>()
             .unwrap()
             .data;
         let pt_global = pose * pt;
@@ -418,7 +416,7 @@ where
             .get(&pose_id)
             .unwrap()
             .as_any()
-            .downcast_ref::<BaseVertex<ManifoldW<LieType>, LieType>>()
+            .downcast_ref::<LieVertex<LieType>>()
             .unwrap()
             .data;
 
@@ -468,7 +466,10 @@ mod tests {
 
     use super::*;
     use crate::solvers::bayes_solver::BayesSolver;
-    use crate::solvers::solver_traits::SolverTraitsInterface;
+    use crate::solvers::solver_traits::{LM, SolverTraits, SolverTraitsInterface};
+    use crate::solvers::sparse_solver::SparseSolver;
+    use std::cell::RefCell;
+    use std::rc::Rc;
 
     #[test]
     fn test_incremental_steps() {
@@ -490,77 +491,89 @@ mod tests {
     fn test_incremental_solve() {
         let mut sim: RobotSimInc<SE2> = RobotSimInc::new();
 
-        let mut graph = Graph::default();
-        graph.add_vertex(LieVertex::new(ManifoldW::<SE2>::identity(), false));
+        let graph = Rc::new(RefCell::new(Graph::default()));
+        graph
+            .borrow_mut()
+            .add_vertex(LieVertex::new(ManifoldW::<SE2>::identity(), false));
 
         // Add unary prior to first pose for gauge fixing
         let unary = sim.add_unary_prior(1, 1e-4, 1e-4);
         if let Some(result) = unary {
             for (eid, edge) in result.new_edges {
-                graph.add_edge_i(eid, edge);
+                graph.borrow_mut().add_edge_i(eid, edge);
             }
         }
 
-        let gauge_min = *graph.vertices.keys().min().unwrap();
+        let gauge_min = *graph.borrow().vertices.keys().min().unwrap();
         graph
+            .borrow_mut()
             .vertices
             .get_mut(&gauge_min)
             .unwrap()
             .optimizable(false);
 
+        // Save original graph before solver modifies it with marginal edges
+        let original_graph = graph.borrow().clone();
+
         // Create persistent solver
-        let mut bayes_solver = BayesSolver::new(&mut graph);
-        bayes_solver.save_original_edges();
+        let mut bayes_solver = BayesSolver::new(graph);
 
         // Check gauge before any solving
         let gt = sim.get_ground_truth();
-        if let Some(opt_v) = bayes_solver.base.vertices.get(&1) {
-            if let Some(gt_v) = gt.vertices.get(&1) {
-                println!(
-                    "BEFORE SOLVING - Vertex 1 comparison (opt vs GT): {}",
-                    opt_v.cmp(gt_v.as_ref())
-                );
-                println!(
-                    "BEFORE SOLVING - Vertex 1 comparison (opt vs opt): {}",
-                    opt_v.cmp(opt_v.as_ref())
-                );
-            }
+        if let Some(opt_v) = bayes_solver.base.borrow().vertices.get(&1)
+            && let Some(gt_v) = gt.vertices.get(&1)
+        {
+            println!(
+                "BEFORE SOLVING - Vertex 1 comparison (opt vs GT): {}",
+                opt_v.cmp(gt_v.as_ref())
+            );
+            println!(
+                "BEFORE SOLVING - Vertex 1 comparison (opt vs opt): {}",
+                opt_v.cmp(opt_v.as_ref())
+            );
         }
 
         println!(
             "After initial build: chi2 = {}",
-            bayes_solver.base.get_chi2()
+            bayes_solver.base.borrow().get_chi2()
         );
 
-        // Now add remaining steps with update_bayes_tree and incremental solve
+        // Now add remaining steps
         for i in 0..500 {
             let result = sim.step();
-            let vertices: Vec<_> = result.new_vertices;
-            let edges: Vec<_> = result.new_edges.into_iter().map(|(_, e)| e).collect();
-
-            bayes_solver.update_bayes_tree(vertices, edges);
-            bayes_solver.solve_bayes_incremental();
+            for (id, v) in result.new_vertices {
+                bayes_solver.base.borrow_mut().add_vertex_i(id, v);
+            }
+            for (_, e) in result.new_edges {
+                let edge_id = bayes_solver.base.borrow().get_edge_id();
+                bayes_solver.base.borrow_mut().add_edge_i(edge_id, e);
+            }
 
             if i % 100 == 0 {
-                println!("Step {}: chi2 = {}", i, bayes_solver.base.get_chi2());
+                println!(
+                    "Step {}: chi2 = {}",
+                    i,
+                    bayes_solver.base.borrow().get_chi2()
+                );
             }
         }
 
-        let initial_chi2 = bayes_solver.base.get_chi2();
-        println!("Initial chi2: {}", initial_chi2);
+        bayes_solver.solve(50, 1e-10);
 
-        for _ in 0..50 {
-            bayes_solver.solve_bayes_incremental();
-        }
-
-        let final_chi2 = bayes_solver.base.get_chi2();
+        let final_chi2 = bayes_solver.base.borrow().get_chi2();
         println!("Final chi2 after incremental: {}", final_chi2);
 
         // Save incremental result BEFORE restoring edges
-        let graph_incremental = bayes_solver.base.clone();
+        let graph_incremental = bayes_solver.base.borrow().clone();
 
         // Create a fresh graph with ONLY original edges and CURRENT vertices for SparseSolver
-        let mut graph_for_sparse = bayes_solver.create_graph_with_original_edges();
+        let mut graph_for_sparse = Graph::default();
+        for (id, v) in &bayes_solver.base.borrow().vertices {
+            graph_for_sparse.add_vertex_i(*id, v.clone());
+        }
+        for (id, e) in &original_graph.edges {
+            graph_for_sparse.add_edge_i(*id, e.clone_as_box_edge());
+        }
         graph_for_sparse
             .vertices
             .get_mut(&gauge_min)
@@ -637,43 +650,43 @@ mod tests {
     fn test_loop_closure() {
         let mut sim: RobotSimInc<SE2> = RobotSimInc::new();
 
-        let mut graph = Graph::default();
-        graph.add_vertex(LieVertex::new(ManifoldW::<SE2>::identity(), false));
-        let gauge_min = *graph.vertices.keys().min().unwrap();
+        let graph = Rc::new(RefCell::new(Graph::default()));
         graph
+            .borrow_mut()
+            .add_vertex(LieVertex::new(ManifoldW::<SE2>::identity(), false));
+        let gauge_min = *graph.borrow().vertices.keys().min().unwrap();
+        graph
+            .borrow_mut()
             .vertices
             .get_mut(&gauge_min)
             .unwrap()
             .optimizable(false);
 
         // Create persistent solver
-        let mut bayes_solver = BayesSolver::new(&mut graph);
+        let mut bayes_solver = BayesSolver::new(graph);
 
         // Build initial tree
         for _ in 0..5 {
             let result = sim.step();
             let vertices: Vec<_> = result.new_vertices;
             let edges: Vec<_> = result.new_edges.into_iter().map(|(_, e)| e).collect();
-            bayes_solver.update_bayes_tree(vertices, edges);
-            bayes_solver.solve_bayes_incremental();
+            bayes_solver.update(vertices, edges);
         }
-        bayes_solver.solve_bayes(None);
+        bayes_solver.solve(50, 1e-10);
 
-        // Add remaining steps with update_bayes_tree
+        // Add remaining steps with incremental updates
         for _ in 0..15 {
             let result = sim.step();
             let vertices: Vec<_> = result.new_vertices;
             let edges: Vec<_> = result.new_edges.into_iter().map(|(_, e)| e).collect();
-            bayes_solver.update_bayes_tree(vertices, edges);
-            bayes_solver.solve_bayes_incremental();
+            bayes_solver.update(vertices, edges);
         }
 
         // Add loop closure
         if let Some(result) = sim.add_loop_closure(1) {
             let vertices: Vec<_> = result.new_vertices;
             let edges: Vec<_> = result.new_edges.into_iter().map(|(_, e)| e).collect();
-            bayes_solver.update_bayes_tree(vertices, edges);
-            bayes_solver.solve_bayes_incremental();
+            bayes_solver.update(vertices, edges);
         }
 
         let gt = sim.get_ground_truth();
@@ -681,7 +694,7 @@ mod tests {
             "After loop closure: {} edges in gt, {} vertices, chi2 = {}",
             gt.edges.len(),
             gt.vertices.len(),
-            bayes_solver.base.get_chi2()
+            bayes_solver.base.borrow().get_chi2()
         );
     }
 
