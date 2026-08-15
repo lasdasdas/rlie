@@ -51,6 +51,11 @@ pub trait SolverTraitsInterface {
     fn get_chi2(&self) -> f64;
     fn prune_graph_less_than(&mut self, max_vertex: usize);
     fn compute_all_jacobians(&mut self);
+    fn update(
+        &mut self,
+        new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
+        new_factors: Vec<Box<dyn EdgeTrait>>,
+    ) -> SolveResult;
 }
 
 pub trait SolverTraits<SolverType: SolverAlgTrait> {
@@ -58,6 +63,11 @@ pub trait SolverTraits<SolverType: SolverAlgTrait> {
     fn solve_default(&mut self) -> SolveResult {
         self.solve(SolverType::Opts::default())
     }
+    fn update(
+        &mut self,
+        new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
+        new_factors: Vec<Box<dyn EdgeTrait>>,
+    );
 }
 
 /// Options for Levenberg–Marquardt optimization

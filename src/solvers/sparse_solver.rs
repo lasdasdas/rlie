@@ -526,6 +526,14 @@ impl SolverTraits<GN> for SparseSolver<'_> {
             stop_reason: StopReason::IterReached,
         }
     }
+
+    fn update(
+        &mut self,
+        new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
+        new_factors: Vec<Box<dyn EdgeTrait>>,
+    ) {
+        let _ = SolverTraitsInterface::update(self, new_vertices, new_factors);
+    }
 }
 
 impl SolverTraits<LM> for SparseSolver<'_> {
@@ -622,6 +630,14 @@ impl SolverTraits<LM> for SparseSolver<'_> {
             stop_reason: StopReason::IterReached,
         }
     }
+
+    fn update(
+        &mut self,
+        new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
+        new_factors: Vec<Box<dyn EdgeTrait>>,
+    ) {
+        let _ = SolverTraitsInterface::update(self, new_vertices, new_factors);
+    }
 }
 
 impl SolverTraitsInterface for SparseSolver<'_> {
@@ -686,6 +702,21 @@ impl SolverTraitsInterface for SparseSolver<'_> {
 
     fn get_edges_by_vertex(&self, vertex_id: usize) -> Vec<usize> {
         self.base.get_edges_by_vertex(vertex_id)
+    }
+
+    fn update(
+        &mut self,
+        new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
+        new_factors: Vec<Box<dyn EdgeTrait>>,
+    ) -> SolveResult {
+        for (id, v) in new_vertices {
+            self.add_vertex_i(id, v);
+        }
+        for f in new_factors {
+            let id = self.get_edge_id();
+            self.add_edge_i(id, f);
+        }
+        <Self as SolverTraits<GN>>::solve(self, GNOpts::default())
     }
 }
 

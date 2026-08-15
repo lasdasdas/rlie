@@ -382,7 +382,7 @@ mod test_io {
 
     use super::*;
     use crate::solvers::bayes_solver::BayesSolver;
-    use crate::solvers::solver_traits::{LM, SolverTraits, SolverTraitsInterface};
+    use crate::solvers::solver_traits::{GN, GNOpts, LM, SolverTraits, SolverTraitsInterface};
     use crate::solvers::sparse_solver::SparseSolver;
     use std::cell::RefCell;
     use std::collections::HashMap;
@@ -425,7 +425,13 @@ mod test_io {
                 .unwrap()
                 .optimizable(false);
             let mut bayes_solver = BayesSolver::new(rc);
-            bayes_solver.solve(20, 1e-10);
+            <BayesSolver as SolverTraits<GN>>::solve(
+                &mut bayes_solver,
+                GNOpts {
+                    chi2_tol: 1e-10,
+                    ..GNOpts::default()
+                },
+            );
             (
                 bayes_solver.base.borrow().get_chi2(),
                 bayes_solver.base.borrow().clone(),
@@ -494,7 +500,13 @@ mod test_io {
 
             let mut bayes_solver = BayesSolver::new(rc);
             for _ in 0..20 {
-                bayes_solver.solve(20, 1e-10);
+                <BayesSolver as SolverTraits<GN>>::solve(
+                    &mut bayes_solver,
+                    GNOpts {
+                        chi2_tol: 1e-10,
+                        ..GNOpts::default()
+                    },
+                );
             }
             let chi2 = bayes_solver.base.borrow().get_chi2();
             let graph_out = bayes_solver.base.borrow().clone();
@@ -586,7 +598,13 @@ mod test_io {
 
             let mut bayes_solver = BayesSolver::new(Rc::new(RefCell::new(graph_first_half)));
             for _ in 0..10 {
-                bayes_solver.solve(20, 1e-10);
+                <BayesSolver as SolverTraits<GN>>::solve(
+                    &mut bayes_solver,
+                    GNOpts {
+                        chi2_tol: 1e-10,
+                        ..GNOpts::default()
+                    },
+                );
             }
 
             bayes_solver.update(
@@ -620,7 +638,13 @@ mod test_io {
 
             *bayes_solver.base.borrow_mut() = graph_rebuilt;
 
-            bayes_solver.solve(20, 1e-10);
+            <BayesSolver as SolverTraits<GN>>::solve(
+                &mut bayes_solver,
+                GNOpts {
+                    chi2_tol: 1e-10,
+                    ..GNOpts::default()
+                },
+            );
 
             let chi2 = bayes_solver.base.borrow().get_chi2();
             let graph = bayes_solver.base.borrow().clone();

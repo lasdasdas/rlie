@@ -10,7 +10,7 @@ use nalgebra as na;
 use crate::assert_no_nan;
 use crate::assert_non_zero;
 use crate::edges::edge::EdgeTrait;
-use crate::solvers::solver_traits::SolverTraitsInterface;
+use crate::solvers::solver_traits::{SolveResult, SolverTraitsInterface, StopReason};
 use crate::vertices::vertex::VertexTrait;
 
 #[derive(Default, Clone)]
@@ -463,5 +463,24 @@ impl SolverTraitsInterface for Graph {
 
     fn get_edges_by_vertex(&self, vertex_id: usize) -> Vec<usize> {
         Self::get_edges_by_vertex(self, vertex_id)
+    }
+
+    fn update(
+        &mut self,
+        new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
+        new_factors: Vec<Box<dyn EdgeTrait>>,
+    ) -> SolveResult {
+        for (id, v) in new_vertices {
+            self.add_vertex_i(id, v);
+        }
+        for f in new_factors {
+            let id = self.get_edge_id();
+            self.add_edge_i(id, f);
+        }
+        SolveResult {
+            chi: self.get_chi2(),
+            err: 0.0,
+            stop_reason: StopReason::IterReached,
+        }
     }
 }
