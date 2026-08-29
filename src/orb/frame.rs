@@ -26,6 +26,16 @@ impl FrameFeatures {
     }
 
     pub fn step(&self, prev: &FrameFeatures, k_matrix: &Mat) -> Result<StepResult> {
+        // Skip matching when either frame produced no descriptors (e.g. a blank
+        // frame). An empty `Mat` has type 0 / 0 columns, which makes
+        // BFMatcher::match_ fail the `batchDistance` type/cols assertion.
+        if self.descriptors.rows() == 0 || prev.descriptors.rows() == 0 {
+            return Ok(StepResult {
+                transform: None,
+                matches: Vector::new(),
+            });
+        }
+
         let mut matcher = features2d::BFMatcher::create(NORM_HAMMING, true)?;
         matcher.add(&prev.descriptors)?;
         matcher.train()?;
