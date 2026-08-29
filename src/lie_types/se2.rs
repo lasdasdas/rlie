@@ -252,7 +252,7 @@ mod test_se2 {
         dbg!(dshape);
         let t1fdm = TangentW::<SE2>::from_dm(t1.to_dm());
         dbg!(&t1fdm.to_dm());
-        assert!(shape == dshape);
+        assert_eq!(shape, dshape);
 
         let mut a = na::DVector::<f64>::zeros(2);
         a[0] = 4.0;

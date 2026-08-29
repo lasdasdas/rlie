@@ -10,7 +10,7 @@ use nalgebra as na;
 use crate::assert_no_nan;
 use crate::assert_non_zero;
 use crate::edges::edge::EdgeTrait;
-use crate::solvers::solver_traits::{SolveResult, FactorGraph, StopReason};
+use crate::solvers::solver_traits::{FactorGraph, SolveResult, StopReason};
 use crate::vertices::vertex::VertexTrait;
 
 #[derive(Default, Clone)]

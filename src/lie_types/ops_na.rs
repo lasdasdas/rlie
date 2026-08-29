@@ -43,7 +43,7 @@ where
     fn from_dv(vector: na::DVector<f64>) -> Self {
         let expected_len = MZ * NZ;
         let input_len = vector.len();
-        assert!(input_len == expected_len);
+        assert_eq!(input_len, expected_len);
         OMatrixf::<f64, MZ, NZ>::from_column_slice(vector.as_slice()).into()
     }
 }

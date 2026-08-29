@@ -12,7 +12,7 @@ use crate::assert_non_zero;
 use crate::edges::edge::EdgeTrait;
 use crate::solvers::graph::Graph;
 use crate::solvers::solver_traits::{
-    GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, FactorGraph, StopReason,
+    FactorGraph, GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason,
 };
 use crate::solvers::sparse_workspace::SparseWorkspace;
 use crate::utils::SillyTimer;
@@ -298,7 +298,6 @@ impl SparseSolver<'_> {
     pub const fn get_ws(&mut self) -> &mut SparseWorkspace {
         self.sparse_ws.as_mut().unwrap()
     }
-
 
     pub fn build_local_system(
         &self,

@@ -1,25 +1,21 @@
 #![allow(dead_code)]
 
-use core::f64;
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use rand::Rng;
-use rand_distr::{Distribution, Normal};
 
 use crate::edges::binary_lie_between::BinaryLieEdgeBetween;
 use crate::edges::edge::EdgeTrait;
-use crate::edges::pt_lie::*;
-use crate::lie_types::lie::{
-    FromDMatrix, JacobianW, LieTrait, ManifoldW, SqMatrixTrait, TangentW,
-};
+use crate::lie_types::lie::{FromDMatrix, JacobianW, LieTrait, ManifoldW, SqMatrixTrait, TangentW};
 use crate::lie_types::se2::SE2;
+#[cfg(test)]
 use crate::solvers::bayes_solver::BayesSolver;
 use crate::solvers::graph::Graph;
 use crate::solvers::robot_sim::RandTangentProvider;
-use crate::solvers::solver_traits::{
-    GN, GNOpts, LM, SolverTraits, FactorGraph,
-};
+#[cfg(test)]
+use crate::solvers::solver_traits::{FactorGraph, GN, GNOpts, LM, SolverTraits};
+#[cfg(test)]
 use crate::solvers::sparse_solver::SparseSolver;
 use crate::vertices::vertex::{LieVertex, VertexTrait};
 
@@ -42,6 +38,18 @@ pub struct RobotSimInc<LieType: LieTrait> {
 pub struct StepResult {
     pub new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
     pub new_edges: Vec<(usize, Box<dyn EdgeTrait>)>,
+}
+
+impl<LieType> Default for RobotSimInc<LieType>
+where
+    LieType: LieTrait,
+    LieType: RandTangentProvider<LieType>,
+    ManifoldW<LieType>: FromDMatrix,
+    TangentW<LieType>: FromDMatrix,
+{
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl<LieType> RobotSimInc<LieType>
