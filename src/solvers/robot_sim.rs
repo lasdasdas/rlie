@@ -19,7 +19,7 @@ use crate::na::types::*;
 use crate::solvers::graph::Graph;
 use crate::vertices::vertex::{LieVertex, PointLieVertex};
 
-trait RandTangentProvider<T: LieTrait> {
+pub(crate) trait RandTangentProvider<T: LieTrait> {
     fn rand_tangent_0(sigma_t: f64, sigma_r: f64) -> TangentW<T> {
         Self::rand_tangent(0.0, 0.0, sigma_t, sigma_r)
     }
@@ -382,7 +382,7 @@ mod test_io {
 
     use super::*;
     use crate::solvers::bayes_solver::BayesSolver;
-    use crate::solvers::solver_traits::{GN, GNOpts, LM, SolverTraits, SolverTraitsInterface};
+    use crate::solvers::solver_traits::{GN, GNOpts, LM, SolverTraits, FactorGraph};
     use crate::solvers::sparse_solver::SparseSolver;
     use std::cell::RefCell;
     use std::collections::HashMap;
@@ -607,7 +607,8 @@ mod test_io {
                 );
             }
 
-            bayes_solver.update(
+            FactorGraph::update(
+                &mut bayes_solver,
                 above_vertices,
                 above_edges.into_iter().map(|(_, e)| e).collect(),
             );

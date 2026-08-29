@@ -1,21 +1,27 @@
 #![allow(dead_code)]
 
 use core::f64;
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use rand::Rng;
 use rand_distr::{Distribution, Normal};
 
 use crate::edges::binary_lie_between::BinaryLieEdgeBetween;
+use crate::edges::edge::EdgeTrait;
 use crate::edges::pt_lie::*;
-use crate::lie_types::lie::{JacobianW, ManifoldW, SqMatrixTrait, TangentW};
+use crate::lie_types::lie::{
+    FromDMatrix, JacobianW, LieTrait, ManifoldW, SqMatrixTrait, TangentW,
+};
 use crate::lie_types::se2::SE2;
 use crate::solvers::bayes_solver::BayesSolver;
 use crate::solvers::graph::Graph;
-use crate::solvers::solver_traits::{GN, GNOpts, LM, SolverTraits, SolverTraitsInterface};
+use crate::solvers::robot_sim::RandTangentProvider;
+use crate::solvers::solver_traits::{
+    GN, GNOpts, LM, SolverTraits, FactorGraph,
+};
 use crate::solvers::sparse_solver::SparseSolver;
-use std::cell::RefCell;
-use std::rc::Rc;
+use crate::vertices::vertex::{LieVertex, VertexTrait};
 
 fn add_noise(rng: &mut rand::rngs::StdRng) -> ManifoldW<SE2> {
     TangentW::<SE2>::na_new([
@@ -24,6 +30,67 @@ fn add_noise(rng: &mut rand::rngs::StdRng) -> ManifoldW<SE2> {
         rng.random_range(-0.01..0.01),
     ])
     .eexp()
+}
+
+pub struct RobotSimInc<LieType: LieTrait> {
+    graph: Rc<RefCell<Graph>>,
+    state: ManifoldW<LieType>,
+    prev_id: usize,
+    next_vertex_id: usize,
+}
+
+pub struct StepResult {
+    pub new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
+    pub new_edges: Vec<(usize, Box<dyn EdgeTrait>)>,
+}
+
+impl<LieType> RobotSimInc<LieType>
+where
+    LieType: LieTrait,
+    LieType: RandTangentProvider<LieType>,
+    ManifoldW<LieType>: FromDMatrix,
+    TangentW<LieType>: FromDMatrix,
+{
+    pub fn new() -> Self {
+        let graph = Rc::new(RefCell::new(Graph::default()));
+        let x0 = ManifoldW::<LieType>::identity();
+        graph
+            .borrow_mut()
+            .add_vertex_i(0, Box::new(LieVertex::new(x0, false)));
+        RobotSimInc {
+            graph,
+            state: x0,
+            prev_id: 0,
+            next_vertex_id: 1,
+        }
+    }
+
+    pub fn graph(&self) -> Rc<RefCell<Graph>> {
+        self.graph.clone()
+    }
+
+    pub fn step(&mut self) -> StepResult {
+        let x_true = LieType::rand_tangent_0(1.4, 1e-1).eexp();
+        self.state *= x_true;
+        let new_id = self.next_vertex_id;
+        self.next_vertex_id += 1;
+        let vertex = LieVertex::new(self.state, true);
+        self.graph
+            .borrow_mut()
+            .add_vertex_i(new_id, Box::new(vertex.clone()));
+        let x_meas = x_true * LieType::rand_tangent_0(1e-10, 1e-10).eexp();
+        let info: JacobianW<LieType> = LieType::JacobianT::identity().into();
+        let edge = BinaryLieEdgeBetween::<LieType>::new(x_meas, [self.prev_id, new_id], info);
+        let edge_id = self.graph.borrow_mut().get_edge_id();
+        self.graph
+            .borrow_mut()
+            .add_edge_i(edge_id, Box::new(edge.clone()));
+        self.prev_id = new_id;
+        StepResult {
+            new_vertices: vec![(new_id, Box::new(vertex))],
+            new_edges: vec![(edge_id, Box::new(edge))],
+        }
+    }
 }
 
 #[test]
@@ -35,11 +102,12 @@ fn test_incremental_steps() {
         let vertices: Vec<_> = result.new_vertices;
         let edges: Vec<_> = result.new_edges.into_iter().map(|(_, e)| e).collect();
         let mut bayes_solver = BayesSolver::new(sim.graph());
-        bayes_solver.update(vertices, edges);
+        FactorGraph::update(&mut bayes_solver, vertices, edges);
     }
 
+    let mut bayes = BayesSolver::new(sim.graph());
     <BayesSolver as SolverTraits<GN>>::solve(
-        &mut sim.graph(),
+        &mut bayes,
         GNOpts {
             max_iter: 50,
             chi2_tol: 1e-10,
@@ -50,10 +118,8 @@ fn test_incremental_steps() {
     let final_chi2 = sim.graph().borrow().get_chi2();
     println!("Final chi2 after incremental: {}", final_chi2);
 
-    // Save incremental result BEFORE restoring edges
-    let graph_incremental = sim.graph().borrow().clone();
+    let _graph_incremental = sim.graph().borrow().clone();
 
-    // Create a fresh graph with ONLY original edges and CURRENT vertices for SparseSolver
     let mut graph_for_sparse = Graph::default();
     for (id, v) in sim.graph().borrow().vertices.iter() {
         graph_for_sparse.add_vertex_i(*id, v.clone());
@@ -61,12 +127,14 @@ fn test_incremental_steps() {
     for (id, e) in sim.graph().borrow().edges.iter() {
         graph_for_sparse.add_edge_i(*id, e.clone_as_box_edge());
     }
+    let gauge_min = *sim.graph().borrow().vertices.keys().min().unwrap();
     graph_for_sparse
         .vertices
         .get_mut(&gauge_min)
         .unwrap()
         .optimizable(false);
 
-    let sparse_res = <SparseSolver as SolverTraits<LM>>::solve_default(&mut graph_for_sparse);
+    let mut sparse = SparseSolver::new(&mut graph_for_sparse);
+    let sparse_res = <SparseSolver as SolverTraits<LM>>::solve_default(&mut sparse);
     println!("Sparse solver chi2: {}", sparse_res.chi);
 }

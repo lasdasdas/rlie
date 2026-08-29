@@ -8,12 +8,11 @@ use nalgebra as na;
 
 use faer::sparse::SymbolicSparseColMat;
 
-use crate::assert_no_nan;
 use crate::assert_non_zero;
 use crate::edges::edge::EdgeTrait;
 use crate::solvers::graph::Graph;
 use crate::solvers::solver_traits::{
-    GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, SolverTraitsInterface, StopReason,
+    GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, FactorGraph, StopReason,
 };
 use crate::solvers::sparse_workspace::SparseWorkspace;
 use crate::utils::SillyTimer;
@@ -48,7 +47,7 @@ impl SparseSolver<'_> {
     }
 
     fn create_symbolic(&self) -> SymbolicSparseColMat<usize> {
-        let mut t = SillyTimer::new("asdf");
+        let mut t = SillyTimer::new("create_symbolic");
         let (vertex_map, vertex_acc) = &self.base.vertex_map;
         let cols = *vertex_acc;
         let rows = *vertex_acc;
@@ -300,76 +299,6 @@ impl SparseSolver<'_> {
         self.sparse_ws.as_mut().unwrap()
     }
 
-    pub fn faux_update_delta(
-        &self,
-        vertices: &mut HashMap<usize, Box<dyn VertexTrait>>,
-        delta: &na::DVector<f64>,
-    ) {
-        let (vertex_map, _vertex_acc) = &self.base.vertex_map;
-
-        for (key, vertex) in vertices {
-            if !vertex.is_optimizable() {
-                continue;
-            }
-            let offset = vertex_map.get(key).expect("No key found on vertex map");
-            let vtx_size = vertex.get_optim_size();
-            let mut curr = na::DVector::<f64>::zeros(vtx_size);
-            curr.copy_from(&delta.view((*offset, 0), (vtx_size, 1)));
-            assert_no_nan!(curr);
-            vertex.delta_update(&curr);
-        }
-    }
-
-    pub fn faux_get_chi2(&self, vertices: &HashMap<usize, Box<dyn VertexTrait>>) -> f64 {
-        let mut acc = 0.0;
-        for edge in self.base.edges.values() {
-            let ii = edge.get_vertices();
-            let vvec: Vec<&dyn VertexTrait> = ii
-                .iter()
-                .map(|x| vertices.get(x).expect("No key found in vertices").as_ref())
-                .collect();
-            let r = edge.get_residual(vvec.as_slice());
-            let i = edge.get_info();
-
-            acc += (r.transpose() * i * r)[(0, 0)];
-        }
-        acc / 2.0
-    }
-
-    pub fn faux_get_residual(&self, vertices: &HashMap<usize, Box<dyn VertexTrait>>) -> f64 {
-        let mut acc = 0.0;
-        for edge in self.base.edges.values() {
-            let ii = edge.get_vertices();
-            let vvec: Vec<&dyn VertexTrait> = ii
-                .iter()
-                .map(|x| vertices.get(x).unwrap().as_ref())
-                .collect();
-            let r = edge.get_residual(vvec.as_slice());
-
-            acc += (r.transpose() * r)[(0, 0)];
-        }
-        acc / 2.0
-    }
-
-    pub fn print_info_extra(&self) {
-        let n = self.base.compute_size();
-        println!("------------");
-        println!("Optimizable size is: {n}");
-        println!("Edges size is: {}", self.base.edges.len());
-        println!("Vertices size is: {}", self.base.vertices.len());
-        println!("Residual is: {}", self.base.get_residual().norm());
-        println!("------------");
-        for (key, edge) in &self.base.edges {
-            let ii = edge.get_vertices();
-            let vvec = self.base.query_vertices(&ii);
-            println!(
-                "-------edge: {key} from: {} to {} {} ",
-                edge.get_vertices()[0],
-                edge.get_vertices()[1],
-                edge.get_residual(&vvec).norm()
-            );
-        }
-    }
 
     pub fn build_local_system(
         &self,
@@ -460,16 +389,12 @@ pub fn compute_schur_complement(
 
 impl SolverTraits<GN> for SparseSolver<'_> {
     fn solve(&mut self, opts: GNOpts) -> SolveResult {
-        let mut s = SillyTimer::new("build time");
+        let gn = opts;
         self.base.compute_vertex_map();
         self.base.compute_edge_map();
         self.build_ws();
-
-        let gn = opts;
-        self.build_ws();
         self.fill_jacobian_ws();
         let mut curr_chi2 = self.base.get_chi2();
-        s.now_and_reset("build_finished");
 
         for _ in 0..gn.max_iter {
             self.sparse_ws.as_mut().unwrap().reset_val();
@@ -492,30 +417,24 @@ impl SolverTraits<GN> for SparseSolver<'_> {
                 };
             }
 
-            {
-                let sparse_ws = self.sparse_ws.as_mut().unwrap();
-                sparse_ws.solve();
-            }
+            self.sparse_ws.as_mut().unwrap().solve();
+            let delta = self.sparse_ws.as_ref().unwrap().neg_grad.clone();
 
-            let sparse_ws = self.sparse_ws.as_ref().unwrap();
-            let mut nm = self.base.vertices.clone();
-            self.faux_update_delta(&mut nm, &sparse_ws.neg_grad);
-            let new_chi2 = self.faux_get_chi2(&nm);
+            self.base.update_delta(&delta);
+            let new_chi2 = self.base.get_chi2();
 
             if new_chi2 < curr_chi2 {
                 if curr_chi2 - new_chi2 < gn.chi2_tol {
                     curr_chi2 = new_chi2;
-                    println!("GN exit, condition 2");
-                    break;
+                    return SolveResult {
+                        chi: curr_chi2,
+                        err: self.base.get_residual().norm(),
+                        stop_reason: StopReason::ChiThresh,
+                    };
                 }
-
-                self.base.vertices = nm;
-                self.print_info_extra();
                 curr_chi2 = new_chi2;
-
-                // println!("{iter}, {curr_chi2}");
             } else {
-                // println!("GN exit, condition 3 (no improvement)");
+                self.base.update_delta(&-delta);
                 break;
             }
         }
@@ -526,39 +445,23 @@ impl SolverTraits<GN> for SparseSolver<'_> {
             stop_reason: StopReason::IterReached,
         }
     }
-
-    fn update(
-        &mut self,
-        new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
-        new_factors: Vec<Box<dyn EdgeTrait>>,
-    ) {
-        let _ = SolverTraitsInterface::update(self, new_vertices, new_factors);
-    }
 }
 
 impl SolverTraits<LM> for SparseSolver<'_> {
     fn solve(&mut self, opts: LMOpts) -> SolveResult {
-        let mut s = SillyTimer::new("build time");
         let lm = opts;
         let mut lambda = lm.lambda_init;
-        let lambda_factor = 10.0;
+        let lambda_factor = lm.lambda_factor;
 
         self.base.compute_vertex_map();
         self.base.compute_edge_map();
         self.build_ws();
         self.fill_jacobian_ws();
         let mut curr_chi2 = self.base.get_chi2();
-        s.now_and_reset(">>>build stage");
 
-        let mut sf = SillyTimer::new("full loop----------------");
         for _ in 0..lm.max_iter {
-            let mut s = SillyTimer::new("iter");
-
             self.sparse_ws.as_mut().unwrap().reset_val();
-            s.now_and_reset("reset");
-
             self.linearize();
-            s.now_and_reset("linearize");
 
             let max_abs_gradient = self
                 .sparse_ws
@@ -586,20 +489,14 @@ impl SolverTraits<LM> for SparseSolver<'_> {
                 }
             }
 
-            let sparse_ws = self.sparse_ws.as_mut().unwrap();
-            sparse_ws.solve();
+            self.sparse_ws.as_mut().unwrap().solve();
+            let delta = self.sparse_ws.as_ref().unwrap().neg_grad.clone();
 
-            let sparse_ws = self.sparse_ws.as_ref().unwrap();
-            s.now_and_reset("solve");
-            let mut nm = self.base.vertices.clone();
-            self.faux_update_delta(&mut nm, &sparse_ws.neg_grad);
-            let new_chi2 = self.faux_get_chi2(&nm);
-            s.now_and_reset("system clone");
+            self.base.update_delta(&delta);
+            let new_chi2 = self.base.get_chi2();
 
             if new_chi2 < curr_chi2 {
-                self.base.vertices = nm;
                 lambda = (lambda / lambda_factor).max(lm.lambda_min);
-                sf.now_and_reset("update done------------");
 
                 if curr_chi2 - new_chi2 < lm.chi2_tol {
                     curr_chi2 = new_chi2;
@@ -611,9 +508,8 @@ impl SolverTraits<LM> for SparseSolver<'_> {
                 }
 
                 curr_chi2 = new_chi2;
-
-                // println!("{n} , {curr_chi2} , {lambda}");
             } else {
+                self.base.update_delta(&-delta);
                 lambda *= lambda_factor;
                 if lambda > lm.lambda_max {
                     return SolveResult {
@@ -624,23 +520,16 @@ impl SolverTraits<LM> for SparseSolver<'_> {
                 }
             }
         }
+
         SolveResult {
             chi: curr_chi2,
             err: self.base.get_residual().norm(),
             stop_reason: StopReason::IterReached,
         }
     }
-
-    fn update(
-        &mut self,
-        new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
-        new_factors: Vec<Box<dyn EdgeTrait>>,
-    ) {
-        let _ = SolverTraitsInterface::update(self, new_vertices, new_factors);
-    }
 }
 
-impl SolverTraitsInterface for SparseSolver<'_> {
+impl FactorGraph for SparseSolver<'_> {
     fn get_chi2(&self) -> f64 {
         self.base.get_chi2()
     }
@@ -659,17 +548,6 @@ impl SolverTraitsInterface for SparseSolver<'_> {
 
     fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> usize {
         self.base.add_edge(in_)
-    }
-
-    fn query_vertices_static<'a>(
-        vertices: &'a HashMap<usize, Box<dyn VertexTrait>>,
-        indices: &[usize],
-    ) -> Vec<&'a dyn VertexTrait> {
-        Graph::query_vertices_static(vertices, indices)
-    }
-
-    fn query_vertices(&self, indices: &[usize]) -> Vec<&dyn VertexTrait> {
-        self.base.query_vertices(indices)
     }
 
     fn get_vertex_id(&self) -> usize {
@@ -716,7 +594,12 @@ impl SolverTraitsInterface for SparseSolver<'_> {
             let id = self.get_edge_id();
             self.add_edge_i(id, f);
         }
-        <Self as SolverTraits<GN>>::solve(self, GNOpts::default())
+        self.base.compute_edge_map();
+        SolveResult {
+            chi: self.base.get_chi2(),
+            err: self.base.get_residual().norm(),
+            stop_reason: StopReason::IterReached,
+        }
     }
 }
 

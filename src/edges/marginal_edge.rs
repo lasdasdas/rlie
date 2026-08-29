@@ -19,18 +19,7 @@ impl EdgeTrait for MarginalEdge {
     fn compute_jacobians(&mut self, _v: &[&dyn VertexTrait]) {}
 
     fn get_residual(&self, _v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        let mut h_marginal = self.h_marginal.clone();
-
-        for i in 0..h_marginal.nrows() {
-            h_marginal[(i, i)] += 1e-8;
-        }
-
-        let h_inv_b = h_marginal
-            .cholesky()
-            .expect("cholesky failed")
-            .solve(&self.b_marginal);
-
-        self.delta.clone() - h_inv_b
+        na::DVector::zeros(self.h_marginal.nrows())
     }
 
     fn get_residual_i(&self, v: &[&dyn VertexTrait]) -> nalgebra::DVector<f64> {

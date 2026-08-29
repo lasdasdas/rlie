@@ -10,7 +10,7 @@ use nalgebra as na;
 use crate::assert_no_nan;
 use crate::assert_non_zero;
 use crate::edges::edge::EdgeTrait;
-use crate::solvers::solver_traits::{SolveResult, SolverTraitsInterface, StopReason};
+use crate::solvers::solver_traits::{SolveResult, FactorGraph, StopReason};
 use crate::vertices::vertex::VertexTrait;
 
 #[derive(Default, Clone)]
@@ -284,7 +284,7 @@ impl Graph {
 
             for &v_id in &remaining {
                 let degree = *degrees.get(&v_id).unwrap_or(&0);
-                if degree < min_degree {
+                if degree < min_degree || (degree == min_degree && v_id < best_var) {
                     min_degree = degree;
                     best_var = v_id;
                 }
@@ -344,7 +344,7 @@ impl Graph {
     }
 }
 
-impl SolverTraitsInterface for Graph {
+impl FactorGraph for Graph {
     fn get_chi2(&self) -> f64 {
         let mut acc = 0.0;
         for edge in self.edges.values() {
@@ -371,17 +371,6 @@ impl SolverTraitsInterface for Graph {
 
     fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> usize {
         Self::add_edge(self, in_)
-    }
-
-    fn query_vertices_static<'a>(
-        vertices: &'a HashMap<usize, Box<dyn VertexTrait>>,
-        indices: &[usize],
-    ) -> Vec<&'a dyn VertexTrait> {
-        Self::query_vertices_static(vertices, indices)
-    }
-
-    fn query_vertices(&self, indices: &[usize]) -> Vec<&dyn VertexTrait> {
-        Self::query_vertices(self, indices)
     }
 
     fn get_vertex_id(&self) -> usize {
@@ -471,15 +460,20 @@ impl SolverTraitsInterface for Graph {
         new_factors: Vec<Box<dyn EdgeTrait>>,
     ) -> SolveResult {
         for (id, v) in new_vertices {
-            self.add_vertex_i(id, v);
+            if !self.vertices.contains_key(&id) {
+                self.add_vertex_i(id, v);
+            }
         }
         for f in new_factors {
             let id = self.get_edge_id();
-            self.add_edge_i(id, f);
+            if !self.edges.contains_key(&id) {
+                self.add_edge_i(id, f);
+            }
         }
+        self.compute_edge_map();
         SolveResult {
             chi: self.get_chi2(),
-            err: 0.0,
+            err: self.get_residual().norm(),
             stop_reason: StopReason::IterReached,
         }
     }
