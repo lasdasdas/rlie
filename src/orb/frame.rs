@@ -2,8 +2,12 @@ use anyhow::Result;
 use nalgebra as na;
 use opencv::core::{DMatch, KeyPoint, Mat, NORM_HAMMING, Point2f, Vector};
 use opencv::features2d;
-use opencv::geometry;
 use opencv::prelude::*;
+
+#[cfg(all(ocvrs_has_module_calib3d, not(ocvrs_has_module_geometry)))]
+use opencv::calib3d as epipolar;
+#[cfg(ocvrs_has_module_geometry)]
+use opencv::geometry as epipolar;
 
 use crate::lie_types::lie::ManifoldW;
 use crate::lie_types::se3::SE3;
@@ -83,21 +87,50 @@ fn find_se3_transform(
     let pts_curr = points_to_mat(&pts_curr)?;
     let pts_prev = points_to_mat(&pts_prev)?;
 
-    let essential = geometry::find_essential_mat(
-        &pts_curr,
-        &pts_prev,
-        k_matrix,
-        geometry::RANSAC,
-        0.999,
-        1.0,
-        1000,
-        &mut Mat::default(),
-    )?;
+    let essential = {
+        #[cfg(ocvrs_has_module_geometry)]
+        {
+            epipolar::find_essential_mat(
+                &pts_curr,
+                &pts_prev,
+                k_matrix,
+                8,
+                0.999,
+                1.0,
+                1000,
+                &mut Mat::default(),
+            )?
+        }
+        #[cfg(all(ocvrs_has_module_calib3d, not(ocvrs_has_module_geometry)))]
+        {
+            epipolar::find_essential_mat(
+                &pts_curr,
+                &pts_prev,
+                k_matrix,
+                8,
+                0.999,
+                1.0,
+                1000,
+                &mut Mat::default(),
+            )?
+        }
+    };
 
     let mut rmat = Mat::default();
     let mut tvec = Mat::default();
     let mut pose_mask = Mat::default();
-    geometry::recover_pose_1(
+    #[cfg(ocvrs_has_module_geometry)]
+    epipolar::recover_pose_1(
+        &essential,
+        &pts_curr,
+        &pts_prev,
+        k_matrix,
+        &mut rmat,
+        &mut tvec,
+        &mut pose_mask,
+    )?;
+    #[cfg(all(ocvrs_has_module_calib3d, not(ocvrs_has_module_geometry)))]
+    epipolar::recover_pose_estimated(
         &essential,
         &pts_curr,
         &pts_prev,
