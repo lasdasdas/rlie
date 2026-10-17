@@ -4,7 +4,7 @@ use std::ops::Add;
 use std::ops::Sub;
 
 use crate::lie_types::lie::{
-    ActJacobianPointW, CompositionTrait, LieTrait, ManifoldW, PointW, Wrapper,
+    ActJacobianPointW, CompositionTrait, JacobianW, LieTrait, ManifoldW, PointW, Wrapper,
 };
 
 extern crate nalgebra as na;
@@ -24,6 +24,14 @@ impl<T: LieTrait> std::ops::Mul<PointW<T>> for ManifoldW<T> {
     type Output = PointW<T>;
     fn mul(self, rhs: PointW<T>) -> PointW<T> {
         <T::CompositionT as CompositionTrait<T>>::comp_pt(self, rhs)
+    }
+}
+
+/// Matrix product of two jacobian blocks of the same Lie type.
+impl<T: LieTrait> std::ops::Mul for JacobianW<T> {
+    type Output = Self;
+    fn mul(self, rhs: Self) -> Self {
+        Self::new(*self.as_inner() * *rhs.as_inner())
     }
 }
 

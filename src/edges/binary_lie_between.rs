@@ -79,7 +79,9 @@ impl<LieType: LieTrait> EdgeTrait for BinaryLieEdgeBetween<LieType> {
         let xi = v1.data;
         let xj = v2.data;
 
-        self.jacobians.0 = -z_inv.adjoint();
-        self.jacobians.1 = (z_inv * xi.inverse() * xj).adjoint();
+        // Right perturbation (x <- x * exp(dx)) of e = Log(z^-1 * xi^-1 * xj).
+        let err = (z_inv * (xi.inverse() * xj)).llog();
+        self.jacobians.0 = -(err.left_jacobian_inv() * z_inv.adjoint());
+        self.jacobians.1 = err.right_jacobian_inv();
     }
 }

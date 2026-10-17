@@ -8,7 +8,6 @@ use nalgebra as na;
 
 use faer::sparse::SymbolicSparseColMat;
 
-use crate::assert_non_zero;
 use crate::edges::edge::EdgeTrait;
 use crate::solvers::graph::Graph;
 use crate::solvers::solver_traits::{
@@ -239,9 +238,10 @@ impl SparseSolver<'_> {
             let ii = edge.get_vertices();
             let vvec = Graph::query_vertices_static(vertices, &ii);
             edge.compute_jacobians(&vvec);
-            for i in 0..edge.get_vertices_size() {
-                assert_non_zero!(edge.get_jacobian(i));
-            }
+            assert!(
+                edge.has_jacobians(),
+                "edge {_key} has an all-zero jacobian after compute_jacobians"
+            );
         });
     }
 

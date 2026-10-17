@@ -1,3 +1,4 @@
+#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 use std::any::type_name;
 extern crate nalgebra;
 use nalgebra as na;
@@ -45,7 +46,7 @@ impl<LieType: LieTrait> EdgeTrait for PointLieEdge<LieType> {
 
         let prediction = v1.data * self.data;
         let error = (v2.data - prediction).to_dv();
-        assert!(error.len() == LieType::PTOSIZE);
+        assert_eq!(error.len(), LieType::PTOSIZE);
         error
     }
 

@@ -8,7 +8,6 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use crate::assert_no_nan;
-use crate::assert_non_zero;
 use crate::edges::edge::EdgeTrait;
 use crate::solvers::solver_traits::{FactorGraph, SolveResult, StopReason};
 use crate::vertices::vertex::VertexTrait;
@@ -444,9 +443,10 @@ impl FactorGraph for Graph {
             let ii = edge.get_vertices();
             let vvec = Self::query_vertices_static(vertices, &ii);
             edge.compute_jacobians(&vvec);
-            for i in 0..edge.get_vertices_size() {
-                assert_non_zero!(edge.get_jacobian(i));
-            }
+            assert!(
+                edge.has_jacobians(),
+                "edge {_key} has an all-zero jacobian after compute_jacobians"
+            );
         });
     }
 

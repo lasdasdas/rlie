@@ -89,19 +89,15 @@ impl BayesSolver {
                 Some(c) => c,
                 None => continue,
             };
-            let mut sep_delta = na::DVector::zeros(cond.gg.ncols());
-            let mut cursor = 0;
-            {
+            let dims = {
                 let base = self.base.borrow();
-                for n_id in &cond.neighbor_ids {
-                    let dim = base.vertices[n_id].get_optim_size();
-                    if let Some(d) = deltas.get(n_id) {
-                        sep_delta.rows_mut(cursor, dim).copy_from(d);
-                    }
-                    cursor += dim;
-                }
-            }
-            deltas.insert(cond.target_id, &cond.g - (&cond.gg * &sep_delta));
+                cond.neighbor_ids
+                    .iter()
+                    .map(|n_id| (*n_id, base.vertices[n_id].get_optim_size()))
+                    .collect::<HashMap<usize, usize>>()
+            };
+            let delta = cond.delta(&dims, &deltas);
+            deltas.insert(cond.target_id, delta);
         }
         let mut base = self.base.borrow_mut();
         let mut maxd: f64 = 0.0;
@@ -625,19 +621,15 @@ impl BayesSolver {
         let conditionals = self.bayes_tree.as_ref().unwrap().conditionals.clone();
         let mut deltas: HashMap<usize, na::DVector<f64>> = HashMap::new();
         for cond in conditionals.iter().rev() {
-            let mut sep_delta = na::DVector::zeros(cond.gg.ncols());
-            let mut cursor = 0;
-            {
+            let dims = {
                 let base = self.base.borrow();
-                for n_id in &cond.neighbor_ids {
-                    let dim = base.vertices[n_id].get_optim_size();
-                    if let Some(d) = deltas.get(n_id) {
-                        sep_delta.rows_mut(cursor, dim).copy_from(d);
-                    }
-                    cursor += dim;
-                }
-            }
-            deltas.insert(cond.target_id, &cond.g - (&cond.gg * &sep_delta));
+                cond.neighbor_ids
+                    .iter()
+                    .map(|n_id| (*n_id, base.vertices[n_id].get_optim_size()))
+                    .collect::<HashMap<usize, usize>>()
+            };
+            let delta = cond.delta(&dims, &deltas);
+            deltas.insert(cond.target_id, delta);
         }
         let mut base = self.base.borrow_mut();
         let mut maxd = 0.0f64;
@@ -855,13 +847,7 @@ impl BayesTree {
         let neighbor_ids_for_cond = neighbor_ids.clone();
 
         (
-            MarginalEdge {
-                neighbor_ids,
-                h_marginal,
-                b_marginal,
-                jac: na::DMatrix::identity(separator_dim, separator_dim),
-                delta: na::DVector::zeros(separator_dim),
-            },
+            MarginalEdge::new(neighbor_ids, h_marginal, b_marginal),
             GaussianConditional {
                 target_id: curr_id,
                 neighbor_ids: neighbor_ids_for_cond,

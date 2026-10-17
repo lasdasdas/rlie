@@ -1,9 +1,10 @@
+#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 use std::any::type_name;
 
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::lie_types::lie::*;
+use crate::lie_types::lie::{JacobianW, LieTrait, ManifoldW, SqMatrixTrait, ToDMatrix};
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
 

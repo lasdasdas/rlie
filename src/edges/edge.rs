@@ -13,14 +13,12 @@ use crate::vertices::vertex::VertexTrait;
 use crate::assert_is_symetric_d;
 use crate::assert_non_zero;
 
-/// An interface for a jacobian container.
-/// It simply returns the n-th jacobian and 0 inizialize upon consturction.
+/// Container of per-vertex jacobian blocks, zero-initialized on construction.
 pub trait NewTupleJacobians {
     fn new_empty() -> Self;
+    /// The `idx`-th jacobian block. Panics if `idx` is out of range.
     fn get_jacobian(&self, idx: usize) -> na::DMatrixView<'_, f64>;
 }
-
-pub type DSMatrix<T, R, C> = na::Matrix<T, R, C, na::Owned<T, R, C>>;
 
 pub trait IsWrapper: MatrixTrait {}
 
@@ -38,7 +36,7 @@ where
     fn get_jacobian(&self, idx: usize) -> na::DMatrixView<'_, f64> {
         match idx {
             0 => self.0.to_dmv(),
-            _ => panic!("Called out of range in get_jacobian"),
+            _ => panic!("Called out of range in get_jacobian: {idx}, tuple has 1 block"),
         }
     }
 }
@@ -55,7 +53,26 @@ where
         match idx {
             0 => self.0.to_dmv(),
             1 => self.1.to_dmv(),
-            _ => panic!("Called out of range in get_jacobian"),
+            _ => panic!("Called out of range in get_jacobian: {idx}, tuple has 2 blocks"),
+        }
+    }
+}
+
+impl<T1, T2, T3> NewTupleJacobians for (T1, T2, T3)
+where
+    T1: ToDMatrix + IsWrapper,
+    T2: ToDMatrix + IsWrapper,
+    T3: ToDMatrix + IsWrapper,
+{
+    fn new_empty() -> Self {
+        (T1::zeros(), T2::zeros(), T3::zeros())
+    }
+    fn get_jacobian(&self, idx: usize) -> na::DMatrixView<'_, f64> {
+        match idx {
+            0 => self.0.to_dmv(),
+            1 => self.1.to_dmv(),
+            2 => self.2.to_dmv(),
+            _ => panic!("Called out of range in get_jacobian: {idx}, tuple has 3 blocks"),
         }
     }
 }
@@ -63,7 +80,7 @@ where
 #[derive(Clone)]
 pub struct BaseEdge<T, I, const V: usize, J: Copy + NewTupleJacobians, ImplMarkerT: Copy> {
     pub data: T,
-    info_m: I,
+    pub info: I,
     pub vertices: [usize; V],
     pub jacobians: J,
     _pd1: PhantomData<ImplMarkerT>,
@@ -75,7 +92,7 @@ impl<T, I, const V: usize, ImplMarkerT: Copy, J: Copy + NewTupleJacobians>
     pub fn new(d: T, v: [usize; V], info: I) -> Self {
         Self {
             data: d,
-            info_m: info,
+            info,
             vertices: v,
             jacobians: <J as NewTupleJacobians>::new_empty(),
             _pd1: PhantomData,
@@ -111,9 +128,14 @@ pub trait EdgeTraitBase: Any + CastAsAny {
     fn get_vertices_size(&self) -> usize;
     fn get_residual_size(&self) -> usize;
     fn get_info(&self) -> na::DMatrixView<'_, f64>;
-    fn get_info_sqrt(&self) -> na::DMatrix<f64>;
     fn get_jacobian(&self, idx: usize) -> na::DMatrixView<'_, f64>;
     fn get_hessian(&self) -> na::DMatrix<f64>;
+
+    /// True if any jacobian block is non-zero, i.e. the edge was linearized.
+    /// Blocks may be legitimately zero (e.g. a point behind the camera).
+    fn has_jacobians(&self) -> bool {
+        (0..self.get_vertices_size()).any(|i| self.get_jacobian(i).iter().any(|x| *x != 0.0))
+    }
 }
 
 // Blanket implementation for any LieType with underlying square SMatrix types
@@ -133,13 +155,19 @@ where
     fn get_hessian(&self) -> na::DMatrix<f64> {
         let info = self.get_info();
         assert_non_zero!(info);
-        let _n_res = self.get_residual_size();
 
         // Determine total dimension of all connected vertices
         let mut total_dim = 0;
         let mut dims = Vec::with_capacity(V);
         for i in 0..V {
             let dim = self.get_jacobian(i).ncols();
+            debug_assert_eq!(
+                self.get_jacobian(i).nrows(),
+                info.nrows(),
+                "jacobian block {i} has {} rows, expected the residual size {}",
+                self.get_jacobian(i).nrows(),
+                info.nrows(),
+            );
             dims.push(dim);
             total_dim += dim;
         }
@@ -150,7 +178,6 @@ where
         let mut row_offset = 0;
         for i in 0..V {
             let ji = self.get_jacobian(i);
-            assert_non_zero!(ji);
             let row_dim = dims[i];
 
             let mut col_offset = 0;
@@ -180,15 +207,12 @@ where
     fn get_vertices(&self) -> Vec<usize> {
         self.vertices.to_vec()
     }
+    /// Residual dimension, read off the information matrix.
     fn get_residual_size(&self) -> usize {
-        //TODO not ideal
         Info::nrows()
     }
     fn get_info(&self) -> na::DMatrixView<'_, f64> {
-        self.info_m.to_dmv()
-    }
-    fn get_info_sqrt(&self) -> na::DMatrix<f64> {
-        self.info_m.sq_root().to_dm()
+        self.info.to_dmv()
     }
     fn get_jacobian(&self, idx: usize) -> na::DMatrixView<'_, f64> {
         self.jacobians.get_jacobian(idx)
@@ -196,8 +220,7 @@ where
 }
 
 // EdgeTrait will be implemented with different impl traits.
-// Only get_jacobians and get_residuals are mandatory
-#[allow(clippy::needless_range_loop)]
+// Only compute_jacobians and get_residual are mandatory
 pub trait EdgeTrait: EdgeTraitBase + BoxCopyEdge + Send + Sync {
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]);
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64>;
@@ -208,6 +231,7 @@ pub trait EdgeTrait: EdgeTraitBase + BoxCopyEdge + Send + Sync {
     }
 
     // TODO: This funciton is incorrect
+    #[allow(clippy::needless_range_loop)]
     fn get_b_vec(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         let omega_r = self.get_residual_i(v);
 
