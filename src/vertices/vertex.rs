@@ -14,6 +14,9 @@ use crate::na::types::OVectorf;
 use crate::utils::CastAsAny;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NoneT;
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct CameraIntrinsics {
     pub fx: f64,
     pub fy: f64,
@@ -22,29 +25,31 @@ pub struct CameraIntrinsics {
     pub baseline: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct VertexCam<T, MarkerT: Clone> {
-    pub id: usize,
-    pub data: T,
-    pub intrinsics: CameraIntrinsics,
-    pub optimizable: bool,
-    pub _pd: PhantomData<MarkerT>,
-}
-
 #[derive(Default, PartialEq, Clone)]
-pub struct BaseVertex<T, Q, MarkerT: Clone> {
+pub struct BaseVertex<T, Q, StorageT, MarkerT: Clone> {
     pub data: T,
     pub optimizable: bool,
     pub delta_cache: Option<Q>,
-    _pd: PhantomData<MarkerT>,
+    pub storage: StorageT,
+    pub _pd: PhantomData<MarkerT>,
 }
 
-impl<T: Clone, Q, MarkerT: Clone> BaseVertex<T, Q, MarkerT> {
+impl<T: Clone, Q, StorageT: Default, MarkerT: Clone> BaseVertex<T, Q, StorageT, MarkerT> {
     pub fn new(d: T, o: bool) -> Self {
         Self {
             data: d,
             optimizable: o,
             delta_cache: None,
+            storage: StorageT::default(),
+            _pd: PhantomData,
+        }
+    }
+    pub fn new_with_storage(d: T, o: bool, st: StorageT) -> Self {
+        Self {
+            data: d,
+            optimizable: o,
+            delta_cache: None,
+            storage: st,
             _pd: PhantomData,
         }
     }
@@ -81,10 +86,12 @@ where
 }
 
 // Blanket euclidean implementation
-impl<const OSIZE: usize, MarkerT: 'static + Clone> VertexTrait
-    for BaseVertex<OVectorf<f64, OSIZE>, OVectorf<f64, OSIZE>, MarkerT>
+impl<const OSIZE: usize, MarkerT, StorageT> VertexTrait
+    for BaseVertex<OVectorf<f64, OSIZE>, OVectorf<f64, OSIZE>, StorageT, MarkerT>
 where
     MarkerT: 'static + Clone + Send + Sync,
+    StorageT: 'static + Clone + Send + Sync,
+    StorageT: 'static + Clone + Send + Sync + Default,
 {
     fn get_optim_size(&self) -> usize {
         OSIZE
@@ -112,12 +119,13 @@ where
 }
 
 // Blanket PointW implementation
-impl<LieType, MarkerT: 'static + Clone> VertexTrait
-    for BaseVertex<PointW<LieType>, PointW<LieType>, MarkerT>
+impl<LieType, MarkerT, StorageT> VertexTrait
+    for BaseVertex<PointW<LieType>, PointW<LieType>, StorageT, MarkerT>
 where
     MarkerT: 'static + Clone + Send + Sync,
     LieType: LieTrait + Send + Sync,
     PointW<LieType>: FromDMatrix,
+    StorageT: 'static + Clone + Send + Sync + Default,
 {
     fn get_optim_size(&self) -> usize {
         LieType::PTOSIZE
@@ -144,12 +152,14 @@ where
 }
 
 // Blanket ManifoldW implementation
-impl<LieType, MarkerT> VertexTrait for BaseVertex<ManifoldW<LieType>, TangentW<LieType>, MarkerT>
+impl<LieType, StorageT, MarkerT> VertexTrait
+    for BaseVertex<ManifoldW<LieType>, TangentW<LieType>, StorageT, MarkerT>
 where
     LieType: LieTrait,
     ManifoldW<LieType>: FromDMatrix,
     TangentW<LieType>: FromDMatrix,
     MarkerT: 'static + Clone + Send + Sync,
+    StorageT: 'static + Clone + Send + Sync + Default,
 {
     fn get_optim_size(&self) -> usize {
         LieType::OSIZE
@@ -178,43 +188,14 @@ where
     }
 }
 
-// Blanket VertexCam ManifoldW implementation
-impl<LieType, MarkerT> VertexTrait for VertexCam<ManifoldW<LieType>, MarkerT>
-where
-    LieType: LieTrait,
-    ManifoldW<LieType>: FromDMatrix,
-    TangentW<LieType>: FromDMatrix,
-    MarkerT: 'static + Clone + Send + Sync,
-{
-    fn get_optim_size(&self) -> usize {
-        6
-    }
-    fn is_optimizable(&self) -> bool {
-        self.optimizable
-    }
-    fn optimizable(&mut self, optimizable: bool) {
-        self.optimizable = optimizable;
-    }
-    fn delta_update(&mut self, delta: &na::DVector<f64>) {
-        let t = TangentW::<LieType>::from_dv(delta.clone());
-        self.data.delta_update(t);
-    }
-    fn delta_update_c(&mut self) {}
-    fn is_same_type(&self, other: &dyn VertexTrait) -> bool {
-        other.as_any().downcast_ref::<Self>().is_some()
-    }
-    fn cmp(&self, v: &dyn VertexTrait) -> f64 {
-        let v2 = v.as_any().downcast_ref::<Self>().unwrap();
-        (self.data * v2.data.inverse()).to_dm().norm()
-    }
-}
-
 // //
 // // ------------------ CUSTOM IMPLEMENTATIONS ------------------
 // //
 
-pub type LieVertex<LieType> = BaseVertex<ManifoldW<LieType>, TangentW<LieType>, LieType>;
-pub type PointLieVertex<LieType> = BaseVertex<PointW<LieType>, PointW<LieType>, LieType>;
+pub type LieVertex<LieType> =
+    BaseVertex<ManifoldW<LieType>, TangentW<LieType>, PhantomData<NoneT>, LieType>;
+pub type PointLieVertex<LieType> =
+    BaseVertex<PointW<LieType>, PointW<LieType>, PhantomData<NoneT>, LieType>;
 
 pub type SE2Vertex = LieVertex<SE2>;
 pub type SE3Vertex = LieVertex<SE3>;
@@ -224,4 +205,5 @@ pub type SE2PtVertex = PointLieVertex<SE2>;
 pub type SE3PtVertex = PointLieVertex<SE3>;
 pub type SO3PtVertex = PointLieVertex<SO3>;
 
-pub type CamVertex = VertexCam<ManifoldW<SE3>, CameraIntrinsics>;
+pub type CamVertex = BaseVertex<ManifoldW<SE3>, TangentW<SE3>, CameraIntrinsics, SE3>;
+// pub type CamVertex = VertexCam<ManifoldW<SE3>, CameraIntrinsics>;

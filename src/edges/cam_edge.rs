@@ -40,8 +40,8 @@ impl EdgeTrait for PointCam3dEdge {
         if p_cam.z < 1e-6 {
             return na::DVector::from_element(2, 1e9);
         }
-        let u = (v_cam.intrinsics.fx * p_cam.x).mul_add(inv_z, v_cam.intrinsics.cx);
-        let v_img = (v_cam.intrinsics.fy * p_cam.y).mul_add(inv_z, v_cam.intrinsics.cy);
+        let u = (v_cam.storage.fx * p_cam.x).mul_add(inv_z, v_cam.storage.cx);
+        let v_img = (v_cam.storage.fy * p_cam.y).mul_add(inv_z, v_cam.storage.cy);
 
         let prediction = na::Vector2::new(u, v_img);
         (self.data.as_inner() - prediction).to_dv()
@@ -57,8 +57,8 @@ impl EdgeTrait for PointCam3dEdge {
         let z = p_cam.z;
         let z2 = z * z;
 
-        let fx = v_cam.intrinsics.fx;
-        let fy = v_cam.intrinsics.fy;
+        let fx = v_cam.storage.fx;
+        let fy = v_cam.storage.fy;
 
         let mut j_proj_pcam = na::Matrix2x3::zeros();
         j_proj_pcam[(0, 0)] = fx / z;

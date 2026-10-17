@@ -2,6 +2,7 @@
 
 use std::fs::File;
 use std::io::{self, BufRead};
+use std::marker::PhantomData;
 use std::path::Path;
 
 extern crate nalgebra;
@@ -18,7 +19,6 @@ use crate::lie_types::se3::SE3;
 use crate::na::types::*;
 use crate::solvers::graph::Graph;
 use crate::vertices::vertex::*;
-// use crate::vertices::vertex::{BaseVertex, SE2Vertex, SE3Vertex};
 
 #[derive(Debug, PartialEq)]
 pub enum ParseError {
@@ -129,7 +129,7 @@ pub fn parse_to_solver(path: String) -> Result<Graph, ParseError> {
     Ok(s)
 }
 
-impl<T, M, MarkerT> IO for BaseVertex<ManifoldW<T>, M, MarkerT>
+impl<T, M, MarkerT> IO for BaseVertex<ManifoldW<T>, M, PhantomData<NoneT>, MarkerT>
 where
     T: LieTrait,
     ManifoldW<T>: Iter,
@@ -137,18 +137,6 @@ where
 {
     fn write(&self, _index: &usize) -> String {
         unimplemented!();
-        // Format: TAG ID PARAM1 PARAM2 ...
-        // format!(
-        //     "{} {} {}",
-        //     Self::tag(),
-        //     index,
-        //     self.data
-        //         .to_vector()
-        //         .iter()
-        //         .map(|p| p.to_string())
-        //         .collect::<Vec<_>>()
-        //         .join(" ")
-        // )
     }
 
     fn read(_s: &str) -> Result<(usize, Box<Self>), ParseError> {
@@ -168,7 +156,7 @@ where
     }
 }
 
-impl<T, Q, MarkerT> IO for BaseVertex<PointW<T>, Q, MarkerT>
+impl<T, Q, MarkerT> IO for BaseVertex<PointW<T>, Q, PhantomData<NoneT>, MarkerT>
 where
     T: LieTrait,
     PointW<T>: Iter,
@@ -176,18 +164,6 @@ where
 {
     fn write(&self, _index: &usize) -> String {
         unimplemented!();
-        // Format: TAG ID PARAM1 PARAM2 ...
-        // format!(
-        //     "{} {} {}",
-        //     Self::tag(),
-        //     index,
-        //     self.data
-        //         .to_vector()
-        //         .iter()
-        //         .map(|p| p.to_string())
-        //         .collect::<Vec<_>>()
-        //         .join(" ")
-        // )
     }
 
     fn read(_s: &str) -> Result<(usize, Box<Self>), ParseError> {
@@ -218,41 +194,6 @@ where
 {
     fn write(&self, _index: &usize) -> String {
         unimplemented!();
-        // // Format: TAG VERTEX_IDS... MEAS_PARAMS... INFO_PARAMS...
-        // // Vertices
-        // let vertex_part = self
-        //     .vertices()
-        //     .iter()
-        //     .map(|v| v.to_string())
-        //     .collect::<Vec<_>>()
-        //     .join(" ");
-        //
-        // // Measurement parameters
-        // let meas_part = self
-        //     .measurement()
-        //     .to_vector()
-        //     .iter()
-        //     .map(|p| p.to_string())
-        //     .collect::<Vec<_>>()
-        //     .join(" ");
-        //
-        // // Information matrix (upper triangular part)
-        // let info = self.information();
-        // let info_size = (T::OSIZE * (T::OSIZE + 1)) / 2;
-        // let mut info_part = Vec::with_capacity(info_size);
-        // for i in 0..T::OSIZE {
-        //     for j in i..T::OSIZE {
-        //         info_part.push(info[(i, j)].to_string());
-        //     }
-        // }
-        //
-        // format!(
-        //     "{} {} {} {}",
-        //     Self::tag(),
-        //     vertex_part,
-        //     meas_part,
-        //     info_part.join(" ")
-        // )
     }
 
     fn read(_s: &str) -> Result<(usize, Box<Self>), ParseError> {
@@ -434,13 +375,7 @@ impl IO for CamVertex {
 
         let manifold_data = ManifoldW::<SE3>::from_iterator(&data_floats);
 
-        let vertex = VertexCam {
-            id,
-            data: manifold_data,
-            intrinsics,
-            optimizable: true,
-            _pd: std::marker::PhantomData,
-        };
+        let vertex = CamVertex::new_with_storage(manifold_data, false, intrinsics);
 
         Ok((id, Box::new(vertex)))
     }
