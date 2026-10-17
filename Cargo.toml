@@ -26,6 +26,7 @@ bevy = {version = "0.18", optional=true}
 paste = {version = "1.0.15", optional=true}
 opencv = {version="0.100.1", optional=true }
 anyhow = {version="1.0", optional=true}
+clap = {version="=4.5.20", features=["derive"], optional=true}
 
 
 [profile.release]
@@ -53,6 +54,13 @@ viz = [
 orb = [
     "dep:opencv",
     "dep:anyhow",
+    "dep:clap",
+]
+
+# Orb viewer with Bevy visualization
+orbviz = [
+    "orb",
+    "dep:bevy",
 ]
 
 
@@ -60,6 +68,21 @@ orb = [
 name = "orbview"
 path = "src/bin/orb.rs"
 required-features = ["orb"]
+
+[[bin]]
+name = "orbprint"
+path = "src/bin/orbprint.rs"
+required-features = ["orb"]
+
+[[bin]]
+name = "orbview2"
+path = "src/bin/orbview2.rs"
+required-features = ["orbviz"]
+
+[[bin]]
+name = "rsophus_viz"
+path = "src/bin/rsophus_viz.rs"
+required-features = ["viz"]
 
 [dev-dependencies]
 criterion = "0.8.2"

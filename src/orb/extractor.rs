@@ -11,16 +11,25 @@ pub struct OrbExtractor {
 
 impl OrbExtractor {
     pub fn new() -> Result<Self> {
+        Self::with_params(1500, 1.2, 8, 20)
+    }
+
+    pub fn with_params(
+        nfeatures: i32,
+        scale_factor: f32,
+        nlevels: i32,
+        fast_threshold: i32,
+    ) -> Result<Self> {
         let orb = features2d::ORB::create(
-            2000,
-            1.2f32,
-            8,
-            31,
-            0,
-            2,
-            features2d::ORB_ScoreType::HARRIS_SCORE,
-            31,
-            20,
+            nfeatures,
+            scale_factor,
+            nlevels,
+            31, // edgeThreshold
+            0,  // firstLevel
+            2,  // WTA_K
+            features2d::ORB_ScoreType::FAST_SCORE,
+            31, // patchSize
+            fast_threshold,
         )?;
         Ok(Self { orb })
     }

@@ -4,12 +4,13 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::window::MonitorSelection;
 use opencv::prelude::*;
-use rsophus::lie_types::lie::ManifoldW;
-use rsophus::lie_types::se3::SE3;
-use rsophus::orb::{FrameFeatures, OrbExtractor, VideoSource, create_camera_matrix};
-use std::sync::Mutex;
-use std::sync::mpsc;
+use std::sync::{Mutex, mpsc};
 use std::thread;
+
+use rsophus::orb::{
+    FrameFeatures, MatchConfig, OrbExtractor, VideoSource, calibrated_camera_matrix,
+};
+use rsophus::orb_traj::TrajectoryEstimator;
 
 // ── layout ───────────────────────────────────────────────────────────
 const PANEL_SPLIT: f32 = 0.5;
@@ -115,9 +116,6 @@ struct InfoText;
 struct StatsText;
 
 #[derive(Component)]
-struct PoseAxisMesh;
-
-#[derive(Component)]
 struct OrbitCamera3d {
     yaw: f32,
     pitch: f32,
@@ -125,13 +123,11 @@ struct OrbitCamera3d {
     focus: Vec3,
 }
 
-
-
 // ── main ─────────────────────────────────────────────────────────────
 fn main() {
     let video_path = std::env::args()
         .nth(1)
-        .unwrap_or_else(|| "test/test.mp4".to_string());
+        .unwrap_or_else(|| "datasets/V1_01_easy.mp4".to_string());
 
     let (tx, rx) = mpsc::channel::<VizFrame>();
 
@@ -141,9 +137,7 @@ fn main() {
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "orbview2".into(),
-                mode: bevy::window::WindowMode::BorderlessFullscreen(
-                    MonitorSelection::Current,
-                ),
+                mode: bevy::window::WindowMode::BorderlessFullscreen(MonitorSelection::Current),
                 ..default()
             }),
             ..default()
@@ -192,14 +186,28 @@ fn video_thread(path: String, tx: mpsc::Sender<VizFrame>) {
                 return;
             }
         };
-        let mut extractor = match OrbExtractor::new() {
+        let mut extractor = match OrbExtractor::with_params(4000, 1.2, 8, 20) {
             Ok(e) => e,
             Err(e) => {
                 eprintln!("failed to create ORB extractor: {e}");
                 return;
             }
         };
-        let k_matrix = match create_camera_matrix(320.0, 320.0, 320.0, 240.0) {
+
+        let first_frame = match video.next_frame() {
+            Ok(Some(f)) => f,
+            Ok(None) => {
+                eprintln!("empty video");
+                return;
+            }
+            Err(e) => {
+                eprintln!("failed to read frame: {e}");
+                return;
+            }
+        };
+        let w = first_frame.cols() as f64;
+        let h = first_frame.rows() as f64;
+        let k_matrix = match calibrated_camera_matrix(w, h, 752.0, 480.0) {
             Ok(k) => k,
             Err(e) => {
                 eprintln!("failed to create camera matrix: {e}");
@@ -207,142 +215,68 @@ fn video_thread(path: String, tx: mpsc::Sender<VizFrame>) {
             }
         };
 
-        let mut abs: Option<ManifoldW<SE3>> = None;
-        let mut last_rel: Option<ManifoldW<SE3>> = None;
-        let mut prev: Option<FrameFeatures> = None;
-        let mut frame_id: u64 = 0u64;
-        let mut total_pairs: u64 = 0;
-        let mut lost_frames: u64 = 0;
-        let mut carried_frames: u64 = 0;
+        let first_feats = match extractor.extract(&first_frame) {
+            Ok(f) => f,
+            Err(e) => {
+                eprintln!("failed to extract first frame: {e}");
+                return;
+            }
+        };
+        let match_config = MatchConfig {
+            ratio_threshold: 0.7,
+            min_inliers: 15,
+            max_rot_angle: 0.5,
+            ransac_threshold: 1.5,
+        };
+        let mut traj = TrajectoryEstimator::new();
+        let mut prev: Option<FrameFeatures> = Some(first_feats);
 
         while let Ok(Some(frame)) = video.next_frame() {
-        let feats = match extractor.extract(&frame) {
-            Ok(f) => f,
-            Err(_) => continue,
-        };
+            let feats = match extractor.extract(&frame) {
+                Ok(f) => f,
+                Err(_) => continue,
+            };
 
-        let step = prev.as_ref().and_then(|p| feats.step(p, &k_matrix).ok());
+            let step = prev
+                .as_ref()
+                .and_then(|p| feats.step_with_config(p, &k_matrix, &match_config).ok());
 
-        // ── draw keypoints onto a clone of the frame ─────────────────
-        let mut vis = frame.clone();
-        let kps = &feats.keypoints;
-        for i in 0..kps.len() {
-            if let Ok(kp) = kps.get(i) {
-                let c = opencv::core::Point::new(kp.pt().x as i32, kp.pt().y as i32);
-                let _ = opencv::imgproc::circle(
-                    &mut vis,
-                    c,
-                    2,
-                    opencv::core::Scalar::new(0.0, 0.0, 255.0, 0.0),
-                    1,
-                    opencv::imgproc::LINE_8,
-                    0,
-                );
+            let matches_len = step.as_ref().map(|s| s.matches.len()).unwrap_or(0);
+            let (status, rot_deg, _rel_tx, _rel_ty, _rel_tz) = traj.process(step.as_ref());
+
+            let vis = frame.clone();
+            let mut rgba = opencv::core::Mat::default();
+            let _ =
+                opencv::imgproc::cvt_color_def(&vis, &mut rgba, opencv::imgproc::COLOR_BGR2RGBA);
+            let rgba_data = rgba.data_bytes().unwrap_or(&[]).to_vec();
+
+            let abs_t = traj.abs_t();
+            let abs_matrix = traj.abs_matrix();
+
+            if tx
+                .send(VizFrame {
+                    rgba: rgba_data,
+                    width: rgba.cols() as u32,
+                    height: rgba.rows() as u32,
+                    frame_id: traj.frame_id,
+                    keypoint_count: feats.keypoint_count(),
+                    match_count: matches_len,
+                    status,
+                    abs_t,
+                    rot_deg,
+                    total_pairs: traj.total_pairs,
+                    lost_frames: traj.lost_frames,
+                    carried_frames: traj.carried_frames,
+                    abs_matrix,
+                })
+                .is_err()
+            {
+                break;
             }
+
+            prev = Some(feats);
         }
-        if let Some(ref s) = step {
-            for m in s.matches.as_slice() {
-                if let Ok(kp) = feats.keypoints.get(m.query_idx as usize) {
-                    let c = opencv::core::Point::new(kp.pt().x as i32, kp.pt().y as i32);
-                    let _ = opencv::imgproc::circle(
-                        &mut vis,
-                        c,
-                        2,
-                        opencv::core::Scalar::new(0.0, 255.0, 0.0, 0.0),
-                        1,
-                        opencv::imgproc::LINE_8,
-                        0,
-                    );
-                }
-            }
-        }
-
-        // ── pose bookkeeping ─────────────────────────────────────────
-        let mut matches_len = 0usize;
-        let mut rot_deg = 0.0f64;
-        let mut status = "n/a".to_string();
-
-        if let Some(ref s) = step {
-            matches_len = s.matches.len();
-            total_pairs += 1;
-
-            if let Some(rel) = &s.transform {
-                let new_abs = match abs.take() {
-                    Some(a) => ManifoldW::<SE3>::na_new(a.as_inner() * rel.as_inner()),
-                    None => *rel,
-                };
-                rot_deg = rotation_angle(rel) * 180.0 / std::f64::consts::PI;
-                status = "ok".into();
-                abs = Some(new_abs);
-                last_rel = Some(*rel);
-            } else if let Some(lr) = last_rel {
-                let new_abs = match abs.take() {
-                    Some(a) => ManifoldW::<SE3>::na_new(a.as_inner() * lr.as_inner()),
-                    None => lr,
-                };
-                rot_deg = rotation_angle(&lr) * 180.0 / std::f64::consts::PI;
-                status = "CARRY".into();
-                abs = Some(new_abs);
-                carried_frames += 1;
-            } else {
-                status = "LOST".into();
-                lost_frames += 1;
-            }
-        }
-
-        // ── convert to RGBA ──────────────────────────────────────────
-        let mut rgba = opencv::core::Mat::default();
-        let _ = opencv::imgproc::cvt_color_def(&vis, &mut rgba, opencv::imgproc::COLOR_BGR2RGBA);
-        let rgba_data = rgba.data_bytes().unwrap_or(&[]).to_vec();
-
-        let abs_t = abs.as_ref().map(|a| a.as_inner()[(0, 3)]).unwrap_or(0.0);
-
-        let abs_matrix = abs
-            .as_ref()
-            .map(|a| {
-                let m = a.as_inner();
-                let mut arr = [0.0f64; 16];
-                for j in 0..4 {
-                    for i in 0..4 {
-                        arr[j * 4 + i] = m[(i, j)];
-                    }
-                }
-                arr
-            })
-            .unwrap_or_else(|| {
-                let mut id = [0.0f64; 16];
-                id[0] = 1.0;
-                id[5] = 1.0;
-                id[10] = 1.0;
-                id[15] = 1.0;
-                id
-            });
-
-        if tx
-            .send(VizFrame {
-                rgba: rgba_data,
-                width: rgba.cols() as u32,
-                height: rgba.rows() as u32,
-                frame_id,
-                keypoint_count: feats.keypoint_count(),
-                match_count: matches_len,
-                status,
-                abs_t,
-                rot_deg,
-                total_pairs,
-                lost_frames,
-                carried_frames,
-                abs_matrix,
-            })
-            .is_err()
-        {
-            break;
-        }
-
-        frame_id += 1;
-        prev = Some(feats);
-    }
-    // video ended — loop back and reopen
+        // video ended — loop back and reopen
     }
 }
 
@@ -640,23 +574,72 @@ fn update_3d_poses(
     let rot = se3_rotation_quat(&matrix);
     let s = Vec3::splat(axis_scale.0);
 
-    // small sphere at center
-    let e = commands.spawn((
-        Mesh3d(meshes.add(Sphere::new(POSE_SPHERE_RADIUS))),
-        MeshMaterial3d(materials.add(COLOR_VERTEX_3D)),
-        Transform::from_translation(pos).with_scale(s),
-        PoseAxisMesh,
-    )).id();
-    axis_entities.0.push(e);
+    let x_rot = Quat::from_rotation_arc(Vec3::Y, Vec3::X);
+    let y_rot = Quat::from_rotation_arc(Vec3::Y, Vec3::Y);
+    let z_rot = Quat::from_rotation_arc(Vec3::Y, Vec3::Z);
 
-    // X axis — Red
-    spawn_axis_flat(&mut commands, &mut meshes, &mut materials, pos, rot, Vec3::X, COLOR_AXIS_X, s, &mut axis_entities.0);
+    let shaft_len = Vec3::Y * (AXIS_SHAFT_LEN / 2.0);
+    let head_len = Vec3::Y * (AXIS_SHAFT_LEN + AXIS_HEAD_LEN / 2.0);
 
-    // Y axis — Green
-    spawn_axis_flat(&mut commands, &mut meshes, &mut materials, pos, rot, Vec3::Y, COLOR_AXIS_Y, s, &mut axis_entities.0);
+    // Despawn old axis parent entities recursively
+    for entity in &axis_entities.0 {
+        commands.entity(*entity).despawn();
+    }
+    axis_entities.0.clear();
 
-    // Z axis — Blue
-    spawn_axis_flat(&mut commands, &mut meshes, &mut materials, pos, rot, Vec3::Z, COLOR_AXIS_Z, s, &mut axis_entities.0);
+    let parent = commands.spawn(Transform::default()).id();
+
+    // center sphere
+    commands.entity(parent).with_children(|children| {
+        children.spawn((
+            Mesh3d(meshes.add(Sphere::new(POSE_SPHERE_RADIUS))),
+            MeshMaterial3d(materials.add(COLOR_VERTEX_3D)),
+            Transform::IDENTITY,
+        ));
+
+        // X axis — Red
+        children.spawn((
+            Mesh3d(meshes.add(Cylinder::new(AXIS_SHAFT_RADIUS, AXIS_SHAFT_LEN))),
+            MeshMaterial3d(materials.add(COLOR_AXIS_X)),
+            Transform::from_translation(x_rot * shaft_len).with_rotation(x_rot),
+        ));
+        children.spawn((
+            Mesh3d(meshes.add(Cone::new(AXIS_HEAD_RADIUS, AXIS_HEAD_LEN))),
+            MeshMaterial3d(materials.add(COLOR_AXIS_X)),
+            Transform::from_translation(x_rot * head_len).with_rotation(x_rot),
+        ));
+
+        // Y axis — Green
+        children.spawn((
+            Mesh3d(meshes.add(Cylinder::new(AXIS_SHAFT_RADIUS, AXIS_SHAFT_LEN))),
+            MeshMaterial3d(materials.add(COLOR_AXIS_Y)),
+            Transform::from_translation(y_rot * shaft_len).with_rotation(y_rot),
+        ));
+        children.spawn((
+            Mesh3d(meshes.add(Cone::new(AXIS_HEAD_RADIUS, AXIS_HEAD_LEN))),
+            MeshMaterial3d(materials.add(COLOR_AXIS_Y)),
+            Transform::from_translation(y_rot * head_len).with_rotation(y_rot),
+        ));
+
+        // Z axis — Blue
+        children.spawn((
+            Mesh3d(meshes.add(Cylinder::new(AXIS_SHAFT_RADIUS, AXIS_SHAFT_LEN))),
+            MeshMaterial3d(materials.add(COLOR_AXIS_Z)),
+            Transform::from_translation(z_rot * shaft_len).with_rotation(z_rot),
+        ));
+        children.spawn((
+            Mesh3d(meshes.add(Cone::new(AXIS_HEAD_RADIUS, AXIS_HEAD_LEN))),
+            MeshMaterial3d(materials.add(COLOR_AXIS_Z)),
+            Transform::from_translation(z_rot * head_len).with_rotation(z_rot),
+        ));
+    });
+
+    commands.entity(parent).insert(
+        Transform::from_translation(pos)
+            .with_rotation(rot)
+            .with_scale(s),
+    );
+    axis_entities.0.push(parent);
 
     // ── trajectory line from previous pose ───────────────────────────
     if let Some(prev) = prev_pos {
@@ -709,8 +692,8 @@ fn auto_fit_camera(
         orbit.distance = distance;
         orbit.focus = center;
 
-        let rot = Quat::from_axis_angle(Vec3::Y, orbit.yaw)
-            * Quat::from_axis_angle(Vec3::X, orbit.pitch);
+        let rot =
+            Quat::from_axis_angle(Vec3::Y, orbit.yaw) * Quat::from_axis_angle(Vec3::X, orbit.pitch);
         transform.translation = orbit.focus + rot * Vec3::new(0.0, 0.0, orbit.distance);
         transform.look_at(orbit.focus, Vec3::Y);
     }
@@ -762,8 +745,8 @@ fn orbit_camera_rotate_3d(
         orbit.pitch += delta.y * 0.008;
         orbit.pitch = orbit.pitch.clamp(-1.5, 1.5);
 
-        let rot = Quat::from_axis_angle(Vec3::Y, orbit.yaw)
-            * Quat::from_axis_angle(Vec3::X, orbit.pitch);
+        let rot =
+            Quat::from_axis_angle(Vec3::Y, orbit.yaw) * Quat::from_axis_angle(Vec3::X, orbit.pitch);
         transform.translation = orbit.focus + rot * Vec3::new(0.0, 0.0, orbit.distance);
         transform.look_at(orbit.focus, Vec3::Y);
     }
@@ -803,8 +786,8 @@ fn pan_camera_3d(
         orbit.focus -= right * delta.x * pan_speed;
         orbit.focus += up * delta.y * pan_speed;
 
-        let rot = Quat::from_axis_angle(Vec3::Y, orbit.yaw)
-            * Quat::from_axis_angle(Vec3::X, orbit.pitch);
+        let rot =
+            Quat::from_axis_angle(Vec3::Y, orbit.yaw) * Quat::from_axis_angle(Vec3::X, orbit.pitch);
         transform.translation = orbit.focus + rot * Vec3::new(0.0, 0.0, orbit.distance);
         transform.look_at(orbit.focus, Vec3::Y);
     }
@@ -839,10 +822,10 @@ fn zoom_camera_3d(
         } else {
             orbit.distance *= zoom_factor;
         }
-        orbit.distance = orbit.distance.clamp(0.05, 500.0);
+        orbit.distance = orbit.distance.clamp(0.05, 5000.0);
 
-        let rot = Quat::from_axis_angle(Vec3::Y, orbit.yaw)
-            * Quat::from_axis_angle(Vec3::X, orbit.pitch);
+        let rot =
+            Quat::from_axis_angle(Vec3::Y, orbit.yaw) * Quat::from_axis_angle(Vec3::X, orbit.pitch);
         transform.translation = orbit.focus + rot * Vec3::new(0.0, 0.0, orbit.distance);
         transform.look_at(orbit.focus, Vec3::Y);
     }
@@ -916,82 +899,50 @@ fn zoom_video(
 }
 
 /// +/- keys adjust the axis scale for 3-D pose axes.
-fn adjust_axis_scale(
-    keys: Res<ButtonInput<KeyCode>>,
-    mut axis_scale: ResMut<AxisScale>,
-    axis_entities: Res<AxisEntities>,
-    mut transforms: Query<&mut Transform, With<PoseAxisMesh>>,
-) {
-    let changed = if keys.just_pressed(KeyCode::Equal) || keys.just_pressed(KeyCode::NumpadAdd) {
-        axis_scale.0 = (axis_scale.0 * 1.25).min(10.0);
-        true
-    } else if keys.just_pressed(KeyCode::Minus) || keys.just_pressed(KeyCode::NumpadSubtract) {
-        axis_scale.0 = (axis_scale.0 / 1.25).max(0.05);
-        true
-    } else {
-        false
-    };
+fn adjust_axis_scale(world: &mut World) {
+    let plus = world
+        .resource::<ButtonInput<KeyCode>>()
+        .just_pressed(KeyCode::Equal)
+        || world
+            .resource::<ButtonInput<KeyCode>>()
+            .just_pressed(KeyCode::NumpadAdd);
+    let minus = world
+        .resource::<ButtonInput<KeyCode>>()
+        .just_pressed(KeyCode::Minus)
+        || world
+            .resource::<ButtonInput<KeyCode>>()
+            .just_pressed(KeyCode::NumpadSubtract);
+    if !plus && !minus {
+        return;
+    }
 
-    if changed {
-        let s = Vec3::splat(axis_scale.0);
-        for &entity in &axis_entities.0 {
-            if let Ok(mut tf) = transforms.get_mut(entity) {
-                tf.scale = s;
-            }
+    let mut axis_scale = world.resource_mut::<AxisScale>();
+    if plus {
+        axis_scale.0 = (axis_scale.0 * 1.25).min(10.0);
+    }
+    if minus {
+        axis_scale.0 = (axis_scale.0 / 1.25).max(0.05);
+    }
+    let s = Vec3::splat(axis_scale.0);
+    eprintln!("[axis] scale={:.3}", axis_scale.0);
+
+    let entities = world.resource::<AxisEntities>().0.clone();
+    for entity in &entities {
+        if let Some(mut tf) = world.get_mut::<Transform>(*entity) {
+            tf.scale = s;
         }
     }
 }
 
 // ── helpers ──────────────────────────────────────────────────────────
 
-/// Spawn a cylinder + cone along `axis` at world position.
-#[allow(clippy::too_many_arguments)]
-fn spawn_axis_flat(
-    commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    pose_pos: Vec3,
-    pose_rot: Quat,
-    axis: Vec3,
-    color: Color,
-    scale: Vec3,
-    entities: &mut Vec<Entity>,
-) {
-    let axis_rot = Quat::from_rotation_arc(Vec3::Y, axis.normalize());
-    let world_rot = pose_rot * axis_rot;
-
-    // shaft
-    let shaft_pos = pose_pos + pose_rot * (axis * (AXIS_SHAFT_LEN / 2.0));
-    let e = commands.spawn((
-        Mesh3d(meshes.add(Cylinder::new(AXIS_SHAFT_RADIUS, AXIS_SHAFT_LEN))),
-        MeshMaterial3d(materials.add(color)),
-        Transform::from_translation(shaft_pos).with_rotation(world_rot).with_scale(scale),
-        PoseAxisMesh,
-    )).id();
-    entities.push(e);
-
-    // head
-    let head_pos = pose_pos + pose_rot * (axis * (AXIS_SHAFT_LEN + AXIS_HEAD_LEN / 2.0));
-    let e = commands.spawn((
-        Mesh3d(meshes.add(Cone::new(AXIS_HEAD_RADIUS, AXIS_HEAD_LEN))),
-        MeshMaterial3d(materials.add(color)),
-        Transform::from_translation(head_pos).with_rotation(world_rot).with_scale(scale),
-        PoseAxisMesh,
-    )).id();
-    entities.push(e);
-}
-
 fn se3_translation(m: &[f64; 16]) -> Vec3 {
-    Vec3::new(m[3] as f32, m[7] as f32, m[11] as f32)
+    Vec3::new(m[12] as f32, m[13] as f32, m[14] as f32)
 }
 
 fn se3_rotation_quat(m: &[f64; 16]) -> Quat {
     // column-major 4×4 → nalgebra-like indexing  m[col*4 + row]
-    let r = [
-        [m[0], m[1], m[2]],
-        [m[4], m[5], m[6]],
-        [m[8], m[9], m[10]],
-    ];
+    let r = [[m[0], m[1], m[2]], [m[4], m[5], m[6]], [m[8], m[9], m[10]]];
     mat3_to_quat(&r)
 }
 
@@ -1034,12 +985,4 @@ fn mat3_to_quat(m: &[[f64; 3]; 3]) -> Quat {
             (m[1][0] - m[0][1]) as f32 * inv_s as f32,
         )
     }
-}
-
-fn rotation_angle(se3: &ManifoldW<SE3>) -> f64 {
-    let m = se3.as_inner();
-    let r = m.fixed_view::<3, 3>(0, 0);
-    let trace = r[(0, 0)] + r[(1, 1)] + r[(2, 2)];
-    let c = ((trace - 1.0) / 2.0).clamp(-1.0, 1.0);
-    c.acos()
 }
