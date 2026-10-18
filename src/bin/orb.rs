@@ -22,8 +22,12 @@ struct Cli {
     #[arg(long, default_value_t = 4000)]
     nfeatures: i32,
 
-    #[arg(long, default_value_t = 0.7)]
+    #[arg(long, default_value_t = 0.9)]
     ratio: f32,
+
+    /// FAST corner threshold (lower = more features)
+    #[arg(long, default_value_t = 7)]
+    fast: i32,
 
     #[arg(long, default_value_t = 15)]
     min_inliers: usize,
@@ -49,7 +53,7 @@ fn main() -> Result<()> {
     let video_source_path = cli.video;
     let mut video = VideoSource::new(&video_source_path)
         .context("failed to open video; point to a real video file")?;
-    let mut extractor = OrbExtractor::with_params(cli.nfeatures, 1.2, 8, 20)?;
+    let mut extractor = OrbExtractor::with_params(cli.nfeatures, 1.2, 8, cli.fast)?;
     let mut k_opt: Option<Mat> = None;
 
     let window = "ORB visual odometry";
@@ -83,7 +87,7 @@ fn main() -> Result<()> {
             .as_ref()
             .and_then(|p| feats.step_with_config(p, k_matrix, &match_config).ok());
 
-        let has_enough_parallax = step.as_ref().map_or(false, |s| {
+        let has_enough_parallax = step.as_ref().is_some_and(|s| {
             s.matches.iter().take(20).any(|m| {
                 let kp_curr = feats.keypoints.get(m.query_idx as usize).ok();
                 let kp_prev = prev

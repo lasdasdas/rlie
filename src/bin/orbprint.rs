@@ -21,8 +21,20 @@ struct Cli {
     nfeatures: i32,
 
     /// Lowe's ratio test threshold (0.0 - 1.0)
-    #[arg(long, default_value_t = 0.7)]
+    #[arg(long, default_value_t = 0.9)]
     ratio: f32,
+
+    /// FAST corner threshold (lower = more features)
+    #[arg(long, default_value_t = 7)]
+    fast: i32,
+
+    /// Pyramid levels for the ORB extractor
+    #[arg(long, default_value_t = 8)]
+    levels: i32,
+
+    /// Matching health summary instead of a per-frame table
+    #[arg(long)]
+    diag: bool,
 
     /// Minimum inliers required to accept a pose
     #[arg(long, default_value_t = 15)]
@@ -35,16 +47,19 @@ struct Cli {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    if cli.diag {
+        return diag_main(&cli);
+    }
 
     let mut video = VideoSource::new(&cli.video)
         .with_context(|| format!("failed to open video: {}", cli.video))?;
-    let mut extractor = OrbExtractor::with_params(cli.nfeatures, 1.2, 8, 20)?;
+    let mut extractor = OrbExtractor::with_params(cli.nfeatures, 1.2, cli.levels, cli.fast)?;
 
     let match_config = MatchConfig {
         ratio_threshold: cli.ratio,
         min_inliers: cli.min_inliers,
         max_rot_angle: cli.max_rot,
-        ransac_threshold: 1.5,
+        ..MatchConfig::default()
     };
 
     let mut traj = rsophus::orb_traj::TrajectoryEstimator::new();
@@ -129,7 +144,6 @@ fn main() -> Result<()> {
         }
     );
     println!("lost frames      : {}", traj.lost_frames);
-    println!("carried frames   : {}", traj.carried_frames);
     println!(
         "match rate       : {:.2}%",
         if traj.total_pairs > 0 {
@@ -139,5 +153,87 @@ fn main() -> Result<()> {
         }
     );
 
+    Ok(())
+}
+
+fn diag_main(cli: &Cli) -> Result<()> {
+    use rsophus::orb::calibrated_camera_matrix;
+    let fast = cli.fast;
+    let levels = cli.levels;
+    let thr = cli.ratio;
+    let default_cfg = MatchConfig {
+        ratio_threshold: thr,
+        min_inliers: cli.min_inliers,
+        max_rot_angle: cli.max_rot,
+        ..MatchConfig::default()
+    };
+    println!(
+        "params: nfeatures={} fast={fast} levels={levels} ratio={thr}",
+        cli.nfeatures
+    );
+    let mut video = VideoSource::new(&cli.video)?;
+    let mut extractor = OrbExtractor::with_params(cli.nfeatures, 1.2, levels, fast)?;
+    let k = calibrated_camera_matrix(752.0, 480.0, 752.0, 480.0)?;
+
+    let mut prev: Option<FrameFeatures> = None;
+    let (mut pairs, mut none_pose, mut fallback, mut ok) = (0u32, 0u32, 0u32, 0u32);
+    let mut inliers: Vec<usize> = Vec::new();
+    let mut raw_counts: Vec<usize> = Vec::new();
+    while let Some(frame) = video.next_frame()? {
+        let f = extractor.extract(&frame)?;
+        if let Some(p) = &prev {
+            let step = f.step_with_config(p, &k, &default_cfg)?;
+            pairs += 1;
+            raw_counts.push(step.inlier_mask.len());
+            inliers.push(step.matches.len());
+            match &step.transform {
+                None => none_pose += 1,
+                Some(t) => {
+                    ok += 1;
+                    let m = t.as_inner();
+                    let tn = (m[(0, 3)].powi(2) + m[(1, 3)].powi(2) + m[(2, 3)].powi(2)).sqrt();
+                    if tn < 1e-9 {
+                        fallback += 1;
+                    }
+                }
+            }
+        }
+        prev = Some(f);
+    }
+    let pct = |v: &mut Vec<usize>, q: f64| -> usize {
+        v.sort_unstable();
+        let i = ((v.len() as f64 - 1.0) * q) as usize;
+        v[i]
+    };
+    let mut raw_sorted = raw_counts.clone();
+    let mut inl_sorted = inliers.clone();
+    let med = pct(&mut inl_sorted, 0.5);
+    let p10 = pct(&mut inl_sorted, 0.1);
+    let raw_med = pct(&mut raw_sorted, 0.5);
+    println!("pairs                       : {pairs}");
+    println!("pose returned               : {ok}  (none: {none_pose})");
+    println!(
+        "fabricated (t == 0) poses   : {fallback}  ({:.1}%)",
+        100.0 * fallback as f64 / pairs as f64
+    );
+    println!(
+        "raw ratio-passed  p10/med    : {} / {}",
+        pct(&mut raw_sorted, 0.1),
+        raw_med
+    );
+    println!("inliers            p10/med  : {} / {}", p10, med);
+    println!(
+        "inliers >= 50                : {} ({:.1}%)",
+        inliers.iter().filter(|v| **v >= 50).count(),
+        100.0 * inliers.iter().filter(|v| **v >= 50).count() as f64 / pairs as f64
+    );
+    println!(
+        "inliers < 15                : {}",
+        inliers.iter().filter(|v| **v < 15).count()
+    );
+    println!(
+        "inliers == 0                : {}",
+        inliers.iter().filter(|v| **v == 0).count()
+    );
     Ok(())
 }

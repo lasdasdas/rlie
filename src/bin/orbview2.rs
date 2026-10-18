@@ -48,7 +48,6 @@ struct VizFrame {
     rot_deg: f64,
     total_pairs: u64,
     lost_frames: u64,
-    carried_frames: u64,
     abs_matrix: [f64; 16],
 }
 
@@ -186,7 +185,7 @@ fn video_thread(path: String, tx: mpsc::Sender<VizFrame>) {
                 return;
             }
         };
-        let mut extractor = match OrbExtractor::with_params(4000, 1.2, 8, 20) {
+        let mut extractor = match OrbExtractor::new() {
             Ok(e) => e,
             Err(e) => {
                 eprintln!("failed to create ORB extractor: {e}");
@@ -223,10 +222,8 @@ fn video_thread(path: String, tx: mpsc::Sender<VizFrame>) {
             }
         };
         let match_config = MatchConfig {
-            ratio_threshold: 0.7,
-            min_inliers: 15,
-            max_rot_angle: 0.5,
-            ransac_threshold: 1.5,
+            ratio_threshold: 0.9,
+            ..MatchConfig::default()
         };
         let mut traj = TrajectoryEstimator::new();
         let mut prev: Option<FrameFeatures> = Some(first_feats);
@@ -266,7 +263,6 @@ fn video_thread(path: String, tx: mpsc::Sender<VizFrame>) {
                     rot_deg,
                     total_pairs: traj.total_pairs,
                     lost_frames: traj.lost_frames,
-                    carried_frames: traj.carried_frames,
                     abs_matrix,
                 })
                 .is_err()
@@ -529,8 +525,7 @@ fn poll_frame(
              status      : {}\n\
              abs_t       : {:.4}\n\n\
              pairs       : {}\n\
-             lost        : {}\n\
-             carried     : {}\n\
+             held        : {}\n\
              match rate  : {:.1}%",
             frame.frame_id,
             frame.keypoint_count,
@@ -540,7 +535,6 @@ fn poll_frame(
             frame.abs_t,
             frame.total_pairs,
             frame.lost_frames,
-            frame.carried_frames,
             match_rate,
         ));
     }
