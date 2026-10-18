@@ -1,10 +1,10 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
-use std::any::type_name;
 
 extern crate nalgebra;
 use nalgebra as na;
 
 use crate::edges::edge::{BaseEdge, EdgeTrait};
+use crate::utils::{VertexCastError, try_downcast_vertex};
 use crate::vertices::vertex::{LieVertex, VertexTrait};
 
 use crate::lie_types::lie::{JacobianW, LieTrait, ManifoldW, SqMatrixTrait, ToDMatrix};
@@ -28,51 +28,25 @@ pub type EdgeSE2SE2 = BinaryLieEdgeBetween<SE2>;
 // representation
 impl<LieType: LieTrait> EdgeTrait for BinaryLieEdgeBetween<LieType> {
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        let v1 = v[0]
-            .as_any()
-            .downcast_ref::<LieVertex<LieType>>()
-            .unwrap_or_else(|| {
-                panic!(
-                    "{} vertex failed to cast",
-                    type_name::<LieVertex<LieType>>()
-                )
-            });
+        self.try_get_residual(v).unwrap_or_else(|e| panic!("{}", e))
+    }
 
-        let v2 = v[1]
-            .as_any()
-            .downcast_ref::<LieVertex<LieType>>()
-            .unwrap_or_else(|| {
-                panic!(
-                    "{} vertex failed to cast",
-                    type_name::<LieVertex<LieType>>()
-                )
-            });
-
+    fn try_get_residual(
+        &self,
+        v: &[&dyn VertexTrait],
+    ) -> Result<na::DVector<f64>, VertexCastError> {
+        let (v1, v2) = Self::vertices(v)?;
         let e = (self.data.inverse() * (v1.data.inverse() * v2.data)).llog();
-        e.to_dv()
+        Ok(e.to_dv())
     }
 
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
-        // println!("compute jacobians called");
-        let v1 = v[0]
-            .as_any()
-            .downcast_ref::<LieVertex<LieType>>()
-            .unwrap_or_else(|| {
-                panic!(
-                    "{} vertex failed to cast",
-                    type_name::<LieVertex<LieType>>()
-                )
-            });
+        self.try_compute_jacobians(v)
+            .unwrap_or_else(|e| panic!("{}", e));
+    }
 
-        let v2 = v[1]
-            .as_any()
-            .downcast_ref::<LieVertex<LieType>>()
-            .unwrap_or_else(|| {
-                panic!(
-                    "{} vertex failed to cast",
-                    type_name::<LieVertex<LieType>>()
-                )
-            });
+    fn try_compute_jacobians(&mut self, v: &[&dyn VertexTrait]) -> Result<(), VertexCastError> {
+        let (v1, v2) = Self::vertices(v)?;
 
         let z = self.data;
         let z_inv = z.inverse();
@@ -83,5 +57,17 @@ impl<LieType: LieTrait> EdgeTrait for BinaryLieEdgeBetween<LieType> {
         let err = (z_inv * (xi.inverse() * xj)).llog();
         self.jacobians.0 = -(err.left_jacobian_inv() * z_inv.adjoint());
         self.jacobians.1 = err.right_jacobian_inv();
+        Ok(())
+    }
+}
+
+impl<LieType: LieTrait> BinaryLieEdgeBetween<LieType> {
+    fn vertices<'a>(
+        v: &'a [&'a dyn VertexTrait],
+    ) -> Result<(&'a LieVertex<LieType>, &'a LieVertex<LieType>), VertexCastError> {
+        Ok((
+            try_downcast_vertex::<LieVertex<LieType>>(v[0].as_any())?,
+            try_downcast_vertex::<LieVertex<LieType>>(v[1].as_any())?,
+        ))
     }
 }

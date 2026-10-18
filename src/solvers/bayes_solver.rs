@@ -117,16 +117,17 @@ impl BayesSolver {
         maxd
     }
 
-    fn solve_lm(
-        &mut self,
-        max_iter: usize,
-        lambda_init: f64,
-        lambda_factor: f64,
-        lambda_max: f64,
-        chi2_tol: f64,
-    ) -> SolveResult {
+    fn solve_lm(&mut self, opts: &LMOpts, gn: bool) -> SolveResult {
+        let max_iter = opts.max_iter;
+        let chi2_tol = opts.chi2_tol;
+        let lambda_factor = if gn { 1.0 } else { opts.lambda_factor };
+        let lambda_max = if gn { f64::MAX } else { opts.lambda_max };
+        let lambda_init = if gn { 0.0 } else { opts.lambda_init };
+        let lambda_min = opts.lambda_min;
+        let step_tol = opts.step_tol;
+
         let mut prev_chi2 = self.base.borrow().get_chi2();
-        let mut lambda = lambda_init.max(1e-6);
+        let mut lambda = lambda_init.max(lambda_min);
         for _ in 0..max_iter {
             self.base.borrow_mut().compute_all_jacobians();
             let vertex_ids: Vec<usize> = self.base.borrow().vertices.keys().copied().collect();
@@ -137,8 +138,8 @@ impl BayesSolver {
             let maxd = self.back_substitute_and_update(net, &vertex_ids);
             let chi2 = self.base.borrow().get_chi2();
             if chi2 <= prev_chi2 {
-                lambda = (lambda / lambda_factor).max(1e-6);
-                if maxd < 1e-9 || prev_chi2 - chi2 < chi2_tol {
+                lambda = (lambda / lambda_factor).max(lambda_min);
+                if maxd < step_tol || prev_chi2 - chi2 < chi2_tol {
                     self.base.borrow_mut().compute_edge_map();
                     return SolveResult {
                         chi: chi2,
@@ -147,6 +148,15 @@ impl BayesSolver {
                     };
                 }
                 prev_chi2 = chi2;
+            } else if (chi2 - prev_chi2).abs() < chi2_tol {
+                // Rejected, but only by rounding: this is the numerical minimum.
+                self.base.borrow_mut().vertices = saved_verts;
+                self.base.borrow_mut().compute_edge_map();
+                return SolveResult {
+                    chi: prev_chi2,
+                    err: self.base.borrow().get_residual().norm(),
+                    stop_reason: StopReason::ChiThresh,
+                };
             } else {
                 self.base.borrow_mut().vertices = saved_verts;
                 lambda *= lambda_factor;
@@ -680,7 +690,7 @@ impl BayesTree {
             if f.get_vertices().contains(&curr_id) {
                 factors.push(f.clone());
                 for v_id in f.get_vertices() {
-                    if graph.vertices[&v_id].get_optim_size() > 0 {
+                    if graph.vertices[&v_id].is_optimizable() {
                         variables.insert(v_id);
                     }
                 }
@@ -710,63 +720,26 @@ impl BayesTree {
         for f in &factors {
             let f_vars = f.get_vertices();
             let f_h = f.get_hessian();
-
-            let dense_block = f.get_jacobian(0).nrows() == f_h.nrows();
-
-            if dense_block {
-                let n = f_vars.len();
-                let mut local_off = vec![0usize; n];
-                let mut is_optim = vec![false; n];
-                let mut acc = 0usize;
-                for i in 0..n {
-                    let os = graph.vertices[&f_vars[i]].get_optim_size();
-                    if os > 0 {
-                        is_optim[i] = true;
-                        local_off[i] = acc;
-                        acc += os;
-                    }
-                }
-                assert_eq!(f_h.nrows(), acc, "dense block hessian size mismatch");
-                let f_b = f.get_b_vec(&graph.query_vertices(&f_vars));
-                assert_eq!(f_b.nrows(), acc, "dense block b size mismatch");
-                for i in 0..n {
-                    if !is_optim[i] {
-                        continue;
-                    }
-                    let (gr, rd) = offsets[&f_vars[i]];
-                    for j in 0..n {
-                        if !is_optim[j] {
-                            continue;
-                        }
-                        let (gc, cd) = offsets[&f_vars[j]];
-                        let block = f_h.view((local_off[i], local_off[j]), (rd, cd));
-                        big_h.view_mut((gr, gc), (rd, cd)).copy_from(&block);
-                    }
-                    let b_block = f_b.rows(local_off[i], rd);
-                    big_b.rows_mut(gr, rd).copy_from(&b_block);
-                }
-                continue;
-            }
-
-            let vvec = graph.query_vertices(&f_vars);
-            let f_b = f.get_b_vec(&vvec);
-
+            let f_b = f.get_b_vec(&graph.query_vertices(&f_vars));
             let n = f_vars.len();
-            let mut full_offsets = vec![0usize; n];
-            let mut opt_offsets = vec![0usize; n];
+
+            // Dense factors (marginal edges) are parameterized over the whole
+            // separator; the others stack one block per vertex.
+            let dense = f.get_jacobian(0).nrows() == f_h.nrows();
+
+            let mut local_off = vec![0usize; n];
             let mut is_optim = vec![false; n];
-            let mut acc_full = 0usize;
-            let mut acc_opt = 0usize;
+            let mut acc = 0usize;
             for i in 0..n {
-                full_offsets[i] = acc_full;
+                local_off[i] = acc;
                 let vid = f_vars[i];
-                let os = graph.vertices[&vid].get_optim_size();
-                if os > 0 {
-                    is_optim[i] = true;
-                    opt_offsets[i] = acc_opt;
-                    acc_opt += os;
-                }
-                acc_full += f.get_jacobian(i).ncols();
+                let dim = if dense {
+                    graph.vertices[&vid].get_optim_size()
+                } else {
+                    f.get_jacobian(i).ncols()
+                };
+                is_optim[i] = graph.vertices[&vid].is_optimizable();
+                acc += dim;
             }
 
             assert!(
@@ -777,12 +750,12 @@ impl BayesTree {
             );
             assert_eq!(
                 f_h.nrows(),
-                acc_full,
+                acc,
                 "Factor Hessian dimension mismatch in factor assembly"
             );
             assert_eq!(
                 f_b.nrows(),
-                acc_opt,
+                acc,
                 "Factor gradient dimension mismatch in factor assembly"
             );
 
@@ -790,21 +763,21 @@ impl BayesTree {
                 if !is_optim[i] {
                     continue;
                 }
-                let vid_i = f_vars[i];
-                let (global_row, row_dim) = offsets[&vid_i];
+                let (global_row, row_dim) = offsets[&f_vars[i]];
                 for j in 0..n {
                     if !is_optim[j] {
                         continue;
                     }
-                    let vid_j = f_vars[j];
-                    let (global_col, col_dim) = offsets[&vid_j];
-                    let block = f_h.view((full_offsets[i], full_offsets[j]), (row_dim, col_dim));
-                    big_h
-                        .view_mut((global_row, global_col), (row_dim, col_dim))
-                        .copy_from(&block);
+                    let (global_col, col_dim) = offsets[&f_vars[j]];
+                    let block = f_h
+                        .view((local_off[i], local_off[j]), (row_dim, col_dim))
+                        .into_owned();
+                    let mut dst = big_h.view_mut((global_row, global_col), (row_dim, col_dim));
+                    dst += &block;
                 }
-                let b_block = f_b.rows(opt_offsets[i], row_dim);
-                big_b.rows_mut(global_row, row_dim).copy_from(&b_block);
+                let b_block = f_b.rows(local_off[i], row_dim).into_owned();
+                let mut dst_b = big_b.rows_mut(global_row, row_dim);
+                dst_b += &b_block;
             }
         }
 
@@ -842,7 +815,6 @@ impl BayesTree {
         let mut h_marginal = h_ss.into_owned() - (h_st * &gg);
         h_marginal = (&h_marginal + h_marginal.transpose()) * 0.5;
         let b_marginal = b_s.into_owned() - (h_st * &g);
-
         let neighbor_ids: Vec<usize> = sorted_vars.into_iter().skip(1).collect();
         let neighbor_ids_for_cond = neighbor_ids.clone();
 
@@ -861,25 +833,30 @@ impl BayesTree {
 
 impl SolverTraits<GN> for BayesSolver {
     fn solve(&mut self, opts: GNOpts) -> SolveResult {
-        self.solve_lm(opts.max_iter, 0.0, 1.0, f64::MAX, opts.chi2_tol)
+        let lm = LMOpts {
+            max_iter: opts.max_iter,
+            chi2_tol: opts.chi2_tol,
+            grad_tol: opts.grad_tol,
+            ..LMOpts::default()
+        };
+        self.solve_lm(&lm, true)
     }
 }
 
 impl SolverTraits<LM> for BayesSolver {
     fn solve(&mut self, opts: LMOpts) -> SolveResult {
-        self.solve_lm(
-            opts.max_iter,
-            opts.lambda_init,
-            opts.lambda_factor,
-            opts.lambda_max,
-            opts.chi2_tol,
-        )
+        self.solve_lm(&opts, false)
     }
 }
 
 impl BayesSolver {
     pub fn solve(&mut self, max_iter: usize, lambda_init: f64) -> SolveResult {
-        self.solve_lm(max_iter, lambda_init, 1.0, f64::MAX, 1e-8)
+        let opts = LMOpts {
+            max_iter,
+            lambda_init,
+            ..LMOpts::default()
+        };
+        self.solve_lm(&opts, false)
     }
 }
 
@@ -959,13 +936,17 @@ impl FactorGraph for BayesSolver {
         let has_new_vars = !new_vars.is_empty();
 
         let opts = LMOpts::default();
+        let lambda_start = opts.lambda_init.max(opts.lambda_min);
         if self.bayes_tree.is_none() {
-            self.build_tree(opts.lambda_init.max(1e-6));
+            self.build_tree(lambda_start);
         } else if has_new_vars {
-            self.extend_tree(&new_vars, opts.lambda_init.max(1e-6));
+            self.extend_tree(&new_vars, lambda_start);
         }
 
-        let mut lambda = opts.lambda_init.max(1e-6);
+        let mut lambda = lambda_start;
+        // Only the factors still in the graph contribute here: a marginalized
+        // factor carries its cost at its own (stale) linearization point, so it
+        // cannot be compared across iterations.
         let mut prev_chi2 = self.base.borrow().get_chi2();
         let mut stop = StopReason::IterReached;
         let start = Instant::now();
@@ -988,7 +969,7 @@ impl FactorGraph for BayesSolver {
             let (maxd, _deltas) = self.apply_conditionals();
             let chi2 = self.base.borrow().get_chi2();
             if chi2 <= prev_chi2 {
-                lambda = (lambda / opts.lambda_factor).max(1e-6);
+                lambda = (lambda / opts.lambda_factor).max(opts.lambda_min);
                 if maxd < opts.step_tol {
                     stop = StopReason::ChiThresh;
                     break;
@@ -1488,5 +1469,124 @@ mod tests {
     #[test]
     fn incremental_local_loop_closure_exact() {
         incremental_local_loop_closure_impl(1e-9, 40, 5);
+    }
+
+    // ---------------- one-step diagnostic ----------------
+
+    fn se3_chain_graph(n: usize, noise: f64) -> Graph {
+        use crate::lie_types::se3::SE3;
+        let mut g = Graph::default();
+        let mut truth = ManifoldW::<SE3>::identity();
+        let verts: Vec<(usize, Box<dyn VertexTrait>)> = (0..n)
+            .map(|i| {
+                if i > 0 {
+                    truth *= TangentW::<SE3>::na_new([0.1, 0.0, 0.0, 1.0, 0.0, 0.05]).eexp();
+                }
+                (
+                    i,
+                    Box::new(LieVertex::<SE3>::new(truth, i != 0)) as Box<dyn VertexTrait>,
+                )
+            })
+            .collect();
+        for v in verts {
+            g.add_vertex_i(v.0, v.1);
+        }
+        let info = JacobianW::<SE3>::identity();
+        for i in 1..n {
+            let meas = TangentW::<SE3>::na_new([
+                0.1 + noise,
+                noise,
+                noise,
+                1.0 + noise,
+                noise,
+                0.05 + noise,
+            ])
+            .eexp();
+            g.add_edge(BinaryLieEdgeBetween::<SE3>::new(meas, [i - 1, i], info));
+        }
+        let m = (n - 1) as f64;
+        let meas = TangentW::<SE3>::na_new([0.1, 0.0, 0.0, m, 0.0, 0.05 * m + noise]).eexp();
+        g.add_edge(BinaryLieEdgeBetween::<SE3>::new(meas, [0, n - 1], info));
+        g
+    }
+
+    #[test]
+    fn elimination_step_matches_dense_gn() {
+        use crate::lie_types::lie::ToDMatrix;
+        use crate::lie_types::se3::SE3;
+        for n in 2..=6 {
+            let g0 = se3_chain_graph(n, 0.02);
+            let mut solver = BayesSolver::new(Rc::new(RefCell::new(g0.clone())));
+            let opts = LMOpts {
+                max_iter: 1,
+                lambda_init: 1e-6,
+                // damping of the reference step below
+                lambda_min: 1e-6,
+                step_tol: 1e-14,
+                chi2_tol: 1e-14,
+                ..LMOpts::default()
+            };
+            let _ = solver.solve_lm(&opts, false);
+
+            // reference dense GN step
+            let lambda = 1e-6;
+            let mut g = g0.clone();
+            g.compute_all_jacobians();
+            let ids: Vec<usize> = (1..n).collect();
+            let total: usize = ids.iter().map(|_| 6).sum();
+            let mut h = na::DMatrix::zeros(total, total);
+            let mut b = na::DVector::zeros(total);
+            let mut off = std::collections::HashMap::new();
+            let mut acc = 0;
+            for &id in &ids {
+                off.insert(id, acc);
+                acc += 6;
+            }
+            for e in g.edges.values() {
+                let vs = e.get_vertices();
+                let vvec = g.query_vertices(&vs);
+                let info = e.get_info().into_owned();
+                let r = e.get_residual(vvec.as_slice());
+                let j: Vec<na::DMatrix<f64>> = (0..vs.len())
+                    .map(|i| e.get_jacobian(i).into_owned())
+                    .collect();
+                for (i, &vi) in vs.iter().enumerate() {
+                    let Some(&oi) = off.get(&vi) else {
+                        continue;
+                    };
+                    let contrib = j[i].transpose() * &info * r.clone();
+                    let mut blk = b.view((oi, 0), (6, 1)).into_owned();
+                    blk += contrib;
+                    b.view_mut((oi, 0), (6, 1)).copy_from(&blk);
+                    for (jj, &vj) in vs.iter().enumerate() {
+                        let Some(&oj) = off.get(&vj) else {
+                            continue;
+                        };
+                        let block = j[i].transpose() * &info * &j[jj];
+                        let mut cur = h.view((oi, oj), (6, 6)).into_owned();
+                        cur += block;
+                        h.view_mut((oi, oj), (6, 6)).copy_from(&cur);
+                    }
+                }
+            }
+            h += na::DMatrix::identity(total, total) * lambda;
+            let delta = h.cholesky().unwrap().solve(&(-b));
+
+            let mut worst: f64 = 0.0;
+            for (&id, v) in solver.base.borrow().vertices.iter() {
+                let x = v.as_any().downcast_ref::<LieVertex<SE3>>().unwrap();
+                let x0 = g0.vertices[&id]
+                    .as_any()
+                    .downcast_ref::<LieVertex<SE3>>()
+                    .unwrap();
+                let applied = (x0.data.inverse() * x.data).llog().to_dv();
+                let Some(&o) = off.get(&id) else { continue };
+                worst = worst.max((&applied - delta.rows(o, 6)).abs().max());
+            }
+            assert!(
+                worst < 1e-9,
+                "n={n}: elimination step differs from GN by {worst:e}"
+            );
+        }
     }
 }

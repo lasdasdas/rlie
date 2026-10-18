@@ -9,6 +9,7 @@ use nalgebra as na;
 use faer::sparse::SymbolicSparseColMat;
 
 use crate::edges::edge::EdgeTrait;
+use crate::edges::marginal_edge::MarginalEdge;
 use crate::solvers::graph::Graph;
 use crate::solvers::solver_traits::{
     FactorGraph, GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason,
@@ -235,11 +236,17 @@ impl SparseSolver<'_> {
         let vertices = &self.base.vertices;
 
         self.base.edges.iter_mut().for_each(|(_key, edge)| {
+            assert!(
+                !edge.as_any().downcast_ref::<MarginalEdge>().is_some(),
+                "edge {_key} is a marginalized separator factor: it only carries \
+                 linear information and cannot be assembled like a normal factor. \
+                 Solve the graph with BayesSolver instead"
+            );
             let ii = edge.get_vertices();
             let vvec = Graph::query_vertices_static(vertices, &ii);
             edge.compute_jacobians(&vvec);
             assert!(
-                edge.has_jacobians(),
+                edge.has_jacobians() || edge.is_inert(),
                 "edge {_key} has an all-zero jacobian after compute_jacobians"
             );
         });
@@ -497,7 +504,7 @@ impl SolverTraits<LM> for SparseSolver<'_> {
             if new_chi2 < curr_chi2 {
                 lambda = (lambda / lambda_factor).max(lm.lambda_min);
 
-                if curr_chi2 - new_chi2 < lm.chi2_tol {
+                if curr_chi2 - new_chi2 < lm.chi2_tol || delta.amax() < lm.step_tol {
                     curr_chi2 = new_chi2;
                     return SolveResult {
                         chi: curr_chi2,
@@ -507,6 +514,13 @@ impl SolverTraits<LM> for SparseSolver<'_> {
                 }
 
                 curr_chi2 = new_chi2;
+            } else if (new_chi2 - curr_chi2).abs() < lm.chi2_tol {
+                // Rejected, but only by rounding: this is the numerical minimum.
+                return SolveResult {
+                    chi: curr_chi2,
+                    err: self.base.get_residual().norm(),
+                    stop_reason: StopReason::ChiThresh,
+                };
             } else {
                 self.base.update_delta(&-delta);
                 lambda *= lambda_factor;

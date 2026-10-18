@@ -6,6 +6,7 @@ use nalgebra as na;
 use crate::edges::edge::{BaseEdge, EdgeTrait};
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::{ActJacobianCamPointW, ActJacobianCamW, CamInfo, SE3};
+use crate::utils::{VertexCastError, try_downcast_vertex};
 use crate::vertices::vertex::{PointLieVertex, VertexTrait};
 
 use crate::lie_types::lie::{PointW, ToDMatrix};
@@ -15,7 +16,12 @@ use crate::vertices::vertex::CamVertex;
 pub struct PointCamEdgeMarker;
 
 /// Represents the constraint between point projected in a camera
-/// and a point in space
+/// and a point in space.
+///
+/// The factor is inert while the point has no usable depth in the camera frame:
+/// residual and jacobian are both zero, so the observation is skipped instead
+/// of distorting the solution or the chi2. Use
+/// [`PointCam3dEdge::projects_point`] to reject such measurements up front.
 pub type PointCam3dEdge = BaseEdge<
     PointW<SE2>,
     CamInfo<SE3>,
@@ -24,33 +30,17 @@ pub type PointCam3dEdge = BaseEdge<
     PointCamEdgeMarker,
 >;
 
-/// Residual for a point that cannot be projected.
-const BEHIND_CAMERA_RESIDUAL: f64 = 1e9;
-
 /// Depth under which the projection is singular.
 const MIN_DEPTH: f64 = 1e-6;
 
 impl PointCam3dEdge {
-    fn downcast_pair<'a>(v: &'a [&'a dyn VertexTrait]) -> (&'a PointLieVertex<SE3>, &'a CamVertex) {
-        let v_point = v[0]
-            .as_any()
-            .downcast_ref::<PointLieVertex<SE3>>()
-            .unwrap_or_else(|| {
-                panic!(
-                    "{} vertex failed to cast",
-                    std::any::type_name::<PointLieVertex<SE3>>()
-                )
-            });
-        let v_cam = v[1]
-            .as_any()
-            .downcast_ref::<CamVertex>()
-            .unwrap_or_else(|| {
-                panic!(
-                    "{} vertex failed to cast",
-                    std::any::type_name::<CamVertex>()
-                )
-            });
-        (v_point, v_cam)
+    fn downcast_pair<'a>(
+        v: &'a [&'a dyn VertexTrait],
+    ) -> Result<(&'a PointLieVertex<SE3>, &'a CamVertex), VertexCastError> {
+        Ok((
+            try_downcast_vertex::<PointLieVertex<SE3>>(v[0].as_any())?,
+            try_downcast_vertex::<CamVertex>(v[1].as_any())?,
+        ))
     }
 
     /// True when the point has a usable depth.
@@ -58,14 +48,26 @@ impl PointCam3dEdge {
         let p_cam = (v_cam.data * v_point.data).into_inner();
         p_cam.z > MIN_DEPTH
     }
+
+    /// True when this edge currently constrains anything.
+    pub fn projects_point(&self, v: &[&dyn VertexTrait]) -> bool {
+        Self::downcast_pair(v).is_ok_and(|(v_point, v_cam)| Self::is_projectable(v_point, v_cam))
+    }
 }
 
 impl EdgeTrait for PointCam3dEdge {
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        let (v_point, v_cam) = Self::downcast_pair(v);
+        self.try_get_residual(v).unwrap_or_else(|e| panic!("{}", e))
+    }
+
+    fn try_get_residual(
+        &self,
+        v: &[&dyn VertexTrait],
+    ) -> Result<na::DVector<f64>, VertexCastError> {
+        let (v_point, v_cam) = Self::downcast_pair(v)?;
 
         if !Self::is_projectable(v_point, v_cam) {
-            return na::DVector::from_element(2, BEHIND_CAMERA_RESIDUAL);
+            return Ok(na::DVector::zeros(2));
         }
 
         let p_cam = (v_cam.data * v_point.data).into_inner();
@@ -74,18 +76,25 @@ impl EdgeTrait for PointCam3dEdge {
         let v_img = (v_cam.storage.fy * p_cam.y).mul_add(inv_z, v_cam.storage.cy);
 
         let prediction = na::Vector2::new(u, v_img);
-        (self.data.as_inner() - prediction).to_dv()
+        Ok((self.data.as_inner() - prediction).to_dv())
     }
 
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
-        let (v_point, v_cam) = Self::downcast_pair(v);
+        self.try_compute_jacobians(v)
+            .unwrap_or_else(|e| panic!("{}", e));
+    }
+
+    fn try_compute_jacobians(&mut self, v: &[&dyn VertexTrait]) -> Result<(), VertexCastError> {
+        let (v_point, v_cam) = Self::downcast_pair(v)?;
 
         if !Self::is_projectable(v_point, v_cam) {
-            // Residual is constant here, so its linearization is zero.
+            // Nothing to constrain: a zero residual has a zero derivative.
             self.jacobians.0.inner = na::Matrix2x3::zeros();
             self.jacobians.1.inner = na::Matrix2x6::zeros();
-            return;
+            self.inert = true;
+            return Ok(());
         }
+        self.inert = false;
 
         let p_cam = (v_cam.data * v_point.data).into_inner();
         let x = p_cam.x;
@@ -111,5 +120,6 @@ impl EdgeTrait for PointCam3dEdge {
 
         let r = v_cam.data.get_rotation();
         self.jacobians.0.inner = -(j_proj_pcam * r.into_inner());
+        Ok(())
     }
 }

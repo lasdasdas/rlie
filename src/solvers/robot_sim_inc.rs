@@ -104,11 +104,13 @@ where
 #[test]
 fn test_incremental_steps() {
     let mut sim: RobotSimInc<SE2> = RobotSimInc::new();
+    let mut original_edges: Vec<Box<dyn EdgeTrait>> = Vec::new();
 
     for _ in 0..10 {
         let result = sim.step();
         let vertices: Vec<_> = result.new_vertices;
         let edges: Vec<_> = result.new_edges.into_iter().map(|(_, e)| e).collect();
+        original_edges.extend(edges.iter().map(|e| e.clone_as_box_edge()));
         let mut bayes_solver = BayesSolver::new(sim.graph());
         FactorGraph::update(&mut bayes_solver, vertices, edges);
     }
@@ -126,14 +128,14 @@ fn test_incremental_steps() {
     let final_chi2 = sim.graph().borrow().get_chi2();
     println!("Final chi2 after incremental: {}", final_chi2);
 
-    let _graph_incremental = sim.graph().borrow().clone();
-
+    // The sparse solver needs the original factors: the graph above now holds
+    // marginalized separator factors, which only BayesSolver can assemble.
     let mut graph_for_sparse = Graph::default();
     for (id, v) in sim.graph().borrow().vertices.iter() {
         graph_for_sparse.add_vertex_i(*id, v.clone());
     }
-    for (id, e) in sim.graph().borrow().edges.iter() {
-        graph_for_sparse.add_edge_i(*id, e.clone_as_box_edge());
+    for (i, e) in original_edges.iter().enumerate() {
+        graph_for_sparse.add_edge_i(i, e.clone_as_box_edge());
     }
     let gauge_min = *sim.graph().borrow().vertices.keys().min().unwrap();
     graph_for_sparse

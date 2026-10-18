@@ -7,7 +7,7 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use crate::lie_types::lie::{LieTrait, MatrixTrait, SqMatrixTrait, ToDMatrix, Wrapper};
-use crate::utils::CastAsAny;
+use crate::utils::{CastAsAny, VertexCastError};
 use crate::vertices::vertex::VertexTrait;
 
 use crate::assert_is_symetric_d;
@@ -83,6 +83,10 @@ pub struct BaseEdge<T, I, const V: usize, J: Copy + NewTupleJacobians, ImplMarke
     pub info: I,
     pub vertices: [usize; V],
     pub jacobians: J,
+    /// Set by `compute_jacobians` when the measurement cannot be used at the
+    /// current state (e.g. a point behind the camera): the jacobians are zero
+    /// on purpose and the factor does not constrain anything.
+    pub inert: bool,
     _pd1: PhantomData<ImplMarkerT>,
 }
 
@@ -95,6 +99,7 @@ impl<T, I, const V: usize, ImplMarkerT: Copy, J: Copy + NewTupleJacobians>
             info,
             vertices: v,
             jacobians: <J as NewTupleJacobians>::new_empty(),
+            inert: false,
             _pd1: PhantomData,
         }
     }
@@ -136,6 +141,12 @@ pub trait EdgeTraitBase: Any + CastAsAny {
     fn has_jacobians(&self) -> bool {
         (0..self.get_vertices_size()).any(|i| self.get_jacobian(i).iter().any(|x| *x != 0.0))
     }
+
+    /// True if the measurement cannot be used at the current state, in which
+    /// case the zero jacobians are deliberate and the factor is skipped.
+    fn is_inert(&self) -> bool {
+        false
+    }
 }
 
 // Blanket implementation for any LieType with underlying square SMatrix types
@@ -155,6 +166,10 @@ where
     fn get_hessian(&self) -> na::DMatrix<f64> {
         let info = self.get_info();
         assert_non_zero!(info);
+        debug_assert!(
+            self.has_jacobians() || self.is_inert(),
+            "every jacobian block is zero: compute_jacobians was never called"
+        );
 
         // Determine total dimension of all connected vertices
         let mut total_dim = 0;
@@ -217,6 +232,10 @@ where
     fn get_jacobian(&self, idx: usize) -> na::DMatrixView<'_, f64> {
         self.jacobians.get_jacobian(idx)
     }
+
+    fn is_inert(&self) -> bool {
+        self.inert
+    }
 }
 
 // EdgeTrait will be implemented with different impl traits.
@@ -224,6 +243,29 @@ where
 pub trait EdgeTrait: EdgeTraitBase + BoxCopyEdge + Send + Sync {
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]);
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64>;
+
+    /// Checked form of [`Self::get_residual`].
+    ///
+    /// The default implementation defers to [`Self::get_residual`]; edges that
+    /// inspect their vertices override it.
+    ///
+    /// # Errors
+    /// `VertexCastError` if the vertices are not of the expected type.
+    fn try_get_residual(
+        &self,
+        v: &[&dyn VertexTrait],
+    ) -> Result<na::DVector<f64>, VertexCastError> {
+        Ok(self.get_residual(v))
+    }
+
+    /// Checked form of [`Self::compute_jacobians`].
+    ///
+    /// # Errors
+    /// `VertexCastError` if the vertices are not of the expected type.
+    fn try_compute_jacobians(&mut self, v: &[&dyn VertexTrait]) -> Result<(), VertexCastError> {
+        self.compute_jacobians(v);
+        Ok(())
+    }
 
     fn get_residual_i(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         assert_is_symetric_d!(&self.get_info());

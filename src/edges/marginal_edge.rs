@@ -11,7 +11,7 @@ use crate::vertices::vertex::VertexTrait;
 /// b_marginal`, stored as-is.
 ///
 /// Linear in the separator, so it has no measurement (zero residual, identity
-/// information) and adds nothing to chi2.
+/// information); it therefore adds nothing to `Graph::get_chi2`.
 #[derive(Clone, Default)]
 pub struct MarginalEdge {
     pub neighbor_ids: Vec<usize>,

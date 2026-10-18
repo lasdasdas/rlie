@@ -56,7 +56,11 @@ pub trait SolverTraits<SolverType: SolverAlgTrait> {
     }
 }
 
-/// Options for Levenberg–Marquardt optimization
+/// Options for Levenberg–Marquardt optimization.
+///
+/// All fields are honoured by both `SparseSolver` and `BayesSolver`, except
+/// `grad_tol`, which only `SparseSolver` can measure (the Bayes solver stops on
+/// `step_tol` instead).
 pub struct LMOpts {
     pub max_iter: usize,
     pub lambda_init: f64,

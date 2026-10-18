@@ -11,11 +11,10 @@ where
     for<'a> SparseSolver<'a>: SolverTraits<T>,
 {
     let mut graph: Graph = parse_to_solver(path).unwrap();
-    let gauge = *graph.vertices.keys().max().unwrap();
+    // One fixed pose is the usual gauge convention. Pinning two of them also
+    // constrains the shape of the solution (e.g. sphere.g2o ends up at a higher
+    // cost than any solver can reach with a single gauge).
     let gauge_min = *graph.vertices.keys().min().unwrap();
-
-    let v = graph.vertices.get_mut(&gauge).unwrap();
-    v.optimizable(false);
     let v = graph.vertices.get_mut(&gauge_min).unwrap();
     v.optimizable(false);
 
@@ -74,7 +73,6 @@ mod test_io {
         );
     }
 
-    #[ignore = "gotta fix"]
     #[test]
     fn sparse_test_sphere() {
         generic_test_exec::<LM>(

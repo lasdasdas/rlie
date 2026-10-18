@@ -444,7 +444,7 @@ impl FactorGraph for Graph {
             let vvec = Self::query_vertices_static(vertices, &ii);
             edge.compute_jacobians(&vvec);
             assert!(
-                edge.has_jacobians(),
+                edge.has_jacobians() || edge.is_inert(),
                 "edge {_key} has an all-zero jacobian after compute_jacobians"
             );
         });

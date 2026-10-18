@@ -126,6 +126,27 @@ impl<T: 'static> CastAsAny for T {
     }
 }
 
+/// A vertex of the wrong type was passed to an edge.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VertexCastError {
+    pub expected: &'static str,
+}
+
+impl std::fmt::Display for VertexCastError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "expected a vertex of type {}", self.expected)
+    }
+}
+
+impl std::error::Error for VertexCastError {}
+
+/// Downcast a vertex, reporting the expected type instead of panicking.
+pub fn try_downcast_vertex<T: 'static>(v: &dyn Any) -> Result<&T, VertexCastError> {
+    v.downcast_ref::<T>().ok_or(VertexCastError {
+        expected: std::any::type_name::<T>(),
+    })
+}
+
 pub struct SillyTimer {
     t: std::time::Duration,
     tag: String,
