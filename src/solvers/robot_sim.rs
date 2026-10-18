@@ -384,9 +384,6 @@ mod test_io {
     use crate::solvers::bayes_solver::BayesSolver;
     use crate::solvers::solver_traits::{FactorGraph, GN, GNOpts, LM, SolverTraits};
     use crate::solvers::sparse_solver::SparseSolver;
-    use std::cell::RefCell;
-    use std::collections::HashMap;
-    use std::rc::Rc;
     #[test]
     fn robot_se3() {
         let mut sf = SolverFactory::<SE3>::new_trajectory(500);
@@ -417,14 +414,13 @@ mod test_io {
         // BAYES SOLVER
         // -------------------------------------------------------------------------
         let (chi2_bayes, graph_bayes) = {
-            let graph = sf.sc.s.clone();
-            let rc = Rc::new(RefCell::new(graph));
-            rc.borrow_mut()
+            let mut graph = sf.sc.s.clone();
+            graph
                 .vertices
                 .get_mut(&gauge_vertex)
                 .unwrap()
                 .optimizable(false);
-            let mut bayes_solver = BayesSolver::new(rc);
+            let mut bayes_solver = BayesSolver::new(graph);
             <BayesSolver as SolverTraits<GN>>::solve(
                 &mut bayes_solver,
                 GNOpts {
@@ -432,10 +428,8 @@ mod test_io {
                     ..GNOpts::default()
                 },
             );
-            (
-                bayes_solver.base.borrow().get_chi2(),
-                bayes_solver.base.borrow().clone(),
-            )
+            let out = bayes_solver.as_graph().unwrap().clone();
+            (bayes_solver.graph().chi2(), out)
         };
 
         println!("\n=== SE3 Results ===");
@@ -490,15 +484,14 @@ mod test_io {
         // FULL BAYES SOLVE
         // -------------------------------------------------------------------------
         let (chi2_full_bayes, graph_full_bayes) = {
-            let graph = sf.sc.s.clone();
-            let rc = Rc::new(RefCell::new(graph));
-            rc.borrow_mut()
+            let mut graph = sf.sc.s.clone();
+            graph
                 .vertices
                 .get_mut(&gauge_vertex)
                 .unwrap()
                 .optimizable(false);
 
-            let mut bayes_solver = BayesSolver::new(rc);
+            let mut bayes_solver = BayesSolver::new(graph);
             for _ in 0..20 {
                 <BayesSolver as SolverTraits<GN>>::solve(
                     &mut bayes_solver,
@@ -508,8 +501,8 @@ mod test_io {
                     },
                 );
             }
-            let chi2 = bayes_solver.base.borrow().get_chi2();
-            let graph_out = bayes_solver.base.borrow().clone();
+            let chi2 = bayes_solver.graph().chi2();
+            let graph_out = bayes_solver.as_graph().unwrap().clone();
             (chi2, graph_out)
         };
 
@@ -596,7 +589,7 @@ mod test_io {
                 .unwrap()
                 .optimizable(false);
 
-            let mut bayes_solver = BayesSolver::new(Rc::new(RefCell::new(graph_first_half)));
+            let mut bayes_solver = BayesSolver::new(graph_first_half);
             for _ in 0..10 {
                 <BayesSolver as SolverTraits<GN>>::solve(
                     &mut bayes_solver,
@@ -613,13 +606,7 @@ mod test_io {
                 above_edges.into_iter().map(|(_, e)| e).collect(),
             );
 
-            let solved_vertices: HashMap<_, _> = bayes_solver
-                .base
-                .borrow()
-                .vertices
-                .iter()
-                .map(|(k, v)| (*k, v.clone()))
-                .collect();
+            let solved_vertices = bayes_solver.vertices();
 
             let mut graph_rebuilt = Graph::default();
             for (id, v) in &graph_split.vertices {
@@ -637,7 +624,7 @@ mod test_io {
                 graph_rebuilt.add_edge_i(*id, e.clone());
             }
 
-            *bayes_solver.base.borrow_mut() = graph_rebuilt;
+            bayes_solver.set_graph(graph_rebuilt);
 
             <BayesSolver as SolverTraits<GN>>::solve(
                 &mut bayes_solver,
@@ -647,8 +634,8 @@ mod test_io {
                 },
             );
 
-            let chi2 = bayes_solver.base.borrow().get_chi2();
-            let graph = bayes_solver.base.borrow().clone();
+            let chi2 = bayes_solver.graph().chi2();
+            let graph = bayes_solver.as_graph().unwrap().clone();
             (chi2, graph)
         };
 

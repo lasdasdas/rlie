@@ -111,11 +111,11 @@ fn test_incremental_steps() {
         let vertices: Vec<_> = result.new_vertices;
         let edges: Vec<_> = result.new_edges.into_iter().map(|(_, e)| e).collect();
         original_edges.extend(edges.iter().map(|e| e.clone_as_box_edge()));
-        let mut bayes_solver = BayesSolver::new(sim.graph());
+        let mut bayes_solver = BayesSolver::new_shared(sim.graph());
         FactorGraph::update(&mut bayes_solver, vertices, edges);
     }
 
-    let mut bayes = BayesSolver::new(sim.graph());
+    let mut bayes = BayesSolver::new_shared(sim.graph());
     <BayesSolver as SolverTraits<GN>>::solve(
         &mut bayes,
         GNOpts {
