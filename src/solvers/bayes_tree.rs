@@ -178,14 +178,12 @@ impl TreeGraph for Graph {
     }
 
     fn remove_factor(&mut self, fid: usize) {
-        self.edges.remove(&fid);
-        self.compute_edge_map();
+        self.remove_edge(fid);
     }
 
     fn add_factor(&mut self, factor: Box<dyn EdgeTrait>) -> usize {
         let id = self.get_edge_id();
         self.add_edge_i(id, factor);
-        self.compute_edge_map();
         id
     }
 
@@ -216,7 +214,7 @@ impl TreeGraph for Graph {
         let mut copy = self.clone();
         copy.edges
             .retain(|_, e| e.as_any().downcast_ref::<MarginalEdge>().is_none());
-        copy.compute_edge_map();
+        copy.refresh_edge_map();
         Box::new(copy)
     }
 

@@ -75,6 +75,11 @@ path = "src/bin/orbprint.rs"
 required-features = ["orb"]
 
 [[bin]]
+name = "orbmap"
+path = "src/bin/orbmap.rs"
+required-features = ["orb"]
+
+[[bin]]
 name = "orbview2"
 path = "src/bin/orbview2.rs"
 required-features = ["orbviz"]

@@ -16,10 +16,17 @@ use crate::vertices::vertex::VertexTrait;
 pub struct Graph {
     pub edges: HashMap<usize, Box<dyn EdgeTrait>>,
     pub vertices: HashMap<usize, Box<dyn VertexTrait>>,
-    pub edge_map: (HashMap<usize, usize>, usize),
+    /// Edge id -> flat offset, lazily recomputed: keeping it eagerly fresh is
+    /// O(F) per mutation, which eliminated factors punish quadratic.
+    pub edge_map: std::cell::RefCell<(HashMap<usize, usize>, usize)>,
+    edge_map_dirty: std::cell::Cell<bool>,
     pub vertex_map: (HashMap<usize, usize>, usize),
     pub vertex_id: usize,
     pub edge_id: usize,
+    /// Vertex -> edge ids touching it, kept in sync with `edges`.
+    /// `get_edges_by_vertex` runs once per vertex during elimination; scanning
+    /// every edge in the map to answer it turned it into O(V * E).
+    edges_by_vertex: HashMap<usize, Vec<usize>>,
 }
 
 impl Graph {
@@ -27,18 +34,22 @@ impl Graph {
         Self {
             edges: self.edges.clone(),
             vertices: self.vertices.clone(),
-            edge_map: self.edge_map.clone(),
+            edge_map: std::cell::RefCell::new(self.edge_map.clone().into_inner()),
+            edge_map_dirty: std::cell::Cell::new(self.edge_map_dirty.get()),
             vertex_map: self.vertex_map.clone(),
             vertex_id: self.vertex_id,
             edge_id: self.edge_id,
+            edges_by_vertex: self.edges_by_vertex.clone(),
         }
     }
 
     pub fn restore_from_state(&mut self, state: &Self) {
         self.edges.clone_from(&state.edges);
         self.vertices.clone_from(&state.vertices);
-        self.edge_map.clone_from(&state.edge_map);
+        self.edge_map.replace(state.edge_map.clone().into_inner());
+        self.edge_map_dirty.set(state.edge_map_dirty.get());
         self.vertex_map.clone_from(&state.vertex_map);
+        self.edges_by_vertex.clone_from(&state.edges_by_vertex);
         self.vertex_id = state.vertex_id;
         self.edge_id = state.edge_id;
     }
@@ -90,6 +101,25 @@ impl Graph {
 
     #[allow(clippy::missing_panics_doc)]
     pub fn compute_edge_map(&mut self) {
+        self.recompute_edge_map();
+    }
+
+    /// Force-rebuilds the flat-offset map: for callers that mutated `edges`
+    /// behind `add_edge`/`remove_edge`'s back (retains, bulk copies) so a
+    /// clean-but-stale cache cannot short-circuit the rebuild.
+    #[allow(clippy::missing_panics_doc)]
+    pub fn refresh_edge_map(&mut self) {
+        self.edge_map_dirty.set(true);
+        self.recompute_edge_map();
+    }
+
+    /// Rebuilds the flat-offset map; callable through `&self` so residual
+    /// readers can refresh a dirty map without a mutable borrow.
+    #[allow(clippy::missing_panics_doc)]
+    fn recompute_edge_map(&self) {
+        if !self.edge_map_dirty.get() {
+            return;
+        }
         let mut edge_map = HashMap::<usize, usize>::new();
         let mut edge_acc = 0;
 
@@ -101,7 +131,15 @@ impl Graph {
             edge_map.insert(*key, edge_acc);
             edge_acc += edge.get_residual_size();
         }
-        self.edge_map = (edge_map, edge_acc);
+        *self.edge_map.borrow_mut() = (edge_map, edge_acc);
+        self.edge_map_dirty.set(false);
+    }
+
+    /// Current flat offsets, recomputing first if edges changed.
+    #[allow(clippy::missing_panics_doc)]
+    fn edge_map_ready(&self) -> std::cell::Ref<'_, (HashMap<usize, usize>, usize)> {
+        self.recompute_edge_map();
+        self.edge_map.borrow()
     }
 }
 
@@ -117,9 +155,25 @@ impl Graph {
     #[allow(clippy::missing_panics_doc)]
     pub fn add_edge_i(&mut self, i: usize, in_: Box<dyn EdgeTrait>) -> usize {
         assert!(!self.edges.contains_key(&i));
+        for v_id in in_.get_vertices() {
+            self.edges_by_vertex.entry(v_id).or_default().push(i);
+        }
         self.edges.insert(i, in_);
         self.edge_id = self.edge_id.max(i);
+        self.edge_map_dirty.set(true);
         i
+    }
+
+    /// Rebuilds the vertex -> edge cache from scratch. Only needed when edges
+    /// are mutated behind the incremental helpers' backs (retains, clones).
+    pub fn compute_adjacency(&mut self) {
+        let mut map = HashMap::<usize, Vec<usize>>::new();
+        for (&id, edge) in &self.edges {
+            for v_id in edge.get_vertices() {
+                map.entry(v_id).or_default().push(id);
+            }
+        }
+        self.edges_by_vertex = map;
     }
 
     pub fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize {
@@ -167,11 +221,15 @@ impl Graph {
 
     #[must_use]
     pub fn get_edges_by_vertex(&self, vertex_id: usize) -> Vec<usize> {
-        self.edges
-            .iter()
-            .filter(|(_, edge)| edge.get_vertices().contains(&vertex_id))
-            .map(|(&id, _)| id)
-            .collect()
+        self.edges_by_vertex
+            .get(&vertex_id)
+            .map(|ids| {
+                ids.iter()
+                    .copied()
+                    .filter(|id| self.edges.contains_key(id))
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     pub fn prune_graph_less_than(&mut self, max_vertex: usize) {
@@ -182,6 +240,8 @@ impl Graph {
         });
 
         self.edges.retain(|&key, _value| key < max_vertex);
+        self.compute_adjacency();
+        self.edge_map_dirty.set(true);
     }
 
     #[must_use]
@@ -219,8 +279,18 @@ impl Graph {
     }
 
     pub fn remove_edge(&mut self, e_id: usize) {
+        let var_ids = self
+            .edges
+            .get(&e_id)
+            .map(|edge| edge.get_vertices())
+            .unwrap_or_default();
+        for v_id in var_ids {
+            if let Some(list) = self.edges_by_vertex.get_mut(&v_id) {
+                list.retain(|&id| id != e_id);
+            }
+        }
         self.edges.remove(&e_id);
-        self.compute_edge_map();
+        self.edge_map_dirty.set(true);
     }
 
     pub fn set_edges(&mut self, keep_ids: Vec<usize>) {
@@ -235,6 +305,8 @@ impl Graph {
 
             in_keep_list && all_vertices_alive
         });
+        self.compute_adjacency();
+        self.edge_map_dirty.set(true);
     }
 
     pub fn compute_size(&self) -> usize {
@@ -292,15 +364,17 @@ impl Graph {
             order.push(best_var);
             remaining.remove(&best_var);
 
+            // Neighbors live in the adjacency cache; the eliminations inside
+            // this loop never mutate the graph, so no rebuild is needed.
             let eliminated_neighbors: HashSet<usize> = {
                 let mut neighbors = HashSet::new();
-                for edge in self.edges.values() {
-                    let verts = edge.get_vertices();
-                    if verts.contains(&best_var) {
-                        for &v in &verts {
-                            if v != best_var && remaining.contains(&v) {
-                                neighbors.insert(v);
-                            }
+                for edge_id in self.edges_by_vertex.get(&best_var).into_iter().flatten() {
+                    let Some(edge) = self.edges.get(edge_id) else {
+                        continue;
+                    };
+                    for v in edge.get_vertices() {
+                        if v != best_var && remaining.contains(&v) {
+                            neighbors.insert(v);
                         }
                     }
                 }
@@ -319,13 +393,13 @@ impl Graph {
 
     fn count_neighbors(&self, v_id: usize) -> usize {
         let mut neighbors = HashSet::new();
-        for edge in self.edges.values() {
-            let verts = edge.get_vertices();
-            if verts.contains(&v_id) {
-                for &v in &verts {
-                    if v != v_id {
-                        neighbors.insert(v);
-                    }
+        for edge_id in self.edges_by_vertex.get(&v_id).into_iter().flatten() {
+            let Some(edge) = self.edges.get(edge_id) else {
+                continue;
+            };
+            for v in edge.get_vertices() {
+                if v != v_id {
+                    neighbors.insert(v);
                 }
             }
         }
@@ -397,8 +471,9 @@ impl FactorGraph for Graph {
     }
 
     fn get_residual_i(&self) -> na::DVector<f64> {
-        let (edge_map, edge_acc) = &self.edge_map;
-        let mut ret = na::DVector::<f64>::zeros(*edge_acc);
+        let edge_map = self.edge_map_ready();
+        let edge_acc = edge_map.1;
+        let mut ret = na::DVector::<f64>::zeros(edge_acc);
 
         for (key, edge) in &self.edges {
             let ii = edge.get_vertices();
@@ -406,7 +481,7 @@ impl FactorGraph for Graph {
             let residual = edge.get_residual_i(vvec.as_slice());
             assert_no_nan!(residual);
 
-            let offset_edge = edge_map.get(key).unwrap();
+            let offset_edge = edge_map.0.get(key).unwrap();
 
             let mut v = ret.view_mut((*offset_edge, 0), residual.shape());
             v += residual;
@@ -415,8 +490,9 @@ impl FactorGraph for Graph {
     }
 
     fn get_residual(&self) -> na::DVector<f64> {
-        let (edge_map, edge_acc) = &self.edge_map;
-        let mut ret = na::DVector::<f64>::zeros(*edge_acc);
+        let edge_map = self.edge_map_ready();
+        let edge_acc = edge_map.1;
+        let mut ret = na::DVector::<f64>::zeros(edge_acc);
 
         for (key, edge) in &self.edges {
             let ii = edge.get_vertices();
@@ -424,7 +500,7 @@ impl FactorGraph for Graph {
             let residual = edge.get_residual(vvec.as_slice());
             assert_no_nan!(residual);
 
-            let offset_edge = edge_map.get(key).unwrap();
+            let offset_edge = edge_map.0.get(key).unwrap();
 
             let mut v = ret.view_mut((*offset_edge, 0), residual.shape());
             v += residual;
@@ -470,7 +546,7 @@ impl FactorGraph for Graph {
                 self.add_edge_i(id, f);
             }
         }
-        self.compute_edge_map();
+        self.refresh_edge_map();
         SolveResult {
             chi: self.get_chi2(),
             err: self.get_residual().norm(),

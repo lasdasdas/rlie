@@ -397,7 +397,7 @@ impl SolverTraits<GN> for SparseSolver<'_> {
     fn solve(&mut self, opts: GNOpts) -> SolveResult {
         let gn = opts;
         self.base.compute_vertex_map();
-        self.base.compute_edge_map();
+        self.base.refresh_edge_map();
         self.build_ws();
         self.fill_jacobian_ws();
         let mut curr_chi2 = self.base.get_chi2();
@@ -460,7 +460,7 @@ impl SolverTraits<LM> for SparseSolver<'_> {
         let lambda_factor = lm.lambda_factor;
 
         self.base.compute_vertex_map();
-        self.base.compute_edge_map();
+        self.base.refresh_edge_map();
         self.build_ws();
         self.fill_jacobian_ws();
         let mut curr_chi2 = self.base.get_chi2();
@@ -607,7 +607,7 @@ impl FactorGraph for SparseSolver<'_> {
             let id = self.get_edge_id();
             self.add_edge_i(id, f);
         }
-        self.base.compute_edge_map();
+        self.base.refresh_edge_map();
         SolveResult {
             chi: self.base.get_chi2(),
             err: self.base.get_residual().norm(),

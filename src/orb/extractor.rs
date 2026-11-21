@@ -10,8 +10,11 @@ pub struct OrbExtractor {
 }
 
 impl OrbExtractor {
+    /// Defaults measured on EuRoC V1_01_easy: a sensitive FAST corner keeps
+    /// feature count up through the blurred / textureless stretches, where the
+    /// default 20 dropped to ~1200 features and tracking failed.
     pub fn new() -> Result<Self> {
-        Self::with_params(1500, 1.2, 8, 20)
+        Self::with_params(4000, 1.2, 8, 7)
     }
 
     pub fn with_params(
@@ -42,6 +45,11 @@ impl OrbExtractor {
         let mut descriptors = Mat::default();
         self.orb
             .detect_and_compute(&gray, &mask, &mut keypoints, &mut descriptors, false)?;
-        Ok(FrameFeatures::new(keypoints, descriptors))
+        Ok(FrameFeatures::new(
+            keypoints,
+            descriptors,
+            frame.cols() as usize,
+            frame.rows() as usize,
+        ))
     }
 }

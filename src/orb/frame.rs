@@ -12,16 +12,23 @@ use opencv::geometry as epipolar;
 use crate::lie_types::lie::ManifoldW;
 use crate::lie_types::se3::SE3;
 
+#[derive(Clone)]
 pub struct FrameFeatures {
     pub keypoints: Vector<KeyPoint>,
     pub descriptors: Mat,
+    /// Frame size, so the tracker can tell a projection inside the image from
+    /// one that has left it.
+    pub width: usize,
+    pub height: usize,
 }
 
 impl FrameFeatures {
-    pub fn new(keypoints: Vector<KeyPoint>, descriptors: Mat) -> Self {
+    pub fn new(keypoints: Vector<KeyPoint>, descriptors: Mat, width: usize, height: usize) -> Self {
         Self {
             keypoints,
             descriptors,
+            width,
+            height,
         }
     }
 
@@ -69,7 +76,7 @@ impl FrameFeatures {
             .iter()
             .enumerate()
             .filter(|(i, _)| inlier_mask.get(*i).copied().unwrap_or(0) == 1)
-            .map(|(_, m)| m.clone())
+            .map(|(_, m)| m)
             .collect();
 
         Ok(StepResult {
@@ -98,6 +105,7 @@ pub struct StepResult {
     pub inlier_mask: Vec<u8>,
 }
 
+#[derive(Clone, Copy, Debug)]
 pub struct MatchConfig {
     pub ratio_threshold: f32,
     pub min_inliers: usize,
@@ -108,9 +116,13 @@ pub struct MatchConfig {
 impl Default for MatchConfig {
     fn default() -> Self {
         Self {
-            ratio_threshold: 0.75,
-            min_inliers: 6,
-            max_rot_angle: 1.0,
+            // EuRoC has a lot of repeated texture (mats, carpet, markers), so a
+            // strict ratio test throws away the correct match and keeps the
+            // duplicates. 0.9 with RANSAC on thousands of candidates measured
+            // far better on V1_01_easy: median inliers 103 -> 286.
+            ratio_threshold: 0.9,
+            min_inliers: 15,
+            max_rot_angle: 0.5,
             ransac_threshold: 1.5,
         }
     }
@@ -223,17 +235,14 @@ fn find_se3_transform(
         vec![0u8; matches.len()]
     };
 
-    if (inliers as usize) >= config.min_inliers {
+    if inliers as usize >= config.min_inliers {
         if rotation_angle(&r64)? > config.max_rot_angle {
             return Ok((None, mask_1d));
         }
         return Ok((Some(se3_from_rmat_tvec(&r64, &t64)?), mask_1d));
     }
 
-    if let Some(rel) = rotation_only_fallback(&pts_curr, &pts_prev, k_matrix, config.max_rot_angle)?
-    {
-        return Ok((Some(rel), mask_1d));
-    }
+    // No pose: the caller holds position rather than inventing motion.
     Ok((None, mask_1d))
 }
 
@@ -256,28 +265,4 @@ fn rotation_angle(rmat: &Mat) -> Result<f64> {
     let trace = mat_at(rmat, 0, 0)? + mat_at(rmat, 1, 1)? + mat_at(rmat, 2, 2)?;
     let c = ((trace - 1.0) / 2.0).clamp(-1.0, 1.0);
     Ok(c.acos())
-}
-
-fn rotation_only_fallback(
-    pts_curr: &Mat,
-    pts_prev: &Mat,
-    k_matrix: &Mat,
-    max_rot_angle: f64,
-) -> Result<Option<ManifoldW<SE3>>> {
-    let mut hmask = Mat::default();
-    let h = epipolar::find_homography(pts_curr, pts_prev, &mut hmask, epipolar::RANSAC, 3.0)?;
-    if h.rows() == 0 {
-        return Ok(None);
-    }
-    let mut hk = Mat::default();
-    opencv::core::gemm(&h, k_matrix, 1.0, &Mat::default(), 0.0, &mut hk, 0)?;
-    let mut r_est = Mat::default();
-    if !opencv::core::solve(k_matrix, &hk, &mut r_est, opencv::core::DECOMP_SVD)? {
-        return Ok(None);
-    }
-    if rotation_angle(&r_est)? > max_rot_angle {
-        return Ok(None);
-    }
-    let t_zero = Mat::from_slice_2d(&[&[0.0f64], &[0.0f64], &[0.0f64]])?;
-    Ok(Some(se3_from_rmat_tvec(&r_est, &t_zero)?))
 }

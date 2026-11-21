@@ -1,11 +1,18 @@
 pub mod extractor;
 pub mod frame;
+pub mod map_optimizer;
+pub mod tracker;
 pub mod video_source;
 
 use opencv::core::Mat;
 
 pub use extractor::OrbExtractor;
 pub use frame::{FrameFeatures, MatchConfig, StepResult};
+pub use map_optimizer::{MapOptimizationOptions, MapOptimizationResult, optimize_map};
+pub use tracker::{
+    Keyframe, MapPoint, MapTracker, TrackResult, TrackStatus, TrackerConfig, TrackerStats,
+    TriangulationStats,
+};
 pub use video_source::VideoSource;
 
 pub fn create_camera_matrix(fx: f64, fy: f64, cx: f64, cy: f64) -> anyhow::Result<Mat> {

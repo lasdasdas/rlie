@@ -6,7 +6,7 @@ use crate::edges::edge::EdgeTrait;
 use crate::vertices::vertex::VertexTrait;
 
 /// Describes the reason for stopping on the Graph optimizers
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StopReason {
     IterReached,
     GradientThresh,
