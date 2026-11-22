@@ -305,60 +305,6 @@ impl SparseSolver<'_> {
     pub const fn get_ws(&mut self) -> &mut SparseWorkspace {
         self.sparse_ws.as_mut().unwrap()
     }
-
-    pub fn build_local_system(
-        &self,
-        x_j_idx: usize,
-        s_j_indices: &[usize],
-        adjacent_edge_ids: &[usize],
-    ) -> (na::DMatrix<f64>, na::DVector<f64>) {
-        let dim_x = self.base.vertices[&x_j_idx].get_optim_size();
-
-        let mut offset = dim_x;
-        let mut v_map = HashMap::new();
-        v_map.insert(x_j_idx, 0);
-
-        for &v_id in s_j_indices {
-            v_map.insert(v_id, offset);
-            offset += self.base.vertices[&v_id].get_optim_size();
-        }
-
-        let total_dim = offset;
-        let mut h_local = na::DMatrix::<f64>::zeros(total_dim, total_dim);
-        let mut b_local = na::DVector::<f64>::zeros(total_dim);
-
-        for &e_id in adjacent_edge_ids {
-            let edge = &self.base.edges[&e_id];
-            let info = edge.get_info();
-
-            let residual = self.base.get_residual_i();
-
-            let edge_vertices = edge.get_vertices();
-
-            for (i, &v_i) in edge_vertices.iter().enumerate() {
-                let ji = edge.get_jacobian(i);
-                let local_idx_i = v_map[&v_i];
-
-                let grad_contrib = ji.transpose() * info * &residual;
-                b_local
-                    .fixed_rows_mut::<1>(local_idx_i)
-                    .copy_from(&grad_contrib);
-
-                for (j, &v_j) in edge_vertices.iter().enumerate() {
-                    let jj = edge.get_jacobian(j);
-                    let local_idx_j = v_map[&v_j];
-
-                    let h_contrib = ji.transpose() * info * jj;
-
-                    let mut block =
-                        h_local.view_mut((local_idx_i, local_idx_j), (ji.ncols(), jj.ncols()));
-                    block += h_contrib;
-                }
-            }
-        }
-
-        (h_local, b_local)
-    }
 }
 
 #[must_use]

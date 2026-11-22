@@ -24,7 +24,6 @@ pub trait IsWrapper: MatrixTrait {}
 
 impl<T, M, LiePart> IsWrapper for Wrapper<T, M, LiePart> where Self: MatrixTrait {}
 
-//TODO add macro to extend for further indexing, >3
 /// `NewTuple` jacobians will simply be implemented with tuples.
 impl<T1> NewTupleJacobians for (T1,)
 where
@@ -73,6 +72,27 @@ where
             1 => self.1.to_dmv(),
             2 => self.2.to_dmv(),
             _ => panic!("Called out of range in get_jacobian: {idx}, tuple has 3 blocks"),
+        }
+    }
+}
+
+impl<T1, T2, T3, T4> NewTupleJacobians for (T1, T2, T3, T4)
+where
+    T1: ToDMatrix + IsWrapper,
+    T2: ToDMatrix + IsWrapper,
+    T3: ToDMatrix + IsWrapper,
+    T4: ToDMatrix + IsWrapper,
+{
+    fn new_empty() -> Self {
+        (T1::zeros(), T2::zeros(), T3::zeros(), T4::zeros())
+    }
+    fn get_jacobian(&self, idx: usize) -> na::DMatrixView<'_, f64> {
+        match idx {
+            0 => self.0.to_dmv(),
+            1 => self.1.to_dmv(),
+            2 => self.2.to_dmv(),
+            3 => self.3.to_dmv(),
+            _ => panic!("Called out of range in get_jacobian: {idx}, tuple has 4 blocks"),
         }
     }
 }
@@ -272,7 +292,6 @@ pub trait EdgeTrait: EdgeTraitBase + BoxCopyEdge + Send + Sync {
         self.get_info() * self.get_residual(v)
     }
 
-    // TODO: This funciton is incorrect
     #[allow(clippy::needless_range_loop)]
     fn get_b_vec(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         let omega_r = self.get_residual_i(v);
