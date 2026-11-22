@@ -11,14 +11,30 @@ use crate::vertices::vertex::VertexTrait;
 /// b_marginal`, stored as-is.
 ///
 /// Linear in the separator, so it has no measurement (zero residual, identity
-/// information); it therefore adds nothing to `Graph::get_chi2`.
-#[derive(Clone, Default)]
+/// information); the cost of the factors it absorbed is carried by `absorbed`
+/// and evaluated at the current vertex states.
+#[derive(Clone)]
 pub struct MarginalEdge {
     pub neighbor_ids: Vec<usize>,
     pub h_marginal: na::DMatrix<f64>,
     pub b_marginal: na::DVector<f64>,
     /// Separator-space parameterization: identity over the separator.
     pub jac: na::DMatrix<f64>,
+    /// Ids of the factors absorbed by this separator; the graph still holds
+    /// the live entries for them, so the objective must not double count.
+    pub absorbed: Vec<usize>,
+}
+
+impl Default for MarginalEdge {
+    fn default() -> Self {
+        Self {
+            neighbor_ids: Vec::new(),
+            h_marginal: na::DMatrix::zeros(0, 0),
+            b_marginal: na::DVector::zeros(0),
+            jac: na::DMatrix::identity(0, 0),
+            absorbed: Vec::new(),
+        }
+    }
 }
 
 impl MarginalEdge {
@@ -35,6 +51,26 @@ impl MarginalEdge {
             h_marginal,
             b_marginal,
             jac: na::DMatrix::identity(separator_dim, separator_dim),
+            absorbed: Vec::new(),
+        }
+    }
+
+    /// Builds a separator factor that absorbed the given factors, keeping them
+    /// reachable so their chi2 can be evaluated at the current vertex states.
+    #[must_use]
+    pub fn with_absorbed(
+        neighbor_ids: Vec<usize>,
+        h_marginal: na::DMatrix<f64>,
+        b_marginal: na::DVector<f64>,
+        absorbed: Vec<usize>,
+    ) -> Self {
+        let separator_dim = h_marginal.nrows();
+        Self {
+            neighbor_ids,
+            h_marginal,
+            b_marginal,
+            jac: na::DMatrix::identity(separator_dim, separator_dim),
+            absorbed,
         }
     }
 }

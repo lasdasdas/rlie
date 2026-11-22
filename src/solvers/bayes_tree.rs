@@ -57,6 +57,11 @@ pub trait TreeGraph {
     fn factor_ids_touching(&self, var: usize) -> Vec<usize>;
     fn factor_vars(&self, fid: usize) -> Vec<usize>;
     fn factor_is_linear(&self, fid: usize) -> bool;
+    /// The factor itself, when the backend can provide one. Separator factors
+    /// that absorbed others keep a handle to the factors they replaced.
+    fn factor_by_id(&self, _fid: usize) -> Option<Box<dyn EdgeTrait>> {
+        None
+    }
     fn remove_factor(&mut self, fid: usize);
     fn add_factor(&mut self, factor: Box<dyn EdgeTrait>) -> usize;
     fn add_vertex(&mut self, id: usize, v: Box<dyn VertexTrait>);
@@ -171,6 +176,10 @@ impl TreeGraph for Graph {
             .as_any()
             .downcast_ref::<MarginalEdge>()
             .is_some()
+    }
+
+    fn factor_by_id(&self, fid: usize) -> Option<Box<dyn EdgeTrait>> {
+        self.edges.get(&fid).map(|b| (*b).clone())
     }
 
     fn factor_vars(&self, fid: usize) -> Vec<usize> {
@@ -407,6 +416,9 @@ impl TreeGraph for SharedGraph {
     }
     fn factor_is_linear(&self, fid: usize) -> bool {
         TreeGraph::factor_is_linear(&*self.inner.borrow(), fid)
+    }
+    fn factor_by_id(&self, fid: usize) -> Option<Box<dyn EdgeTrait>> {
+        TreeGraph::factor_by_id(&*self.inner.borrow(), fid)
     }
     fn factor_blocks(&self, fid: usize) -> FactorBlocks {
         TreeGraph::factor_blocks(&*self.inner.borrow(), fid)
@@ -914,6 +926,21 @@ impl BayesTree {
         apply_deltas(self.graph.as_mut(), &deltas)
     }
 
+    /// Factors absorbed by eliminating `curr_id` from `g`: every factor in the
+    /// subgraph that touches it, excluding separator (linear) factors that are
+    /// re-derived rather than absorbed.
+    fn absorbed_factors(g: &dyn TreeGraph, curr_id: usize) -> Vec<usize> {
+        let factor_ids = g.factor_ids_touching(curr_id);
+        let mut absorbed = Vec::new();
+        for fid in &factor_ids {
+            if g.factor_is_linear(*fid) {
+                continue;
+            }
+            absorbed.push(*fid);
+        }
+        absorbed
+    }
+
     /// Eliminates `curr_id` from `g`, returning its separator factor and its
     /// conditional. `g` is mutated: every factor touching `curr_id` is removed.
     pub fn eliminate_one(
@@ -923,6 +950,7 @@ impl BayesTree {
     ) -> (Option<MarginalEdge>, GaussianConditional) {
         let mut variables: HashSet<usize> = HashSet::from([curr_id]);
         let factor_ids = g.factor_ids_touching(curr_id);
+        let absorbed = Self::absorbed_factors(g, curr_id);
         for fid in &factor_ids {
             for v in g.factor_vars(*fid) {
                 if g.is_optimizable(v) {
@@ -1007,7 +1035,12 @@ impl BayesTree {
         let marginal = if neighbor_ids.is_empty() {
             None
         } else {
-            Some(MarginalEdge::new(neighbor_ids, h_marginal, b_marginal))
+            Some(MarginalEdge::with_absorbed(
+                neighbor_ids,
+                h_marginal,
+                b_marginal,
+                absorbed,
+            ))
         };
         (
             marginal,

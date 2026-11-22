@@ -9,6 +9,7 @@ use nalgebra as na;
 
 use crate::assert_no_nan;
 use crate::edges::edge::EdgeTrait;
+use crate::edges::marginal_edge::MarginalEdge;
 use crate::solvers::solver_traits::{FactorGraph, SolveResult, StopReason};
 use crate::vertices::vertex::VertexTrait;
 
@@ -419,8 +420,34 @@ impl Graph {
 
 impl FactorGraph for Graph {
     fn get_chi2(&self) -> f64 {
-        let mut acc = 0.0;
+        let mut absorbed_ids: HashSet<usize> = HashSet::new();
         for edge in self.edges.values() {
+            if let Some(marg) = edge.as_any().downcast_ref::<MarginalEdge>() {
+                for &af in &marg.absorbed {
+                    absorbed_ids.insert(af);
+                }
+            }
+        }
+
+        let mut acc = 0.0;
+        for (fid, edge) in self.edges.iter() {
+            if let Some(marg) = edge.as_any().downcast_ref::<MarginalEdge>() {
+                let mut marg_acc = 0.0;
+                for &af in &marg.absorbed {
+                    if let Some(f) = self.edges.get(&af) {
+                        let f_ids = f.get_vertices();
+                        let fv = self.query_vertices(&f_ids);
+                        let r = f.get_residual(fv.as_slice());
+                        let i = f.get_info();
+                        marg_acc += (r.transpose() * i * r)[(0, 0)];
+                    }
+                }
+                acc += marg_acc;
+                continue;
+            }
+            if absorbed_ids.contains(fid) {
+                continue;
+            }
             let ii = edge.get_vertices();
             let vvec = self.query_vertices(&ii);
             let r = edge.get_residual(vvec.as_slice());
