@@ -56,11 +56,24 @@ pub trait SolverTraits<SolverType: SolverAlgTrait> {
     }
 }
 
+/// True when the chi2 decrease between two iterates is negligible.
+///
+/// The decrease is negligible when it is below `chi2_tol` in absolute terms, or
+/// below `chi2_tol` relative to the previous iterate; the relative reading is the
+/// operative one once `chi2_tol` means a *relative* tolerance and the absolute
+/// floor is unreachable near convergence (large chi2, tiny absolute floor).
+#[must_use]
+pub fn chi2_decrease_below(chi2_prev: f64, chi2_new: f64, chi2_tol: f64) -> bool {
+    let dec = (chi2_prev - chi2_new).abs();
+    dec < chi2_tol || dec < chi2_tol * chi2_prev.abs().max(f64::MIN_POSITIVE)
+}
+
 /// Options for Levenberg–Marquardt optimization.
 ///
 /// All fields are honoured by both `SparseSolver` and `BayesSolver`, except
 /// `grad_tol`, which only `SparseSolver` can measure (the Bayes solver stops on
-/// `step_tol` instead).
+/// `step_tol` instead). `chi2_tol` is honoured as an absolute decrease and as a
+/// relative one.
 pub struct LMOpts {
     pub max_iter: usize,
     pub lambda_init: f64,

@@ -15,7 +15,7 @@ use crate::solvers::bayes_tree::{
 };
 use crate::solvers::graph::Graph;
 use crate::solvers::solver_traits::{
-    FactorGraph, GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason,
+    FactorGraph, GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason, chi2_decrease_below,
 };
 use crate::vertices::vertex::VertexTrait;
 
@@ -126,12 +126,12 @@ impl BayesSolver {
             let chi2 = self.graph().chi2();
 
             if chi2 <= prev_chi2 {
-                lambda = (lambda / lambda_factor).max(lambda_min);
-                if maxd < step_tol || prev_chi2 - chi2 < chi2_tol {
+                lambda = (lambda / opts.lambda_factor).max(opts.lambda_min);
+                if maxd < step_tol || chi2_decrease_below(prev_chi2, chi2, chi2_tol) {
                     return self.result(chi2, StopReason::ChiThresh);
                 }
                 prev_chi2 = chi2;
-            } else if (chi2 - prev_chi2).abs() < chi2_tol {
+            } else if chi2_decrease_below(prev_chi2, chi2, chi2_tol) {
                 // Rejected, but only by rounding: this is the numerical minimum.
                 self.graph_mut().restore_vars(&saved);
                 return self.result(prev_chi2, StopReason::ChiThresh);
@@ -295,12 +295,12 @@ impl FactorGraph for BayesSolver {
 
             if chi2 <= prev_chi2 {
                 lambda = (lambda / opts.lambda_factor).max(opts.lambda_min);
-                if maxd < opts.step_tol {
+                if maxd < opts.step_tol || chi2_decrease_below(prev_chi2, chi2, opts.chi2_tol) {
                     stop = StopReason::ChiThresh;
                     break;
                 }
                 prev_chi2 = chi2;
-            } else if (chi2 - prev_chi2).abs() < opts.chi2_tol {
+            } else if chi2_decrease_below(prev_chi2, chi2, opts.chi2_tol) {
                 self.graph_mut().restore_vars(&saved);
                 stop = StopReason::ChiThresh;
                 break;

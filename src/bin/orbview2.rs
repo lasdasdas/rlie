@@ -1,9 +1,10 @@
+use bevy::asset::RenderAssetUsages;
 use bevy::camera::Viewport;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
+use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use bevy::window::MonitorSelection;
 use opencv::prelude::*;
 use std::sync::{Mutex, mpsc};
 use std::thread;
@@ -35,19 +36,20 @@ const COLOR_KEYFRAME: Color = Color::srgb(1.0, 0.65, 0.1);
 const COLOR_KEYPATH: Color = Color::srgb(0.15, 0.4, 0.9);
 
 // ── 3-D geometry ─────────────────────────────────────────────────────
-const LANDMARK_RADIUS: f32 = 0.012;
-const KEYFRAME_RADIUS: f32 = 0.02;
-const KEYPATH_RADIUS: f32 = 0.03;
+/// Half-extent of the cube drawn for each landmark, in display units.
+const LANDMARK_HALF: f32 = 0.015;
+const KEYFRAME_RADIUS: f32 = 0.03;
+const KEYPATH_RADIUS: f32 = 0.01;
 /// Target diagonal extent of the normalized SLAM scene, in display units.
 const SCENE_EXTENT: f64 = 4.0;
 
 // ── 3-D axis geometry ───────────────────────────────────────────────
-const AXIS_SHAFT_RADIUS: f32 = 0.003;
-const AXIS_SHAFT_LEN: f32 = 0.05;
-const AXIS_HEAD_RADIUS: f32 = 0.008;
-const AXIS_HEAD_LEN: f32 = 0.015;
-const POSE_SPHERE_RADIUS: f32 = 0.01;
-const TRAJ_LINE_RADIUS: f32 = 0.012;
+const AXIS_SHAFT_RADIUS: f32 = 0.015;
+const AXIS_SHAFT_LEN: f32 = 0.35;
+const AXIS_HEAD_RADIUS: f32 = 0.04;
+const AXIS_HEAD_LEN: f32 = 0.12;
+const POSE_SPHERE_RADIUS: f32 = 0.05;
+const TRAJ_LINE_RADIUS: f32 = 0.015;
 
 // ── data sent from the video thread ──────────────────────────────────
 struct VizFrame {
@@ -67,6 +69,8 @@ struct VizFrame {
     /// Callback for the 3-D view to resync the landmark cloud.
     sync_points: bool,
     points: Vec<[f32; 3]>,
+    /// Linear RGBA sampled from the frame at each landmark's projection.
+    point_colors: Vec<[f32; 4]>,
     /// Whole-path keyframe positions; empty unless `sync_points`.
     kf_positions: Vec<[f32; 3]>,
     map_points: usize,
@@ -90,6 +94,7 @@ impl VizFrame {
             abs_matrix: [0.0; 16],
             sync_points: false,
             points: Vec::new(),
+            point_colors: Vec::new(),
             kf_positions: Vec::new(),
             map_points: 0,
             keyframes: 0,
@@ -141,17 +146,28 @@ impl Default for PoseHistory {
 #[derive(Resource)]
 struct AxisScale(f32);
 
+/// Meshes and materials for the camera axis marker, built once and reused;
+/// `parent` is moved to the current pose every frame.
 #[derive(Resource)]
-struct AxisEntities(Vec<Entity>);
+struct AxisAssets {
+    parent: Entity,
+    world_parent: Entity,
+    traj_mesh: Handle<Mesh>,
+    traj_material: Handle<StandardMaterial>,
+}
 
 #[derive(Resource)]
 struct AutoFollow(bool);
 
+/// One entity carrying a single vertex-coloured mesh for every landmark.
 #[derive(Resource)]
 struct LandmarkCloud {
     mesh: Handle<Mesh>,
-    material: Handle<StandardMaterial>,
-    entities: Vec<Entity>,
+    /// Raw map-unit positions and linear RGBA colours of the last sync.
+    points: Vec<[f32; 3]>,
+    colors: Vec<[f32; 4]>,
+    /// `AxisScale` the mesh geometry was last built with.
+    built_scale: f32,
 }
 
 /// Points handed over by the newest SLAM frame, consumed by `update_slam_scene`.
@@ -159,6 +175,7 @@ struct LandmarkCloud {
 struct PendingPoints {
     sync: bool,
     points: Vec<[f32; 3]>,
+    colors: Vec<[f32; 4]>,
 }
 
 /// Whole-path keyframe positions handed over with each SLAM sync frame.
@@ -166,6 +183,9 @@ struct PendingPoints {
 struct PendingKeyframes {
     positions: Vec<[f32; 3]>,
 }
+
+#[derive(Resource)]
+struct PosePrint(u64);
 
 /// Maps raw map-unit coordinates to display units so the normalized scene
 /// (keyframes, landmarks, camera) is always on screen: display = raw * factor.
@@ -189,6 +209,8 @@ struct KeyframeCloud {
     mesh: Handle<Mesh>,
     material: Handle<StandardMaterial>,
     path_material: Handle<StandardMaterial>,
+    /// Unit cylinder (radius 1, height 1) scaled per path segment.
+    path_mesh: Handle<Mesh>,
     entities: Vec<Entity>,
 }
 
@@ -205,6 +227,10 @@ struct InfoText;
 #[derive(Component)]
 struct StatsText;
 
+/// Live estimated-pose readout for the 3-D / stats panel.
+#[derive(Component)]
+struct PoseText;
+
 /// Visual elements whose size follows the +/- `AxisScale` multiplier
 /// (camera axis, landmark dots, keyframe dots). Keypath lines are
 /// endpoint-anchored and excluded.
@@ -214,7 +240,12 @@ struct AxisScaled;
 /// Keypath cylinders: rescaled thickness-only (local X/Z) so they stay
 /// anchored between the keyframe dots.
 #[derive(Component)]
-struct KeyPathLine;
+struct KeyPathLine {
+    /// Radius before the `AxisScale` multiplier.
+    radius: f32,
+    /// Fixed segment length (cylinder local Y).
+    length: f32,
+}
 
 #[derive(Component)]
 struct OrbitCamera3d {
@@ -255,7 +286,7 @@ fn main() {
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "orbview2".into(),
-                mode: bevy::window::WindowMode::BorderlessFullscreen(MonitorSelection::Current),
+                mode: bevy::window::WindowMode::Windowed,
                 ..default()
             }),
             ..default()
@@ -265,12 +296,13 @@ fn main() {
         .insert_resource(LatestPose::default())
         .insert_resource(PoseHistory::default())
         .insert_resource(AxisScale(1.0))
-        .insert_resource(AxisEntities(Vec::new()))
         .insert_resource(AutoFollow(true))
         .insert_resource(SlamMode(slam))
         .insert_resource(SceneScale::default())
         .insert_resource(PendingPoints::default())
         .insert_resource(PendingKeyframes::default())
+        .insert_resource(PosePrint(0))
+        .insert_resource(PosePrint(0))
         .add_systems(Startup, setup)
         .add_systems(
             Update,
@@ -509,21 +541,25 @@ fn video_thread_slam(path: &str, opt_every: u64, tx: mpsc::Sender<VizFrame>) {
             // Refresh the landmark cloud in the 3-D view on keyframes and
             // every 25 frames, as a compromise between freshness and churn.
             let sync_points = result.keyframe.is_some() || result.frame_id % 25 == 0;
-            let points = if sync_points {
-                tracker
-                    .map_points()
-                    .filter(|p| !p.bad)
-                    .map(|p| {
-                        [
-                            p.position[0] as f32,
-                            p.position[1] as f32,
-                            p.position[2] as f32,
-                        ]
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            };
+            let mut points = Vec::new();
+            let mut point_colors = Vec::new();
+            if sync_points {
+                let pose = tracker.world_from_camera();
+                let fallback = COLOR_LANDMARK.to_linear();
+                let fallback = [fallback.red, fallback.green, fallback.blue, fallback.alpha];
+                for p in tracker.map_points().filter(|p| !p.bad) {
+                    points.push([
+                        p.position[0] as f32,
+                        p.position[1] as f32,
+                        p.position[2] as f32,
+                    ]);
+                    let color = pose
+                        .and_then(|pose| tracker.project_point(pose, &p.position))
+                        .and_then(|(u, v, _)| sample_frame_color(&frame, u, v))
+                        .unwrap_or(fallback);
+                    point_colors.push(color);
+                }
+            }
 
             let (tp, ty, tz) = (last_matrix[12], last_matrix[13], last_matrix[14]);
             let abs_t = (tp * tp + ty * ty + tz * tz).sqrt();
@@ -550,6 +586,7 @@ fn video_thread_slam(path: &str, opt_every: u64, tx: mpsc::Sender<VizFrame>) {
                     abs_matrix: last_matrix,
                     sync_points,
                     points,
+                    point_colors,
                     kf_positions: if sync_points {
                         keyframe_positions.clone()
                     } else {
@@ -692,6 +729,16 @@ fn setup(
                 TextColor(COLOR_ACCENT),
                 StatsText,
             ));
+
+            root.spawn((
+                Text::new(""),
+                TextFont {
+                    font_size: 14.0,
+                    ..default()
+                },
+                TextColor(COLOR_ACCENT),
+                PoseText,
+            ));
         });
 
     // ── 3-D camera (right half) ──────────────────────────────────────
@@ -728,17 +775,39 @@ fn setup(
     ));
 
     // ── landmark + keyframe clouds (SLAM mode) ───────────────────────
-    let landmark_mesh = meshes.add(Sphere::new(LANDMARK_RADIUS));
+    // One mesh holds every landmark; its geometry is rebuilt in place on
+    // each sync, coloured per vertex from the source frame's pixels.
+    //
+    // The entity is drawn from the first frame, before any SLAM data
+    // arrives. The prepass vertex shader always declares a `position`
+    // input, so a mesh with no POSITION attribute makes wgpu reject the
+    // pipeline and abort the process. Start with the same attribute set
+    // `build_landmark_mesh` produces, just empty, so the pipeline layout
+    // is valid and stays the same once real points arrive.
+    let mut landmark_mesh_asset = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    );
+    landmark_mesh_asset.insert_attribute(Mesh::ATTRIBUTE_POSITION, Vec::<[f32; 3]>::new());
+    landmark_mesh_asset.insert_attribute(Mesh::ATTRIBUTE_NORMAL, Vec::<[f32; 3]>::new());
+    landmark_mesh_asset.insert_attribute(Mesh::ATTRIBUTE_COLOR, Vec::<[f32; 4]>::new());
+    let landmark_mesh = meshes.add(landmark_mesh_asset);
     let landmark_material = materials.add(StandardMaterial {
-        base_color: COLOR_LANDMARK,
-        emissive: LinearRgba::from(COLOR_LANDMARK),
+        base_color: Color::WHITE,
         unlit: true,
+        cull_mode: None,
         ..default()
     });
+    commands.spawn((
+        Mesh3d(landmark_mesh.clone()),
+        MeshMaterial3d(landmark_material),
+        Transform::default(),
+    ));
     commands.insert_resource(LandmarkCloud {
         mesh: landmark_mesh,
-        material: landmark_material,
-        entities: Vec::new(),
+        points: Vec::new(),
+        colors: Vec::new(),
+        built_scale: 1.0,
     });
 
     let keyframe_mesh = meshes.add(Sphere::new(KEYFRAME_RADIUS));
@@ -754,12 +823,117 @@ fn setup(
         unlit: true,
         ..default()
     });
+    let keypath_mesh = meshes.add(Cylinder::new(1.0, 1.0));
     commands.insert_resource(KeyframeCloud {
         mesh: keyframe_mesh,
         material: keyframe_material,
         path_material: keypath_material,
+        path_mesh: keypath_mesh,
         entities: Vec::new(),
     });
+
+    // ── camera axis marker, built once ───────────────────────────────
+    let center_mesh = meshes.add(Sphere::new(POSE_SPHERE_RADIUS));
+    let shaft_mesh = meshes.add(Cylinder::new(AXIS_SHAFT_RADIUS, AXIS_SHAFT_LEN));
+    let head_mesh = meshes.add(Cone::new(AXIS_HEAD_RADIUS, AXIS_HEAD_LEN));
+    let center_material = materials.add(COLOR_VERTEX_3D);
+    let x_material = materials.add(COLOR_AXIS_X);
+    let y_material = materials.add(COLOR_AXIS_Y);
+    let z_material = materials.add(COLOR_AXIS_Z);
+    let traj_mesh = meshes.add(Cylinder::new(1.0, 1.0));
+    let traj_material = materials.add(COLOR_TRAJECTORY);
+
+    let x_rot = Quat::from_rotation_arc(Vec3::Y, Vec3::X);
+    let y_rot = Quat::from_rotation_arc(Vec3::Y, Vec3::Y);
+    let z_rot = Quat::from_rotation_arc(Vec3::Y, Vec3::Z);
+    let shaft_len = Vec3::Y * (AXIS_SHAFT_LEN / 2.0);
+    let head_len = Vec3::Y * (AXIS_SHAFT_LEN + AXIS_HEAD_LEN / 2.0);
+    let axis_parent = commands
+        .spawn((
+            Transform::default(),
+            Visibility::Hidden,
+            InheritedVisibility::default(),
+            ViewVisibility::default(),
+            AxisScaled,
+        ))
+        .with_children(|children| {
+            children.spawn((
+                Mesh3d(center_mesh),
+                MeshMaterial3d(center_material),
+                Transform::IDENTITY,
+            ));
+            for (rotation, material) in [
+                (x_rot, x_material.clone()),
+                (y_rot, y_material.clone()),
+                (z_rot, z_material.clone()),
+            ] {
+                children.spawn((
+                    Mesh3d(shaft_mesh.clone()),
+                    MeshMaterial3d(material.clone()),
+                    Transform::from_translation(rotation * shaft_len).with_rotation(rotation),
+                ));
+                children.spawn((
+                    Mesh3d(head_mesh.clone()),
+                    MeshMaterial3d(material),
+                    Transform::from_translation(rotation * head_len).with_rotation(rotation),
+                ));
+            }
+        })
+        .id();
+    let world_parent = commands
+        .spawn((
+            Transform::default(),
+            Visibility::Hidden,
+            InheritedVisibility::default(),
+            ViewVisibility::default(),
+            AxisScaled,
+        ))
+        .with_children(|children| {
+            children.spawn((
+                Mesh3d(shaft_mesh.clone()),
+                MeshMaterial3d(x_material.clone()),
+                Transform::from_translation(Vec3::X * AXIS_SHAFT_LEN / 2.0)
+                    .with_rotation(Quat::IDENTITY),
+            ));
+            children.spawn((
+                Mesh3d(head_mesh.clone()),
+                MeshMaterial3d(x_material.clone()),
+                Transform::from_translation(Vec3::X * (AXIS_SHAFT_LEN + AXIS_HEAD_LEN / 2.0))
+                    .with_rotation(Quat::IDENTITY),
+            ));
+            children.spawn((
+                Mesh3d(shaft_mesh.clone()),
+                MeshMaterial3d(y_material.clone()),
+                Transform::from_translation(Vec3::Y * AXIS_SHAFT_LEN / 2.0)
+                    .with_rotation(Quat::IDENTITY),
+            ));
+            children.spawn((
+                Mesh3d(head_mesh.clone()),
+                MeshMaterial3d(y_material.clone()),
+                Transform::from_translation(Vec3::Y * (AXIS_SHAFT_LEN + AXIS_HEAD_LEN / 2.0))
+                    .with_rotation(Quat::IDENTITY),
+            ));
+            children.spawn((
+                Mesh3d(shaft_mesh.clone()),
+                MeshMaterial3d(z_material.clone()),
+                Transform::from_translation(Vec3::Z * AXIS_SHAFT_LEN / 2.0)
+                    .with_rotation(Quat::IDENTITY),
+            ));
+            children.spawn((
+                Mesh3d(head_mesh.clone()),
+                MeshMaterial3d(z_material.clone()),
+                Transform::from_translation(Vec3::Z * (AXIS_SHAFT_LEN + AXIS_HEAD_LEN / 2.0))
+                    .with_rotation(Quat::IDENTITY),
+            ));
+        })
+        .id();
+    commands.insert_resource(AxisAssets {
+        parent: axis_parent,
+        world_parent,
+        traj_mesh,
+        traj_material,
+    });
+    eprintln!("[dbg] world axis group spawned");
 
     // ── 3-D panel title ──────────────────────────────────────────────
     commands.spawn((
@@ -827,9 +1001,11 @@ fn poll_frame(
     mut sprite_q: Query<&mut Sprite, With<VideoSprite>>,
     mut info_q: Query<&mut Text, With<InfoText>>,
     mut stats_q: Query<&mut Text, (With<StatsText>, Without<InfoText>)>,
+    mut pose_text_q: Query<&mut Text, (With<PoseText>, Without<StatsText>, Without<InfoText>)>,
     mut latest_pose: ResMut<LatestPose>,
     mut pending_points: ResMut<PendingPoints>,
     mut pending_keyframes: ResMut<PendingKeyframes>,
+    mut pose_print: ResMut<PosePrint>,
 ) {
     let mut latest: Option<VizFrame> = None;
     {
@@ -847,6 +1023,7 @@ fn poll_frame(
     if frame.sync_points {
         pending_points.sync = true;
         pending_points.points = std::mem::take(&mut frame.points);
+        pending_points.colors = std::mem::take(&mut frame.point_colors);
         pending_keyframes.positions = std::mem::take(&mut frame.kf_positions);
     }
 
@@ -920,20 +1097,40 @@ fn poll_frame(
     // ── latest pose for 3-D ──────────────────────────────────────────
     latest_pose.matrix = frame.abs_matrix;
     latest_pose.frame_id = frame.frame_id;
+
+    // pose text (GUI)
+    if let Ok(mut text) = pose_text_q.single_mut() {
+        let t = se3_translation(&latest_pose.matrix);
+        let rot = se3_rotation_quat(&latest_pose.matrix);
+        *text = Text::new(format!(
+            "pose         : pos=({:.3}, {:.3}, {:.3})\n\
+             quat        : ({:.2}, {:.2}, {:.2}, {:.2})",
+            t.x, t.y, t.z, rot.x, rot.y, rot.z, rot.w
+        ));
+    }
+
+    // terminal: current estimated pose (throttled to pose changes)
+    if frame.frame_id != pose_print.0 {
+        pose_print.0 = frame.frame_id;
+        let t = se3_translation(&latest_pose.matrix);
+        let rot = se3_rotation_quat(&latest_pose.matrix);
+        eprintln!(
+            "[dbg] pose frame={} pos=({:.3}, {:.3}, {:.3}) quat=({:.2}, {:.2}, {:.2}, {:.2}) abs_t={:.3}",
+            frame.frame_id, t.x, t.y, t.z, rot.x, rot.y, rot.z, rot.w, frame.abs_t
+        );
+    }
 }
 
-/// Spawn RGB axes (and trajectory lines in two-view mode) for new poses.
-#[allow(clippy::too_many_arguments)]
+/// Move the camera axis marker to the newest pose (and draw trajectory
+/// segments in two-view mode).
 fn update_3d_poses(
     latest_pose: Res<LatestPose>,
     axis_scale: Res<AxisScale>,
     scene_scale: Res<SceneScale>,
     slam_mode: Res<SlamMode>,
     mut pose_history: ResMut<PoseHistory>,
-    mut axis_entities: ResMut<AxisEntities>,
+    axis: Res<AxisAssets>,
     mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     if latest_pose.frame_id == pose_history.last_processed {
         return;
@@ -951,82 +1148,16 @@ fn update_3d_poses(
     let rot = se3_rotation_quat(&matrix);
     let s = Vec3::splat(axis_scale.0);
 
-    let x_rot = Quat::from_rotation_arc(Vec3::Y, Vec3::X);
-    let y_rot = Quat::from_rotation_arc(Vec3::Y, Vec3::Y);
-    let z_rot = Quat::from_rotation_arc(Vec3::Y, Vec3::Z);
-
-    let shaft_len = Vec3::Y * (AXIS_SHAFT_LEN / 2.0);
-    let head_len = Vec3::Y * (AXIS_SHAFT_LEN + AXIS_HEAD_LEN / 2.0);
-
-    // Despawn old axis parent entities recursively
-    for entity in &axis_entities.0 {
-        commands.entity(*entity).despawn();
-    }
-    axis_entities.0.clear();
-
-    // Parent needs the visibility components its mesh children carry,
-    // otherwise B0004 (inconsistent hierarchy) fires on every rebuild.
-    let parent = commands
-        .spawn((
-            Transform::default(),
-            Visibility::default(),
-            InheritedVisibility::default(),
-            ViewVisibility::default(),
-            AxisScaled,
-        ))
-        .id();
-
-    // center sphere
-    commands.entity(parent).with_children(|children| {
-        children.spawn((
-            Mesh3d(meshes.add(Sphere::new(POSE_SPHERE_RADIUS))),
-            MeshMaterial3d(materials.add(COLOR_VERTEX_3D)),
-            Transform::IDENTITY,
-        ));
-
-        // X axis — Red
-        children.spawn((
-            Mesh3d(meshes.add(Cylinder::new(AXIS_SHAFT_RADIUS, AXIS_SHAFT_LEN))),
-            MeshMaterial3d(materials.add(COLOR_AXIS_X)),
-            Transform::from_translation(x_rot * shaft_len).with_rotation(x_rot),
-        ));
-        children.spawn((
-            Mesh3d(meshes.add(Cone::new(AXIS_HEAD_RADIUS, AXIS_HEAD_LEN))),
-            MeshMaterial3d(materials.add(COLOR_AXIS_X)),
-            Transform::from_translation(x_rot * head_len).with_rotation(x_rot),
-        ));
-
-        // Y axis — Green
-        children.spawn((
-            Mesh3d(meshes.add(Cylinder::new(AXIS_SHAFT_RADIUS, AXIS_SHAFT_LEN))),
-            MeshMaterial3d(materials.add(COLOR_AXIS_Y)),
-            Transform::from_translation(y_rot * shaft_len).with_rotation(y_rot),
-        ));
-        children.spawn((
-            Mesh3d(meshes.add(Cone::new(AXIS_HEAD_RADIUS, AXIS_HEAD_LEN))),
-            MeshMaterial3d(materials.add(COLOR_AXIS_Y)),
-            Transform::from_translation(y_rot * head_len).with_rotation(y_rot),
-        ));
-
-        // Z axis — Blue
-        children.spawn((
-            Mesh3d(meshes.add(Cylinder::new(AXIS_SHAFT_RADIUS, AXIS_SHAFT_LEN))),
-            MeshMaterial3d(materials.add(COLOR_AXIS_Z)),
-            Transform::from_translation(z_rot * shaft_len).with_rotation(z_rot),
-        ));
-        children.spawn((
-            Mesh3d(meshes.add(Cone::new(AXIS_HEAD_RADIUS, AXIS_HEAD_LEN))),
-            MeshMaterial3d(materials.add(COLOR_AXIS_Z)),
-            Transform::from_translation(z_rot * head_len).with_rotation(z_rot),
-        ));
-    });
-
-    commands.entity(parent).insert(
+    commands.entity(axis.parent).insert((
         Transform::from_translation(pos)
             .with_rotation(rot)
             .with_scale(s),
-    );
-    axis_entities.0.push(parent);
+        Visibility::Visible,
+    ));
+    commands.entity(axis.world_parent).insert((
+        Transform::from_translation(pos).with_scale(s),
+        Visibility::Visible,
+    ));
 
     // ── trajectory line from previous pose (two-view only; SLAM draws
     //    the whole keyframe path in `update_slam_scene`) ───────────────
@@ -1041,9 +1172,11 @@ fn update_3d_poses(
             let midpoint = (start + end) / 2.0;
             let rotation = Quat::from_rotation_arc(Vec3::Y, direction.normalize());
             commands.spawn((
-                Mesh3d(meshes.add(Cylinder::new(TRAJ_LINE_RADIUS, length))),
-                MeshMaterial3d(materials.add(COLOR_TRAJECTORY)),
-                Transform::from_translation(midpoint).with_rotation(rotation),
+                Mesh3d(axis.traj_mesh.clone()),
+                MeshMaterial3d(axis.traj_material.clone()),
+                Transform::from_translation(midpoint)
+                    .with_rotation(rotation)
+                    .with_scale(Vec3::new(TRAJ_LINE_RADIUS, length, TRAJ_LINE_RADIUS)),
             ));
         }
     }
@@ -1063,10 +1196,27 @@ fn update_slam_scene(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
-    if !pending_points.sync {
+    let scale_changed = (cloud.built_scale - axis_scale.0).abs() > 1e-6;
+    if !pending_points.sync && !scale_changed {
         return;
     }
+    let fresh = pending_points.sync;
     pending_points.sync = false;
+
+    if !fresh {
+        if !cloud.points.is_empty()
+            && let Some(mesh) = meshes.get_mut(&cloud.mesh)
+        {
+            *mesh = build_landmark_mesh(
+                &cloud.points,
+                &cloud.colors,
+                LANDMARK_HALF * axis_scale.0,
+                scene_scale.0 as f32,
+            );
+        }
+        cloud.built_scale = axis_scale.0;
+        return;
+    }
 
     let fresh_keyframes = !pending_keyframes.positions.is_empty();
 
@@ -1106,8 +1256,6 @@ fn update_slam_scene(
 
     let display = scene_scale.0 as f32;
     let scale = Vec3::splat(axis_scale.0);
-    // Lines grow in thickness only: X/Z scale (radius), Y stays 1 (length).
-    let line_scale = Vec3::new(axis_scale.0, 1.0, axis_scale.0);
 
     // ── keyframes + their connecting path ─────────────────────────────
     for entity in keyframe_cloud.entities.drain(..) {
@@ -1129,12 +1277,12 @@ fn update_slam_scene(
             if let Some(start) = prev
                 && let Some(line) = spawn_keypath_line(
                     &mut commands,
-                    &mut meshes,
-                    &keyframe_cloud.path_material.clone(),
+                    &keyframe_cloud.path_mesh,
+                    &keyframe_cloud.path_material,
                     start,
                     position,
                     KEYPATH_RADIUS,
-                    line_scale,
+                    axis_scale.0,
                 )
             {
                 keyframe_cloud.entities.push(line);
@@ -1145,32 +1293,33 @@ fn update_slam_scene(
     }
 
     // ── landmarks ─────────────────────────────────────────────────----
-    for entity in cloud.entities.drain(..) {
-        commands.entity(entity).despawn();
+    cloud.points = std::mem::take(&mut pending_points.points);
+    cloud.colors = std::mem::take(&mut pending_points.colors);
+    dbg_landmark_rebuild(&cloud.points, display);
+    if !cloud.points.is_empty()
+        && let Some(mesh) = meshes.get_mut(&cloud.mesh)
+    {
+        *mesh = build_landmark_mesh(
+            &cloud.points,
+            &cloud.colors,
+            LANDMARK_HALF * axis_scale.0,
+            display,
+        );
     }
-    for point in pending_points.points.drain(..) {
-        let id = commands
-            .spawn((
-                Mesh3d(cloud.mesh.clone()),
-                MeshMaterial3d(cloud.material.clone()),
-                Transform::from_translation(Vec3::from(point) * display).with_scale(scale),
-                AxisScaled,
-            ))
-            .id();
-        cloud.entities.push(id);
-    }
+    cloud.built_scale = axis_scale.0;
 }
 
-/// A thin cylinder between two points, used for the keyframe path. Rescaled
-/// thickness-only on +/- (the `scale` argument's X/Z), staying anchored.
+/// A thin cylinder between two points, used for the keyframe path. Uses the
+/// shared unit-cylinder mesh, scaled to the segment length and radius so no
+/// per-segment mesh assets are created.
 fn spawn_keypath_line(
     commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
+    path_mesh: &Handle<Mesh>,
     path_material: &Handle<StandardMaterial>,
     start: Vec3,
     end: Vec3,
     radius: f32,
-    scale: Vec3,
+    axis_scale: f32,
 ) -> Option<Entity> {
     let direction = end - start;
     let length = direction.length();
@@ -1182,12 +1331,12 @@ fn spawn_keypath_line(
     Some(
         commands
             .spawn((
-                Mesh3d(meshes.add(Cylinder::new(radius, length))),
+                Mesh3d(path_mesh.clone()),
                 MeshMaterial3d(path_material.clone()),
                 Transform::from_translation(midpoint)
                     .with_rotation(rotation)
-                    .with_scale(scale),
-                KeyPathLine,
+                    .with_scale(Vec3::new(radius * axis_scale, length, radius * axis_scale)),
+                KeyPathLine { radius, length },
             ))
             .id(),
     )
@@ -1440,7 +1589,7 @@ fn adjust_axis_scale(
     mut inputs: MessageReader<KeyboardInput>,
     mut axis_scale: ResMut<AxisScale>,
     mut query: Query<&mut Transform, With<AxisScaled>>,
-    mut line_query: Query<&mut Transform, (With<KeyPathLine>, Without<AxisScaled>)>,
+    mut line_query: Query<(&mut Transform, &KeyPathLine), Without<AxisScaled>>,
 ) {
     let mut plus = false;
     let mut minus = false;
@@ -1475,12 +1624,128 @@ fn adjust_axis_scale(
         tf.scale = s;
     }
     // Keypath lines: thickness only, so they stay anchored at their ends.
-    for mut tf in &mut line_query {
-        tf.scale = Vec3::new(axis_scale.0, 1.0, axis_scale.0);
+    for (mut tf, line) in &mut line_query {
+        tf.scale = Vec3::new(
+            line.radius * axis_scale.0,
+            line.length,
+            line.radius * axis_scale.0,
+        );
     }
 }
 
 // ── helpers ──────────────────────────────────────────────────────────
+
+/// Build the whole landmark cloud as one triangle-list mesh: a tiny cube per
+/// point, coloured by that point's sampled frame pixel.
+fn build_landmark_mesh(points: &[[f32; 3]], colors: &[[f32; 4]], half: f32, display: f32) -> Mesh {
+    const CORNERS: [[f32; 3]; 8] = [
+        [-1.0, -1.0, -1.0],
+        [1.0, -1.0, -1.0],
+        [1.0, 1.0, -1.0],
+        [-1.0, 1.0, -1.0],
+        [-1.0, -1.0, 1.0],
+        [1.0, -1.0, 1.0],
+        [1.0, 1.0, 1.0],
+        [-1.0, 1.0, 1.0],
+    ];
+    const FACES: [[u32; 3]; 12] = [
+        [0, 2, 1],
+        [0, 3, 2],
+        [4, 5, 6],
+        [4, 6, 7],
+        [0, 1, 5],
+        [0, 5, 4],
+        [3, 6, 2],
+        [3, 7, 6],
+        [0, 4, 7],
+        [0, 7, 3],
+        [1, 2, 6],
+        [1, 6, 5],
+    ];
+    let white = [1.0, 1.0, 1.0, 1.0];
+    // A `StandardMaterial` (even `unlit`) renders through Bevy's deferred
+    // pipeline, whose `pbr_prepass_pipeline` needs a normal varying. A mesh
+    // without `Mesh::ATTRIBUTE_NORMAL` makes the vertex stage fail to feed the
+    // fragment stage and wgpu aborts the process, so emit a normal per vertex.
+    // Each cube corner points outward along its own diagonal, so the corner
+    // offset (all components ±1) is already the normal up to `1/sqrt(3)`.
+    let inv_sqrt3 = 1.0 / 3.0f32.sqrt();
+    let mut positions = Vec::with_capacity(points.len() * 8);
+    let mut normals = Vec::with_capacity(points.len() * 8);
+    let mut vertex_colors = Vec::with_capacity(points.len() * 8);
+    let mut indices = Vec::with_capacity(points.len() * 36);
+    for (i, p) in points.iter().enumerate() {
+        let color = colors.get(i).copied().unwrap_or(white);
+        let base = positions.len() as u32;
+        let center = [p[0] * display, p[1] * display, p[2] * display];
+        for corner in CORNERS {
+            positions.push([
+                center[0] + corner[0] * half,
+                center[1] + corner[1] * half,
+                center[2] + corner[2] * half,
+            ]);
+            normals.push([
+                corner[0] * inv_sqrt3,
+                corner[1] * inv_sqrt3,
+                corner[2] * inv_sqrt3,
+            ]);
+            vertex_colors.push(color);
+        }
+        for face in FACES {
+            indices.extend_from_slice(&[base + face[0], base + face[1], base + face[2]]);
+        }
+    }
+    let mut mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    );
+    let n_pos = positions.len();
+    let n_col = vertex_colors.len();
+    let n_idx = indices.len();
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vertex_colors);
+    eprintln!(
+        "[dbg] build_landmark_mesh points={} positions={} colors={} indices={}",
+        points.len(),
+        n_pos,
+        n_col,
+        n_idx
+    );
+    mesh.insert_indices(Indices::U32(indices));
+    mesh
+}
+
+/// Debug: one line per landmark-cloud rebuild.
+fn dbg_landmark_rebuild(points: &[[f32; 3]], display: f32) {
+    eprintln!(
+        "[dbg] rebuild cloud points={} display={:.4} first={:?} last={:?}",
+        points.len(),
+        display,
+        points.first().copied(),
+        points.last().copied(),
+    );
+}
+
+/// Linear RGBA of the BGR frame pixel nearest `(u, v)`.
+fn sample_frame_color(frame: &opencv::core::Mat, u: f64, v: f64) -> Option<[f32; 4]> {
+    let x = u.round() as i32;
+    let y = v.round() as i32;
+    if x < 0 || y < 0 || x >= frame.cols() || y >= frame.rows() || frame.channels() < 3 {
+        return None;
+    }
+    let [b, g, r] = frame.at_2d::<opencv::core::Vec3b>(y, x).ok()?.0;
+    Some([srgb_to_linear(r), srgb_to_linear(g), srgb_to_linear(b), 1.0])
+}
+
+fn srgb_to_linear(c: u8) -> f32 {
+    let s = c as f32 / 255.0;
+    if s <= 0.04045 {
+        s / 12.92
+    } else {
+        ((s + 0.055) / 1.055).powf(2.4)
+    }
+}
 
 fn se3_translation(m: &[f64; 16]) -> Vec3 {
     Vec3::new(m[12] as f32, m[13] as f32, m[14] as f32)

@@ -76,6 +76,7 @@ pub struct MapOptimizationResult {
     pub landmarks: usize,
     pub observations: usize,
     pub relative_edges: usize,
+    pub loop_edges: usize,
     pub chi_before: f64,
     pub chi_after: f64,
     pub stop_reason: StopReason,
@@ -99,7 +100,15 @@ pub fn optimize_map(
 ) -> Result<Option<MapOptimizationResult>> {
     let k_matrix = tracker.camera_matrix().try_clone()?;
     let intrinsics = Intrinsics::from_matrix(&k_matrix)?;
-    let keyframes = tracker.keyframes().to_vec();
+    // The pose graph spans the full history: evicted keyframes stay in the graph
+    // so a loop can redistribute drift over the whole trajectory, not just the
+    // local window.
+    let keyframes: Vec<_> = tracker
+        .history()
+        .iter()
+        .chain(tracker.keyframes())
+        .cloned()
+        .collect();
     let landmarks: Vec<_> = tracker
         .map_points()
         .filter(|point| point.observations.len() >= 2)
@@ -198,6 +207,27 @@ pub fn optimize_map(
         relative_edges += 1;
     }
 
+    // Loop closures are the same relative constraint between non-consecutive
+    // keyframes: strong edges that pull the accumulated drift back together.
+    let mut loop_edges = 0;
+    for measurement in tracker.loop_closures() {
+        let Some(&from) = frame_to_keyframe.get(&measurement.from_keyframe) else {
+            continue;
+        };
+        let Some(&to) = frame_to_keyframe.get(&measurement.to_keyframe) else {
+            continue;
+        };
+        if from == to {
+            continue;
+        }
+        solver.add_edge(CamRelativeEdge::new(
+            measurement.transform,
+            [camera_vertices[from], camera_vertices[to]],
+            JacobianW::<SE3>::na_new(pose_information),
+        ));
+        loop_edges += 1;
+    }
+
     let chi_before = solver.get_chi2();
     let result: SolveResult = solver.solve(options.max_iter, options.lambda_init);
     let chi_after = solver.get_chi2();
@@ -246,6 +276,7 @@ pub fn optimize_map(
         landmarks: landmarks.len(),
         observations,
         relative_edges,
+        loop_edges,
         chi_before,
         chi_after,
         stop_reason: result.stop_reason,

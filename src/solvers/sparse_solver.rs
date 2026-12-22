@@ -12,7 +12,7 @@ use crate::edges::edge::EdgeTrait;
 use crate::edges::marginal_edge::MarginalEdge;
 use crate::solvers::graph::Graph;
 use crate::solvers::solver_traits::{
-    FactorGraph, GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason,
+    FactorGraph, GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason, chi2_decrease_below,
 };
 use crate::solvers::sparse_workspace::SparseWorkspace;
 use crate::utils::SillyTimer;
@@ -450,7 +450,9 @@ impl SolverTraits<LM> for SparseSolver<'_> {
             if new_chi2 < curr_chi2 {
                 lambda = (lambda / lambda_factor).max(lm.lambda_min);
 
-                if curr_chi2 - new_chi2 < lm.chi2_tol || delta.amax() < lm.step_tol {
+                if delta.amax() < lm.step_tol
+                    || chi2_decrease_below(curr_chi2, new_chi2, lm.chi2_tol)
+                {
                     curr_chi2 = new_chi2;
                     return SolveResult {
                         chi: curr_chi2,
@@ -460,7 +462,7 @@ impl SolverTraits<LM> for SparseSolver<'_> {
                 }
 
                 curr_chi2 = new_chi2;
-            } else if (new_chi2 - curr_chi2).abs() < lm.chi2_tol {
+            } else if chi2_decrease_below(curr_chi2, new_chi2, lm.chi2_tol) {
                 // Rejected, but only by rounding: this is the numerical minimum.
                 return SolveResult {
                     chi: curr_chi2,
