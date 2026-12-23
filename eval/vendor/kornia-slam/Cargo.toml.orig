@@ -1,0 +1,25 @@
+[package]
+name = "kornia-slam"
+description = "Real-time visual-inertial SLAM in Rust, built on kornia-rs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+categories.workspace = true
+readme = "../../README.md"
+keywords = ["slam", "vio", "visual-odometry", "robotics", "kornia"]
+
+[dependencies]
+kornia-3d.workspace = true
+kornia-algebra.workspace = true
+kornia-image.workspace = true
+kornia-imgproc.workspace = true
+kornia-bow.workspace = true
+kornia-sensors.workspace = true
+# Sparse LLT for pose-graph optimization and dense Cholesky for the reduced
+# camera system in visual-inertial Schur-complement BA.
+faer = "0.22"
+thiserror = "1"

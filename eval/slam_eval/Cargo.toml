@@ -1,0 +1,18 @@
+[package]
+name = "slam_eval"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+kornia-slam = "0.1.0"
+kornia-3d = "0.2.0"
+kornia-image = "0.2.0"
+kornia-imgproc = "0.2.0"
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+image = "0.25"
+
+# The vendored copy is patched to also run rsophus's optimizer on every BA
+# problem and print the comparison.
+[patch.crates-io]
+kornia-slam = { path = "../vendor/kornia-slam" }
