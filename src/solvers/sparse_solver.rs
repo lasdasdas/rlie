@@ -209,6 +209,10 @@ impl SparseSolver<'_> {
 
             let vvec = self.base.query_vertices(&ii);
             let is_optimizable: Vec<bool> = vvec.iter().map(|v| v.is_optimizable()).collect();
+            jws.max_residual = jws.max_residual.max(edge.get_info().ncols());
+            for i in 0..ii.len() {
+                jws.max_block = jws.max_block.max(edge.get_jacobian(i).ncols());
+            }
 
             let sparse_ws = self.sparse_ws.as_ref().unwrap();
 
@@ -275,10 +279,15 @@ impl SparseSolver<'_> {
         self.compute_all_jacobians();
         let (vertex_map, _vertex_acc) = &self.base.vertex_map;
 
+        // Scratch for the two per-block products, sized from the largest block
+        // in this graph and allocated once: the inner loop only writes views.
+        let (max_block, max_residual) = (self.jacobian_ws.max_block, self.jacobian_ws.max_residual);
+        let mut jt_info = na::DMatrix::<f64>::zeros(max_block, max_residual);
+        let mut h = na::DMatrix::<f64>::zeros(max_block, max_block);
+
         for (key, edge) in &self.base.edges {
             let ii = edge.get_vertices();
             let vvec = self.base.query_vertices(&ii);
-            let is_optimizable: Vec<bool> = vvec.iter().map(|v| v.is_optimizable()).collect();
             let residual = edge.get_residual(vvec.as_slice());
 
             let info = edge.get_info();
@@ -288,14 +297,19 @@ impl SparseSolver<'_> {
             let jac_lut = self.jacobian_ws.data.get(key).unwrap();
             let mut count = 0;
             for i in 0..ii.len() {
-                if !is_optimizable[i] {
+                if !vvec[i].is_optimizable() {
                     continue;
                 }
                 let j_at_i = edge.get_jacobian(i);
 
-                let j_at_i_t_info = j_at_i.transpose() * info;
+                // jt_info = J_i^T * Sigma, in place.
+                let (n_i, m) = (j_at_i.ncols(), info.ncols());
+                jt_info
+                    .view_mut((0, 0), (n_i, m))
+                    .gemm(1.0, &j_at_i.transpose(), &info, 0.0);
+                let jt_view = jt_info.view((0, 0), (n_i, m));
 
-                let r = &j_at_i_t_info * &residual;
+                let r = &jt_view * &residual;
 
                 let offset_i = vertex_map.get(&ii[i]).unwrap();
                 let mut grad_view = sparse_ws.neg_grad.view_mut((*offset_i, 0), (r.nrows(), 1));
@@ -303,7 +317,7 @@ impl SparseSolver<'_> {
 
                 #[allow(clippy::needless_range_loop)]
                 for j in 0..ii.len() {
-                    if !is_optimizable[j] {
+                    if !vvec[j].is_optimizable() {
                         continue;
                     }
                     let offset_j = vertex_map.get(&ii[j]).unwrap();
@@ -312,9 +326,11 @@ impl SparseSolver<'_> {
                         continue;
                     }
                     let j_at_j = edge.get_jacobian(j);
-                    let h = &j_at_i_t_info * j_at_j;
+                    // h = jt_info * J_j, in place.
+                    let mut h_view = h.view_mut((0, 0), (n_i, j_at_j.ncols()));
+                    h_view.gemm(1.0, &jt_view, &j_at_j, 0.0);
 
-                    sparse_ws.insert_matrix_lut(&h, &jac_lut.data_j_v[count]);
+                    sparse_ws.insert_matrix_lut(&h_view, &jac_lut.data_j_v[count]);
                     count += 1;
                 }
             }
@@ -364,8 +380,11 @@ impl SolverTraits<GN> for SparseSolver<'_> {
         let gn = opts;
         self.base.compute_vertex_map();
         self.base.refresh_edge_map();
+        let mut t = SillyTimer::new("gn_setup");
         self.build_ws();
+        t.now_and_reset("build_ws");
         self.fill_jacobian_ws();
+        t.now_and_reset("fill_jacobian_ws");
         let mut curr_chi2 = self.base.get_chi2();
 
         for _ in 0..gn.max_iter {
@@ -443,8 +462,11 @@ impl SolverTraits<LM> for SparseSolver<'_> {
 
         self.base.compute_vertex_map();
         self.base.refresh_edge_map();
+        let mut t = SillyTimer::new("gn_setup");
         self.build_ws();
+        t.now_and_reset("build_ws");
         self.fill_jacobian_ws();
+        t.now_and_reset("fill_jacobian_ws");
         let mut curr_chi2 = self.base.get_chi2();
 
         for _ in 0..lm.max_iter {
@@ -603,6 +625,11 @@ impl FactorGraph for SparseSolver<'_> {
 #[derive(Default, Debug, Clone)]
 pub struct JacobianWorkspace {
     data: HashMap<usize, JacobianElement>,
+    /// Largest vertex block and residual dimension over all edges. The
+    /// linearize scratch is allocated from these once, so it does not assume
+    /// a particular Lie group or DoF count.
+    max_block: usize,
+    max_residual: usize,
 }
 
 #[derive(Default, Debug, Clone)]

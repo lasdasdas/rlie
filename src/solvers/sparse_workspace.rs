@@ -48,15 +48,14 @@ impl SparseWorkspace {
         let col_start = col_ptrs[j];
         let col_end = col_ptrs[j + 1];
 
-        let search_range = Range {
-            start: col_start,
-            end: col_end,
-        };
+        // Row indices within a column are sorted, so this is a binary search
+        // rather than a scan: this runs once per block column when the
+        // jacobian workspace is filled.
+        let column = &row_indices[col_start..col_end];
+        let pos = column.partition_point(|&row| row < i);
 
-        search_range
-            .into_iter()
-            .find(|&k| row_indices[k] == i)
-            .unwrap()
+        debug_assert_eq!(column.get(pos), Some(&i));
+        col_start + pos
     }
 
     pub fn solve_no_workspace(&mut self) {
@@ -114,7 +113,8 @@ impl SparseWorkspace {
                 mat_perm.as_ref(),
                 LltRegularization::default(),
                 &self.sym_cho,
-                // par, // Sequential is actually faster
+                // Parallelism loses on these problem sizes: rayon scheduling
+                // per supernode costs more than the factor work it splits.
                 faer::Par::Seq,
                 stack,
                 Default::default(),
@@ -347,7 +347,15 @@ impl SparseWorkspace {
         }
     }
 
-    pub fn insert_matrix_lut(&mut self, m: &na::DMatrix<f64>, m_lut: &(bool, Vec<usize>)) {
+    /// Generic over the storage so a stack-matrix view can be inserted without
+    /// materializing a dynamic matrix first.
+    pub fn insert_matrix_lut<R: na::Dim, C: na::Dim, S>(
+        &mut self,
+        m: &na::Matrix<f64, R, C, S>,
+        m_lut: &(bool, Vec<usize>),
+    ) where
+        S: na::Storage<f64, R, C>,
+    {
         let (rows, cols) = m.shape();
         let val_mut = self.mat.val_mut();
         let is_diag_block = m_lut.0;
