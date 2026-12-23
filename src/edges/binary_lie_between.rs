@@ -26,7 +26,11 @@ pub type EdgeSE2SE2 = BinaryLieEdgeBetween<SE2>;
 
 // Blanket implementation for all Edges 'alla' BetweenJacobian on using manifolds as their internal
 // representation
-impl<LieType: LieTrait> EdgeTrait for BinaryLieEdgeBetween<LieType> {
+impl<LieType: LieTrait + 'static> EdgeTrait for BinaryLieEdgeBetween<LieType> {
+    fn vertex_type_id(&self, idx: usize) -> Option<std::any::TypeId> {
+        (idx < 2).then(|| std::any::TypeId::of::<LieVertex<LieType>>())
+    }
+
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         self.try_get_residual(v).unwrap_or_else(|e| panic!("{}", e))
     }

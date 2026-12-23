@@ -80,6 +80,10 @@ impl CamRelativeScaleFreeEdge {
 }
 
 impl EdgeTrait for CamRelativeScaleFreeEdge {
+    fn vertex_type_id(&self, idx: usize) -> Option<std::any::TypeId> {
+        (idx < 2).then(|| std::any::TypeId::of::<CamVertex>())
+    }
+
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         self.try_get_residual(v).unwrap_or_else(|e| panic!("{}", e))
     }

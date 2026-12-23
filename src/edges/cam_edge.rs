@@ -56,6 +56,14 @@ impl PointCam3dEdge {
 }
 
 impl EdgeTrait for PointCam3dEdge {
+    fn vertex_type_id(&self, idx: usize) -> Option<std::any::TypeId> {
+        match idx {
+            0 => Some(std::any::TypeId::of::<PointLieVertex<SE3>>()),
+            1 => Some(std::any::TypeId::of::<CamVertex>()),
+            _ => None,
+        }
+    }
+
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         self.try_get_residual(v).unwrap_or_else(|e| panic!("{}", e))
     }
@@ -121,5 +129,49 @@ impl EdgeTrait for PointCam3dEdge {
         let r = v_cam.data.get_rotation();
         self.jacobians.0.inner = -(j_proj_pcam * r.into_inner());
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::io::Iter;
+    use crate::solvers::graph::Graph;
+    use crate::solvers::solver_traits::FactorGraph;
+    use crate::vertices::vertex::CameraIntrinsics;
+
+    fn setup() -> (Graph, usize, usize) {
+        let mut graph = Graph::default();
+        let cam = graph.add_vertex(CamVertex::new_with_storage(
+            SE3::from_xyzrpy(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            true,
+            CameraIntrinsics::default(),
+        ));
+        let point = graph.add_vertex(PointLieVertex::<SE3>::new(
+            PointW::<SE3>::from_iterator(&[1.0, 2.0, 3.0]),
+            true,
+        ));
+        (graph, cam, point)
+    }
+
+    fn edge(point: usize, cam: usize) -> PointCam3dEdge {
+        PointCam3dEdge::new(
+            PointW::<SE2>::from_iterator(&[100.0, 200.0]),
+            [point, cam],
+            CamInfo::<SE3>::na_new(na::Matrix2::identity()),
+        )
+    }
+
+    #[test]
+    fn correct_vertex_order_is_accepted() {
+        let (mut graph, cam, point) = setup();
+        graph.add_edge(edge(point, cam));
+    }
+
+    #[test]
+    #[should_panic(expected = "is not the expected type")]
+    fn swapped_vertex_order_is_rejected() {
+        let (mut graph, cam, point) = setup();
+        graph.add_edge(edge(cam, point));
     }
 }

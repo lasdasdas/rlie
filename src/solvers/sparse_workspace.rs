@@ -13,6 +13,15 @@ use nalgebra as na;
 
 use crate::utils::SillyTimer;
 
+/// Fill-reducing ordering for the sparse Cholesky.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ordering {
+    /// Approximate minimum degree: the better choice on 2-D-like graphs.
+    Amd,
+    /// METIS nested dissection: the better choice on 3-D-like graphs.
+    Metis,
+}
+
 // Sparse workspace contains all necessary memory
 // for sparse computation.
 pub struct SparseWorkspace {
@@ -143,6 +152,12 @@ impl SparseWorkspace {
     // Created from a SymbolicSparseColMat that has both sides
     // filled
     pub fn new(spmap: SymbolicSparseColMat<usize>) -> Self {
+        Self::new_with_ordering(spmap, Ordering::Metis)
+    }
+
+    /// Build the workspace, choosing the fill-reducing ordering explicitly:
+    /// no graph inspection, the caller knows whether its data is 2-D or 3-D.
+    pub fn new_with_ordering(spmap: SymbolicSparseColMat<usize>, ordering: Ordering) -> Self {
         // Size constants
         let rows = spmap.ncols();
         let dim = spmap.nrows();
@@ -152,8 +167,70 @@ impl SparseWorkspace {
         let vec = vec![0.0; nnz];
         let smat = SparseColMat::new(spmap, vec);
 
-        // Compute AMD permutation
-        let perm = {
+        // Fill-reducing ordering. faer only consumes the permuted matrix, so
+        // the ordering does not have to come from faer.
+        let metis_perm = if ordering == Ordering::Metis {
+            let col_ptrs = smat.symbolic().col_ptr();
+            let row_indices = smat.symbolic().row_idx();
+            // Symmetric adjacency of the lower-triangular pattern, in CSR.
+            let mut degrees = vec![0_i32; dim];
+            for j in 0..dim {
+                for k in col_ptrs[j]..col_ptrs[j + 1] {
+                    let i = row_indices[k];
+                    if i != j {
+                        degrees[i] += 1;
+                        degrees[j] += 1;
+                    }
+                }
+            }
+            let mut xadj = vec![0_i32; dim + 1];
+            for i in 0..dim {
+                xadj[i + 1] = xadj[i] + degrees[i];
+            }
+            let mut adjncy = vec![0_i32; xadj[dim] as usize];
+            let mut cursor = xadj.clone();
+            for j in 0..dim {
+                for k in col_ptrs[j]..col_ptrs[j + 1] {
+                    let i = row_indices[k];
+                    if i != j {
+                        adjncy[cursor[i] as usize] = j as i32;
+                        cursor[i] += 1;
+                        adjncy[cursor[j] as usize] = i as i32;
+                        cursor[j] += 1;
+                    }
+                }
+            }
+
+            let mut n = dim as i32;
+            let mut perm = vec![0_i32; dim];
+            let mut iperm = vec![0_i32; dim];
+            let ret = unsafe {
+                metis_sys::METIS_NodeND(
+                    &mut n,
+                    xadj.as_mut_ptr(),
+                    adjncy.as_mut_ptr(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    perm.as_mut_ptr(),
+                    iperm.as_mut_ptr(),
+                )
+            };
+            if ret == 1 {
+                let perm: Vec<usize> = perm.iter().map(|&v| v as usize).collect();
+                let iperm: Vec<usize> = iperm.iter().map(|&v| v as usize).collect();
+                Some(unsafe {
+                    faer::perm::Perm::new_unchecked(
+                        perm.into_boxed_slice(),
+                        iperm.into_boxed_slice(),
+                    )
+                })
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let perm = metis_perm.unwrap_or_else(|| {
             let mut perm = Vec::with_capacity(dim);
             let mut perm_inv = Vec::with_capacity(dim);
 
@@ -178,7 +255,7 @@ impl SparseWorkspace {
                     perm_inv.into_boxed_slice(),
                 )
             }
-        };
+        });
 
         let mut perm_col_ptrs = vec![0; dim + 1];
 

@@ -22,7 +22,15 @@ pub type PointLieEdge<T> = BaseEdge<
     PointLieEdgeMarker,
 >;
 
-impl<LieType: LieTrait> EdgeTrait for PointLieEdge<LieType> {
+impl<LieType: LieTrait + 'static> EdgeTrait for PointLieEdge<LieType> {
+    fn vertex_type_id(&self, idx: usize) -> Option<std::any::TypeId> {
+        match idx {
+            0 => Some(std::any::TypeId::of::<LieVertex<LieType>>()),
+            1 => Some(std::any::TypeId::of::<PointLieVertex<LieType>>()),
+            _ => None,
+        }
+    }
+
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         self.try_get_residual(v).unwrap_or_else(|e| panic!("{}", e))
     }

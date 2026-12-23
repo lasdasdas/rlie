@@ -156,6 +156,18 @@ impl Graph {
     #[allow(clippy::missing_panics_doc)]
     pub fn add_edge_i(&mut self, i: usize, in_: Box<dyn EdgeTrait>) -> usize {
         assert!(!self.edges.contains_key(&i));
+        for (idx, v_id) in in_.get_vertices().iter().enumerate() {
+            if let Some(expected) = in_.vertex_type_id(idx) {
+                match self.vertices.get(v_id) {
+                    Some(vertex) => assert_eq!(
+                        vertex.as_any().type_id(),
+                        expected,
+                        "edge {i} vertex {idx} (id {v_id}) is not the expected type"
+                    ),
+                    None => panic!("edge {i} references missing vertex {v_id}"),
+                }
+            }
+        }
         for v_id in in_.get_vertices() {
             self.edges_by_vertex.entry(v_id).or_default().push(i);
         }

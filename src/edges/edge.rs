@@ -264,6 +264,14 @@ pub trait EdgeTrait: EdgeTraitBase + BoxCopyEdge + Send + Sync {
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]);
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64>;
 
+    /// Type of the vertex this edge expects at position `idx`, when it knows
+    /// it. The graph asserts it on insertion, so a swapped vertex id fails
+    /// there instead of deep inside a solve.
+    fn vertex_type_id(&self, idx: usize) -> Option<std::any::TypeId> {
+        let _ = idx;
+        None
+    }
+
     /// Checked form of [`Self::get_residual`].
     ///
     /// The default implementation defers to [`Self::get_residual`]; edges that

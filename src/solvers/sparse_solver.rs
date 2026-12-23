@@ -14,7 +14,7 @@ use crate::solvers::graph::Graph;
 use crate::solvers::solver_traits::{
     FactorGraph, GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason, chi2_decrease_below,
 };
-use crate::solvers::sparse_workspace::SparseWorkspace;
+use crate::solvers::sparse_workspace::{Ordering, SparseWorkspace};
 use crate::utils::SillyTimer;
 use crate::vertices::vertex::VertexTrait;
 
@@ -29,14 +29,31 @@ pub struct SparseSolver<'a> {
     pub base: &'a mut Graph,
     pub sparse_ws: Option<SparseWorkspace>,
     pub jacobian_ws: JacobianWorkspace,
+    /// Fill-reducing ordering for the symbolic Cholesky.
+    pub ordering: Ordering,
 }
 
 impl<'a> SparseSolver<'a> {
     pub fn new(base: &'a mut Graph) -> Self {
+        Self::with_ordering(base, Ordering::Metis)
+    }
+
+    /// Solver for 2-D data: AMD orders these graphs better than METIS.
+    pub fn new_2d(base: &'a mut Graph) -> Self {
+        Self::with_ordering(base, Ordering::Amd)
+    }
+
+    /// Solver for 3-D data: METIS nested dissection orders these better.
+    pub fn new_3d(base: &'a mut Graph) -> Self {
+        Self::with_ordering(base, Ordering::Metis)
+    }
+
+    pub fn with_ordering(base: &'a mut Graph, ordering: Ordering) -> Self {
         Self {
             base,
             sparse_ws: None,
             jacobian_ws: JacobianWorkspace::default(),
+            ordering,
         }
     }
 }
@@ -192,7 +209,7 @@ impl SparseSolver<'_> {
 
     pub fn build_ws(&mut self) {
         let sym = self.create_symbolic();
-        self.sparse_ws = Some(SparseWorkspace::new(sym));
+        self.sparse_ws = Some(SparseWorkspace::new_with_ordering(sym, self.ordering));
     }
 
     fn fill_jacobian_ws(&mut self) {
