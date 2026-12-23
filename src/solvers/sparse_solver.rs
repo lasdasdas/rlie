@@ -114,6 +114,25 @@ impl SparseSolver<'_> {
                 }
             }
         }
+        // Every optimizable vertex needs its diagonal block in the pattern even
+        // when no factor touches it: LM adds damping there, and a missing entry
+        // leaves a structurally zero pivot that the factorization cannot handle.
+        for (v_id, offset) in vertex_map {
+            let Some(vertex) = self.base.vertices.get(v_id) else {
+                continue;
+            };
+            if !vertex.is_optimizable() {
+                continue;
+            }
+            let dof = vertex.get_optim_size();
+            for c in 0..dof {
+                intervals.push(Interval {
+                    col: offset + c,
+                    start: offset + c,
+                    end: offset + dof,
+                });
+            }
+        }
         t.now_and_reset("pt1: intervals generated");
 
         intervals.sort_unstable_by_key(|k| k.col);

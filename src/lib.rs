@@ -44,11 +44,5 @@ pub mod solvers {
 
 pub mod io;
 
-#[cfg(feature = "orb")]
-pub mod orb;
-
-#[cfg(feature = "orb")]
-pub mod orb_traj;
-
 #[cfg(feature = "pymodule")]
 pub mod py;
