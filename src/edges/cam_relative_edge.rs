@@ -14,11 +14,12 @@ pub struct CamRelativeEdgeMarker;
 
 /// Relative pose constraint between two camera vertices.
 ///
-/// Same residual as [`crate::edges::binary_lie_between::EdgeSE3SE3`],
-/// `log(z^-1 * xi^-1 * xj)`, but over [`CamVertex`] rather than
-/// `LieVertex<SE3>`: a camera vertex also carries the intrinsics the
-/// reprojection edges need, and a graph cannot mix the two vertex types in one
-/// edge.
+/// Camera vertices store `T_cw`, so the relative pose from keyframe `i` into
+/// keyframe `j` is `T_j_i = xj * xi^-1`, and the residual is
+/// `log(z^-1 * xj * xi^-1)`. This is the `T_cw` counterpart of the `T_wc`
+/// between residual in [`crate::edges::binary_lie_between::EdgeSE3SE3`]; a
+/// camera vertex also carries the intrinsics the reprojection edges need, and
+/// a graph cannot mix the two vertex types in one edge.
 pub type CamRelativeEdge = BaseEdge<
     ManifoldW<SE3>,
     JacobianW<SE3>,
@@ -48,7 +49,7 @@ impl EdgeTrait for CamRelativeEdge {
         v: &[&dyn VertexTrait],
     ) -> Result<na::DVector<f64>, VertexCastError> {
         let (xi, xj) = Self::cameras(v)?;
-        let error = (self.data.inverse() * (xi.data.inverse() * xj.data)).llog();
+        let error = (self.data.inverse() * (xj.data * xi.data.inverse())).llog();
         Ok(error.to_dv())
     }
 
@@ -60,11 +61,15 @@ impl EdgeTrait for CamRelativeEdge {
     fn try_compute_jacobians(&mut self, v: &[&dyn VertexTrait]) -> Result<(), VertexCastError> {
         let (xi, xj) = Self::cameras(v)?;
 
-        // Right perturbation (x <- x * exp(dx)) of e = Log(z^-1 * xi^-1 * xj).
+        // Right perturbation (x <- x * exp(dx)) of e = Log(z^-1 * xj * xi^-1):
+        // both perturbations act on the left of the relative transform through
+        // exp(+-Ad_{z^-1 * xj} dx).
         let z = self.data;
-        let error = (z.inverse() * (xi.data.inverse() * xj.data)).llog();
-        self.jacobians.0 = -(error.left_jacobian_inv() * z.inverse().adjoint());
-        self.jacobians.1 = error.right_jacobian_inv();
+        let z_inverse = z.inverse();
+        let error = (z_inverse * (xj.data * xi.data.inverse())).llog();
+        let jac = error.left_jacobian_inv() * (z_inverse * xj.data).adjoint();
+        self.jacobians.0 = -jac;
+        self.jacobians.1 = jac;
         Ok(())
     }
 }

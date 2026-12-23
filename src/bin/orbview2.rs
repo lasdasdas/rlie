@@ -1,10 +1,13 @@
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::Viewport;
+use bevy::camera::visibility::RenderLayers;
+use bevy::gizmos::prelude::{DefaultGizmoConfigGroup, GizmoConfigStore, Gizmos};
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use opencv::prelude::*;
 use std::sync::{Mutex, mpsc};
 use std::thread;
@@ -30,10 +33,9 @@ const COLOR_AXIS_X: Color = Color::srgb(1.0, 0.0, 0.0);
 const COLOR_AXIS_Y: Color = Color::srgb(0.0, 1.0, 0.0);
 const COLOR_AXIS_Z: Color = Color::srgb(0.0, 0.0, 1.0);
 const COLOR_TRAJECTORY: Color = Color::srgb(0.2, 0.7, 1.0);
-const COLOR_VERTEX_3D: Color = Color::srgb(0.0, 1.0, 1.0);
-const COLOR_LANDMARK: Color = Color::srgb(0.3, 0.95, 0.55);
 const COLOR_KEYFRAME: Color = Color::srgb(1.0, 0.65, 0.1);
 const COLOR_KEYPATH: Color = Color::srgb(0.15, 0.4, 0.9);
+const COLOR_FOV: Color = Color::srgb(0.55, 0.55, 0.55);
 
 // ── 3-D geometry ─────────────────────────────────────────────────────
 /// Half-extent of the cube drawn for each landmark, in display units.
@@ -44,12 +46,23 @@ const KEYPATH_RADIUS: f32 = 0.01;
 const SCENE_EXTENT: f64 = 4.0;
 
 // ── 3-D axis geometry ───────────────────────────────────────────────
-const AXIS_SHAFT_RADIUS: f32 = 0.015;
 const AXIS_SHAFT_LEN: f32 = 0.35;
-const AXIS_HEAD_RADIUS: f32 = 0.04;
 const AXIS_HEAD_LEN: f32 = 0.12;
-const POSE_SPHERE_RADIUS: f32 = 0.05;
 const TRAJ_LINE_RADIUS: f32 = 0.015;
+
+// ── pose trail / camera FOV ──────────────────────────────────────────
+/// Camera field of view as normalized image-plane offsets at unit depth,
+/// from the EuRoC cam0 pinhole intrinsics: (u - cx)/fx and (v - cy)/fy.
+/// Those ratios are invariant to image downscaling, and the camera looks
+/// down +Z in `T_wc` coordinates.
+const FOV_LEFT: f32 = -367.215 / 458.654;
+const FOV_RIGHT: f32 = (752.0 - 367.215) / 458.654;
+const FOV_TOP: f32 = -248.375 / 457.296;
+const FOV_BOTTOM: f32 = (480.0 - 248.375) / 457.296;
+/// Frustum depth of the drawn FOV, in axis units.
+const FOV_DEPTH: f32 = 0.6;
+/// Render layer the gizmo trail lives on; only the 3-D camera sees it.
+const GIZMO_LAYER: usize = 1;
 
 // ── data sent from the video thread ──────────────────────────────────
 struct VizFrame {
@@ -146,12 +159,23 @@ impl Default for PoseHistory {
 #[derive(Resource)]
 struct AxisScale(f32);
 
-/// Meshes and materials for the camera axis marker, built once and reused;
-/// `parent` is moved to the current pose every frame.
+/// Debug capture: when `ORBVIEW_SHOT_DIR` is set, save a window screenshot
+/// every few seconds so the rendered scene can be inspected without a
+/// display grab.
+#[derive(Resource, Default)]
+struct ScreenshotTimer {
+    elapsed: f32,
+    index: u32,
+}
+
+#[derive(Resource)]
+struct ScreenshotDir(Option<String>);
+
+/// Shared meshes/materials for the pose visuals. The pose axes themselves are
+/// drawn with gizmos (see `draw_pose_trail`); only the two-view trajectory
+/// segments still spawn entities.
 #[derive(Resource)]
 struct AxisAssets {
-    parent: Entity,
-    world_parent: Entity,
     traj_mesh: Handle<Mesh>,
     traj_material: Handle<StandardMaterial>,
 }
@@ -188,14 +212,33 @@ struct PendingKeyframes {
 struct PosePrint(u64);
 
 /// Maps raw map-unit coordinates to display units so the normalized scene
-/// (keyframes, landmarks, camera) is always on screen: display = raw * factor.
-/// Re-estimated from the scene AABB on every landmark/keyframe resync.
-#[derive(Resource)]
-struct SceneScale(f64);
+/// (keyframes, landmarks, camera) is always on screen:
+/// `display = (raw - center) * factor`. Re-estimated around the cloud's median
+/// on every landmark/keyframe resync, so a moving local map stays centered
+/// instead of shrinking toward the world origin as the camera travels.
+#[derive(Resource, Clone, Copy)]
+struct SceneScale {
+    factor: f64,
+    center: [f64; 3],
+}
 
 impl Default for SceneScale {
     fn default() -> Self {
-        Self(1.0)
+        Self {
+            factor: 1.0,
+            center: [0.0; 3],
+        }
+    }
+}
+
+impl SceneScale {
+    fn to_display(&self, raw: Vec3) -> Vec3 {
+        let s = self.factor as f32;
+        Vec3::new(
+            (f64::from(raw.x) - self.center[0]) as f32 * s,
+            (f64::from(raw.y) - self.center[1]) as f32 * s,
+            (f64::from(raw.z) - self.center[2]) as f32 * s,
+        )
     }
 }
 
@@ -274,6 +317,11 @@ fn main() {
 
     let (tx, rx) = mpsc::channel::<VizFrame>();
 
+    let shot_dir = std::env::var("ORBVIEW_SHOT_DIR").ok();
+    if let Some(dir) = &shot_dir {
+        let _ = std::fs::create_dir_all(dir);
+    }
+
     let video_thread = thread::spawn(move || {
         if slam {
             video_thread_slam(&video_path, opt_every, tx);
@@ -296,6 +344,8 @@ fn main() {
         .insert_resource(LatestPose::default())
         .insert_resource(PoseHistory::default())
         .insert_resource(AxisScale(1.0))
+        .insert_resource(ScreenshotDir(shot_dir))
+        .init_resource::<ScreenshotTimer>()
         .insert_resource(AutoFollow(true))
         .insert_resource(SlamMode(slam))
         .insert_resource(SceneScale::default())
@@ -303,7 +353,7 @@ fn main() {
         .insert_resource(PendingKeyframes::default())
         .insert_resource(PosePrint(0))
         .insert_resource(PosePrint(0))
-        .add_systems(Startup, setup)
+        .add_systems(Startup, (setup, configure_gizmos))
         .add_systems(
             Update,
             (
@@ -315,6 +365,7 @@ fn main() {
                 quit_app,
             ),
         )
+        .add_systems(Update, (draw_pose_trail, auto_screenshot))
         .add_systems(
             Update,
             (
@@ -477,7 +528,18 @@ fn video_thread_slam(path: &str, opt_every: u64, tx: mpsc::Sender<VizFrame>) {
             }
         };
 
-        let mut tracker = match MapTracker::new(k_matrix, TrackerConfig::default()) {
+        // Same tuned values the `orbmap` driver exposes as its CLI defaults:
+        // the library defaults are far more conservative and, on this dataset,
+        // never grow a map big enough for PnP to engage.
+        let tracker_config = TrackerConfig {
+            min_parallax_deg: 1.0,
+            kf_max_frame_gap: 10,
+            kf_max_baseline_ratio: 0.05,
+            association_ratio: 0.8,
+            refine_landmarks: false,
+            ..TrackerConfig::default()
+        };
+        let mut tracker = match MapTracker::new(k_matrix, tracker_config) {
             Ok(t) => t,
             Err(e) => {
                 eprintln!("failed to create map tracker: {e}");
@@ -495,9 +557,16 @@ fn video_thread_slam(path: &str, opt_every: u64, tx: mpsc::Sender<VizFrame>) {
             id
         };
         let mut prev_pose: Option<ManifoldW<SE3>> = None;
-        let mut keyframe_positions: Vec<[f32; 3]> = Vec::new();
+        let mut pending_first = Some(first_frame);
 
-        while let Ok(Some(frame)) = video.next_frame() {
+        loop {
+            let frame = match pending_first.take() {
+                Some(frame) => frame,
+                None => match video.next_frame() {
+                    Ok(Some(frame)) => frame,
+                    Ok(None) | Err(_) => break,
+                },
+            };
             let feats = match extractor.extract(&frame) {
                 Ok(f) => f,
                 Err(_) => continue,
@@ -515,7 +584,10 @@ fn video_thread_slam(path: &str, opt_every: u64, tx: mpsc::Sender<VizFrame>) {
             }
 
             let stats = tracker.stats().clone();
-            let pose = result.pose;
+            // Read the pose after optimization: `result.pose` is the
+            // pre-optimization estimate, so carrying it into the viewer would
+            // leave the frustum and keyframe path a correction behind the map.
+            let pose = tracker.world_from_camera();
 
             // Relative rotation to the previous frame, in degrees.
             let rot_deg = pose
@@ -527,15 +599,6 @@ fn video_thread_slam(path: &str, opt_every: u64, tx: mpsc::Sender<VizFrame>) {
             if let Some(p) = pose {
                 last_matrix = pose_matrix(p);
                 prev_pose = Some(p);
-                // The local map only keeps the newest keyframes; the viewer
-                // wants the whole path, so record each keyframe's position.
-                if result.keyframe.is_some() {
-                    keyframe_positions.push([
-                        last_matrix[12] as f32,
-                        last_matrix[13] as f32,
-                        last_matrix[14] as f32,
-                    ]);
-                }
             }
 
             // Refresh the landmark cloud in the 3-D view on keyframes and
@@ -545,18 +608,26 @@ fn video_thread_slam(path: &str, opt_every: u64, tx: mpsc::Sender<VizFrame>) {
             let mut point_colors = Vec::new();
             if sync_points {
                 let pose = tracker.world_from_camera();
-                let fallback = COLOR_LANDMARK.to_linear();
-                let fallback = [fallback.red, fallback.green, fallback.blue, fallback.alpha];
                 for p in tracker.map_points().filter(|p| !p.bad) {
+                    // Only landmarks the camera currently sees: ones behind it
+                    // or outside the image can't be coloured and show up as
+                    // stray dots detached from the view.
+                    let Some((u, v, depth)) =
+                        pose.and_then(|pose| tracker.project_point(pose, &p.position))
+                    else {
+                        continue;
+                    };
+                    if depth <= 0.0 {
+                        continue;
+                    }
+                    let Some(color) = sample_frame_color(&frame, u, v) else {
+                        continue;
+                    };
                     points.push([
                         p.position[0] as f32,
                         p.position[1] as f32,
                         p.position[2] as f32,
                     ]);
-                    let color = pose
-                        .and_then(|pose| tracker.project_point(pose, &p.position))
-                        .and_then(|(u, v, _)| sample_frame_color(&frame, u, v))
-                        .unwrap_or(fallback);
                     point_colors.push(color);
                 }
             }
@@ -587,8 +658,20 @@ fn video_thread_slam(path: &str, opt_every: u64, tx: mpsc::Sender<VizFrame>) {
                     sync_points,
                     points,
                     point_colors,
+                    // Send the tracker's current keyframe poses rather than an
+                    // accumulated history: the optimizer moves keyframes, and a
+                    // viewer-side trail of old estimates would zigzag away from
+                    // the map it just corrected.
                     kf_positions: if sync_points {
-                        keyframe_positions.clone()
+                        tracker
+                            .history()
+                            .iter()
+                            .chain(tracker.keyframes())
+                            .map(|kf| {
+                                let m = kf.pose.as_inner();
+                                [m[(0, 3)] as f32, m[(1, 3)] as f32, m[(2, 3)] as f32]
+                            })
+                            .collect()
                     } else {
                         Vec::new()
                     },
@@ -756,6 +839,9 @@ fn setup(
             ..default()
         },
         Transform::from_xyz(0.0, 1.0, distance).looking_at(Vec3::ZERO, Vec3::Y),
+        // Layer 0 is the world; layer 1 carries the pose gizmos, so they
+        // stay out of the 2-D viewport.
+        RenderLayers::from_layers(&[0, GIZMO_LAYER]),
         OrbitCamera3d {
             yaw: 0.0,
             pitch: -0.3,
@@ -832,108 +918,16 @@ fn setup(
         entities: Vec::new(),
     });
 
-    // ── camera axis marker, built once ───────────────────────────────
-    let center_mesh = meshes.add(Sphere::new(POSE_SPHERE_RADIUS));
-    let shaft_mesh = meshes.add(Cylinder::new(AXIS_SHAFT_RADIUS, AXIS_SHAFT_LEN));
-    let head_mesh = meshes.add(Cone::new(AXIS_HEAD_RADIUS, AXIS_HEAD_LEN));
-    let center_material = materials.add(COLOR_VERTEX_3D);
-    let x_material = materials.add(COLOR_AXIS_X);
-    let y_material = materials.add(COLOR_AXIS_Y);
-    let z_material = materials.add(COLOR_AXIS_Z);
+    // ── pose visuals ────────────────────────────────────────────────
+    // Per-pose axes and the camera FOV are drawn immediate-mode from
+    // `PoseHistory` by `draw_pose_trail`; only the two-view trajectory
+    // segments are entities.
     let traj_mesh = meshes.add(Cylinder::new(1.0, 1.0));
     let traj_material = materials.add(COLOR_TRAJECTORY);
-
-    let x_rot = Quat::from_rotation_arc(Vec3::Y, Vec3::X);
-    let y_rot = Quat::from_rotation_arc(Vec3::Y, Vec3::Y);
-    let z_rot = Quat::from_rotation_arc(Vec3::Y, Vec3::Z);
-    let shaft_len = Vec3::Y * (AXIS_SHAFT_LEN / 2.0);
-    let head_len = Vec3::Y * (AXIS_SHAFT_LEN + AXIS_HEAD_LEN / 2.0);
-    let axis_parent = commands
-        .spawn((
-            Transform::default(),
-            Visibility::Hidden,
-            InheritedVisibility::default(),
-            ViewVisibility::default(),
-            AxisScaled,
-        ))
-        .with_children(|children| {
-            children.spawn((
-                Mesh3d(center_mesh),
-                MeshMaterial3d(center_material),
-                Transform::IDENTITY,
-            ));
-            for (rotation, material) in [
-                (x_rot, x_material.clone()),
-                (y_rot, y_material.clone()),
-                (z_rot, z_material.clone()),
-            ] {
-                children.spawn((
-                    Mesh3d(shaft_mesh.clone()),
-                    MeshMaterial3d(material.clone()),
-                    Transform::from_translation(rotation * shaft_len).with_rotation(rotation),
-                ));
-                children.spawn((
-                    Mesh3d(head_mesh.clone()),
-                    MeshMaterial3d(material),
-                    Transform::from_translation(rotation * head_len).with_rotation(rotation),
-                ));
-            }
-        })
-        .id();
-    let world_parent = commands
-        .spawn((
-            Transform::default(),
-            Visibility::Hidden,
-            InheritedVisibility::default(),
-            ViewVisibility::default(),
-            AxisScaled,
-        ))
-        .with_children(|children| {
-            children.spawn((
-                Mesh3d(shaft_mesh.clone()),
-                MeshMaterial3d(x_material.clone()),
-                Transform::from_translation(Vec3::X * AXIS_SHAFT_LEN / 2.0)
-                    .with_rotation(Quat::IDENTITY),
-            ));
-            children.spawn((
-                Mesh3d(head_mesh.clone()),
-                MeshMaterial3d(x_material.clone()),
-                Transform::from_translation(Vec3::X * (AXIS_SHAFT_LEN + AXIS_HEAD_LEN / 2.0))
-                    .with_rotation(Quat::IDENTITY),
-            ));
-            children.spawn((
-                Mesh3d(shaft_mesh.clone()),
-                MeshMaterial3d(y_material.clone()),
-                Transform::from_translation(Vec3::Y * AXIS_SHAFT_LEN / 2.0)
-                    .with_rotation(Quat::IDENTITY),
-            ));
-            children.spawn((
-                Mesh3d(head_mesh.clone()),
-                MeshMaterial3d(y_material.clone()),
-                Transform::from_translation(Vec3::Y * (AXIS_SHAFT_LEN + AXIS_HEAD_LEN / 2.0))
-                    .with_rotation(Quat::IDENTITY),
-            ));
-            children.spawn((
-                Mesh3d(shaft_mesh.clone()),
-                MeshMaterial3d(z_material.clone()),
-                Transform::from_translation(Vec3::Z * AXIS_SHAFT_LEN / 2.0)
-                    .with_rotation(Quat::IDENTITY),
-            ));
-            children.spawn((
-                Mesh3d(head_mesh.clone()),
-                MeshMaterial3d(z_material.clone()),
-                Transform::from_translation(Vec3::Z * (AXIS_SHAFT_LEN + AXIS_HEAD_LEN / 2.0))
-                    .with_rotation(Quat::IDENTITY),
-            ));
-        })
-        .id();
     commands.insert_resource(AxisAssets {
-        parent: axis_parent,
-        world_parent,
         traj_mesh,
         traj_material,
     });
-    eprintln!("[dbg] world axis group spawned");
 
     // ── 3-D panel title ──────────────────────────────────────────────
     commands.spawn((
@@ -1123,9 +1117,10 @@ fn poll_frame(
 
 /// Move the camera axis marker to the newest pose (and draw trajectory
 /// segments in two-view mode).
+/// Record the newest pose in the history (the trail itself is drawn by
+/// `draw_pose_trail`) and draw two-view trajectory segments.
 fn update_3d_poses(
     latest_pose: Res<LatestPose>,
-    axis_scale: Res<AxisScale>,
     scene_scale: Res<SceneScale>,
     slam_mode: Res<SlamMode>,
     mut pose_history: ResMut<PoseHistory>,
@@ -1142,29 +1137,15 @@ fn update_3d_poses(
     let prev_pos = pose_history.frames.last().map(se3_translation);
     pose_history.frames.push(matrix);
 
-    // Raw map units → display units; two-view mode stays at factor 1.
-    let display = scene_scale.0 as f32;
-    let pos = se3_translation(&matrix) * display;
-    let rot = se3_rotation_quat(&matrix);
-    let s = Vec3::splat(axis_scale.0);
-
-    commands.entity(axis.parent).insert((
-        Transform::from_translation(pos)
-            .with_rotation(rot)
-            .with_scale(s),
-        Visibility::Visible,
-    ));
-    commands.entity(axis.world_parent).insert((
-        Transform::from_translation(pos).with_scale(s),
-        Visibility::Visible,
-    ));
+    // Raw map units → display units; two-view mode stays at identity.
+    let pos = scene_scale.to_display(se3_translation(&matrix));
 
     // ── trajectory line from previous pose (two-view only; SLAM draws
     //    the whole keyframe path in `update_slam_scene`) ───────────────
     if !slam_mode.0
         && let Some(prev) = prev_pos
     {
-        let start = prev * display;
+        let start = scene_scale.to_display(prev);
         let end = pos;
         let direction = end - start;
         let length = direction.length();
@@ -1180,6 +1161,84 @@ fn update_3d_poses(
             ));
         }
     }
+}
+
+/// Debug capture: save a numbered window screenshot every few seconds when
+/// `ORBVIEW_SHOT_DIR` points at a directory.
+fn auto_screenshot(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut timer: ResMut<ScreenshotTimer>,
+    dir: Res<ScreenshotDir>,
+) {
+    let Some(dir) = dir.0.as_deref() else {
+        return;
+    };
+    timer.elapsed += time.delta_secs();
+    if timer.elapsed < 3.0 {
+        return;
+    }
+    timer.elapsed = 0.0;
+    timer.index += 1;
+    let path = format!("{dir}/orbview_{:03}.png", timer.index);
+    commands
+        .spawn(Screenshot::primary_window())
+        .observe(save_to_disk(path));
+}
+
+/// Keep gizmos in the 3-D viewport: they are drawn for every camera whose
+/// render layers intersect this one, and the default layer would put them in
+/// the 2-D panel as well.
+fn configure_gizmos(mut config: ResMut<GizmoConfigStore>) {
+    let (gizmo, _) = config.config_mut::<DefaultGizmoConfigGroup>();
+    gizmo.render_layers = RenderLayers::layer(GIZMO_LAYER);
+}
+
+/// Draw the axis marker and camera FOV frustum for the latest pose, and the
+/// full trajectory as a strip. Gizmos are immediate-mode, so nothing
+/// accumulates in the world.
+fn draw_pose_trail(
+    mut gizmos: Gizmos,
+    pose_history: Res<PoseHistory>,
+    scene_scale: Res<SceneScale>,
+    axis_scale: Res<AxisScale>,
+) {
+    let axis_len = (AXIS_SHAFT_LEN + AXIS_HEAD_LEN) * axis_scale.0;
+    let fov_depth = FOV_DEPTH * axis_scale.0;
+
+    if pose_history.frames.len() > 1 {
+        gizmos.linestrip(
+            pose_history
+                .frames
+                .iter()
+                .map(|m| scene_scale.to_display(se3_translation(m))),
+            COLOR_TRAJECTORY,
+        );
+    }
+
+    let Some(m) = pose_history.frames.last() else {
+        return;
+    };
+    let t = scene_scale.to_display(se3_translation(m));
+    let r = se3_rotation_quat(m);
+    let at = |v: Vec3| t + r * v;
+
+    gizmos.line(t, at(Vec3::X * axis_len), COLOR_AXIS_X);
+    gizmos.line(t, at(Vec3::Y * axis_len), COLOR_AXIS_Y);
+    gizmos.line(t, at(Vec3::Z * axis_len), COLOR_AXIS_Z);
+
+    // FOV frustum: unproject the image corners to a fixed depth.
+    let corners = [
+        Vec3::new(FOV_LEFT, FOV_TOP, 1.0),
+        Vec3::new(FOV_RIGHT, FOV_TOP, 1.0),
+        Vec3::new(FOV_RIGHT, FOV_BOTTOM, 1.0),
+        Vec3::new(FOV_LEFT, FOV_BOTTOM, 1.0),
+    ]
+    .map(|corner| at(corner * fov_depth));
+    for corner in corners {
+        gizmos.line(t, corner, COLOR_FOV);
+    }
+    gizmos.linestrip(corners.into_iter().chain([corners[0]]), COLOR_FOV);
 }
 
 /// Rebuild the normalized SLAM scene (keyframes, keyframe path, landmarks)
@@ -1211,7 +1270,7 @@ fn update_slam_scene(
                 &cloud.points,
                 &cloud.colors,
                 LANDMARK_HALF * axis_scale.0,
-                scene_scale.0 as f32,
+                *scene_scale,
             );
         }
         cloud.built_scale = axis_scale.0;
@@ -1220,41 +1279,49 @@ fn update_slam_scene(
 
     let fresh_keyframes = !pending_keyframes.positions.is_empty();
 
-    // ── scene normalization from the AABB of everything on screen ────
-    let mut new_factor = scene_scale.0;
+    // ── scene normalization over everything on screen ────────────────
+    // Recenter on the median of the displayed scene, then scale by the p90
+    // radius around that center. A percentile ignores stray triangulations
+    // hundreds of units out, and centering on the cloud (rather than the
+    // world origin, which is the first camera) keeps a local map visible and
+    // consistently sized as the trajectory travels away from the start.
     {
-        let mut min = [f64::MAX; 3];
-        let mut max = [f64::MIN; 3];
-        let mut include = |p: [f32; 3]| {
-            for i in 0..3 {
-                min[i] = min[i].min(p[i] as f64);
-                max[i] = max[i].max(p[i] as f64);
-            }
-        };
-        for p in &pending_keyframes.positions {
-            include(*p);
-        }
-        for p in &pending_points.points {
-            include(*p);
-        }
+        let mut positions: Vec<[f32; 3]> = Vec::new();
+        positions.extend(pending_keyframes.positions.iter().copied());
+        positions.extend(pending_points.points.iter().copied());
         if camera_pose.frame_id != u64::MAX {
             let t = se3_translation(&camera_pose.matrix);
-            include([t.x, t.y, t.z]);
+            positions.push([t.x, t.y, t.z]);
         }
 
-        if min[0] <= max[0] {
-            let d = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
-            let extent = d[0].hypot(d[1]).hypot(d[2]);
-            if extent > 1e-9 {
-                // factor only ever decreases, so the scene shrinks to fit
-                // and never scale-jumps back up mid-run
-                new_factor = scene_scale.0.min(SCENE_EXTENT / extent);
+        if !positions.is_empty() {
+            let median = |mut values: Vec<f64>| {
+                values.sort_by(f64::total_cmp);
+                values[values.len() / 2]
+            };
+            let center = [
+                median(positions.iter().map(|p| f64::from(p[0])).collect()),
+                median(positions.iter().map(|p| f64::from(p[1])).collect()),
+                median(positions.iter().map(|p| f64::from(p[2])).collect()),
+            ];
+            let mut radii: Vec<f64> = positions
+                .iter()
+                .map(|p| {
+                    (f64::from(p[0]) - center[0])
+                        .hypot(f64::from(p[1]) - center[1])
+                        .hypot(f64::from(p[2]) - center[2])
+                })
+                .collect();
+            radii.sort_by(f64::total_cmp);
+            let radius = radii[((radii.len() - 1) as f64 * 0.9) as usize];
+            scene_scale.center = center;
+            if radius > 1e-9 {
+                scene_scale.factor = SCENE_EXTENT / (2.0 * radius);
             }
         }
     }
-    scene_scale.0 = new_factor;
 
-    let display = scene_scale.0 as f32;
+    let display = scene_scale.factor as f32;
     let scale = Vec3::splat(axis_scale.0);
 
     // ── keyframes + their connecting path ─────────────────────────────
@@ -1264,7 +1331,7 @@ fn update_slam_scene(
     if fresh_keyframes {
         let mut prev: Option<Vec3> = None;
         for kf in &pending_keyframes.positions {
-            let position = Vec3::from(*kf) * display;
+            let position = scene_scale.to_display(Vec3::from(*kf));
             let id = commands
                 .spawn((
                     Mesh3d(keyframe_cloud.mesh.clone()),
@@ -1295,7 +1362,7 @@ fn update_slam_scene(
     // ── landmarks ─────────────────────────────────────────────────----
     cloud.points = std::mem::take(&mut pending_points.points);
     cloud.colors = std::mem::take(&mut pending_points.colors);
-    dbg_landmark_rebuild(&cloud.points, display);
+    dbg_landmark_rebuild(&cloud.points, display, *scene_scale);
     if !cloud.points.is_empty()
         && let Some(mesh) = meshes.get_mut(&cloud.mesh)
     {
@@ -1303,7 +1370,7 @@ fn update_slam_scene(
             &cloud.points,
             &cloud.colors,
             LANDMARK_HALF * axis_scale.0,
-            display,
+            *scene_scale,
         );
     }
     cloud.built_scale = axis_scale.0;
@@ -1342,25 +1409,43 @@ fn spawn_keypath_line(
     )
 }
 
-/// Auto-fit the 3-D camera to encompass all poses (in display units).
+/// Auto-fit the 3-D camera to encompass the trajectory and the bulk of the
+/// landmark cloud (in display units).
 fn auto_fit_camera(
     pose_history: Res<PoseHistory>,
+    cloud: Res<LandmarkCloud>,
     auto_follow: Res<AutoFollow>,
     scene_scale: Res<SceneScale>,
     mut query: Query<(&mut OrbitCamera3d, &mut Transform)>,
 ) {
-    if !auto_follow.0 || pose_history.frames.is_empty() {
+    if !auto_follow.0 {
         return;
     }
 
-    let display = scene_scale.0 as f32;
     let mut min_pos = Vec3::splat(f32::MAX);
     let mut max_pos = Vec3::splat(f32::MIN);
-
-    for m in &pose_history.frames {
-        let p = se3_translation(m) * display;
+    let mut any = false;
+    let mut include = |p: Vec3| {
+        any = true;
         min_pos = min_pos.min(p);
         max_pos = max_pos.max(p);
+    };
+
+    for m in &pose_history.frames {
+        include(scene_scale.to_display(se3_translation(m)));
+    }
+    // The p90 radius maps to `SCENE_EXTENT / 2`; including points out to
+    // `SCENE_EXTENT` covers the cloud while ignoring stray far triangulations
+    // that would otherwise blow the auto-fitted bounds up.
+    let cutoff = SCENE_EXTENT as f32;
+    for p in &cloud.points {
+        let p = scene_scale.to_display(Vec3::from(*p));
+        if p.length() <= cutoff {
+            include(p);
+        }
+    }
+    if !any {
+        return;
     }
 
     // single point: give it some size
@@ -1371,7 +1456,7 @@ fn auto_fit_camera(
 
     let center = (min_pos + max_pos) / 2.0;
     let extent = (max_pos - min_pos).length();
-    let distance = (extent * 1.5).max(0.5);
+    let distance = (extent * 1.5).max(1.0);
 
     for (mut orbit, mut transform) in &mut query {
         orbit.distance = distance;
@@ -1637,7 +1722,12 @@ fn adjust_axis_scale(
 
 /// Build the whole landmark cloud as one triangle-list mesh: a tiny cube per
 /// point, coloured by that point's sampled frame pixel.
-fn build_landmark_mesh(points: &[[f32; 3]], colors: &[[f32; 4]], half: f32, display: f32) -> Mesh {
+fn build_landmark_mesh(
+    points: &[[f32; 3]],
+    colors: &[[f32; 4]],
+    half: f32,
+    scene: SceneScale,
+) -> Mesh {
     const CORNERS: [[f32; 3]; 8] = [
         [-1.0, -1.0, -1.0],
         [1.0, -1.0, -1.0],
@@ -1677,7 +1767,7 @@ fn build_landmark_mesh(points: &[[f32; 3]], colors: &[[f32; 4]], half: f32, disp
     for (i, p) in points.iter().enumerate() {
         let color = colors.get(i).copied().unwrap_or(white);
         let base = positions.len() as u32;
-        let center = [p[0] * display, p[1] * display, p[2] * display];
+        let center = scene.to_display(Vec3::from(*p)).to_array();
         for corner in CORNERS {
             positions.push([
                 center[0] + corner[0] * half,
@@ -1716,14 +1806,57 @@ fn build_landmark_mesh(points: &[[f32; 3]], colors: &[[f32; 4]], half: f32, disp
     mesh
 }
 
-/// Debug: one line per landmark-cloud rebuild.
-fn dbg_landmark_rebuild(points: &[[f32; 3]], display: f32) {
+/// Debug: one line per landmark-cloud rebuild. Radii are measured from the
+/// scene centre the cloud is displayed around, not from the world origin,
+/// which is just the first camera.
+fn dbg_landmark_rebuild(points: &[[f32; 3]], display: f32, scene: SceneScale) {
+    let radius = |p: &[f32; 3]| {
+        (f64::from(p[0]) - scene.center[0])
+            .hypot(f64::from(p[1]) - scene.center[1])
+            .hypot(f64::from(p[2]) - scene.center[2])
+    };
+    let mut radii: Vec<f64> = points.iter().map(radius).collect();
+    radii.sort_by(f64::total_cmp);
+    let at = |q: f64| radii.get(((radii.len() - 1) as f64 * q) as usize).copied();
+    // Principal spreads of the bulk (inside the p90 radius, so stray
+    // triangulations don't dominate): sd1 >> sd2 ~= sd3 means a line,
+    // sd1 ~= sd2 >> sd3 a plane.
+    let mut spread = [0.0f64; 3];
+    let cutoff = at(0.9).unwrap_or(f64::MAX);
+    let bulk: Vec<&[f32; 3]> = points.iter().filter(|p| radius(p) <= cutoff).collect();
+    let n = bulk.len() as f64;
+    if n > 2.0 {
+        let mut mean = [0.0f64; 3];
+        for p in &bulk {
+            for (i, m) in mean.iter_mut().enumerate() {
+                *m += p[i] as f64 / n;
+            }
+        }
+        let mut cov = nalgebra::Matrix3::<f64>::zeros();
+        for p in &bulk {
+            let d = nalgebra::Vector3::new(
+                p[0] as f64 - mean[0],
+                p[1] as f64 - mean[1],
+                p[2] as f64 - mean[2],
+            );
+            cov += d * d.transpose() / n;
+        }
+        let mut eig: Vec<f64> = cov.symmetric_eigen().eigenvalues.iter().copied().collect();
+        eig.sort_by(|a, b| b.total_cmp(a));
+        for i in 0..3 {
+            spread[i] = eig[i].max(0.0).sqrt();
+        }
+    }
     eprintln!(
-        "[dbg] rebuild cloud points={} display={:.4} first={:?} last={:?}",
+        "[dbg] rebuild cloud points={} display={:.4} radius p50={:?} p90={:?} max={:?} spread sd=({:.2}, {:.2}, {:.2})",
         points.len(),
         display,
-        points.first().copied(),
-        points.last().copied(),
+        at(0.5),
+        at(0.9),
+        at(1.0),
+        spread[0],
+        spread[1],
+        spread[2],
     );
 }
 

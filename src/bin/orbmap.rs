@@ -225,9 +225,10 @@ fn main() -> Result<()> {
     println!("keyframes             : {}", stats.keyframes);
     let tri = tracker.triangulation;
     println!(
-        "triangulation         : {} candidates / {} created / ratio {} / mapped {} / solve {} / cheirality {} / depth {} / parallax {}",
+        "triangulation         : {} candidates / {} created / {} duplicates / ratio {} / mapped {} / solve {} / cheirality {} / depth {} / parallax {}",
         tri.candidates,
         tri.created,
+        tri.duplicates,
         tri.ratio_rejected,
         tri.already_mapped,
         tri.linear_triangulation_failed,

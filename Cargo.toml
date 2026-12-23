@@ -85,6 +85,11 @@ path = "src/bin/orbview2.rs"
 required-features = ["orbviz"]
 
 [[bin]]
+name = "orbview3"
+path = "src/bin/orbview3.rs"
+required-features = ["orbviz"]
+
+[[bin]]
 name = "rsophus_viz"
 path = "src/bin/rsophus_viz.rs"
 required-features = ["viz"]

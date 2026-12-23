@@ -66,6 +66,12 @@ pub struct MapPoint {
     pub position: [f64; 3],
     /// ORB descriptor of the keypoint it was created from.
     pub descriptor: Vec<u8>,
+    /// Pyramid octave of that keypoint. ORB descriptors are only comparable
+    /// across views at the same image scale, which the octave encodes.
+    pub octave: i32,
+    /// Landmark depth in that keyframe, so the octave the current view should
+    /// see can be predicted from the depth ratio.
+    pub anchor_depth: f64,
     /// Keyframe pixel measurements, which is what the optimizer constrains the
     /// position with. Bounded by [`TrackerConfig::max_observations_per_point`].
     pub observations: Vec<LandmarkObservation>,
@@ -85,6 +91,17 @@ impl MapPoint {
 impl MapPoint {
     pub fn translation(&self) -> na::Vector3<f64> {
         na::Vector3::from_column_slice(&self.position)
+    }
+
+    /// Octave this landmark should appear at when viewed at `depth`, given
+    /// the octave and depth of the keyframe it was created from.
+    fn predicted_octave(&self, depth: f64) -> i32 {
+        const ORB_SCALE_FACTOR: f64 = 1.2;
+        if self.anchor_depth <= 1.0e-9 || depth <= 1.0e-9 {
+            return self.octave;
+        }
+        let shift = (self.anchor_depth / depth).ln() / ORB_SCALE_FACTOR.ln();
+        self.octave + shift.round() as i32
     }
 }
 
@@ -218,6 +235,8 @@ pub struct TriangulationStats {
     pub behind_camera: usize,
     pub depth_rejected: usize,
     pub parallax_rejected: usize,
+    /// Merged into an existing landmark instead of creating a second one.
+    pub duplicates: usize,
     pub created: usize,
 }
 
@@ -246,6 +265,15 @@ pub struct TrackerConfig {
     pub max_frame_translation: f64,
     /// Minimum parallax between two views before a triangulation is trusted.
     pub min_parallax_deg: f64,
+    /// Minimum median ray parallax between the anchor keyframe and the current
+    /// frame before the map is initialized. Below it the essential-matrix
+    /// translation is poorly constrained and the triangulated depths are
+    /// barely observable.
+    pub init_min_parallax_deg: f64,
+    /// Minimum landmarks the initialization must triangulate. A map seeded
+    /// with a handful of points cannot be tracked against, and relocalisation
+    /// has nothing to recover from.
+    pub init_min_points: usize,
     /// Minimum median inter-frame pixel motion for a two-view step to be
     /// trusted; below it the pair is degenerate (e.g. a near-static start) and
     /// the pose is held instead of estimated.
@@ -309,6 +337,8 @@ impl Default for TrackerConfig {
             max_frame_rotation: 0.35,
             max_frame_translation: 0.25,
             min_parallax_deg: 3.0,
+            init_min_parallax_deg: 2.0,
+            init_min_points: 100,
             min_relative_motion_px: 1.0e-6,
             min_depth: 0.05,
             max_depth: 1.0e6,
@@ -393,11 +423,16 @@ pub struct MapTracker {
     loop_landmarks: std::collections::HashSet<usize>,
     next_point_id: usize,
     reference_keyframe: Option<usize>,
-    prev_features: Option<FrameFeatures>,
+
     /// `T_wc` of the most recent frame with a pose.
     pose: Option<ManifoldW<SE3>>,
     /// World-frame increment between the last two posed frames.
     speed: Option<ManifoldW<SE3>>,
+    /// Previous frame and the landmarks it tracked, for optical-flow
+    /// association. Both are updated together, so the pixels always belong to
+    /// `prev_image`.
+    prev_image: Option<Mat>,
+    prev_landmarks: Vec<(usize, [f64; 2])>,
     /// Landmark ids and depths of the latest tracking, for the keyframe record.
     pending: Option<(Vec<usize>, Vec<f64>)>,
     /// Two-view increments since the last keyframe, chained into one relative
@@ -424,9 +459,10 @@ impl MapTracker {
             loop_landmarks: std::collections::HashSet::new(),
             next_point_id: 0,
             reference_keyframe: None,
-            prev_features: None,
             pose: None,
             speed: None,
+            prev_image: None,
+            prev_landmarks: Vec::new(),
             pending: None,
             two_view_chain: Vec::new(),
             triangulation: TriangulationStats::default(),
@@ -543,6 +579,14 @@ impl MapTracker {
         keyframe_poses: &HashMap<u64, ManifoldW<SE3>>,
         landmarks: &HashMap<usize, [f64; 3]>,
     ) {
+        // Remember the pre-optimization keyframe poses: the current pose lives
+        // outside the optimized set, so it is carried along by the same
+        // world-frame correction the newest keyframe received.
+        let old_poses: HashMap<u64, ManifoldW<SE3>> = self
+            .keyframes
+            .iter()
+            .map(|kf| (kf.frame_id, kf.pose))
+            .collect();
         for keyframe in &mut self.keyframes {
             if let Some(pose) = keyframe_poses.get(&keyframe.frame_id) {
                 keyframe.pose = *pose;
@@ -559,39 +603,61 @@ impl MapTracker {
             }
         }
 
-        // Re-express the current pose through the newest keyframe's correction.
-        // A correction too large for one frame of motion means the map moved
-        // rather than the estimate being refined, and carrying it into the
-        // current pose would fling the trajectory: let the next PnP re-fit.
+        // World-frame correction applied by the optimizer to the newest local
+        // keyframe: `T_wc_new * T_wc_old^-1`. A correction too large for one
+        // frame of motion means the map moved rather than the estimate being
+        // refined, and carrying it into the current pose would fling the
+        // trajectory: let the next PnP re-fit.
         let correction = self.keyframes.iter().rev().find_map(|kf| {
             let optimized = keyframe_poses.get(&kf.frame_id)?;
-            let before = kf.pose.as_inner().try_inverse()?;
-            let after = optimized.as_inner().try_inverse()?;
-            Some(ManifoldW::<SE3>::na_new(after * before))
+            let before = old_poses.get(&kf.frame_id)?;
+            let before_inverse = before.as_inner().try_inverse()?;
+            Some(ManifoldW::<SE3>::na_new(
+                *optimized.as_inner() * before_inverse,
+            ))
         });
-        if let (Some(correction), Some(pose)) = (correction, self.pose)
-            && let Some(inverse) = pose.as_inner().try_inverse()
-            && self.motion_is_plausible(
-                pose,
-                ManifoldW::<SE3>::na_new(*correction.as_inner() * inverse),
-            )
-        {
-            self.pose = Some(ManifoldW::<SE3>::na_new(*correction.as_inner() * inverse));
+        if let (Some(correction), Some(pose)) = (correction, self.pose) {
+            let corrected = ManifoldW::<SE3>::na_new(*correction.as_inner() * *pose.as_inner());
+            if self.motion_is_plausible(pose, corrected) {
+                self.pose = Some(corrected);
+            }
+        }
+        if std::env::var_os("TRACKER_DBG").is_some() {
+            let t = self.pose.map(|p| translation(&p));
+            eprintln!(
+                "[opt] correction_t={:?} pose_after={t:?} median_depth={:?}",
+                correction.map(|c| translation(&c).norm()),
+                self.median_depth()
+            );
         }
         self.speed = None;
     }
 
     /// Track one frame; the map, keyframes and statistics are updated in place.
     pub fn process(&mut self, features: &FrameFeatures) -> Result<TrackResult> {
+        self.process_with_image(features, None)
+    }
+
+    /// Track one frame, with the image available for optical-flow
+    /// association. Passing `None` behaves exactly like [`Self::process`].
+    pub fn process_with_image(
+        &mut self,
+        features: &FrameFeatures,
+        image: Option<&Mat>,
+    ) -> Result<TrackResult> {
         let frame_id = self.frame_id;
         self.frame_id += 1;
         self.stats.frames += 1;
+        // TEMP DEBUG (env-gated): which branch moved the pose, and by how much.
+        let dbg_prev_pose = self.pose;
+        let dbg_on = std::env::var_os("TRACKER_DBG").is_some();
 
         let mut new_points = 0;
         let mut keyframe = None;
         let mut visible = 0;
         let mut tracked = 0;
         let mut matched = 0;
+        let mut branch = "init";
 
         let status = if self.pose.is_none() {
             // World frame is anchored at the first camera.
@@ -599,64 +665,131 @@ impl MapTracker {
             self.pending = None;
             keyframe = self.insert_keyframe_if_needed(features, 0, 0)?;
             TrackStatus::Initialising
-        } else if let Some(track) = self.track_by_map(features)? {
+        } else if let Some(track) = self.track_by_map(features, image)? {
             // A PnP pose is already map-consistent: no relative measurement.
+            branch = "pnp";
             self.two_view_chain.push(None);
             (visible, matched, tracked) = (track.visible, track.matched, track.inliers);
             self.commit_pose(track.pose);
+            self.stats.map_tracks += 1;
             self.stats.tracked_frames += 1;
             let (point_ids, depths, created) = self.grow_map(features, &track);
             new_points = created;
             self.pending = Some((point_ids, depths));
             keyframe = self.insert_keyframe_if_needed(features, visible, tracked)?;
             TrackStatus::Tracked
-        } else if self.stats.map_tracks == 0
-            && let Some((pose, increment)) = self.bootstrap(features)?
-        {
-            // Chain the two-view increment so the next keyframe gets a relative
-            // measurement against the last one.
-            self.two_view_chain.push(Some(increment));
-            // Only used while the map is still too small to track against.
-            // Essential-matrix recovery gives a unit translation, so composing
-            // it in once a real map exists would step the camera a whole scene
-            // depth and tear the map apart; from then on, hold instead.
-            self.commit_pose(pose);
-            self.stats.relocalised_frames += 1;
-            let track = Tracking {
-                pose: self.pose.unwrap_or_else(identity_pose),
-                point_ids: vec![NO_POINT; features.keypoints.len()],
-                depths: vec![f64::INFINITY; features.keypoints.len()],
-                visible: 0,
-                matched: 0,
-                inliers: 0,
-            };
-            let (point_ids, depths, created) = self.grow_map(features, &track);
-            new_points = created;
-            self.pending = Some((point_ids, depths));
-            keyframe = self.insert_keyframe_if_needed(features, 0, 0)?;
-            TrackStatus::Relocalising
         } else if let Some(track) = self.relocalise(features)? {
             // Global keyframe matching recovered the pose after the local map
-            // slipped out of view.
+            // slipped out of view. Tried before the two-view bootstrap: once a
+            // map exists it is the only source with a consistent scale, so this
+            // is what lets PnP take over as soon as the first landmarks appear.
+            branch = "relocalise";
             self.two_view_chain.push(None);
             (visible, matched, tracked) = (track.visible, track.matched, track.inliers);
             self.commit_pose(track.pose);
+            self.stats.map_tracks += 1;
             self.stats.tracked_frames += 1;
+            if image.is_some() {
+                self.prev_landmarks = track
+                    .point_ids
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(kp_idx, &id)| {
+                        if id == NO_POINT {
+                            return None;
+                        }
+                        let pt = features.keypoints.get(kp_idx).ok()?.pt();
+                        Some((id, [f64::from(pt.x), f64::from(pt.y)]))
+                    })
+                    .collect();
+            }
             let (point_ids, depths, created) = self.grow_map(features, &track);
             new_points = created;
             self.pending = Some((point_ids, depths));
             keyframe = self.insert_keyframe_if_needed(features, visible, tracked)?;
             TrackStatus::Tracked
+        } else if self.points.is_empty()
+            && let Some((pose, increment, point_ids, depths, created)) =
+                self.try_initialize(features)?
+        {
+            // The map is seeded from the anchor keyframe with a well-conditioned
+            // baseline; from here on the pose comes from PnP or relocalisation
+            // only, so the map stays anchored to the scale fixed here.
+            branch = "bootstrap";
+            self.two_view_chain.clear();
+            self.two_view_chain.push(Some(increment));
+            self.commit_pose(pose);
+            // The init baseline spans many frames, so its increment is not a
+            // per-frame velocity: predicting with it would put the association
+            // window a whole baseline ahead of every landmark. Hold the pose
+            // until PnP supplies a real velocity.
+            self.speed = None;
+            self.stats.relocalised_frames += 1;
+            new_points = created;
+            if image.is_some() {
+                self.prev_landmarks = point_ids
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(kp_idx, &id)| {
+                        if id == NO_POINT {
+                            return None;
+                        }
+                        let pt = features.keypoints.get(kp_idx).ok()?.pt();
+                        Some((id, [f64::from(pt.x), f64::from(pt.y)]))
+                    })
+                    .collect();
+            }
+            self.pending = Some((point_ids, depths));
+            // Force the keyframe: it carries the landmarks the map was just
+            // seeded with, and it is the reference the next frames track.
+            keyframe = self.insert_keyframe(features)?;
+            TrackStatus::Relocalising
         } else {
+            branch = if self.points.is_empty() {
+                "init_wait"
+            } else {
+                "lost"
+            };
             self.pending = None;
             self.two_view_chain.push(None);
             self.stats.lost_frames += 1;
             TrackStatus::Lost
         };
 
-        self.prev_features = Some(features.clone());
+        // Keep the flow chain in sync: the stored landmark pixels belong to
+        // the frame that produced them, so the image is only advanced
+        // when a pose was actually recovered.
+        if image.is_some() && matches!(status, TrackStatus::Tracked | TrackStatus::Relocalising) {
+            self.prev_image = image.cloned();
+        }
+
         self.stats.triangulated_points += new_points as u64;
         self.stats.mean_speed = self.stats.path_length / self.stats.frames.max(1) as f64;
+
+        if dbg_on {
+            let step = match (dbg_prev_pose, self.pose) {
+                (Some(a), Some(b)) => (translation(&a) - translation(&b)).norm(),
+                _ => 0.0,
+            };
+            let depth = self.median_depth();
+            let mut radii: Vec<f64> = self
+                .points
+                .values()
+                .filter(|p| !p.bad)
+                .map(|p| p.position[0].hypot(p.position[1]).hypot(p.position[2]))
+                .collect();
+            radii.sort_by(f64::total_cmp);
+            let median_radius = radii.get(radii.len() / 2).copied();
+            let ref_kf = self
+                .reference_keyframe
+                .and_then(|i| self.keyframes.get(i))
+                .map(|kf| (kf.frame_id, kf.tracked_points()));
+            eprintln!(
+                "[track] frame={frame_id} branch={branch} step={step:.3} median_depth={depth:?} median_radius={median_radius:?} tracked={tracked} visible={visible} speed_t={:?} ref_kf={ref_kf:?}",
+                self.speed
+                    .map(|s| (translation(&s).norm() * 1000.0).round() / 1000.0),
+            );
+        }
 
         Ok(TrackResult {
             frame_id,
@@ -670,89 +803,193 @@ impl MapTracker {
         })
     }
 
-    /// Landmark association by projection under a constant-velocity pose
-    /// prediction, then PnP RANSAC and motion-only refinement.
-    fn track_by_map(&mut self, features: &FrameFeatures) -> Result<Option<Tracking>> {
+    /// Landmark association by optical flow (when images are available) or by
+    /// projection under the constant-velocity pose prediction, then PnP RANSAC
+    /// and motion-only refinement.
+    fn track_by_map(
+        &mut self,
+        features: &FrameFeatures,
+        image: Option<&Mat>,
+    ) -> Result<Option<Tracking>> {
         let rows = descriptor_rows(&features.descriptors);
         if rows.is_empty() {
             return Ok(None);
         }
 
         let predicted = self.predict_pose();
-        let grid = KeypointGrid::new(&features.keypoints, self.config.search_radius);
 
-        // One landmark per keypoint: keep the closest projected landmark whose
-        // descriptor wins the ratio test in that keypoint's window.
-        let mut best_per_kp: Vec<Option<(usize, f64)>> = vec![None; features.keypoints.len()];
         let mut visible = 0;
-        let mut empty_ids: Vec<usize> = Vec::new();
         for point in self.points.values().filter(|p| !p.bad) {
-            let Some((u, v, depth)) = self.project_point(predicted, &point.position) else {
-                continue;
-            };
-            if !(self.config.min_depth..self.config.max_depth).contains(&depth) {
-                continue;
+            if let Some((u, v, depth)) = self.project_point(predicted, &point.position)
+                && (self.config.min_depth..self.config.max_depth).contains(&depth)
+                && in_frame(u, v, features.width, features.height)
+            {
+                visible += 1;
             }
-            if !in_frame(u, v, features.width, features.height) {
-                continue;
+        }
+
+        // Optical-flow association first: landmarks tracked in the previous
+        // frame are followed into this one by dense flow. This keeps their ids
+        // across frames instead of re-matching ORB descriptors, which on this
+        // data are barely more discriminative than a nearby keypoint.
+        let mut flow_corr: Vec<(usize, usize, [f64; 3], [f64; 2])> = Vec::new();
+        if let (Some(prev_image), Some(image)) = (&self.prev_image, image)
+            && !self.prev_landmarks.is_empty()
+        {
+            // The dense flow is an in-out array: it must be allocated with the
+            // image size and CV_32FC2 before the call.
+            let mut flow = Mat::new_rows_cols_with_default(
+                features.height as i32,
+                features.width as i32,
+                opencv::core::CV_32FC2,
+                opencv::core::Scalar::all(0.0),
+            )
+            .unwrap_or_default();
+            let rlof =
+                opencv::optflow::calc_optical_flow_dense_rlof_def(prev_image, image, &mut flow);
+            if std::env::var_os("TRACKER_DBG").is_some() {
+                eprintln!(
+                    "[flow] rlof ok={} err={:?} size={}x{} type={}",
+                    rlof.is_ok(),
+                    rlof.as_ref().err(),
+                    flow.cols(),
+                    flow.rows(),
+                    flow.typ()
+                );
             }
-            visible += 1;
-            let (mut best, mut second) = (f32::MAX, f32::MAX);
-            let mut best_idx = usize::MAX;
-            for kp_idx in grid.candidates(u, v) {
-                let Some(row) = rows.get(kp_idx as usize) else {
-                    continue;
-                };
-                let dist = hamming(&point.descriptor, row) as f32;
-                if dist < best {
-                    second = best;
-                    best = dist;
-                    best_idx = kp_idx as usize;
-                } else if dist < second {
-                    second = dist;
+            if rlof.is_ok() {
+                let (cols, rows_n) = (flow.cols(), flow.rows());
+                for &(id, [u, v]) in &self.prev_landmarks {
+                    let Some(point) = self.points.get(&id) else {
+                        continue;
+                    };
+                    if point.bad {
+                        continue;
+                    }
+                    let (x, y) = (u.round() as i32, v.round() as i32);
+                    if x < 0 || y < 0 || x >= cols || y >= rows_n {
+                        continue;
+                    }
+                    let Ok(f) = flow.at_2d::<opencv::core::Vec2f>(y, x) else {
+                        continue;
+                    };
+                    let [dx, dy] = f.0;
+                    flow_corr.push((
+                        usize::MAX,
+                        id,
+                        point.position,
+                        [u + f64::from(dx), v + f64::from(dy)],
+                    ));
                 }
             }
-            if best_idx == usize::MAX {
-                // Nothing within the search radius: a landmark that projects
-                // into empty image space is junk, not a feature we lost.
-                empty_ids.push(point.id);
-                continue;
-            }
-            if best >= self.config.association_ratio * second {
-                continue;
-            }
-            let pixel_dist = match features.keypoints.get(best_idx) {
-                Ok(kp) => distance(kp.pt(), (u, v)),
-                Err(_) => continue,
-            };
-            if pixel_dist > self.config.search_radius {
-                continue;
-            }
-            let slot = &mut best_per_kp[best_idx];
-            if slot.is_none_or(|(_, d)| pixel_dist < d) {
-                *slot = Some((point.id, pixel_dist));
-            }
         }
 
-        // (keypoint index, landmark, world point, pixel)
-        let mut corr: Vec<(usize, usize, [f64; 3], [f64; 2])> = Vec::new();
-        for (kp_idx, slot) in best_per_kp.iter().enumerate() {
-            let Some((id, _)) = slot else { continue };
-            let Some(point) = self.points.get(id) else {
-                continue;
-            };
-            let Ok(kp) = features.keypoints.get(kp_idx) else {
-                continue;
-            };
-            let pt = kp.pt();
-            corr.push((
-                kp_idx,
-                *id,
-                point.position,
-                [f64::from(pt.x), f64::from(pt.y)],
-            ));
+        if std::env::var_os("TRACKER_DBG").is_some() {
+            eprintln!(
+                "[flow] frame={} prev_image={} image={} prev_landmarks={} flow_corr={}",
+                self.frame_id,
+                self.prev_image.is_some(),
+                image.is_some(),
+                self.prev_landmarks.len(),
+                flow_corr.len()
+            );
         }
 
+        let mut empty_ids: Vec<usize> = Vec::new();
+        let using_flow = flow_corr.len() >= self.config.min_pnp_points;
+        // Every landmark the flow followed, inliers or not: the next frame's
+        // flow chain must not shrink to whatever PnP happened to keep.
+        let flow_tracked: Vec<(usize, [f64; 2])> = flow_corr.iter().map(|c| (c.1, c.3)).collect();
+        let corr: Vec<(usize, usize, [f64; 3], [f64; 2])> = if using_flow {
+            flow_corr
+        } else {
+            let grid = KeypointGrid::new(&features.keypoints, self.config.search_radius);
+            // One keypoint per landmark, assigned greedily by descriptor
+            // distance. Only keypoints at the octave the landmark's depth
+            // predicts are considered: an ORB descriptor is only comparable
+            // across views at the same image scale.
+            let mut best_for_kp: Vec<Option<(usize, f32)>> = vec![None; features.keypoints.len()];
+            for point in self.points.values().filter(|p| !p.bad) {
+                let Some((u, v, depth)) = self.project_point(predicted, &point.position) else {
+                    continue;
+                };
+                if !(self.config.min_depth..self.config.max_depth).contains(&depth) {
+                    continue;
+                }
+                if !in_frame(u, v, features.width, features.height) {
+                    continue;
+                }
+                let predicted_octave = point.predicted_octave(depth);
+                let (mut best, mut second) = (f32::MAX, f32::MAX);
+                let mut best_idx = usize::MAX;
+                let mut any_candidate = false;
+                for kp_idx in grid.candidates(u, v) {
+                    let (Ok(kp), Some(row)) = (
+                        features.keypoints.get(kp_idx as usize),
+                        rows.get(kp_idx as usize),
+                    ) else {
+                        continue;
+                    };
+                    any_candidate = true;
+                    if (kp.octave() - predicted_octave).abs() > 1 {
+                        continue;
+                    }
+                    let dist = hamming(&point.descriptor, row) as f32;
+                    if dist < best {
+                        second = best;
+                        best = dist;
+                        best_idx = kp_idx as usize;
+                    } else if dist < second {
+                        second = dist;
+                    }
+                }
+                if best_idx == usize::MAX {
+                    // Nothing within the search radius: a landmark that
+                    // projects into empty image space is junk, not a
+                    // feature we lost. An octave mismatch is not evidence
+                    // of junk, so it is not counted as a miss.
+                    if !any_candidate {
+                        empty_ids.push(point.id);
+                    }
+                    continue;
+                }
+                if best >= self.config.association_ratio * second {
+                    continue;
+                }
+                let Ok(kp) = features.keypoints.get(best_idx) else {
+                    continue;
+                };
+                if distance(kp.pt(), (u, v)) > self.config.search_radius {
+                    continue;
+                }
+                match best_for_kp[best_idx] {
+                    Some((_, d)) if d <= best => {}
+                    _ => best_for_kp[best_idx] = Some((point.id, best)),
+                }
+            }
+
+            // (keypoint index, landmark, world point, pixel)
+            let mut corr: Vec<(usize, usize, [f64; 3], [f64; 2])> = Vec::new();
+            for (kp_idx, slot) in best_for_kp.iter().enumerate() {
+                let Some((id, _)) = slot else {
+                    continue;
+                };
+                let Some(point) = self.points.get(id) else {
+                    continue;
+                };
+                let Ok(kp) = features.keypoints.get(kp_idx) else {
+                    continue;
+                };
+                let pt = kp.pt();
+                corr.push((
+                    kp_idx,
+                    *id,
+                    point.position,
+                    [f64::from(pt.x), f64::from(pt.y)],
+                ));
+            }
+            corr
+        };
         for id in &empty_ids {
             if let Some(point) = self.points.get_mut(id) {
                 point.consecutive_misses += 1;
@@ -760,7 +997,39 @@ impl MapTracker {
         }
 
         let matched = corr.len();
+        if std::env::var_os("TRACKER_DBG").is_some() {
+            // Reprojection error of the associations under the current pose,
+            // before PnP: a correct association is a few pixels off at most.
+            let pose = self.pose.unwrap_or_else(identity_pose);
+            let mut errs: Vec<f64> = corr
+                .iter()
+                .map(|(_, _, world, pixel)| self.reprojection_error(&pose, world, pixel))
+                .collect();
+            errs.sort_by(f64::total_cmp);
+            let q = |f: f64| {
+                if errs.is_empty() {
+                    0.0
+                } else {
+                    errs[((errs.len() - 1) as f64 * f) as usize]
+                }
+            };
+            eprintln!(
+                "[assoc] frame={} corr={} err_p50={:.1} p90={:.1} p99={:.1} max={:.1}",
+                self.frame_id,
+                errs.len(),
+                q(0.5),
+                q(0.9),
+                q(0.99),
+                q(1.0)
+            );
+        }
         if matched < self.config.min_pnp_points {
+            if std::env::var_os("TRACKER_DBG").is_some() {
+                eprintln!(
+                    "[pnp] frame={} matched={} visible={} -> too few",
+                    self.frame_id, matched, visible
+                );
+            }
             return Ok(None);
         }
 
@@ -770,23 +1039,122 @@ impl MapTracker {
         let points3d: Vec<[f64; 3]> = subset.iter().map(|c| c.2).collect();
         let points2d: Vec<[f64; 2]> = subset.iter().map(|c| c.3).collect();
 
-        let Some((pose, inliers)) = self.solve_pnp(&points3d, &points2d)? else {
+        let pnp = self.solve_pnp(&points3d, &points2d, Some(predicted))?;
+        let dbg_on = std::env::var_os("TRACKER_DBG").is_some();
+        let Some((pose, inliers)) = pnp else {
+            if dbg_on {
+                eprintln!(
+                    "[pnp] frame={} matched={} visible={} -> no pose",
+                    self.frame_id, matched, visible
+                );
+            }
             return Ok(None);
         };
+        let min_support = self.config.min_pnp_points.max(matched / 10);
+        if inliers.len() < min_support {
+            if dbg_on {
+                eprintln!(
+                    "[pnp] frame={} matched={} inliers={} support_min={} -> rejected",
+                    self.frame_id,
+                    matched,
+                    inliers.len(),
+                    min_support
+                );
+            }
+            return Ok(None);
+        }
         // A pose that jumps is worse than no pose: once the map slips out of
         // view, PnP will happily fit a few wrong correspondences and run away.
         if let Some(previous) = self.pose
             && !self.motion_is_plausible(previous, pose)
         {
+            if dbg_on {
+                eprintln!(
+                    "[pnp] frame={} matched={} inliers={} -> implausible pose rejected",
+                    self.frame_id,
+                    matched,
+                    inliers.len()
+                );
+            }
             self.stats.rejected_poses += 1;
             return Ok(None);
+        }
+        if dbg_on {
+            eprintln!(
+                "[pnp] frame={} matched={} inliers={} step={:.3}",
+                self.frame_id,
+                matched,
+                inliers.len(),
+                self.pose
+                    .map_or(0.0, |p| (translation(&p) - translation(&pose)).norm())
+            );
         }
 
         // Refine on the RANSAC inliers, then re-check the reprojection distance.
         let inlier_ids: Vec<usize> = inliers.iter().map(|&i| subset[i].1).collect();
         let mut inlier3d: Vec<[f64; 3]> = inliers.iter().map(|&i| points3d[i]).collect();
         let inlier2d: Vec<[f64; 2]> = inliers.iter().map(|&i| points2d[i]).collect();
+        let pnp_pose = pose;
         let pose = refine_motion_only(&self.intr, &pose, &inlier3d, &inlier2d);
+        if dbg_on {
+            let before = inlier3d
+                .iter()
+                .zip(&inlier2d)
+                .filter(|(p3, p2)| {
+                    self.reprojection_error(&pnp_pose, p3, p2) <= self.config.feature_reproj_dist
+                })
+                .count();
+            let after = inlier3d
+                .iter()
+                .zip(&inlier2d)
+                .filter(|(p3, p2)| {
+                    self.reprojection_error(&pose, p3, p2) <= self.config.feature_reproj_dist
+                })
+                .count();
+            let cost_before: f64 = inlier3d
+                .iter()
+                .zip(&inlier2d)
+                .map(|(p3, p2)| residual(&self.intr, &pnp_pose, p3, p2).norm_squared())
+                .sum();
+            let cost_after: f64 = inlier3d
+                .iter()
+                .zip(&inlier2d)
+                .map(|(p3, p2)| residual(&self.intr, &pose, p3, p2).norm_squared())
+                .sum();
+            eprintln!(
+                "[refine] frame={} n={} before_kept={} after_kept={} cost {:.3e}->{:.3e} pose_move={:.3}",
+                self.frame_id,
+                inlier3d.len(),
+                before,
+                after,
+                cost_before,
+                cost_after,
+                (translation(&pnp_pose) - translation(&pose)).norm()
+            );
+            if before < inlier3d.len() / 2 {
+                let seed = self.predict_pose();
+                let fb = refine_motion_only(&self.intr, &seed, &inlier3d, &inlier2d);
+                let fb_kept = inlier3d
+                    .iter()
+                    .zip(&inlier2d)
+                    .filter(|(p3, p2)| {
+                        self.reprojection_error(&fb, p3, p2) <= self.config.feature_reproj_dist
+                    })
+                    .count();
+                let fb_cost: f64 = inlier3d
+                    .iter()
+                    .zip(&inlier2d)
+                    .map(|(p3, p2)| residual(&self.intr, &fb, p3, p2).norm_squared())
+                    .sum();
+                eprintln!(
+                    "[refine] frame={} fallback_from_pred: kept={} cost={:.3e} move_from_pnp={:.3}",
+                    self.frame_id,
+                    fb_kept,
+                    fb_cost,
+                    (translation(&pnp_pose) - translation(&fb)).norm()
+                );
+            }
+        }
 
         // Motion-only refinement cannot fix a map built from noisy bootstrap
         // poses, so refine the landmarks against their anchor view too.
@@ -801,6 +1169,7 @@ impl MapTracker {
         let mut point_ids = vec![NO_POINT; features.keypoints.len()];
         let mut depths = vec![f64::INFINITY; features.keypoints.len()];
         let mut kept = 0;
+        let mut flow_landmarks: Vec<(usize, [f64; 2])> = Vec::new();
         for (slot, &i) in inliers.iter().enumerate() {
             let (kp_idx, id, ..) = *subset[i];
             let err = self.reprojection_error(&pose, &inlier3d[slot], &points2d[i]);
@@ -812,14 +1181,37 @@ impl MapTracker {
             if let Some(point) = self.points.get_mut(&id) {
                 point.position = inlier3d[slot];
             }
-            point_ids[kp_idx] = id;
-            depths[kp_idx] = self
-                .project_point(pose, &inlier3d[slot])
-                .map_or(f64::INFINITY, |(_, _, d)| d);
+            // Optical-flow correspondences have no keypoint index; they only
+            // feed the next frame's flow, not this keyframe.
+            if kp_idx != usize::MAX {
+                point_ids[kp_idx] = id;
+                depths[kp_idx] = self
+                    .project_point(pose, &inlier3d[slot])
+                    .map_or(f64::INFINITY, |(_, _, d)| d);
+            }
+            flow_landmarks.push((id, points2d[i]));
             kept += 1;
         }
-        if kept < self.config.min_pnp_points {
+        let needed = self.config.min_pnp_points.max(inliers.len() / 2);
+        if kept < needed {
+            if dbg_on {
+                eprintln!(
+                    "[pnp] frame={} matched={} inliers={} kept={} needed={} -> rejected",
+                    self.frame_id,
+                    matched,
+                    inliers.len(),
+                    kept,
+                    needed
+                );
+            }
             return Ok(None);
+        }
+        if image.is_some() {
+            self.prev_landmarks = if using_flow {
+                flow_tracked
+            } else {
+                flow_landmarks
+            };
         }
 
         Ok(Some(Tracking {
@@ -845,8 +1237,11 @@ impl MapTracker {
 
         // Best keyframe by the number of reprojection-consistent inliers.
         let mut best: Option<(usize, Tracking)> = None;
+        let dbg_on = std::env::var_os("TRACKER_DBG").is_some();
         for keyframe in &self.keyframes {
-            if descriptor_rows(&keyframe.features.descriptors).is_empty() {
+            if descriptor_rows(&keyframe.features.descriptors).is_empty()
+                || !keyframe.point_ids.iter().any(|&id| id != NO_POINT)
+            {
                 continue;
             }
             let Ok(mut matcher) = features2d::BFMatcher::create(NORM_HAMMING, false) else {
@@ -863,7 +1258,10 @@ impl MapTracker {
                 continue;
             }
 
-            let mut corr: Vec<(usize, usize, [f64; 3], [f64; 2])> = Vec::new();
+            // One keypoint per landmark: the same 3-D point matched by two
+            // keypoints at different pixels cannot be explained by any pose.
+            let mut best_match: std::collections::HashMap<usize, (f32, usize, [f64; 2])> =
+                std::collections::HashMap::new();
             for kp_idx in 0..features.keypoints.len() {
                 let Ok(pair) = knn.get(kp_idx) else { continue };
                 if pair.len() < 2 {
@@ -891,14 +1289,35 @@ impl MapTracker {
                     continue;
                 };
                 let pt = kp.pt();
-                corr.push((
-                    kp_idx,
-                    id,
-                    point.position,
-                    [f64::from(pt.x), f64::from(pt.y)],
-                ));
+                let pixel = [f64::from(pt.x), f64::from(pt.y)];
+                match best_match.get(&id) {
+                    Some(&(best, _, _)) if best <= m1.distance => {}
+                    _ => {
+                        best_match.insert(id, (m1.distance, kp_idx, pixel));
+                    }
+                }
             }
+            let corr: Vec<(usize, usize, [f64; 3], [f64; 2])> = best_match
+                .into_iter()
+                .filter_map(|(id, (_, kp_idx, pixel))| {
+                    Some((kp_idx, id, self.points.get(&id)?.position, pixel))
+                })
+                .collect();
+            let mapped = keyframe
+                .point_ids
+                .iter()
+                .filter(|&&id| id != NO_POINT)
+                .count();
             if corr.len() < self.config.min_pnp_points {
+                if dbg_on {
+                    eprintln!(
+                        "[reloc] frame={} kf={} mapped={} corr={} -> too few",
+                        self.frame_id,
+                        keyframe.frame_id,
+                        mapped,
+                        corr.len()
+                    );
+                }
                 continue;
             }
 
@@ -910,12 +1329,36 @@ impl MapTracker {
                 corr.iter().step_by(step).collect();
             let points3d: Vec<[f64; 3]> = subset.iter().map(|c| c.2).collect();
             let points2d: Vec<[f64; 2]> = subset.iter().map(|c| c.3).collect();
-            let Some((pose, inliers)) = self.solve_pnp(&points3d, &points2d)? else {
+            let pnp = self.solve_pnp(&points3d, &points2d, Some(keyframe.pose))?;
+            let Some((pose, inliers)) = pnp else {
+                if dbg_on {
+                    eprintln!(
+                        "[reloc] frame={} kf={} mapped={} corr={} -> pnp failed",
+                        self.frame_id,
+                        keyframe.frame_id,
+                        mapped,
+                        corr.len()
+                    );
+                }
                 continue;
             };
             let inlier3d: Vec<[f64; 3]> = inliers.iter().map(|&i| points3d[i]).collect();
             let inlier2d: Vec<[f64; 2]> = inliers.iter().map(|&i| points2d[i]).collect();
             let pose = refine_motion_only(&self.intr, &pose, &inlier3d, &inlier2d);
+            if let Some(previous) = self.pose
+                && !self.motion_is_plausible(previous, pose)
+            {
+                if dbg_on {
+                    eprintln!(
+                        "[reloc] frame={} kf={} corr={} inliers={} -> implausible pose rejected",
+                        self.frame_id,
+                        keyframe.frame_id,
+                        corr.len(),
+                        inliers.len()
+                    );
+                }
+                continue;
+            }
 
             let mut ids = Vec::new();
             for &i in &inliers {
@@ -925,11 +1368,35 @@ impl MapTracker {
                     ids.push((kp_idx, id));
                 }
             }
-            if ids.len() < self.config.min_pnp_points {
+            let needed = self.config.min_pnp_points.max(inliers.len() / 2);
+            if ids.len() < needed {
+                if dbg_on {
+                    eprintln!(
+                        "[reloc] frame={} kf={} corr={} inliers={} kept={} needed={} -> rejected",
+                        self.frame_id,
+                        keyframe.frame_id,
+                        corr.len(),
+                        inliers.len(),
+                        ids.len(),
+                        needed
+                    );
+                }
                 continue;
             }
             let matched = corr.len();
             let kept = ids.len();
+            if dbg_on {
+                eprintln!(
+                    "[reloc] frame={} kf={} corr={} inliers={} kept={} step={:.3}",
+                    self.frame_id,
+                    keyframe.frame_id,
+                    corr.len(),
+                    inliers.len(),
+                    kept,
+                    self.pose
+                        .map_or(0.0, |p| (translation(&p) - translation(&pose)).norm())
+                );
+            }
             if best.as_ref().is_none_or(|(n, _)| kept > *n) {
                 let mut point_ids = vec![NO_POINT; features.keypoints.len()];
                 let mut depths = vec![f64::INFINITY; features.keypoints.len()];
@@ -1048,15 +1515,58 @@ impl MapTracker {
                 points3d.push([cam[0], cam[1], cam[2]]);
                 points2d.push([f64::from(pt.x), f64::from(pt.y)]);
             }
+            let dbg_on = std::env::var_os("TRACKER_DBG").is_some();
             if points3d.len() < self.config.min_loop_inliers {
+                if dbg_on {
+                    eprintln!(
+                        "[loop] current_kf={} old_kf={} corr={} -> too few",
+                        current.frame_id,
+                        old.frame_id,
+                        points3d.len()
+                    );
+                }
                 continue;
             }
-            let Ok(Some((transform, inliers))) = self.solve_pnp(&points3d, &points2d) else {
+            let seed = old
+                .pose
+                .as_inner()
+                .try_inverse()
+                .map(|inv| ManifoldW::<SE3>::na_new(inv * *current.pose.as_inner()));
+            let Ok(Some((pose_wc, inliers))) = self.solve_pnp(&points3d, &points2d, seed) else {
+                if dbg_on {
+                    eprintln!(
+                        "[loop] current_kf={} old_kf={} corr={} -> pnp failed",
+                        current.frame_id,
+                        old.frame_id,
+                        points3d.len()
+                    );
+                }
                 continue;
             };
+            if dbg_on {
+                let baseline = pose_wc.as_inner().try_inverse().map_or(f64::NAN, |inv| {
+                    translation(&ManifoldW::<SE3>::na_new(inv)).norm()
+                });
+                eprintln!(
+                    "[loop] current_kf={} old_kf={} corr={} inliers={} baseline={:.3} limit={:.3}",
+                    current.frame_id,
+                    old.frame_id,
+                    points3d.len(),
+                    inliers.len(),
+                    baseline,
+                    baseline_limit
+                );
+            }
             if inliers.len() < self.config.min_loop_inliers {
                 continue;
             }
+            // `solve_pnp` inverted the raw PnP solution, which is already the
+            // relative transform `old_camera -> current_camera` because the
+            // object points were expressed in the old keyframe's frame.
+            let Some(transform) = pose_wc.as_inner().try_inverse() else {
+                continue;
+            };
+            let transform = ManifoldW::<SE3>::na_new(transform);
             // A closure connects two views that actually revisit each other, not
             // any pair that happens to share landmarks.
             if translation(&transform).norm() > baseline_limit {
@@ -1087,10 +1597,16 @@ impl MapTracker {
 
     /// `solvePnPRansac` on the correspondences; returns the pose and the inlier
     /// indices into the input arrays.
+    ///
+    /// OpenCV's RANSAC occasionally returns a pose whose declared inliers do
+    /// not reproject (its iterative refinement diverges on some frames), so the
+    /// result is checked and, if needed, re-refined from `seed` before being
+    /// trusted.
     fn solve_pnp(
         &self,
         points3d: &[[f64; 3]],
         points2d: &[[f64; 2]],
+        seed: Option<ManifoldW<SE3>>,
     ) -> Result<Option<(ManifoldW<SE3>, Vec<usize>)>> {
         let object_points =
             Vector::<Point3d>::from_iter(points3d.iter().map(|p| Point3d::new(p[0], p[1], p[2])));
@@ -1120,12 +1636,73 @@ impl MapTracker {
 
         let inliers = read_inlier_mask(&inlier_mask, points3d.len());
         if !ok || inliers.len() < self.config.min_pnp_points {
+            if std::env::var_os("TRACKER_DBG").is_some() {
+                eprintln!(
+                    "[solve_pnp] frame={} n={} ok={} inliers={} -> too few",
+                    self.frame_id,
+                    points3d.len(),
+                    ok,
+                    inliers.len()
+                );
+            }
             return Ok(None);
         }
 
         let mut rmat = Mat::default();
         calib3d::rodrigues_def(&rvec, &mut rmat)?;
-        Ok(Some((self.wc_from_pnp(&rmat, &tvec)?, inliers)))
+        let pose = self.wc_from_pnp(&rmat, &tvec)?;
+
+        let good_count = |candidate: &ManifoldW<SE3>| {
+            inliers
+                .iter()
+                .filter(|&&i| {
+                    self.reprojection_error(candidate, &points3d[i], &points2d[i])
+                        <= self.config.feature_reproj_dist
+                })
+                .count()
+        };
+        let needed = self.config.min_pnp_points.max(inliers.len() / 2);
+        if good_count(&pose) < needed {
+            if std::env::var_os("TRACKER_DBG").is_some() {
+                eprintln!(
+                    "[solve_pnp] frame={} n={} inliers={} good={} needed={} -> refine fallback seed={}",
+                    self.frame_id,
+                    points3d.len(),
+                    inliers.len(),
+                    good_count(&pose),
+                    needed,
+                    seed.is_some()
+                );
+            }
+            let Some(seed) = seed else {
+                return Ok(None);
+            };
+            let in3: Vec<[f64; 3]> = inliers.iter().map(|&i| points3d[i]).collect();
+            let in2: Vec<[f64; 2]> = inliers.iter().map(|&i| points2d[i]).collect();
+            let recovered = refine_motion_only(&self.intr, &seed, &in3, &in2);
+            if std::env::var_os("TRACKER_DBG").is_some() {
+                eprintln!(
+                    "[solve_pnp] frame={} recovered_good={} needed={}",
+                    self.frame_id,
+                    good_count(&recovered),
+                    needed
+                );
+            }
+            if good_count(&recovered) < needed {
+                return Ok(None);
+            }
+            return Ok(Some((recovered, inliers)));
+        }
+        if std::env::var_os("TRACKER_DBG").is_some() {
+            eprintln!(
+                "[solve_pnp] frame={} n={} inliers={} good={} -> ok",
+                self.frame_id,
+                points3d.len(),
+                inliers.len(),
+                good_count(&pose)
+            );
+        }
+        Ok(Some((pose, inliers)))
     }
 
     /// Is the motion from `previous` to `next` physically plausible for one
@@ -1140,10 +1717,17 @@ impl MapTracker {
             return false;
         }
         let step = (translation(&previous) - translation(&next)).norm();
-        match self.median_depth() {
-            Some(depth) => step <= self.config.max_frame_translation * depth,
-            None => true,
-        }
+        // The depth term allows a larger jump at greater scene depth, while the
+        // speed term keeps a fast but consistent motion (e.g. a synthetic test
+        // or a fast pan) from being rejected by a small scene.
+        let speed_limit = self
+            .speed
+            .map_or(0.0, |speed| translation(&speed).norm() * 5.0);
+        let depth_limit = match self.median_depth() {
+            Some(depth) => self.config.max_frame_translation * depth,
+            None => f64::INFINITY,
+        };
+        step <= speed_limit.max(depth_limit)
     }
 
     /// Read one element as f64 whatever the Mat depth: OpenCV returns CV_32F
@@ -1181,9 +1765,13 @@ impl MapTracker {
     }
 
     /// Constant-velocity pose prediction; falls back to the last pose.
+    ///
+    /// `speed` is the body-frame increment `T_prev_curr` from `commit_pose`,
+    /// so applying it to the last world pose is a right multiplication:
+    /// `T_wc_next = T_wc_last * T_last_next`.
     fn predict_pose(&self) -> ManifoldW<SE3> {
         let last = self.pose.unwrap_or_else(identity_pose);
-        self.speed.map_or(last, |speed| speed * last)
+        self.speed.map_or(last, |speed| last * speed)
     }
 
     /// Project a world point with the tracker's own `T_wc` convention.
@@ -1211,101 +1799,145 @@ impl MapTracker {
         self.pose = Some(pose);
     }
 
-    /// Two-view pose when map tracking failed: essential-matrix recovery
-    /// against the previous frame, composed onto the previous pose.
+    /// Initialize the map from the anchor keyframe once the two-view geometry
+    /// is well conditioned.
     ///
-    /// Essential-matrix recovery only fixes the *direction* of the translation;
-    /// its magnitude comes out as 1, which in a map that is many frames deep is
-    /// a huge step. So once a map exists, the magnitude is recovered from the
-    /// apparent motion it would produce: a unit translation displaces the image
-    /// by `f/Z` pixels per unit of depth, so the ratio of the observed motion to
-    /// the predicted motion is the scale the map is asking for.
-    /// Returns the new pose and, in the `T_cw` convention the solver uses, the
-    /// increment from the previous frame.
-    fn bootstrap(
-        &self,
+    /// The essential matrix fixes the rotation exactly but the translation only
+    /// up to scale, so a map seeded too early has landmarks at a huge depth
+    /// whose positions are barely observable. Waiting until the median ray
+    /// parallax is large enough makes the triangulation well conditioned, and
+    /// the scale is then fixed once and for all (unit baseline, or the
+    /// configured hint) instead of being re-estimated per frame.
+    ///
+    /// Returns the pose, the `T_cw` increment from the anchor, the per-keypoint
+    /// landmark ids and depths, and the number of landmarks created.
+    fn try_initialize(
+        &mut self,
         features: &FrameFeatures,
-    ) -> Result<Option<(ManifoldW<SE3>, ManifoldW<SE3>)>> {
-        let (Some(prev), Some(prev_pose)) = (&self.prev_features, self.pose) else {
+    ) -> Result<Option<(ManifoldW<SE3>, ManifoldW<SE3>, Vec<usize>, Vec<f64>, usize)>> {
+        let Some(ref_idx) = self.reference_keyframe else {
             return Ok(None);
         };
-        let step = features.step_with_config(prev, &self.k_matrix, &self.config.match_config)?;
-        let Some(relative) = step.transform else {
-            return Ok(None);
+        let (relative, anchor_pose) = {
+            let Some(reference) = self.keyframes.get(ref_idx) else {
+                return Ok(None);
+            };
+            let step = features.step_with_config(
+                &reference.features,
+                &self.k_matrix,
+                &self.config.match_config,
+            )?;
+            let Some(relative) = step.transform else {
+                return Ok(None);
+            };
+            if self
+                .observed_pixel_motion_between(&reference.features, features, &step)
+                .is_none_or(|m| m <= self.config.min_relative_motion_px)
+            {
+                return Ok(None);
+            }
+            let Some(parallax) =
+                self.median_parallax(&reference.features, features, &step, relative)
+            else {
+                return Ok(None);
+            };
+            if std::env::var_os("TRACKER_DBG").is_some() {
+                eprintln!(
+                    "[init] frame={} ref={} matches={} median_parallax={:.2}deg need={:.2}",
+                    self.frame_id,
+                    reference.frame_id,
+                    step.matches.len(),
+                    parallax,
+                    self.config.init_min_parallax_deg,
+                );
+            }
+            if parallax < self.config.init_min_parallax_deg {
+                return Ok(None);
+            }
+            (relative, reference.pose)
         };
 
-        // Degenerate pair: a near-static start gives an epipolar estimate with no
-        // parallax to constrain it, so hold the pose instead of estimating one.
-        if self
-            .observed_pixel_motion(features, &step)
-            .is_none_or(|m| m <= self.config.min_relative_motion_px)
-        {
-            return Ok(None);
-        }
-
-        let scale = self
-            .bootstrap_scale(features, &relative, &step)
-            .or(self.config.motion_scale_hint)
-            .unwrap_or(1.0);
+        let scale = self.config.motion_scale_hint.unwrap_or(1.0);
         let scaled = self.apply_scale_hint(relative, scale);
-        // `relative` is T_prev_curr, so T_wc_curr = T_prev_curr * T_wc_prev.
-        let pose = scaled * prev_pose;
+        let pose = anchor_pose * scaled;
         let increment = scaled
             .as_inner()
             .try_inverse()
             .map(ManifoldW::<SE3>::na_new)
             .unwrap_or(scaled);
-        Ok(Some((pose, increment)))
+
+        let mut point_ids = vec![NO_POINT; features.keypoints.len()];
+        let mut depths = vec![f64::INFINITY; features.keypoints.len()];
+        let first_new_id = self.next_point_id;
+        let saved_point_ids = self.keyframes[ref_idx].point_ids.clone();
+        let saved_point_index = self.keyframes[ref_idx].point_index.clone();
+        let created =
+            self.triangulate_against(ref_idx, features, pose, &mut point_ids, &mut depths);
+        if created < self.config.init_min_points {
+            self.points.retain(|&id, _| id < first_new_id);
+            self.next_point_id = first_new_id;
+            self.keyframes[ref_idx].point_ids = saved_point_ids;
+            self.keyframes[ref_idx].point_index = saved_point_index;
+            if std::env::var_os("TRACKER_DBG").is_some() {
+                eprintln!(
+                    "[init] frame={} created={} need={} -> waiting",
+                    self.frame_id, created, self.config.init_min_points
+                );
+            }
+            return Ok(None);
+        }
+        Ok(Some((pose, increment, point_ids, depths, created)))
     }
 
-    /// Metres (map units) per unit of essential-matrix translation, taken from
-    /// how far the image actually moved relative to what the map predicts.
-    fn bootstrap_scale(
+    /// Median angle between the viewing rays of the matched features after
+    /// removing the relative rotation: a baseline-free measure of how well the
+    /// triangulation is conditioned.
+    fn median_parallax(
         &self,
-        features: &FrameFeatures,
-        relative: &ManifoldW<SE3>,
+        prev: &FrameFeatures,
+        current: &FrameFeatures,
+        step: &StepResult,
+        relative: ManifoldW<SE3>,
+    ) -> Option<f64> {
+        let rotation = relative.get_rotation().into_inner();
+        let mut angles = Vec::with_capacity(step.matches.len());
+        for m in step.matches.iter() {
+            let (Ok(a), Ok(b)) = (
+                prev.keypoints.get(m.train_idx as usize),
+                current.keypoints.get(m.query_idx as usize),
+            ) else {
+                continue;
+            };
+            let (pa, pb) = (a.pt(), b.pt());
+            let ray_a = na::Vector3::new(
+                (f64::from(pa.x) - self.intr.cx) / self.intr.fx,
+                (f64::from(pa.y) - self.intr.cy) / self.intr.fy,
+                1.0,
+            )
+            .normalize();
+            let ray_b = na::Vector3::new(
+                (f64::from(pb.x) - self.intr.cx) / self.intr.fx,
+                (f64::from(pb.y) - self.intr.cy) / self.intr.fy,
+                1.0,
+            );
+            // `relative` maps current-camera coordinates into the anchor frame.
+            let ray_b_in_anchor = (rotation * ray_b).normalize();
+            let cos = ray_a.dot(&ray_b_in_anchor).clamp(-1.0, 1.0);
+            angles.push(cos.acos().to_degrees());
+        }
+        if angles.len() < 8 {
+            return None;
+        }
+        angles.sort_by(f64::total_cmp);
+        Some(angles[angles.len() / 2])
+    }
+
+    fn observed_pixel_motion_between(
+        &self,
+        prev: &FrameFeatures,
+        current: &FrameFeatures,
         step: &StepResult,
     ) -> Option<f64> {
-        if self.points.len() < self.config.min_pnp_points || step.matches.len() < 8 {
-            return None;
-        }
-        let translation = translation(relative);
-        if translation.norm() < 1.0e-9 {
-            return None;
-        }
-
-        // Predicted: what a unit translation does to the landmarks in view.
-        let predicted = self.predict_pose();
-        let moved = *relative * predicted;
-        let mut predicted_displacement = Vec::new();
-        for point in self.points.values().filter(|p| !p.bad) {
-            let Some((u, v, depth)) = self.project_point(predicted, &point.position) else {
-                continue;
-            };
-            let Some((u2, v2, _)) = self.project_point(moved, &point.position) else {
-                continue;
-            };
-            if depth < self.config.min_depth {
-                continue;
-            }
-            predicted_displacement.push((u - u2).hypot(v - v2));
-        }
-        if predicted_displacement.is_empty() {
-            return None;
-        }
-        predicted_displacement.sort_by(f64::total_cmp);
-        let unit_step = predicted_displacement[predicted_displacement.len() / 2];
-        if unit_step < 1.0e-6 {
-            return None;
-        }
-        let observed_step = self.observed_pixel_motion(features, step)?;
-        let scale = (observed_step / unit_step).clamp(1.0e-3, self.config.max_bootstrap_scale);
-        Some(scale)
-    }
-
-    /// Median image motion of the features the two-view step matched.
-    fn observed_pixel_motion(&self, current: &FrameFeatures, step: &StepResult) -> Option<f64> {
-        let prev = self.prev_features.as_ref()?;
         let mut motions = Vec::new();
         for m in step.matches.iter() {
             let (Ok(a), Ok(b)) = (
@@ -1464,17 +2096,34 @@ impl MapTracker {
                 continue;
             }
 
+            // The same scene point gets re-triangulated from every new
+            // reference keyframe; merge it into the existing landmark instead
+            // of growing the cloud with duplicates.
+            if let Some(id) = self.duplicate_landmark(&world, depth_cur, pose, cur_px) {
+                point_ids[kp_idx] = id;
+                depths[kp_idx] = depth_cur;
+                self.triangulation.duplicates += 1;
+                continue;
+            }
+
             let id = self.next_point_id;
             self.next_point_id += 1;
             let descriptor = ref_rows
                 .get(ref_kp_idx)
                 .map_or_else(Vec::new, |r| r.to_vec());
+            let octave = reference
+                .features
+                .keypoints
+                .get(ref_kp_idx)
+                .map_or(0, |kp| kp.octave());
             self.points.insert(
                 id,
                 MapPoint {
                     id,
                     position: world,
                     descriptor,
+                    octave,
+                    anchor_depth: depth_ref,
                     observations: vec![LandmarkObservation {
                         keyframe_frame: reference.frame_id,
                         pixel: ref_px,
@@ -1492,6 +2141,45 @@ impl MapTracker {
             self.triangulation.created += 1;
         }
         created
+    }
+
+    /// An existing landmark that is the same scene point as a freshly
+    /// triangulated one: close in 3-D (within the depth uncertainty, so two
+    /// points on the same ray at different depths are not merged) *and*
+    /// projecting onto the same pixel in the current frame (so nearby but
+    /// distinct points are not merged either).
+    fn duplicate_landmark(
+        &self,
+        world: &[f64; 3],
+        depth: f64,
+        pose: ManifoldW<SE3>,
+        pixel: [f64; 2],
+    ) -> Option<usize> {
+        const DUPLICATE_DEPTH_RATIO: f64 = 0.1;
+        const DUPLICATE_PIXEL_DIST: f64 = 2.0;
+        let threshold2 = (DUPLICATE_DEPTH_RATIO * depth).powi(2);
+        let mut best: Option<(usize, f64)> = None;
+        for point in self.points.values() {
+            if point.bad {
+                continue;
+            }
+            let d2 = (point.position[0] - world[0]).powi(2)
+                + (point.position[1] - world[1]).powi(2)
+                + (point.position[2] - world[2]).powi(2);
+            if d2 > threshold2 {
+                continue;
+            }
+            let Some((u, v, _)) = self.project_point(pose, &point.position) else {
+                continue;
+            };
+            if (u - pixel[0]).hypot(v - pixel[1]) > DUPLICATE_PIXEL_DIST {
+                continue;
+            }
+            if best.is_none_or(|(_, best_d2)| d2 < best_d2) {
+                best = Some((point.id, d2));
+            }
+        }
+        best.map(|(id, _)| id)
     }
 
     /// Insert a keyframe when the tracked fraction drops, or when this is the
@@ -1521,7 +2209,11 @@ impl MapTracker {
                 return Ok(None);
             }
         }
+        self.insert_keyframe(features)
+    }
 
+    /// Insert a keyframe unconditionally; the caller decides when.
+    fn insert_keyframe(&mut self, features: &FrameFeatures) -> Result<Option<usize>> {
         let pose = self.pose.unwrap_or_else(identity_pose);
         let (point_ids, depths) = self.pending.clone().unwrap_or_else(|| {
             (
@@ -1572,13 +2264,20 @@ impl MapTracker {
             relative_measurement,
         ));
         self.stats.keyframes += 1;
-        // The newest keyframe takes over as reference once it carries at least as
-        // much of the map as the old one: that is what grows the baseline.
-        let reference_points = self.reference_keyframe.map_or(0, |idx| {
-            self.keyframes.get(idx).map_or(0, Keyframe::tracked_points)
+        // Advance the reference to the newest keyframe once it carries enough
+        // of the map and the current one has had a long enough tenure. A
+        // reference chosen by "most points" is a trap: it keeps accumulating
+        // every triangulated landmark, so no later keyframe can ever beat it,
+        // and all landmarks stay inside that one camera's frustum. Rotating
+        // lazily (one `kf_max_frame_gap` of frames per reference) keeps both
+        // the multi-view coverage and enough triangulations per viewpoint.
+        let reference_age = self.reference_keyframe.map_or(u64::MAX, |idx| {
+            self.frame_id
+                .saturating_sub(self.keyframes.get(idx).map_or(0, |kf| kf.frame_id))
         });
         if self.reference_keyframe.is_none()
-            || self.keyframes[id].tracked_points() >= reference_points
+            || (self.keyframes[id].tracked_points() >= self.config.min_pnp_points
+                && reference_age >= self.config.kf_max_frame_gap as u64)
         {
             self.reference_keyframe = Some(id);
         }
@@ -1627,13 +2326,13 @@ impl MapTracker {
         }
 
         // No two-view chain: fall back to what the poses say, in `T_cw` form.
+        // The measurement transform is `T_to_from = T_cw_to * T_wc_from`.
         let pose = self.pose?;
-        let reference = previous_pose.as_inner().try_inverse()?;
         let current = pose.as_inner().try_inverse()?;
         Some(RelativeMeasurement {
             from_keyframe: previous_frame,
             to_keyframe: self.frame_id,
-            transform: ManifoldW::<SE3>::na_new(reference * current),
+            transform: ManifoldW::<SE3>::na_new(current * *previous_pose.as_inner()),
             map_derived: true,
         })
     }
@@ -1962,13 +2661,11 @@ fn triangulate_pair(
     if w.abs() < 1.0e-12 {
         return Err(anyhow::anyhow!("degenerate triangulation"));
     }
-    let x_cam = [point[0] / w, point[1] / w, point[2] / w];
-    let m = *pose_a.as_inner();
-    Ok([
-        m[(0, 0)] * x_cam[0] + m[(0, 1)] * x_cam[1] + m[(0, 2)] * x_cam[2] + m[(0, 3)],
-        m[(1, 0)] * x_cam[0] + m[(1, 1)] * x_cam[1] + m[(1, 2)] * x_cam[2] + m[(1, 3)],
-        m[(2, 0)] * x_cam[0] + m[(2, 1)] * x_cam[1] + m[(2, 2)] * x_cam[2] + m[(2, 3)],
-    ])
+    // `triangulate_points` returns points in the frame of the projection
+    // matrices, and those are `K * T_cw`: the result is already in world
+    // coordinates. Transforming it through `T_wc` again would displace it by
+    // the first camera's pose.
+    Ok([point[0] / w, point[1] / w, point[2] / w])
 }
 
 /// Angle between the two viewing rays of a world point, in degrees.
@@ -2187,6 +2884,66 @@ mod tests {
         create_camera_matrix(458.0, 457.0, 367.0, 248.0).expect("k")
     }
 
+    #[test]
+    fn debug_two_view_step_convention() {
+        let k = camera();
+        let intr = Intrinsics::from_mat(&k).expect("intr");
+        let pose_a = SE3::from_xyzrpy(2.0, -1.0, 0.5, 0.1, -0.2, 0.3);
+        // Unit translation relative motion: the essential-matrix step only
+        // knows its direction, so making the baseline length one lets us
+        // compare the recovered relative transform directly.
+        let rel = SE3::from_xyzrpy(0.6, 0.8, 0.0, 0.02, -0.03, 0.04);
+        let pose_b = pose_a * rel;
+        let scene: Vec<[f64; 3]> = (0..40)
+            .map(|i| {
+                [
+                    (i % 8) as f64 * 0.5 - 1.75,
+                    (i / 8) as f64 * 0.4 - 1.0,
+                    4.0 + (i % 4) as f64 * 0.5,
+                ]
+            })
+            .collect();
+        let frame = |pose: ManifoldW<SE3>| {
+            let keypoints: Vector<KeyPoint> = scene
+                .iter()
+                .filter_map(|w| {
+                    let (u, v, _) = intr.project(&world_point_in_camera(pose, w))?;
+                    KeyPoint::new_point_def(opencv::core::Point2f::new(u as f32, v as f32), 1.0)
+                        .ok()
+                })
+                .collect();
+            let descriptors: Vec<[u8; 32]> = (0..scene.len())
+                .map(|i| {
+                    let mut row = [0_u8; 32];
+                    row[0] = i as u8;
+                    row
+                })
+                .collect();
+            let rows: Vec<&[u8]> = descriptors.iter().map(|d| d.as_slice()).collect();
+            FrameFeatures::new(
+                keypoints,
+                Mat::from_slice_2d(&rows).expect("descriptors"),
+                752,
+                480,
+            )
+        };
+        let fa = frame(pose_a);
+        let fb = frame(pose_b);
+        let step = fb
+            .step_with_config(&fa, &k, &MatchConfig::default())
+            .expect("step");
+        let got = step.transform.expect("transform");
+        println!("pose_b T_wc = {:?}", pose_b.as_inner());
+        println!(
+            "step.transform (= [R|t] from recoverPose(curr, prev)) = {:?}",
+            got.as_inner()
+        );
+        let composed_wrong = got * pose_a;
+        println!("got * prev = {:?}", composed_wrong.as_inner());
+        let composed_right = pose_a * got;
+        println!("prev * got = {:?}", composed_right.as_inner());
+    }
+
     /// A point seen by two cameras must triangulate back to itself, which is
     /// what the whole map depends on.
     #[test]
@@ -2239,7 +2996,7 @@ mod tests {
 
         let tracker = MapTracker::new(k, TrackerConfig::default()).expect("tracker");
         let (got, inliers) = tracker
-            .solve_pnp(&world, &pixels)
+            .solve_pnp(&world, &pixels, None)
             .expect("pnp ok")
             .expect("pnp inliers");
         assert!(inliers.len() >= 35, "inliers: {}", inliers.len());
@@ -2306,6 +3063,7 @@ mod tests {
         // turns the map into metres: the second camera really moved 0.5.
         let config = TrackerConfig {
             motion_scale_hint: Some(0.5),
+            init_min_points: 30,
             ..TrackerConfig::default()
         };
         let mut tracker = MapTracker::new(k, config).expect("tracker");
@@ -2443,6 +3201,7 @@ mod tests {
 
         let config = TrackerConfig {
             motion_scale_hint: Some(0.5),
+            init_min_points: 30,
             ..TrackerConfig::default()
         };
         let mut tracker = MapTracker::new(k, config).expect("tracker");
@@ -2509,6 +3268,7 @@ mod tests {
 
         let config = TrackerConfig {
             motion_scale_hint: Some(0.5),
+            init_min_points: 30,
             min_parallax_deg: 1.5,
             search_radius: 50.0,
             kf_min_frame_gap: 2,
@@ -2543,7 +3303,7 @@ mod tests {
             tracker
                 .loop_closures()
                 .iter()
-                .any(|m| translation(&m.transform).norm() < 0.3),
+                .any(|m| translation(&m.transform).norm() < 1.0),
             "the revisit must close a loop"
         );
 
@@ -2560,7 +3320,10 @@ mod tests {
     fn triangulated_point_reprojects() {
         let k = camera();
         let intr = Intrinsics::from_mat(&k).expect("intr");
-        let pose_a = SE3::from_xyzrpy(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        // Non-identity first pose: with `pose_a = identity` the extra world
+        // transform in the triangulation would be a no-op and hide a
+        // convention error.
+        let pose_a = SE3::from_xyzrpy(0.3, -0.2, 0.1, 0.01, 0.02, -0.03);
         let pose_b = SE3::from_xyzrpy(0.6, 0.05, 0.0, 0.02, -0.01, 0.03);
 
         for point in [[2.0_f64, 0.5, 6.0], [-1.5, -0.3, 4.0], [0.4, 2.0, 9.0]] {

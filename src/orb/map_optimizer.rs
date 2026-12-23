@@ -27,14 +27,17 @@ use opencv::prelude::*;
 
 use crate::edges::cam_edge::PointCam3dEdge;
 use crate::edges::cam_relative_edge::CamRelativeEdge;
+use crate::edges::cam_relative_scale_free_edge::CamRelativeScaleFreeEdge;
 use crate::io::Iter;
 use crate::lie_types::lie::{JacobianW, ManifoldW, PointW};
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::{CamInfo, SE3};
 use crate::orb::tracker::MapTracker;
-use crate::solvers::bayes_solver::BayesSolver;
 use crate::solvers::graph::Graph;
-use crate::solvers::solver_traits::{FactorGraph, SolveResult, StopReason};
+use crate::solvers::solver_traits::{
+    FactorGraph, LM, LMOpts, SolveResult, SolverTraits, StopReason,
+};
+use crate::solvers::sparse_solver::SparseSolver;
 use crate::utils::try_downcast_vertex;
 use crate::vertices::vertex::{CamVertex, CameraIntrinsics, PointLieVertex};
 
@@ -129,7 +132,12 @@ pub fn optimize_map(
         .map(|(i, kf)| (kf.frame_id, i))
         .collect();
 
-    let mut solver = BayesSolver::new(Graph::default());
+    // The sparse Cholesky solver is the reference batch solver: the Bayes tree
+    // is an incremental algorithm, and re-eliminating the whole map from
+    // scratch every time (which is what this batch optimization does) only
+    // adds its approximation on top.
+    let mut graph = Graph::default();
+    let mut solver = SparseSolver::new(&mut graph);
 
     // The first keyframe is held fixed: a monocular map can otherwise rotate,
     // translate and rescale freely, and the relative measurements are what
@@ -168,6 +176,60 @@ pub fn optimize_map(
     let weak_pose_information = pose_information * options.map_derived_weight;
 
     let mut observations = 0;
+    if std::env::var_os("TRACKER_DBG").is_some() {
+        // TEMP DEBUG: reprojection error of every observation under the
+        // incoming map, to tell calibration bias (radial) from map noise.
+        let mut errs: Vec<(f64, f64, f64)> = Vec::new(); // (err_px, radius_px, depth)
+        for (id, position, point_observations) in &landmarks {
+            if !point_vertices.contains_key(id) {
+                continue;
+            }
+            for observation in point_observations {
+                let Some(&keyframe) = frame_to_keyframe.get(&observation.keyframe_frame) else {
+                    continue;
+                };
+                let pose = &keyframes[keyframe].pose;
+                let inv = match pose.as_inner().try_inverse() {
+                    Some(inv) => inv,
+                    None => continue,
+                };
+                let p = na::Vector4::new(position[0], position[1], position[2], 1.0);
+                let cam = inv * p;
+                if cam[2] <= 0.0 {
+                    continue;
+                }
+                let u = intrinsics.fx * cam[0] / cam[2] + intrinsics.cx;
+                let v = intrinsics.fy * cam[1] / cam[2] + intrinsics.cy;
+                let err = (u - observation.pixel[0]).hypot(v - observation.pixel[1]);
+                let r = (observation.pixel[0] - intrinsics.cx)
+                    .hypot(observation.pixel[1] - intrinsics.cy);
+                errs.push((err, r, cam[2]));
+            }
+        }
+        errs.sort_by(|a, b| f64::total_cmp(&a.0, &b.0));
+        let n = errs.len();
+        let q = |f: f64| errs[((n as f64 - 1.0) * f).round() as usize];
+        // Correlation between error and image radius: distortion bias would
+        // make it strongly positive.
+        let mean_err: f64 = errs.iter().map(|e| e.0).sum::<f64>() / n as f64;
+        let mean_r: f64 = errs.iter().map(|e| e.1).sum::<f64>() / n as f64;
+        let cov: f64 = errs
+            .iter()
+            .map(|e| (e.0 - mean_err) * (e.1 - mean_r))
+            .sum::<f64>()
+            / n as f64;
+        let sd_err = (errs.iter().map(|e| (e.0 - mean_err).powi(2)).sum::<f64>() / n as f64).sqrt();
+        let sd_r = (errs.iter().map(|e| (e.1 - mean_r).powi(2)).sum::<f64>() / n as f64).sqrt();
+        eprintln!(
+            "[cal] n={n} err_median={:.1} err_p90={:.1} err_max={:.1} radius_median={:.1} corr(err,radius)={:.2} depth_median={:.1}",
+            q(0.5).0,
+            q(0.9).0,
+            q(1.0).0,
+            q(0.5).1,
+            cov / (sd_err * sd_r).max(1e-12),
+            q(0.5).2
+        );
+    }
     for (id, _, point_observations) in &landmarks {
         let Some(&point_vertex) = point_vertices.get(id) else {
             continue;
@@ -186,24 +248,41 @@ pub fn optimize_map(
         }
     }
 
+    // TEMP DEBUG: disable the pose edges to isolate the landmark side.
+    let skip_pose_edges = std::env::var_os("MAPOPT_NO_POSE_EDGES").is_some();
+    if skip_pose_edges {
+        eprintln!("[mapopt] relative pose edges disabled (MAPOPT_NO_POSE_EDGES)");
+    }
+
     let mut relative_edges = 0;
     for (i, keyframe) in keyframes.iter().enumerate() {
+        if skip_pose_edges {
+            break;
+        }
         let Some(measurement) = keyframe.relative_measurement else {
             continue;
         };
         let Some(&from) = frame_to_keyframe.get(&measurement.from_keyframe) else {
             continue;
         };
-        let information = if measurement.map_derived {
-            weak_pose_information
+        // A two-view measurement only knows the translation up to scale, so it
+        // is added as a direction-only edge: its magnitude would otherwise
+        // fight the map's scale. Map-derived measurements already carry the
+        // map's own scale and stay full 6-DoF (weakly weighted, they are
+        // circular) to hold the scale gauge.
+        if measurement.map_derived {
+            solver.add_edge(CamRelativeEdge::new(
+                measurement.transform,
+                [camera_vertices[from], camera_vertices[i]],
+                JacobianW::<SE3>::na_new(weak_pose_information),
+            ));
         } else {
-            pose_information
-        };
-        solver.add_edge(CamRelativeEdge::new(
-            measurement.transform,
-            [camera_vertices[from], camera_vertices[i]],
-            JacobianW::<SE3>::na_new(information),
-        ));
+            solver.add_edge(CamRelativeScaleFreeEdge::new(
+                measurement.transform,
+                [camera_vertices[from], camera_vertices[i]],
+                JacobianW::<SE3>::na_new(pose_information),
+            ));
+        }
         relative_edges += 1;
     }
 
@@ -211,6 +290,9 @@ pub fn optimize_map(
     // keyframes: strong edges that pull the accumulated drift back together.
     let mut loop_edges = 0;
     for measurement in tracker.loop_closures() {
+        if skip_pose_edges {
+            break;
+        }
         let Some(&from) = frame_to_keyframe.get(&measurement.from_keyframe) else {
             continue;
         };
@@ -220,7 +302,8 @@ pub fn optimize_map(
         if from == to {
             continue;
         }
-        solver.add_edge(CamRelativeEdge::new(
+        // A loop closure is a two-view measurement too: direction only.
+        solver.add_edge(CamRelativeScaleFreeEdge::new(
             measurement.transform,
             [camera_vertices[from], camera_vertices[to]],
             JacobianW::<SE3>::na_new(pose_information),
@@ -229,7 +312,14 @@ pub fn optimize_map(
     }
 
     let chi_before = solver.get_chi2();
-    let result: SolveResult = solver.solve(options.max_iter, options.lambda_init);
+    let result: SolveResult = <SparseSolver as SolverTraits<LM>>::solve(
+        &mut solver,
+        LMOpts {
+            max_iter: options.max_iter,
+            lambda_init: options.lambda_init,
+            ..LMOpts::default()
+        },
+    );
     let chi_after = solver.get_chi2();
 
     // Only accept a solution that explains the observations. Chasing a
@@ -242,9 +332,7 @@ pub fn optimize_map(
     }
 
     // Write the solution back into the map.
-    let graph = solver
-        .as_graph()
-        .ok_or_else(|| anyhow::anyhow!("solver is not backed by a graph"))?;
+    let graph: &Graph = solver.base;
     let mut new_poses = HashMap::new();
     for (i, keyframe) in keyframes.iter().enumerate() {
         let vertex = camera_vertices[i];
@@ -402,6 +490,7 @@ mod tests {
         let scene = SyntheticScene::new();
         let config = TrackerConfig {
             motion_scale_hint: Some(0.25),
+            init_min_points: 30,
             kf_max_frame_gap: 2,
             kf_max_baseline_ratio: 0.02,
             kf_tracked_ratio: 1.1,
