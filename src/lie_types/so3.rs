@@ -13,7 +13,6 @@ use crate::lie_types::lie::{
 use crate::lie_types::scalar::LieScalar;
 use crate::lie_types::se3::{hat_generic, so3_exp_generic, so3_log_generic};
 use crate::na::types::{OMatrixf, OVectorf};
-use num_traits::One;
 
 #[derive(Copy, Clone)]
 pub struct SO3<S: LieScalar = f64>(core::marker::PhantomData<fn() -> S>);

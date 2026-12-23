@@ -7,8 +7,6 @@ use std::marker::PhantomData;
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::lie_types::scalar::LieScalar;
-
 // Prelude: Matrix properties that we will need
 //
 

@@ -6,10 +6,10 @@ use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, AlgebraW, CompositionTrait, JacobianW, LieTrait,
     ManifoldW, PointW, SqMatrixTrait, TangentW,
 };
-use crate::lie_types::ops::{CompositionProductEuclidean, CompositionProductEuclideanExtra};
+use crate::lie_types::ops::CompositionProductEuclideanExtra;
 use crate::lie_types::scalar::LieScalar;
 use crate::na::types::{OMatrixf, OVectorf};
-use num_traits::{One, Zero};
+use num_traits::Zero;
 
 #[derive(Debug, Copy, Clone)]
 pub struct SE2<S: LieScalar = f64>(core::marker::PhantomData<fn() -> S>);
@@ -288,6 +288,40 @@ mod test_se2 {
         let t1: TangentW<SE2> = TangentW::na_new([1.0, 1.0, 1e-10]);
         let t2 = t1.eexp().llog();
         assert_matrices_approx_eq!(t1.as_inner(), t2.as_inner(), 1e-13);
+    }
+
+    #[test]
+    fn se2_dual_exp_log() {
+        use crate::lie_types::scalar::Dual;
+        use crate::lie_types::se3::SE3;
+        use crate::lie_types::so3::SO3;
+
+        fn assert_lie<T: LieTrait>() {}
+        assert_lie::<SE2<Dual>>();
+        assert_lie::<SE3<Dual>>();
+        assert_lie::<SO3<Dual>>();
+
+        // Seed one component at a time: exp then log is the identity, so the
+        // derivative lane must come back as the identity matrix.
+        for k in 0..3 {
+            let t = OVectorf::<Dual, 3>::from_fn(|i, _| {
+                let value = 0.2 * (i as f64 + 1.0);
+                if i == k {
+                    Dual::seed(value)
+                } else {
+                    Dual::constant(value)
+                }
+            });
+            let back = TangentW::<SE2<Dual>>::new(t).eexp().llog();
+            for i in 0..3 {
+                let expected = if i == k { 1.0 } else { 0.0 };
+                assert!(
+                    (back.as_inner()[i].eps - expected).abs() < 1e-6,
+                    "k={k} i={i}: eps {} != {expected}",
+                    back.as_inner()[i].eps
+                );
+            }
+        }
     }
 
     #[test]

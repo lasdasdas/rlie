@@ -58,12 +58,7 @@ impl EdgeTrait for CamRelativeEdge {
     }
 
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
-        self.try_compute_jacobians(v)
-            .unwrap_or_else(|e| panic!("{}", e));
-    }
-
-    fn try_compute_jacobians(&mut self, v: &[&dyn VertexTrait]) -> Result<(), VertexCastError> {
-        let (xi, xj) = Self::cameras(v)?;
+        let (xi, xj) = Self::cameras(v).unwrap_or_else(|e| panic!("{}", e));
 
         // Right perturbation (x <- x * exp(dx)) of e = Log(z^-1 * xj * xi^-1):
         // both perturbations act on the left of the relative transform through
@@ -74,6 +69,5 @@ impl EdgeTrait for CamRelativeEdge {
         let jac = error.left_jacobian_inv() * (z_inverse * xj.data).adjoint();
         self.jacobians.0 = -jac;
         self.jacobians.1 = jac;
-        Ok(())
     }
 }

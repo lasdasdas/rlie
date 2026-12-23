@@ -45,12 +45,7 @@ impl<LieType: LieTrait + 'static> EdgeTrait for BinaryLieEdgeBetween<LieType> {
     }
 
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
-        self.try_compute_jacobians(v)
-            .unwrap_or_else(|e| panic!("{}", e));
-    }
-
-    fn try_compute_jacobians(&mut self, v: &[&dyn VertexTrait]) -> Result<(), VertexCastError> {
-        let (v1, v2) = Self::vertices(v)?;
+        let (v1, v2) = Self::vertices(v).unwrap_or_else(|e| panic!("{}", e));
 
         let z = self.data;
         let z_inv = z.inverse();
@@ -63,7 +58,6 @@ impl<LieType: LieTrait + 'static> EdgeTrait for BinaryLieEdgeBetween<LieType> {
         let jl_inv = err.left_jacobian_inv();
         self.jacobians.0 = -(jl_inv * z_inv.adjoint());
         self.jacobians.1 = jl_inv * m.adjoint();
-        Ok(())
     }
 }
 

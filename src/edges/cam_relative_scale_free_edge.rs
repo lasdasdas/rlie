@@ -120,12 +120,7 @@ impl EdgeTrait for CamRelativeScaleFreeEdge {
     }
 
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
-        self.try_compute_jacobians(v)
-            .unwrap_or_else(|e| panic!("{}", e));
-    }
-
-    fn try_compute_jacobians(&mut self, v: &[&dyn VertexTrait]) -> Result<(), VertexCastError> {
-        let (xi, xj) = Self::cameras(v)?;
+        let (xi, xj) = Self::cameras(v).unwrap_or_else(|e| panic!("{}", e));
         let z = self.data;
         let m = self.error_transform(xi, xj);
         let error = m.llog();
@@ -139,7 +134,7 @@ impl EdgeTrait for CamRelativeScaleFreeEdge {
             let jac = error.right_jacobian_inv().as_inner() * ad_xi;
             self.jacobians.0 = JacobianW::<SE3>::na_new(-jac);
             self.jacobians.1 = JacobianW::<SE3>::na_new(jac);
-            return Ok(());
+            return;
         }
 
         let r_m = m.get_rotation().into_inner();
@@ -178,7 +173,6 @@ impl EdgeTrait for CamRelativeScaleFreeEdge {
         let jac = jac * ad_xi;
         self.jacobians.0 = JacobianW::<SE3>::na_new(-jac);
         self.jacobians.1 = JacobianW::<SE3>::na_new(jac);
-        Ok(())
     }
 }
 
@@ -249,7 +243,7 @@ mod tests {
 
         let (v0, v1) = (camera(xi), camera(xj));
         let mut e = edge(z);
-        e.try_compute_jacobians(&[&v0, &v1]).expect("jacobians");
+        e.compute_jacobians(&[&v0, &v1]);
         let analytic = [
             e.jacobians.0.as_inner().clone_owned(),
             e.jacobians.1.as_inner().clone_owned(),

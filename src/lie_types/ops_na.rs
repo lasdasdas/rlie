@@ -4,7 +4,6 @@ use crate::lie_types::lie::{
     CompositionTrait, FromDMatrix, LieTrait, ManifoldW, MatrixTrait, PointW, SqMatrixTrait,
     ToDMatrix, Wrapper,
 };
-use crate::nalgebra_lie::lie::matrixsqroot;
 extern crate nalgebra;
 use crate::lie_types::ops::CompositionProductRotation;
 use crate::lie_types::scalar::LieScalar;

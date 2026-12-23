@@ -39,12 +39,8 @@ impl<LieType: LieTrait> EdgeTrait for UnaryLieEdge<LieType> {
     }
 
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
-        self.try_compute_jacobians(v)
+        let v1 = try_downcast_vertex::<LieVertex<LieType>>(v[0].as_any())
             .unwrap_or_else(|e| panic!("{}", e));
-    }
-
-    fn try_compute_jacobians(&mut self, v: &[&dyn VertexTrait]) -> Result<(), VertexCastError> {
-        let v1 = try_downcast_vertex::<LieVertex<LieType>>(v[0].as_any())?;
 
         let z = self.data;
         let xi = v1.data;
@@ -53,6 +49,5 @@ impl<LieType: LieTrait> EdgeTrait for UnaryLieEdge<LieType> {
         let jr_inv = e.right_jacobian_inv();
 
         self.jacobians.0 = jr_inv;
-        Ok(())
     }
 }

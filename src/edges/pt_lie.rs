@@ -49,18 +49,13 @@ impl<LieType: LieTrait + 'static> EdgeTrait for PointLieEdge<LieType> {
     }
 
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
-        self.try_compute_jacobians(v)
+        let v1 = try_downcast_vertex::<LieVertex<LieType>>(v[0].as_any())
             .unwrap_or_else(|e| panic!("{}", e));
-    }
-
-    fn try_compute_jacobians(&mut self, v: &[&dyn VertexTrait]) -> Result<(), VertexCastError> {
-        let v1 = try_downcast_vertex::<LieVertex<LieType>>(v[0].as_any())?;
 
         let j1 = -v1.data.point_jacobian_wrt_manifold(&self.data);
         let j2 = LieType::ActJacobianPointT::identity();
 
         self.jacobians.0 = j1;
         self.jacobians.1 = j2.into();
-        Ok(())
     }
 }

@@ -88,19 +88,14 @@ impl EdgeTrait for PointCam3dEdge {
     }
 
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
-        self.try_compute_jacobians(v)
-            .unwrap_or_else(|e| panic!("{}", e));
-    }
-
-    fn try_compute_jacobians(&mut self, v: &[&dyn VertexTrait]) -> Result<(), VertexCastError> {
-        let (v_point, v_cam) = Self::downcast_pair(v)?;
+        let (v_point, v_cam) = Self::downcast_pair(v).unwrap_or_else(|e| panic!("{}", e));
 
         if !Self::is_projectable(v_point, v_cam) {
             // Nothing to constrain: a zero residual has a zero derivative.
             self.jacobians.0.inner = na::Matrix2x3::zeros();
             self.jacobians.1.inner = na::Matrix2x6::zeros();
             self.inert = true;
-            return Ok(());
+            return;
         }
         self.inert = false;
 
@@ -128,7 +123,6 @@ impl EdgeTrait for PointCam3dEdge {
 
         let r = v_cam.data.get_rotation();
         self.jacobians.0.inner = -(j_proj_pcam * r.into_inner());
-        Ok(())
     }
 }
 

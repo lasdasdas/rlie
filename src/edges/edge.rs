@@ -286,15 +286,6 @@ pub trait EdgeTrait: EdgeTraitBase + BoxCopyEdge + Send + Sync {
         Ok(self.get_residual(v))
     }
 
-    /// Checked form of [`Self::compute_jacobians`].
-    ///
-    /// # Errors
-    /// `VertexCastError` if the vertices are not of the expected type.
-    fn try_compute_jacobians(&mut self, v: &[&dyn VertexTrait]) -> Result<(), VertexCastError> {
-        self.compute_jacobians(v);
-        Ok(())
-    }
-
     fn get_residual_i(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         assert_is_symetric_d!(&self.get_info());
         self.get_info() * self.get_residual(v)

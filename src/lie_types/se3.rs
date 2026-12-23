@@ -3,10 +3,10 @@
 extern crate nalgebra;
 use crate::io::Iter;
 use crate::lie_types::lie::{
-    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, CompositionTrait, ForceInto, JacobianW,
-    LieTrait, ManifoldW, PointW, SqMatrixTrait, TangentW, Wrapper, lie_part,
+    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, CompositionTrait, JacobianW, LieTrait,
+    ManifoldW, PointW, SqMatrixTrait, TangentW, Wrapper, lie_part,
 };
-use crate::lie_types::ops::{CompositionProductEuclidean, CompositionProductEuclideanExtra};
+use crate::lie_types::ops::CompositionProductEuclideanExtra;
 use crate::lie_types::scalar::LieScalar;
 use crate::lie_types::so3::SO3;
 use crate::na::types::{OMatrixf, OVectorf};
