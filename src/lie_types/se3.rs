@@ -182,18 +182,25 @@ impl LieTrait for SE3 {
         let r: ManifoldW<SO3> = inpt.get_rotation().finto();
         let t = inpt.get_translation().into_inner();
 
-        let thetas = r.llog();
+        let phi = r.llog();
+        let phi_vec: OVectorf<f64, 3> = *phi.as_inner();
+        let theta = phi_vec.norm();
 
-        let v = thetas.left_jacobian();
-        let v_inv = v.as_inner().inverse();
-        let v_invpt = v_inv * t;
+        let first = phi_vec.cross(&t);
+        let second = phi_vec.cross(&first);
+        let rho = if theta < Self::EPS {
+            t - 0.5 * first + (1.0 / 12.0) * second
+        } else {
+            let half = 0.5 * theta;
+            let c = (1.0 - half * half.cos() / half.sin()) / (theta * theta);
+            t - 0.5 * first + c * second
+        };
 
         let mut ret = Self::TangentT::zeros();
 
-        ret.fixed_view_mut::<3, 1>(3, 0)
-            .copy_from(thetas.as_inner());
+        ret.fixed_view_mut::<3, 1>(3, 0).copy_from(phi.as_inner());
 
-        ret.fixed_view_mut::<3, 1>(0, 0).copy_from(&v_invpt);
+        ret.fixed_view_mut::<3, 1>(0, 0).copy_from(&rho);
 
         TangentW::<Self>::new(ret).hat()
     }
@@ -246,6 +253,21 @@ impl LieTrait for SE3 {
         j.fixed_view_mut::<3, 3>(3, 3).copy_from(jl.as_inner());
         j.fixed_view_mut::<3, 3>(0, 3).copy_from(&ql);
         j.into()
+    }
+
+    fn left_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self> {
+        let a_inv = a.get_rotation().left_jacobian_inv().into_inner();
+        let q = Self::get_q(*a);
+        let mut j = Self::JacobianT::zeros();
+        j.fixed_view_mut::<3, 3>(0, 0).copy_from(&a_inv);
+        j.fixed_view_mut::<3, 3>(3, 3).copy_from(&a_inv);
+        j.fixed_view_mut::<3, 3>(0, 3)
+            .copy_from(&(-a_inv * q * a_inv));
+        j.into()
+    }
+
+    fn right_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self> {
+        Self::left_jacobian_inv(&-*a)
     }
 
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {

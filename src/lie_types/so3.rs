@@ -160,6 +160,23 @@ impl LieTrait for SO3 {
         }
         .into()
     }
+    fn left_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self> {
+        let theta = a.as_inner().norm();
+        let that = a.hat().into_inner();
+        let that_sq = that * that;
+        if theta < Self::EPS {
+            (Self::JacobianT::identity() - 0.5 * that + (1.0 / 12.0) * that_sq).into()
+        } else {
+            let half = 0.5 * theta;
+            let coeff = (1.0 - half * half.cos() / half.sin()) / (theta * theta);
+            (Self::JacobianT::identity() - 0.5 * that + coeff * that_sq).into()
+        }
+    }
+
+    fn right_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self> {
+        Self::left_jacobian_inv(&-*a)
+    }
+
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {
         a.into_inner().into()
     }

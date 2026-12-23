@@ -151,6 +151,10 @@ pub struct SillyTimer {
     t: std::time::Duration,
     tag: String,
 }
+fn timers_enabled() -> bool {
+    std::env::var_os("RSOPHUS_TIMERS").is_some()
+}
+
 impl SillyTimer {
     pub fn new(tag_in: &str) -> Self {
         SillyTimer {
@@ -165,12 +169,14 @@ impl SillyTimer {
         let t2 = SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap();
-        println!(
-            "Timer: {} in tag {} : {:.4} ms",
-            self.tag,
-            tag_in,
-            (t2 - self.t).as_micros() as f64 / 1000.0
-        )
+        if timers_enabled() {
+            println!(
+                "Timer: {} in tag {} : {:.4} ms",
+                self.tag,
+                tag_in,
+                (t2 - self.t).as_micros() as f64 / 1000.0
+            );
+        }
     }
     pub fn now_and_reset(&mut self, tag_in: &str) {
         self.now(tag_in);
@@ -190,11 +196,13 @@ impl Drop for SillyTimer {
         let t2 = SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap();
-        println!(
-            "Timer: {} in : {:.4} ms",
-            self.tag,
-            (t2 - self.t).as_micros() as f64 / 1000.0
-        )
+        if timers_enabled() {
+            println!(
+                "Timer: {} in : {:.4} ms",
+                self.tag,
+                (t2 - self.t).as_micros() as f64 / 1000.0
+            );
+        }
     }
 }
 

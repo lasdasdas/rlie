@@ -212,12 +212,12 @@ impl Graph {
 
     #[must_use]
     pub fn get_vertex_id(&self) -> usize {
-        self.vertices.keys().max().unwrap_or(&0) + 1
+        self.vertex_id + 1
     }
 
     #[must_use]
     pub fn get_edge_id(&self) -> usize {
-        self.edges.keys().max().unwrap_or(&0) + 1
+        self.edge_id + 1
     }
 
     #[must_use]
@@ -241,6 +241,7 @@ impl Graph {
         });
 
         self.edges.retain(|&key, _value| key < max_vertex);
+        self.recompute_ids();
         self.compute_adjacency();
         self.edge_map_dirty.set(true);
     }
@@ -276,6 +277,9 @@ impl Graph {
 
     pub fn remove_vertex(&mut self, v_id: usize) {
         self.vertices.remove(&v_id);
+        if v_id == self.vertex_id {
+            self.vertex_id = self.vertices.keys().max().copied().unwrap_or(0);
+        }
         self.compute_vertex_map();
     }
 
@@ -291,7 +295,15 @@ impl Graph {
             }
         }
         self.edges.remove(&e_id);
+        if e_id == self.edge_id {
+            self.edge_id = self.edges.keys().max().copied().unwrap_or(0);
+        }
         self.edge_map_dirty.set(true);
+    }
+
+    fn recompute_ids(&mut self) {
+        self.vertex_id = self.vertices.keys().max().copied().unwrap_or(0);
+        self.edge_id = self.edges.keys().max().copied().unwrap_or(0);
     }
 
     pub fn set_edges(&mut self, keep_ids: Vec<usize>) {
@@ -306,6 +318,7 @@ impl Graph {
 
             in_keep_list && all_vertices_alive
         });
+        self.recompute_ids();
         self.compute_adjacency();
         self.edge_map_dirty.set(true);
     }

@@ -318,6 +318,7 @@ impl SparseSolver<'_> {
                     count += 1;
                 }
             }
+            debug_assert_eq!(count, jac_lut.data_j_v.len());
         }
     }
 
@@ -386,6 +387,22 @@ impl SolverTraits<GN> for SparseSolver<'_> {
                     err: self.base.get_residual().norm(),
                     stop_reason: StopReason::GradientThresh,
                 };
+            }
+
+            {
+                let (vertex_map, _) = &self.base.vertex_map;
+                let sparse_ws = self.sparse_ws.as_mut().unwrap();
+                for (id, vertex) in &self.base.vertices {
+                    if vertex.is_optimizable() {
+                        continue;
+                    }
+                    let offset = *vertex_map.get(id).unwrap();
+                    for k in 0..vertex.get_optim_size() {
+                        if let Some(v) = sparse_ws.mat.get_mut(offset + k, offset + k) {
+                            *v = 1.0;
+                        }
+                    }
+                }
             }
 
             self.sparse_ws.as_mut().unwrap().solve();
