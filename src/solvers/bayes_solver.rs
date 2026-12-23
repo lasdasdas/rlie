@@ -720,7 +720,7 @@ mod tests {
             for e in g.edges.values() {
                 let vs = e.get_vertices();
                 let vvec = g.query_vertices(&vs);
-                let info = e.get_info().into_owned();
+                let info = e.get_info();
                 let r = e.get_residual(vvec.as_slice());
                 let j: Vec<na::DMatrix<f64>> = (0..vs.len())
                     .map(|i| e.get_jacobian(i).into_owned())

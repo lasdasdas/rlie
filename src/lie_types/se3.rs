@@ -3,18 +3,19 @@
 extern crate nalgebra;
 use crate::io::Iter;
 use crate::lie_types::lie::{
-    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, ForceInto, JacobianW, LieTrait, ManifoldW,
-    PointW, SqMatrixTrait, TangentW, Wrapper, lie_part,
+    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, CompositionTrait, ForceInto, JacobianW,
+    LieTrait, ManifoldW, PointW, SqMatrixTrait, TangentW, Wrapper, lie_part,
 };
 use crate::lie_types::ops::{CompositionProductEuclidean, CompositionProductEuclideanExtra};
-use crate::lie_types::ops_na::skew_symmetric3;
+use crate::lie_types::scalar::LieScalar;
 use crate::lie_types::so3::SO3;
 use crate::na::types::{OMatrixf, OVectorf};
+use num_traits::{One, Zero};
 
 #[derive(Debug, Copy, Clone)]
-pub struct SE3;
+pub struct SE3<S: LieScalar = f64>(core::marker::PhantomData<fn() -> S>);
 
-impl CompositionProductEuclideanExtra<Self> for SE3 {
+impl CompositionProductEuclideanExtra<Self> for SE3<f64> {
     fn get_rotation(rhs: ManifoldW<Self>) -> ActJacobianPointW<Self> {
         rhs.into_inner()
             .fixed_view::<3, 3>(0, 0)
@@ -28,19 +29,19 @@ impl CompositionProductEuclideanExtra<Self> for SE3 {
             .into()
     }
 }
-impl ManifoldW<SE3> {
+impl ManifoldW<SE3<f64>> {
     #[must_use]
-    pub fn get_rotation(&self) -> ActJacobianPointW<SE3> {
-        SE3::get_rotation(*self)
+    pub fn get_rotation(&self) -> ActJacobianPointW<SE3<f64>> {
+        SE3::<f64>::get_rotation(*self)
     }
     #[must_use]
-    pub fn get_translation(&self) -> PointW<SE3> {
-        SE3::get_translation(*self)
+    pub fn get_translation(&self) -> PointW<SE3<f64>> {
+        SE3::<f64>::get_translation(*self)
     }
 }
 
-impl AlgebraW<SE3> {
-    fn get_rotation(&self) -> AlgebraW<SO3> {
+impl AlgebraW<SE3<f64>> {
+    fn get_rotation(&self) -> AlgebraW<SO3<f64>> {
         // TODO implement into for views in nalgebra
         self.as_inner().fixed_view::<3, 3>(0, 0).into_owned().into()
     }
@@ -49,8 +50,8 @@ impl AlgebraW<SE3> {
     }
 }
 
-impl TangentW<SE3> {
-    fn get_rotation(&self) -> TangentW<SO3> {
+impl TangentW<SE3<f64>> {
+    fn get_rotation(&self) -> TangentW<SO3<f64>> {
         // TODO implement into for views in nalgebra
         self.as_inner().fixed_view::<3, 1>(3, 0).into_owned().into()
     }
@@ -96,51 +97,47 @@ impl Iter for ManifoldW<SE3> {
     }
 }
 
-impl SE3 {
-    #[allow(clippy::useless_let_if_seq)]
-    fn get_q(inpt: TangentW<Self>) -> OMatrixf<f64, 3, 3> {
-        let p: OVectorf<f64, 3> = inpt.as_inner().fixed_view::<3, 1>(0, 0).into();
-        let theta: OVectorf<f64, 3> = inpt.as_inner().fixed_view::<3, 1>(3, 0).into();
+/// The `Q` block of the SE3 left Jacobian, over any scalar.
+#[allow(clippy::useless_let_if_seq)]
+fn get_q_generic<S: LieScalar>(inpt: &OVectorf<S, 6>) -> OMatrixf<S, 3, 3> {
+    let p = OVectorf::<S, 3>::new(inpt[0], inpt[1], inpt[2]);
+    let theta = OVectorf::<S, 3>::new(inpt[3], inpt[4], inpt[5]);
 
-        let p_x = skew_symmetric3(p);
-        let t_x = skew_symmetric3(theta);
-        let t_x_2 = t_x * t_x;
-        let t_p_t = t_x * p_x * t_x;
+    let p_x = hat_generic(&p);
+    let t_x = hat_generic(&theta);
+    let t_x_2 = t_x * t_x;
+    let t_p_t = t_x * p_x * t_x;
 
-        let t_norm = theta.norm();
+    let t_norm = squared_norm(&theta).sqrt();
+    let t2 = t_norm * t_norm;
+    let t3 = t2 * t_norm;
+    let t4 = t3 * t_norm;
+    let t5 = t4 * t_norm;
 
-        let a_arg = 0.5;
-        let b_arg;
-        let c_arg;
-        let d_arg;
-        if t_norm < Self::EPS {
-            b_arg = 1.0 / 6.0 - t_norm.powi(2) / 120.0;
-            c_arg = -(1.0 / 24.0 - t_norm.powi(2) / 720.0);
-            d_arg = -(1.0 / 120.0 - t_norm.powi(2) / 5040.0);
-        } else {
-            let t2 = t_norm.powi(2);
-            let t3 = t_norm.powi(3);
-            let t4 = t_norm.powi(4);
-            let t5 = t_norm.powi(5);
-
-            b_arg = (t_norm - t_norm.sin()) / t3;
-
-            c_arg = -((1.0 - t2 / 2.0 - t_norm.cos()) / t4);
-
-            d_arg = -0.5
-                * ((1.0 - t2 / 2.0 - t_norm.cos()) / t4
-                    - 3.0 * (t_norm - t_norm.sin() - t3 / 6.0) / t5);
-        }
-
-        #[rustfmt::skip]
-        let ret =
-            a_arg * (p_x) +
-            b_arg * (t_x * p_x + p_x * t_x + t_p_t) +
-            c_arg * (t_x_2 * p_x + p_x * t_x_2 - 3.0 * t_p_t ) +
-            d_arg * (t_p_t * t_x + t_x * t_p_t);
-
-        ret
+    let a_arg = S::from_f64(0.5);
+    let b_arg;
+    let c_arg;
+    let d_arg;
+    if t_norm < S::eps() {
+        b_arg = S::from_f64(1.0 / 6.0) - t2 / S::from_f64(120.0);
+        c_arg = -(S::from_f64(1.0 / 24.0) - t2 / S::from_f64(720.0));
+        d_arg = -(S::from_f64(1.0 / 120.0) - t2 / S::from_f64(5040.0));
+    } else {
+        b_arg = (t_norm - t_norm.sin()) / t3;
+        c_arg = -((S::one() - t2 / S::from_f64(2.0) - t_norm.cos()) / t4);
+        d_arg = -S::from_f64(0.5)
+            * ((S::one() - t2 / S::from_f64(2.0) - t_norm.cos()) / t4
+                - S::from_f64(3.0) * (t_norm - t_norm.sin() - t3 / S::from_f64(6.0)) / t5);
     }
+
+    #[rustfmt::skip]
+    let ret =
+        p_x * a_arg +
+        (t_x * p_x + p_x * t_x + t_p_t) * b_arg +
+        (t_x_2 * p_x + p_x * t_x_2 - t_p_t * S::from_f64(3.0)) * c_arg +
+        (t_p_t * t_x + t_x * t_p_t) * d_arg;
+
+    ret
 }
 
 pub trait CamLie {
@@ -149,7 +146,7 @@ pub trait CamLie {
     type JacobianInfoT;
 }
 
-impl CamLie for SE3 {
+impl CamLie for SE3<f64> {
     type ActJacobianCamT = OMatrixf<f64, 2, 6>;
     type ActJacobianCamPointT = OMatrixf<f64, 2, 3>;
     type JacobianInfoT = OMatrixf<f64, 2, 2>;
@@ -161,109 +158,66 @@ pub type ActJacobianCamPointW<T> =
 
 pub type CamInfo<T> = Wrapper<<T as CamLie>::JacobianInfoT, T, lie_part::INFO>;
 
-impl LieTrait for SE3 {
-    type ActJacobianManifoldT = OMatrixf<f64, 3, 6>;
-    type ActJacobianPointT = OMatrixf<f64, 3, 3>;
+impl<S: LieScalar> LieTrait for SE3<S> {
+    type ActJacobianManifoldT = OMatrixf<S, 3, 6>;
+    type ActJacobianPointT = OMatrixf<S, 3, 3>;
 
-    type AlgebraT = OMatrixf<f64, 4, 4>;
-    type JacobianT = OMatrixf<f64, 6, 6>;
-    type ManifoldT = OMatrixf<f64, 4, 4>;
-    type PointT = OVectorf<f64, 3>;
-    type TangentT = OMatrixf<f64, 6, 1>;
+    type AlgebraT = OMatrixf<S, 4, 4>;
+    type JacobianT = OMatrixf<S, 6, 6>;
+    type ManifoldT = OMatrixf<S, 4, 4>;
+    type PointT = OVectorf<S, 3>;
+    type TangentT = OMatrixf<S, 6, 1>;
 
     const OSIZE: usize = 6; // Optimization parameters
     const USIZE: usize = 7; // Underlying representation size (parsing)
     const PTSIZE: usize = 4; // Optimization parameters
     const PTOSIZE: usize = 3; // Underlying representation size (parsing)
 
-    type CompositionT = CompositionProductEuclidean;
+    type CompositionT = CompositionSE3<S>;
 
     fn log(inpt: &ManifoldW<Self>) -> AlgebraW<Self> {
-        let r: ManifoldW<SO3> = inpt.get_rotation().finto();
-        let t = inpt.get_translation().into_inner();
-
-        let phi = r.llog();
-        let phi_vec: OVectorf<f64, 3> = *phi.as_inner();
-        let theta = phi_vec.norm();
-
-        let first = phi_vec.cross(&t);
-        let second = phi_vec.cross(&first);
-        let rho = if theta < Self::EPS {
-            t - 0.5 * first + (1.0 / 12.0) * second
-        } else {
-            let half = 0.5 * theta;
-            let c = (1.0 - half * half.cos() / half.sin()) / (theta * theta);
-            t - 0.5 * first + c * second
-        };
-
-        let mut ret = Self::TangentT::zeros();
-
-        ret.fixed_view_mut::<3, 1>(3, 0).copy_from(phi.as_inner());
-
-        ret.fixed_view_mut::<3, 1>(0, 0).copy_from(&rho);
-
-        TangentW::<Self>::new(ret).hat()
+        let xi = se3_log_generic(inpt.as_inner());
+        AlgebraW::<Self>::new(se3_hat_generic(&xi))
     }
+
     fn exp(inpt: &AlgebraW<Self>) -> ManifoldW<Self> {
-        let m = inpt.get_rotation();
-        let t = inpt.get_translation();
-
-        let vp = m.vee().left_jacobian().as_inner() * t;
-        let exp_theta = m.exp();
-
-        let mut ret = Self::ManifoldT::identity();
-
-        ret.fixed_view_mut::<3, 3>(0, 0)
-            .copy_from(exp_theta.as_inner());
-
-        ret.fixed_view_mut::<3, 1>(0, 3).copy_from(&vp);
-        ret.into()
+        let xi = se3_vee_generic(inpt.as_inner());
+        ManifoldW::<Self>::new(se3_exp_generic(&xi))
     }
 
     fn vee(inpt: &AlgebraW<Self>) -> TangentW<Self> {
-        let a = inpt.as_inner();
-        TangentW::<Self>::na_new([
-            a[(0, 3)],
-            a[(1, 3)],
-            a[(2, 3)],
-            a[(2, 1)],
-            a[(0, 2)],
-            a[(1, 0)],
-        ])
+        TangentW::<Self>::new(se3_vee_generic(inpt.as_inner()))
     }
 
     fn hat(inpt: &TangentW<Self>) -> AlgebraW<Self> {
-        let a = inpt.as_inner();
-        let data = OMatrixf::<f64, 4, 4>::new(
-            0.0, -a[5], a[4], a[0], //
-            a[5], 0.0, -a[3], a[1], //
-            -a[4], a[3], 0.0, a[2], //
-            0.0, 0.0, 0.0, 0.0,
-        );
-        AlgebraW::<Self>::na_new(data)
+        AlgebraW::<Self>::new(se3_hat_generic(inpt.as_inner()))
     }
+
     fn left_jacobian(a: &TangentW<Self>) -> JacobianW<Self> {
-        let thetas = a.get_rotation();
-        let jl = thetas.left_jacobian();
-        let ql = Self::get_q(*a);
+        let xi = a.as_inner();
+        let phi = OVectorf::<S, 3>::new(xi[3], xi[4], xi[5]);
+        let jl = SO3::<S>::left_jacobian(&TangentW::<SO3<S>>::new(phi));
+        let ql = get_q_generic(xi);
 
-        let mut j = Self::JacobianT::zeros();
-
+        let mut j = OMatrixf::<S, 6, 6>::zeros();
         j.fixed_view_mut::<3, 3>(0, 0).copy_from(jl.as_inner());
         j.fixed_view_mut::<3, 3>(3, 3).copy_from(jl.as_inner());
         j.fixed_view_mut::<3, 3>(0, 3).copy_from(&ql);
-        j.into()
+        JacobianW::<Self>::new(j)
     }
 
     fn left_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self> {
-        let a_inv = a.get_rotation().left_jacobian_inv().into_inner();
-        let q = Self::get_q(*a);
-        let mut j = Self::JacobianT::zeros();
-        j.fixed_view_mut::<3, 3>(0, 0).copy_from(&a_inv);
-        j.fixed_view_mut::<3, 3>(3, 3).copy_from(&a_inv);
-        j.fixed_view_mut::<3, 3>(0, 3)
-            .copy_from(&(-a_inv * q * a_inv));
-        j.into()
+        let xi = a.as_inner();
+        let phi = OVectorf::<S, 3>::new(xi[3], xi[4], xi[5]);
+        let jl_inv = SO3::<S>::left_jacobian_inv(&TangentW::<SO3<S>>::new(phi)).into_inner();
+        let q = get_q_generic(xi);
+
+        let mut j = OMatrixf::<S, 6, 6>::zeros();
+        j.fixed_view_mut::<3, 3>(0, 0).copy_from(&jl_inv);
+        j.fixed_view_mut::<3, 3>(3, 3).copy_from(&jl_inv);
+        let block = -jl_inv * q * jl_inv;
+        j.fixed_view_mut::<3, 3>(0, 3).copy_from(&block);
+        JacobianW::<Self>::new(j)
     }
 
     fn right_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self> {
@@ -271,47 +225,228 @@ impl LieTrait for SE3 {
     }
 
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {
-        let t = a.get_translation().into_inner();
+        let m = a.as_inner();
+        let r = m.fixed_view::<3, 3>(0, 0).into_owned();
+        let t = m.fixed_view::<3, 1>(0, 3).into_owned();
+        let t_sk = hat_generic(&OVectorf::<S, 3>::new(t[0], t[1], t[2]));
 
-        // TODO implement into for views in nalgebra
-        let r: ManifoldW<SO3> = a.get_rotation().finto();
-        let r = r.into_inner();
-        let t_sk = skew_symmetric3(t);
-
-        let mut adj = Self::JacobianT::zeros();
-
+        let mut adj = OMatrixf::<S, 6, 6>::zeros();
         adj.fixed_view_mut::<3, 3>(0, 0).copy_from(&r);
         adj.fixed_view_mut::<3, 3>(3, 3).copy_from(&r);
         adj.fixed_view_mut::<3, 3>(0, 3).copy_from(&(t_sk * r));
-        adj.into()
+        JacobianW::<Self>::new(adj)
     }
+
     fn point_jacobian_wrt_manifold(
         a: &ManifoldW<Self>,
         pt: &PointW<Self>,
     ) -> ActJacobianManifoldW<Self> {
-        let mut ret = Self::ActJacobianManifoldT::zeros();
-        let r = a.get_rotation().into_inner();
+        let r = a.as_inner().fixed_view::<3, 3>(0, 0).into_owned();
+        let sk = hat_generic(pt.as_inner());
 
-        let pt3 = pt.into_inner().fixed_view::<3, 1>(0, 0).into_owned();
-
-        let sk = skew_symmetric3(pt3);
-
+        let mut ret = OMatrixf::<S, 3, 6>::zeros();
         ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&r);
         ret.fixed_view_mut::<3, 3>(0, 3).copy_from(&(-r * sk));
-
-        ret.into()
+        ActJacobianManifoldW::<Self>::new(ret)
     }
 
     fn point_jacobian_wrt_point(a: &ManifoldW<Self>) -> ActJacobianPointW<Self> {
         // Micro Lie Theory 166.
-        a.get_rotation().finto()
+        ActJacobianPointW::<Self>::new(a.as_inner().fixed_view::<3, 3>(0, 0).into_owned())
     }
 }
 
-impl SE3 {
+impl SE3<f64> {
     #[must_use]
     pub fn from_xyzrpy(x: f64, y: f64, z: f64, roll: f64, pitch: f64, yaw: f64) -> ManifoldW<Self> {
         TangentW::<Self>::na_new([x, y, z, roll, pitch, yaw]).eexp()
+    }
+}
+
+// ------------------------- scalar-generic SE3 math -------------------------
+//
+// The same closed forms as the `LieTrait` implementation above, written over
+// any `LieScalar` so a dual scalar can differentiate them. The f64 path is the
+// instantiation at `S = f64`; nothing here is specialized to a Lie group type
+// beyond SO3/SE3.
+
+/// Skew-symmetric matrix of a 3-vector, over any scalar.
+pub fn hat_generic<S: LieScalar>(v: &OVectorf<S, 3>) -> OMatrixf<S, 3, 3> {
+    OMatrixf::<S, 3, 3>::new(
+        S::zero(),
+        -v[2],
+        v[1],
+        v[2],
+        S::zero(),
+        -v[0],
+        -v[1],
+        v[0],
+        S::zero(),
+    )
+}
+
+fn squared_norm<S: LieScalar>(v: &OVectorf<S, 3>) -> S {
+    v[0] * v[0] + v[1] * v[1] + v[2] * v[2]
+}
+
+fn cross_generic<S: LieScalar>(a: &OVectorf<S, 3>, b: &OVectorf<S, 3>) -> OVectorf<S, 3> {
+    OVectorf::<S, 3>::new(
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    )
+}
+
+/// Rodrigues formula `exp(φ̂)`.
+pub fn so3_exp_generic<S: LieScalar>(phi: &OVectorf<S, 3>) -> OMatrixf<S, 3, 3> {
+    let theta = squared_norm(phi).sqrt();
+    let phi_hat = hat_generic(phi);
+    let phi_hat2 = phi_hat * phi_hat;
+    let (a, b) = if theta < S::eps() {
+        (S::one(), S::from_f64(0.5))
+    } else {
+        (
+            theta.sin() / theta,
+            (S::one() - theta.cos()) / (theta * theta),
+        )
+    };
+    OMatrixf::<S, 3, 3>::identity() + phi_hat * a + phi_hat2 * b
+}
+
+/// Inverse Rodrigues: rotation vector of a rotation matrix.
+pub fn so3_log_generic<S: LieScalar>(m: &OMatrixf<S, 3, 3>) -> OVectorf<S, 3> {
+    let trace = m[(0, 0)] + m[(1, 1)] + m[(2, 2)];
+    let cos_theta = (S::from_f64(0.5) * (trace - S::one())).clamp_unit();
+    let sin_theta = (S::one() - cos_theta * cos_theta).sqrt();
+    let theta = cos_theta.acos();
+
+    let w = m - m.transpose();
+    let vee = OVectorf::<S, 3>::new(w[(2, 1)], w[(0, 2)], w[(1, 0)]);
+
+    if theta < S::eps() {
+        vee * S::from_f64(0.5)
+    } else if (theta - S::from_f64(core::f64::consts::PI)).to_f64().abs() < S::eps().to_f64() {
+        // Near pi the skew part vanishes: take the axis from the symmetric
+        // part instead.
+        let m_div = (m + m.transpose() + OMatrixf::<S, 3, 3>::identity() * (S::one() - trace))
+            / (S::from_f64(3.0) - trace);
+        let (axis, _) = m_div.diagonal().argmax();
+        let column = m_div.column(axis).into_owned();
+        let norm = squared_norm(&column).sqrt();
+        (column / norm) * S::from_f64(core::f64::consts::PI)
+    } else {
+        vee * (theta / (S::from_f64(2.0) * sin_theta))
+    }
+}
+
+/// SE3 exponential of a tangent vector `[ρ; φ]`.
+pub fn se3_exp_generic<S: LieScalar>(xi: &OVectorf<S, 6>) -> OMatrixf<S, 4, 4> {
+    let rho = OVectorf::<S, 3>::from_fn(|i, _| xi[i]);
+    let phi = OVectorf::<S, 3>::from_fn(|i, _| xi[i + 3]);
+    let theta = squared_norm(&phi).sqrt();
+    let rotation = so3_exp_generic(&phi);
+
+    let phi_hat = hat_generic(&phi);
+    let phi_hat2 = phi_hat * phi_hat;
+    // Left Jacobian of SO3.
+    let jacobian = if theta < S::eps() {
+        OMatrixf::<S, 3, 3>::identity()
+            + phi_hat * S::from_f64(0.5)
+            + phi_hat2 * S::from_f64(1.0 / 6.0)
+    } else {
+        OMatrixf::<S, 3, 3>::identity()
+            + phi_hat * ((S::one() - theta.cos()) / (theta * theta))
+            + phi_hat2 * ((theta - theta.sin()) / (theta * theta * theta))
+    };
+    let translation = jacobian * rho;
+
+    let mut m = OMatrixf::<S, 4, 4>::identity();
+    m.fixed_view_mut::<3, 3>(0, 0).copy_from(&rotation);
+    m.fixed_view_mut::<3, 1>(0, 3).copy_from(&translation);
+    m
+}
+
+/// SE3 logarithm, `[ρ; φ]` with `ρ = Jl^-1(φ)·t`.
+pub fn se3_log_generic<S: LieScalar>(m: &OMatrixf<S, 4, 4>) -> OVectorf<S, 6> {
+    let rotation = m.fixed_view::<3, 3>(0, 0).into_owned();
+    let translation = m.fixed_view::<3, 1>(0, 3).into_owned();
+
+    let phi = so3_log_generic(&rotation);
+    let theta = squared_norm(&phi).sqrt();
+
+    let first = cross_generic(&phi, &translation);
+    let second = cross_generic(&phi, &first);
+    let rho = if theta < S::eps() {
+        translation - first * S::from_f64(0.5) + second * S::from_f64(1.0 / 12.0)
+    } else {
+        let half = S::from_f64(0.5) * theta;
+        let c = (S::one() - half * half.cos() / half.sin()) / (theta * theta);
+        translation - first * S::from_f64(0.5) + second * c
+    };
+
+    OVectorf::<S, 6>::from_fn(|i, _| if i < 3 { rho[i] } else { phi[i - 3] })
+}
+
+/// SE3 inverse `[R, t]^-1 = [R^T, -R^T t]`, without a generic matrix inverse.
+pub fn se3_inverse_generic<S: LieScalar>(m: &OMatrixf<S, 4, 4>) -> OMatrixf<S, 4, 4> {
+    let rotation_t = m.fixed_view::<3, 3>(0, 0).transpose();
+    let translation = m.fixed_view::<3, 1>(0, 3);
+    let new_translation = -(rotation_t * translation);
+
+    let mut out = OMatrixf::<S, 4, 4>::identity();
+    out.fixed_view_mut::<3, 3>(0, 0).copy_from(&rotation_t);
+    out.fixed_view_mut::<3, 1>(0, 3).copy_from(&new_translation);
+    out
+}
+
+/// Hat of a tangent `[ρ; φ]`, over any scalar.
+pub fn se3_hat_generic<S: LieScalar>(xi: &OVectorf<S, 6>) -> OMatrixf<S, 4, 4> {
+    let phi = OVectorf::<S, 3>::new(xi[3], xi[4], xi[5]);
+    let mut m = OMatrixf::<S, 4, 4>::zeros();
+    m.fixed_view_mut::<3, 3>(0, 0).copy_from(&hat_generic(&phi));
+    m[(0, 3)] = xi[0];
+    m[(1, 3)] = xi[1];
+    m[(2, 3)] = xi[2];
+    m
+}
+
+/// Vee of an algebra element, over any scalar.
+pub fn se3_vee_generic<S: LieScalar>(m: &OMatrixf<S, 4, 4>) -> OVectorf<S, 6> {
+    OVectorf::<S, 6>::new(
+        m[(0, 3)],
+        m[(1, 3)],
+        m[(2, 3)],
+        m[(2, 1)],
+        m[(0, 2)],
+        m[(1, 0)],
+    )
+}
+
+/// Rigid composition for a scalar-parameterized `SE3`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CompositionSE3<S: LieScalar>(core::marker::PhantomData<S>);
+
+impl<S: LieScalar> CompositionTrait<SE3<S>> for CompositionSE3<S> {
+    fn comp(rhs: ManifoldW<SE3<S>>, lhs: ManifoldW<SE3<S>>) -> ManifoldW<SE3<S>> {
+        ManifoldW::new(rhs.into_inner() * lhs.into_inner())
+    }
+
+    fn comp_assign(self_: &mut ManifoldW<SE3<S>>, rhs: ManifoldW<SE3<S>>) {
+        self_.inner *= rhs.inner;
+    }
+
+    fn comp_pt(rhs: ManifoldW<SE3<S>>, lhs: PointW<SE3<S>>) -> PointW<SE3<S>> {
+        let m = rhs.inner;
+        let p = lhs.inner;
+        PointW::new(OVectorf::<S, 3>::new(
+            m[(0, 0)] * p[0] + m[(0, 1)] * p[1] + m[(0, 2)] * p[2] + m[(0, 3)],
+            m[(1, 0)] * p[0] + m[(1, 1)] * p[1] + m[(1, 2)] * p[2] + m[(1, 3)],
+            m[(2, 0)] * p[0] + m[(2, 1)] * p[1] + m[(2, 2)] * p[2] + m[(2, 3)],
+        ))
+    }
+
+    fn comp_pt_assign(self_: &mut PointW<SE3<S>>, rhs: ManifoldW<SE3<S>>) {
+        *self_ = Self::comp_pt(rhs, *self_);
     }
 }
 
@@ -328,8 +463,8 @@ mod tests {
     const CMP_E: f64 = 1e-5;
     const CMP_HIGH: f64 = 1e-3;
 
-    const EPS_DOUBLE: f64 = SO3::EPS * 2.0;
-    const EPS_HALF: f64 = SO3::EPS * 0.5;
+    const EPS_DOUBLE: f64 = <SO3<f64> as LieTrait>::EPS * 2.0;
+    const EPS_HALF: f64 = <SO3<f64> as LieTrait>::EPS * 0.5;
 
     fn test_log_exp_back_and_forth(t: TangentW<SE3>, tol: f64) {
         println!("inner {}", t.as_inner());

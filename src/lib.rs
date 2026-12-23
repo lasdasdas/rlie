@@ -3,6 +3,7 @@ pub mod nalgebra_lie;
 pub mod utils;
 
 pub mod edges {
+    pub mod autodiff_between;
     pub mod binary_lie_between;
     pub mod cam_edge;
     pub mod cam_relative_edge;
@@ -21,8 +22,10 @@ pub mod lie_types {
     pub mod lie;
     pub mod ops;
     pub mod ops_na;
+    pub mod scalar;
     pub mod se2;
     pub mod se3;
+    pub mod se3_proto;
     pub mod so3;
 }
 

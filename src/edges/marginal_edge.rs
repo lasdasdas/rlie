@@ -97,13 +97,13 @@ impl EdgeTraitBase for MarginalEdge {
     }
 
     /// Identity: the information lives in `h_marginal`.
-    fn get_info(&self) -> na::DMatrixView<'_, f64> {
-        self.jac.as_view()
+    fn get_info(&self) -> na::DMatrix<f64> {
+        self.jac.clone()
     }
 
     /// Always the whole separator identity, not a per-vertex block.
-    fn get_jacobian(&self, _idx: usize) -> na::DMatrixView<'_, f64> {
-        self.jac.as_view()
+    fn get_jacobian(&self, _idx: usize) -> na::DMatrix<f64> {
+        self.jac.clone()
     }
 
     fn get_vertices_size(&self) -> usize {

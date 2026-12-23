@@ -7,6 +7,8 @@ use std::marker::PhantomData;
 extern crate nalgebra;
 use nalgebra as na;
 
+use crate::lie_types::scalar::LieScalar;
+
 // Prelude: Matrix properties that we will need
 //
 
@@ -24,13 +26,12 @@ pub trait SqMatrixTrait: MatrixTrait {
     fn identity() -> Self;
     #[must_use]
     fn inverse(&self) -> Self;
-    #[must_use]
-    fn sq_root(&self) -> Self;
 }
 
 pub trait ToDMatrix {
+    /// Map-units conversion, defined for every scalar.
     fn to_dm(&self) -> na::DMatrix<f64>;
-    fn to_dmv(&self) -> na::DMatrixView<'_, f64>;
+
     fn to_dv(&self) -> na::DVector<f64> {
         self.to_dm().column(0).into()
     }
@@ -122,6 +123,8 @@ impl<T, LieGroup, LiePart> Wrapper<T, LieGroup, LiePart> {
     }
 }
 
+// The scalar defaults to f64, so `ManifoldW<SE3>` is the production type and
+// `ManifoldW<SE3, DualScalar<6>>` is the differentiable one.
 pub type ActJacobianManifoldW<T> =
     Wrapper<<T as LieTrait>::ActJacobianManifoldT, T, lie_part::ACTJACOBIANMANIFOLD>;
 pub type ActJacobianPointW<T> =
@@ -167,9 +170,6 @@ where
     fn inverse(&self) -> Self {
         Self::new(self.as_inner().inverse())
     }
-    fn sq_root(&self) -> Self {
-        Self::new(self.as_inner().sq_root())
-    }
 }
 
 impl<T, LieGroup, LiePart> ToDMatrix for Wrapper<T, LieGroup, LiePart>
@@ -178,9 +178,6 @@ where
 {
     fn to_dm(&self) -> na::DMatrix<f64> {
         self.inner.to_dm()
-    }
-    fn to_dmv(&self) -> na::DMatrixView<'_, f64> {
-        self.inner.to_dmv()
     }
 }
 
@@ -309,13 +306,9 @@ where
 
     fn point_jacobian_wrt_point(a: &ManifoldW<Self>) -> ActJacobianPointW<Self>;
 
-    fn left_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self> {
-        Self::left_jacobian(a).inverse()
-    }
+    fn left_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self>;
 
-    fn right_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self> {
-        Self::right_jacobian(a).inverse()
-    }
+    fn right_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self>;
 
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self>;
 

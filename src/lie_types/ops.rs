@@ -145,7 +145,6 @@ where
 
 impl<U, M, LiePart> std::ops::Neg for Wrapper<U, M, LiePart>
 where
-    M: LieTrait,
     U: std::ops::Neg<Output = U>,
 {
     type Output = Self;
@@ -157,7 +156,6 @@ where
 
 impl<U, M, LiePart> Add for Wrapper<U, M, LiePart>
 where
-    M: LieTrait,
     U: std::ops::Add<Output = U>,
 {
     type Output = Self;
@@ -168,7 +166,6 @@ where
 
 impl<U, M, LiePart> Sub for Wrapper<U, M, LiePart>
 where
-    M: LieTrait,
     U: std::ops::Sub<Output = U>,
 {
     type Output = Self;

@@ -5,15 +5,18 @@ use core::f64;
 
 use nalgebra as na;
 
+use crate::lie_types::lie::CompositionTrait;
 use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieTrait, ManifoldW, PointW,
     TangentW,
 };
-use crate::lie_types::ops::CompositionProductRotation;
-use crate::na::types::OMatrixf;
+use crate::lie_types::scalar::LieScalar;
+use crate::lie_types::se3::{hat_generic, so3_exp_generic, so3_log_generic};
+use crate::na::types::{OMatrixf, OVectorf};
+use num_traits::One;
 
 #[derive(Copy, Clone)]
-pub struct SO3;
+pub struct SO3<S: LieScalar = f64>(core::marker::PhantomData<fn() -> S>);
 
 //Jblanco eq: TODO
 #[allow(clippy::suboptimal_flops)]
@@ -38,13 +41,13 @@ pub fn rotation_matrix(n: na::Vector3<f64>, theta: f64) -> OMatrixf<f64, 3, 3> {
     )
 }
 
-impl TangentW<SO3> {
+impl TangentW<SO3<f64>> {
     #[must_use]
     pub fn to_qtn(&self) -> na::UnitQuaternion<f64> {
         let v = self.as_inner();
         let theta = v.norm();
 
-        if theta.abs() < SO3::EPS {
+        if theta.abs() < <SO3<f64> as LieTrait>::EPS {
             na::UnitQuaternion::identity()
         } else {
             let htheta = 0.5 * theta;
@@ -65,17 +68,16 @@ impl TangentW<SO3> {
     }
 }
 
-// TODO there is something wrong with epsilon = 1e-8
 #[allow(clippy::suboptimal_flops)]
-impl LieTrait for SO3 {
-    type ManifoldT = OMatrixf<f64, 3, 3>;
-    type TangentT = OMatrixf<f64, 3, 1>;
-    type AlgebraT = OMatrixf<f64, 3, 3>;
-    type JacobianT = OMatrixf<f64, 3, 3>;
-    type PointT = OMatrixf<f64, 4, 1>;
-    type ActJacobianManifoldT = OMatrixf<f64, 3, 3>;
-    type ActJacobianPointT = OMatrixf<f64, 3, 3>;
-    type CompositionT = CompositionProductRotation;
+impl<S: LieScalar> LieTrait for SO3<S> {
+    type ManifoldT = OMatrixf<S, 3, 3>;
+    type TangentT = OMatrixf<S, 3, 1>;
+    type AlgebraT = OMatrixf<S, 3, 3>;
+    type JacobianT = OMatrixf<S, 3, 3>;
+    type PointT = OMatrixf<S, 4, 1>;
+    type ActJacobianManifoldT = OMatrixf<S, 3, 3>;
+    type ActJacobianPointT = OMatrixf<S, 3, 3>;
+    type CompositionT = CompositionSO3<S>;
 
     const OSIZE: usize = 3;
     const USIZE: usize = 3;
@@ -83,93 +85,56 @@ impl LieTrait for SO3 {
     const PTOSIZE: usize = 3;
 
     fn log(a: &ManifoldW<Self>) -> AlgebraW<Self> {
-        let M = a.as_inner();
-        let tr = M.trace();
-
-        let cos_th = (0.5 * (tr - 1.0)).clamp(-1.0, 1.0);
-        let sin_th = (1.0 - cos_th.powi(2)).sqrt();
-        let theta = cos_th.acos();
-
-        let ret = if theta.abs() < Self::EPS {
-            0.5 * (M - M.transpose())
-        } else if (theta.abs() - f64::consts::PI).abs() < Self::EPS {
-            // TODO: source
-            let m_div = (M + M.transpose() + (1.0 - tr) * Self::AlgebraT::identity()) / (3.0 - tr);
-            let (axis_max_index, _axis_max_val) = m_div.diagonal().argmax();
-
-            let mut n = m_div.column(axis_max_index).into_owned();
-
-            n.try_normalize_mut(Self::EPS);
-            f64::consts::PI * Self::hat(&(n).into()).as_inner()
-        } else {
-            theta / (2.0 * sin_th) * (M - M.transpose())
-        };
-        ret.into()
+        // The algebra is the skew matrix of the rotation vector.
+        let vee = so3_log_generic(a.as_inner());
+        AlgebraW::<Self>::new(hat_generic(&vee))
     }
+
     fn exp(a: &AlgebraW<Self>) -> ManifoldW<Self> {
-        let M = a.as_inner();
-        let theta = a.vee().as_inner().norm();
-
-        let sin_theta = theta.sin();
-        let cos_theta = theta.cos();
-
-        #[rustfmt::skip]
-        let ret = if theta.abs() < Self::EPS {
-            Self::ManifoldT::identity()
-                + M
-                + 0.5 * M * M
-
-        } else {
-            Self::ManifoldT::identity()
-                + (sin_theta / theta) * M
-                + ((1.0- cos_theta) / (theta * theta)) * M * M
-        };
-
-        ret.into()
+        let m = a.as_inner();
+        let vee = OVectorf::<S, 3>::new(m[(2, 1)], m[(0, 2)], m[(1, 0)]);
+        ManifoldW::<Self>::new(so3_exp_generic(&vee))
     }
 
     fn vee(inpt: &AlgebraW<Self>) -> TangentW<Self> {
         let a = inpt.as_inner();
-        TangentW::<Self>::na_new([a[(2, 1)], a[(0, 2)], a[(1, 0)]])
+        TangentW::<Self>::new(OVectorf::<S, 3>::new(a[(2, 1)], a[(0, 2)], a[(1, 0)]))
     }
 
     fn hat(inpt: &TangentW<Self>) -> AlgebraW<Self> {
-        let a = inpt.as_inner();
-        let r = OMatrixf::<f64, 3, 3>::new(
-            0.0, -a[2], a[1], //
-            a[2], 0.0, -a[0], //
-            -a[1], a[0], 0.0,
-        );
-        AlgebraW::<Self>::na_new(r)
+        AlgebraW::<Self>::new(hat_generic(inpt.as_inner()))
     }
 
     fn left_jacobian(a: &TangentW<Self>) -> JacobianW<Self> {
-        let theta_vec = a.as_inner();
-        let theta_norm = theta_vec.norm();
-
-        //TODO: copy not needed but used
-        let that = a.hat().into_inner();
+        let theta = vector_norm(a.as_inner());
+        let that = hat_generic(a.as_inner());
         let that_sq = that * that;
-
-        if theta_norm < Self::EPS {
-            Self::JacobianT::identity() + 0.5 * that + (1.0 / 6.0) * that_sq
+        let (c1, c2) = if theta < S::eps() {
+            (S::from_f64(0.5), S::from_f64(1.0 / 6.0))
         } else {
-            Self::JacobianT::identity()
-                + (1.0 - theta_norm.cos()) / theta_norm.powi(2) * that
-                + (theta_norm - theta_norm.sin()) / (theta_norm.powi(3)) * that_sq
-        }
-        .into()
+            (
+                (S::one() - theta.cos()) / (theta * theta),
+                (theta - theta.sin()) / (theta * theta * theta),
+            )
+        };
+        JacobianW::<Self>::new(OMatrixf::<S, 3, 3>::identity() + that * c1 + that_sq * c2)
     }
+
     fn left_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self> {
-        let theta = a.as_inner().norm();
-        let that = a.hat().into_inner();
+        let theta = vector_norm(a.as_inner());
+        let that = hat_generic(a.as_inner());
         let that_sq = that * that;
-        if theta < Self::EPS {
-            (Self::JacobianT::identity() - 0.5 * that + (1.0 / 12.0) * that_sq).into()
+        if theta < S::eps() {
+            JacobianW::<Self>::new(
+                OMatrixf::<S, 3, 3>::identity() - that * S::from_f64(0.5)
+                    + that_sq * S::from_f64(1.0 / 12.0),
+            )
         } else {
-            let half = 0.5 * theta;
-            let coeff = (1.0 - half * half.cos() / half.sin()) / (theta * theta);
-            (Self::JacobianT::identity() - 0.5 * that + coeff * that_sq).into()
+            let half = S::from_f64(0.5) * theta;
+            let coeff = (S::one() - half * half.cos() / half.sin()) / (theta * theta);
+            JacobianW::<Self>::new(
+                OMatrixf::<S, 3, 3>::identity() - that * S::from_f64(0.5) + that_sq * coeff,
+            )
         }
     }
 
@@ -178,8 +143,9 @@ impl LieTrait for SO3 {
     }
 
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {
-        a.into_inner().into()
+        JacobianW::<Self>::new(*a.as_inner())
     }
+
     fn point_jacobian_wrt_manifold(
         _a: &ManifoldW<Self>,
         _pt: &PointW<Self>,
@@ -190,6 +156,11 @@ impl LieTrait for SO3 {
     fn point_jacobian_wrt_point(_a: &ManifoldW<Self>) -> ActJacobianPointW<Self> {
         unimplemented!("This functionality is still not needed");
     }
+}
+
+/// Norm of a 3-vector over any scalar.
+fn vector_norm<S: LieScalar>(v: &OVectorf<S, 3>) -> S {
+    (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
 }
 
 #[cfg(test)]
@@ -231,8 +202,8 @@ mod tests {
     const CMP_E: f64 = 1e-5;
     const CMP_HIGH: f64 = 1e-3;
 
-    const EPS_DOUBLE: f64 = SO3::EPS * 2.0;
-    const EPS_HALF: f64 = SO3::EPS * 0.5;
+    const EPS_DOUBLE: f64 = <SO3<f64> as LieTrait>::EPS * 2.0;
+    const EPS_HALF: f64 = <SO3<f64> as LieTrait>::EPS * 0.5;
     fn test_log_exp(t: TangentW<SO3>, tol: f64) {
         let R = t.eexp();
         let t_back = R.llog();
@@ -473,5 +444,35 @@ mod tests {
         // let R_view: &ManifoldW<SO3> = (&R_underlying).into();
 
         // assert_matrices_approx_eq!(R_above.as_inner(), R_pi.as_inner(), CMP_E);
+    }
+}
+
+/// Rotation composition for a scalar-parameterized `SO3`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CompositionSO3<S: LieScalar>(core::marker::PhantomData<S>);
+
+impl<S: LieScalar> CompositionTrait<SO3<S>> for CompositionSO3<S> {
+    fn comp(rhs: ManifoldW<SO3<S>>, lhs: ManifoldW<SO3<S>>) -> ManifoldW<SO3<S>> {
+        ManifoldW::new(rhs.into_inner() * lhs.into_inner())
+    }
+
+    fn comp_assign(self_: &mut ManifoldW<SO3<S>>, rhs: ManifoldW<SO3<S>>) {
+        self_.inner *= rhs.inner;
+    }
+
+    fn comp_pt(rhs: ManifoldW<SO3<S>>, lhs: PointW<SO3<S>>) -> PointW<SO3<S>> {
+        // Rotate the 3-vector, leave the padding entry alone.
+        let m = rhs.inner;
+        let p = lhs.inner;
+        PointW::new(OVectorf::<S, 4>::new(
+            m[(0, 0)] * p[0] + m[(0, 1)] * p[1] + m[(0, 2)] * p[2],
+            m[(1, 0)] * p[0] + m[(1, 1)] * p[1] + m[(1, 2)] * p[2],
+            m[(2, 0)] * p[0] + m[(2, 1)] * p[1] + m[(2, 2)] * p[2],
+            p[3],
+        ))
+    }
+
+    fn comp_pt_assign(self_: &mut PointW<SO3<S>>, rhs: ManifoldW<SO3<S>>) {
+        *self_ = Self::comp_pt(rhs, *self_);
     }
 }

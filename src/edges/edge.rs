@@ -17,7 +17,7 @@ use crate::assert_non_zero;
 pub trait NewTupleJacobians {
     fn new_empty() -> Self;
     /// The `idx`-th jacobian block. Panics if `idx` is out of range.
-    fn get_jacobian(&self, idx: usize) -> na::DMatrixView<'_, f64>;
+    fn get_jacobian(&self, idx: usize) -> na::DMatrix<f64>;
 }
 
 pub trait IsWrapper: MatrixTrait {}
@@ -32,9 +32,9 @@ where
     fn new_empty() -> Self {
         (T1::zeros(),)
     }
-    fn get_jacobian(&self, idx: usize) -> na::DMatrixView<'_, f64> {
+    fn get_jacobian(&self, idx: usize) -> na::DMatrix<f64> {
         match idx {
-            0 => self.0.to_dmv(),
+            0 => self.0.to_dm(),
             _ => panic!("Called out of range in get_jacobian: {idx}, tuple has 1 block"),
         }
     }
@@ -48,10 +48,10 @@ where
     fn new_empty() -> Self {
         (T1::zeros(), T2::zeros())
     }
-    fn get_jacobian(&self, idx: usize) -> na::DMatrixView<'_, f64> {
+    fn get_jacobian(&self, idx: usize) -> na::DMatrix<f64> {
         match idx {
-            0 => self.0.to_dmv(),
-            1 => self.1.to_dmv(),
+            0 => self.0.to_dm(),
+            1 => self.1.to_dm(),
             _ => panic!("Called out of range in get_jacobian: {idx}, tuple has 2 blocks"),
         }
     }
@@ -66,11 +66,11 @@ where
     fn new_empty() -> Self {
         (T1::zeros(), T2::zeros(), T3::zeros())
     }
-    fn get_jacobian(&self, idx: usize) -> na::DMatrixView<'_, f64> {
+    fn get_jacobian(&self, idx: usize) -> na::DMatrix<f64> {
         match idx {
-            0 => self.0.to_dmv(),
-            1 => self.1.to_dmv(),
-            2 => self.2.to_dmv(),
+            0 => self.0.to_dm(),
+            1 => self.1.to_dm(),
+            2 => self.2.to_dm(),
             _ => panic!("Called out of range in get_jacobian: {idx}, tuple has 3 blocks"),
         }
     }
@@ -86,12 +86,12 @@ where
     fn new_empty() -> Self {
         (T1::zeros(), T2::zeros(), T3::zeros(), T4::zeros())
     }
-    fn get_jacobian(&self, idx: usize) -> na::DMatrixView<'_, f64> {
+    fn get_jacobian(&self, idx: usize) -> na::DMatrix<f64> {
         match idx {
-            0 => self.0.to_dmv(),
-            1 => self.1.to_dmv(),
-            2 => self.2.to_dmv(),
-            3 => self.3.to_dmv(),
+            0 => self.0.to_dm(),
+            1 => self.1.to_dm(),
+            2 => self.2.to_dm(),
+            3 => self.3.to_dm(),
             _ => panic!("Called out of range in get_jacobian: {idx}, tuple has 4 blocks"),
         }
     }
@@ -152,8 +152,8 @@ pub trait EdgeTraitBase: Any + CastAsAny {
     fn get_vertices(&self) -> Vec<usize>;
     fn get_vertices_size(&self) -> usize;
     fn get_residual_size(&self) -> usize;
-    fn get_info(&self) -> na::DMatrixView<'_, f64>;
-    fn get_jacobian(&self, idx: usize) -> na::DMatrixView<'_, f64>;
+    fn get_info(&self) -> na::DMatrix<f64>;
+    fn get_jacobian(&self, idx: usize) -> na::DMatrix<f64>;
     fn get_hessian(&self) -> na::DMatrix<f64>;
 
     /// True if any jacobian block is non-zero, i.e. the edge was linearized.
@@ -222,7 +222,7 @@ where
 
                 // Block H_ij = Ji^T * Omega * Jj
                 // We use Ji.transpose() * (Omega * Jj)
-                let block = ji.transpose() * (info * jj);
+                let block = ji.transpose() * (&info * &jj);
 
                 hessian
                     .view_mut((row_offset, col_offset), (row_dim, col_dim))
@@ -246,10 +246,10 @@ where
     fn get_residual_size(&self) -> usize {
         Info::nrows()
     }
-    fn get_info(&self) -> na::DMatrixView<'_, f64> {
-        self.info.to_dmv()
+    fn get_info(&self) -> na::DMatrix<f64> {
+        self.info.to_dm()
     }
-    fn get_jacobian(&self, idx: usize) -> na::DMatrixView<'_, f64> {
+    fn get_jacobian(&self, idx: usize) -> na::DMatrix<f64> {
         self.jacobians.get_jacobian(idx)
     }
 

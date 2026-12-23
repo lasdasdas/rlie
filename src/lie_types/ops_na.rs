@@ -7,6 +7,7 @@ use crate::lie_types::lie::{
 use crate::nalgebra_lie::lie::matrixsqroot;
 extern crate nalgebra;
 use crate::lie_types::ops::CompositionProductRotation;
+use crate::lie_types::scalar::LieScalar;
 use crate::na::types::{OMatrixf, OVectorf};
 
 use nalgebra as na;
@@ -48,31 +49,70 @@ where
     }
 }
 
-impl<const N: usize, const M: usize> ToDMatrix for OMatrixf<f64, N, M> {
+impl<S: LieScalar, const N: usize, const M: usize> ToDMatrix for OMatrixf<S, N, M> {
     fn to_dm(&self) -> na::DMatrix<f64> {
-        na::DMatrix::<f64>::from_iterator(N, M, self.iter().copied())
-    }
-
-    fn to_dmv(&self) -> na::DMatrixView<'_, f64> {
-        self.as_view()
+        na::DMatrix::<f64>::from_iterator(N, M, self.iter().map(|x| x.to_f64()))
     }
 }
 
-/// Blanket implementation for any square na\:\:\SMatrix.
-impl<T: na::ComplexField + Copy, const M: usize> SqMatrixTrait for OMatrixf<T, M, M> {
+/// Blanket implementation for any square na\:\:\SMatrix over a Lie scalar.
+impl<S: LieScalar, const M: usize> SqMatrixTrait for OMatrixf<S, M, M> {
     fn identity() -> Self {
         Self::identity()
     }
+
+    /// Gauss-Jordan with partial pivoting: it only uses field operations, so
+    /// it works for f64 and for dual scalars alike.
     fn inverse(&self) -> Self {
-        self.try_inverse().unwrap()
-    }
-    fn sq_root(&self) -> Self {
-        matrixsqroot(self)
+        let mut a = *self;
+        let mut inv = Self::identity();
+        for col in 0..M {
+            let mut pivot = col;
+            for row in (col + 1)..M {
+                if a[(row, col)].to_f64().abs() > a[(pivot, col)].to_f64().abs() {
+                    pivot = row;
+                }
+            }
+            if a[(pivot, col)].to_f64().abs() < f64::EPSILON {
+                continue; // singular column: leave it, the factor handles it
+            }
+            if pivot != col {
+                for k in 0..M {
+                    let (x, y) = (a[(col, k)], a[(pivot, k)]);
+                    a[(col, k)] = y;
+                    a[(pivot, k)] = x;
+                    let (x, y) = (inv[(col, k)], inv[(pivot, k)]);
+                    inv[(col, k)] = y;
+                    inv[(pivot, k)] = x;
+                }
+            }
+            let d = a[(col, col)];
+            for k in 0..M {
+                a[(col, k)] /= d;
+                inv[(col, k)] /= d;
+            }
+            for row in 0..M {
+                if row == col {
+                    continue;
+                }
+                let f = a[(row, col)];
+                if f.to_f64() == 0.0 {
+                    continue;
+                }
+                for k in 0..M {
+                    let av = a[(col, k)];
+                    a[(row, k)] -= f * av;
+                    let iv = inv[(col, k)];
+                    inv[(row, k)] -= f * iv;
+                }
+            }
+        }
+        inv
     }
 }
 
 /// Blanket implementation for any na\:\:\SMatrix.
-impl<T: na::ComplexField, const M: usize, const N: usize> MatrixTrait for OMatrixf<T, M, N> {
+impl<S: LieScalar, const M: usize, const N: usize> MatrixTrait for OMatrixf<S, M, N> {
     fn zeros() -> Self {
         Self::zeros()
     }

@@ -3,15 +3,16 @@
 extern crate nalgebra;
 
 use crate::lie_types::lie::{
-    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieTrait, ManifoldW, PointW,
-    TangentW,
+    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, CompositionTrait, JacobianW, LieTrait,
+    ManifoldW, PointW, SqMatrixTrait, TangentW,
 };
 use crate::lie_types::ops::{CompositionProductEuclidean, CompositionProductEuclideanExtra};
-use crate::lie_types::ops_na::skew_symmetric2;
+use crate::lie_types::scalar::LieScalar;
 use crate::na::types::{OMatrixf, OVectorf};
+use num_traits::{One, Zero};
 
 #[derive(Debug, Copy, Clone)]
-pub struct SE2;
+pub struct SE2<S: LieScalar = f64>(core::marker::PhantomData<fn() -> S>);
 
 fn wrap_to_pi(angle: f64) -> f64 {
     const TWO_PI: f64 = 2.0 * std::f64::consts::PI;
@@ -23,20 +24,36 @@ fn wrap_to_pi(angle: f64) -> f64 {
     result
 }
 
-impl SE2 {
-    fn get_v(theta: f64) -> OMatrixf<f64, 2, 2> {
-        let i = OMatrixf::<f64, 2, 2>::identity();
-        let x1 = skew_symmetric2(1.0);
-
-        if theta.abs() < Self::EPS {
-            return i;
-        }
-
-        theta.sin() / theta * i + (1.0 - theta.cos()) / theta * x1
+/// Angle reduction for any scalar: the wrap is a constant shift almost
+/// everywhere, so a dual keeps its derivative.
+fn wrap_to_pi_generic<S: LieScalar>(angle: S) -> S {
+    let a = angle.to_f64();
+    let wrapped = wrap_to_pi(a);
+    if wrapped == a {
+        angle
+    } else {
+        angle + S::from_f64(wrapped - a)
     }
 }
 
-impl CompositionProductEuclideanExtra<Self> for SE2 {
+/// Skew-symmetric 2x2 of a scalar, over any scalar.
+pub fn skew_symmetric2_generic<S: LieScalar>(th: S) -> OMatrixf<S, 2, 2> {
+    OMatrixf::<S, 2, 2>::new(S::zero(), -th, th, S::zero())
+}
+
+/// The SE2 `V` matrix `exp(θ ẑ)`, over any scalar.
+fn get_v_generic<S: LieScalar>(theta: S) -> OMatrixf<S, 2, 2> {
+    let i = OMatrixf::<S, 2, 2>::identity();
+    let x1 = skew_symmetric2_generic(S::one());
+
+    if theta.to_f64().abs() < S::eps().to_f64() {
+        return i;
+    }
+
+    i * (theta.sin() / theta) + x1 * ((S::one() - theta.cos()) / theta)
+}
+
+impl CompositionProductEuclideanExtra<Self> for SE2<f64> {
     fn get_rotation(rhs: ManifoldW<Self>) -> ActJacobianPointW<Self> {
         rhs.into_inner()
             .fixed_view::<2, 2>(0, 0)
@@ -50,29 +67,29 @@ impl CompositionProductEuclideanExtra<Self> for SE2 {
             .into()
     }
 }
-impl ManifoldW<SE2> {
+impl ManifoldW<SE2<f64>> {
     #[must_use]
     pub fn from_x(a: OMatrixf<f64, 3, 3>) -> Self {
         a.into()
     }
-    fn get_rotation(&self) -> ActJacobianPointW<SE2> {
-        SE2::get_rotation(*self)
+    fn get_rotation(&self) -> ActJacobianPointW<SE2<f64>> {
+        SE2::<f64>::get_rotation(*self)
     }
-    fn get_translation(&self) -> PointW<SE2> {
-        SE2::get_translation(*self)
+    fn get_translation(&self) -> PointW<SE2<f64>> {
+        SE2::<f64>::get_translation(*self)
     }
 }
 
-impl LieTrait for SE2 {
-    type ActJacobianManifoldT = OMatrixf<f64, 2, 3>;
-    type ActJacobianPointT = OMatrixf<f64, 2, 2>;
-    type AlgebraT = OMatrixf<f64, 3, 3>;
-    type JacobianT = OMatrixf<f64, 3, 3>;
-    type ManifoldT = OMatrixf<f64, 3, 3>;
-    type PointT = OVectorf<f64, 2>;
-    type TangentT = OMatrixf<f64, 3, 1>;
+impl<S: LieScalar> LieTrait for SE2<S> {
+    type ActJacobianManifoldT = OMatrixf<S, 2, 3>;
+    type ActJacobianPointT = OMatrixf<S, 2, 2>;
+    type AlgebraT = OMatrixf<S, 3, 3>;
+    type JacobianT = OMatrixf<S, 3, 3>;
+    type ManifoldT = OMatrixf<S, 3, 3>;
+    type PointT = OVectorf<S, 2>;
+    type TangentT = OMatrixf<S, 3, 1>;
 
-    type CompositionT = CompositionProductEuclidean;
+    type CompositionT = CompositionSE2<S>;
     const OSIZE: usize = 3;
     const USIZE: usize = 3;
     const PTSIZE: usize = 3;
@@ -81,125 +98,170 @@ impl LieTrait for SE2 {
     fn log(inpt: &ManifoldW<Self>) -> AlgebraW<Self> {
         let m = inpt.as_inner();
 
-        let cos_th = m[(0, 0)].clamp(-1.0, 1.0);
-        let sin_th = m[(1, 0)].clamp(-1.0, 1.0);
+        let cos_th = m[(0, 0)].clamp_unit();
+        let sin_th = m[(1, 0)].clamp_unit();
 
-        let theta = f64::atan2(sin_th, cos_th);
+        let theta = sin_th.atan2(cos_th);
 
-        let v_inv = Self::get_v(theta).try_inverse().unwrap();
-        let v_invp = v_inv * inpt.get_translation().into_inner();
+        let v_inv = get_v_generic(theta).inverse();
+        let translation = OVectorf::<S, 2>::new(m[(0, 2)], m[(1, 2)]);
+        let v_invp = v_inv * translation;
 
-        TangentW::<Self>::na_new(OVectorf::<f64, 3>::new(v_invp[0], v_invp[1], theta)).hat()
+        TangentW::<Self>::new(OVectorf::<S, 3>::new(v_invp[0], v_invp[1], theta)).hat()
     }
 
-    #[rustfmt::skip]
     fn exp(inpt: &AlgebraW<Self>) -> ManifoldW<Self> {
-                //TODO: copy not needed but used
-        let t = inpt.vee().into_inner();
+        let t = Self::vee(inpt).into_inner();
 
         let cos_th = t[2].cos();
         let sin_th = t[2].sin();
 
-
-        let v = Self::get_v(t[2]);
+        let v = get_v_generic(t[2]);
         let vp = v * t.fixed_view::<2, 1>(0, 0);
 
-        ManifoldW::<Self>::na_new(OMatrixf::<f64,3,3>::new(
-            cos_th, -sin_th, vp[0],
-            sin_th, cos_th, vp[1],
-            0.0, 0.0, 1.0,
+        ManifoldW::<Self>::new(OMatrixf::<S, 3, 3>::new(
+            cos_th,
+            -sin_th,
+            vp[0],
+            sin_th,
+            cos_th,
+            vp[1],
+            S::zero(),
+            S::zero(),
+            S::one(),
         ))
-
-
     }
 
     fn vee(inpt: &AlgebraW<Self>) -> TangentW<Self> {
         let m = inpt.as_inner();
-        TangentW::<Self>::na_new(OMatrixf::<f64, 3, 1>::new(m[(0, 2)], m[(1, 2)], m[(1, 0)]))
+        TangentW::<Self>::new(OVectorf::<S, 3>::new(m[(0, 2)], m[(1, 2)], m[(1, 0)]))
     }
 
-    #[rustfmt::skip]
     fn hat(inpt: &TangentW<Self>) -> AlgebraW<Self> {
         let t = inpt.as_inner();
-     let ang = wrap_to_pi(t[2]);
+        let ang = wrap_to_pi_generic(t[2]);
 
-        AlgebraW::<Self>::na_new(OMatrixf::<f64,3,3>::new(
-            0.0, -ang, t[0],
-            ang, 0.0, t[1],
-            0.0, 0.0, 0.0,
+        AlgebraW::<Self>::new(OMatrixf::<S, 3, 3>::new(
+            S::zero(),
+            -ang,
+            t[0],
+            ang,
+            S::zero(),
+            t[1],
+            S::zero(),
+            S::zero(),
+            S::zero(),
         ))
     }
+
     #[allow(clippy::suboptimal_flops)]
     fn left_jacobian(a: &TangentW<Self>) -> JacobianW<Self> {
         let t = a.as_inner();
         let p1 = t[0];
         let p2 = t[1];
-        let theta: f64 = t[2];
+        let theta: S = t[2];
         let cos_theta = theta.cos();
         let sin_theta = theta.sin();
-        if theta.abs() < Self::EPS {
+        let theta2 = theta * theta;
+        if theta.to_f64().abs() < S::eps().to_f64() {
             // Taylor expansion for very small rotations and L'Hopital's rule
             // Until maximum 3rd order Taylor expansion, to smooth a bit
-            JacobianW::<Self>::na_new(OMatrixf::<f64, 3, 3>::new(
-                1.0 - theta * theta / 6.0,
-                -theta / 2.0,
-                (p2 / 2.0) + p1 * (theta / 6.0),
-                -theta / 2.0,
-                1.0 - theta * theta / 6.0,
-                -(p1 / 2.0) + p2 * (theta / 6.0),
-                0.0,
-                0.0,
-                1.0,
+            JacobianW::<Self>::new(OMatrixf::<S, 3, 3>::new(
+                S::one() - theta2 / S::from_f64(6.0),
+                -theta / S::from_f64(2.0),
+                p2 / S::from_f64(2.0) + p1 * (theta / S::from_f64(6.0)),
+                -theta / S::from_f64(2.0),
+                S::one() - theta2 / S::from_f64(6.0),
+                -(p1 / S::from_f64(2.0)) + p2 * (theta / S::from_f64(6.0)),
+                S::zero(),
+                S::zero(),
+                S::one(),
             ))
         } else {
-            JacobianW::<Self>::na_new(OMatrixf::<f64, 3, 3>::new(
+            JacobianW::<Self>::new(OMatrixf::<S, 3, 3>::new(
                 sin_theta / theta,
-                (cos_theta - 1.0) / theta,
-                (theta * p1 + p2 - p2 * cos_theta - p1 * sin_theta) / (theta.powi(2)),
-                (1.0 - cos_theta) / theta,
+                (cos_theta - S::one()) / theta,
+                (theta * p1 + p2 - p2 * cos_theta - p1 * sin_theta) / theta2,
+                (S::one() - cos_theta) / theta,
                 sin_theta / theta,
-                (-p1 + theta * p2 + p1 * cos_theta - p2 * sin_theta) / (theta.powi(2)),
-                0.0,
-                0.0,
-                1.0,
+                (-p1 + theta * p2 + p1 * cos_theta - p2 * sin_theta) / theta2,
+                S::zero(),
+                S::zero(),
+                S::one(),
             ))
         }
     }
 
-    fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {
-        let mut ret = OMatrixf::<f64, 3, 3>::zeros();
+    fn left_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self> {
+        JacobianW::<Self>::new(Self::left_jacobian(a).into_inner().inverse())
+    }
 
-        let r = a.get_rotation().into_inner();
-        let t = a.get_translation().into_inner();
+    fn right_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self> {
+        JacobianW::<Self>::new(Self::right_jacobian(a).into_inner().inverse())
+    }
+
+    fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {
+        let mut ret = OMatrixf::<S, 3, 3>::zeros();
+
+        let r = a.as_inner().fixed_view::<2, 2>(0, 0).into_owned();
+        let t = OVectorf::<S, 2>::new(a.as_inner()[(0, 2)], a.as_inner()[(1, 2)]);
 
         ret.fixed_view_mut::<2, 2>(0, 0).copy_from(&r);
 
         ret[(0, 2)] = t[1];
         ret[(1, 2)] = -t[0];
 
-        ret[(2, 2)] = 1.0;
+        ret[(2, 2)] = S::one();
 
         ret.into()
     }
+
     fn point_jacobian_wrt_manifold(
         a: &ManifoldW<Self>,
         pt: &PointW<Self>,
     ) -> ActJacobianManifoldW<Self> {
-        let mut ret = Self::ActJacobianManifoldT::zeros();
-        let r = a.get_rotation().into_inner();
+        let mut ret = OMatrixf::<S, 2, 3>::zeros();
+        let r = a.as_inner().fixed_view::<2, 2>(0, 0).into_owned();
 
-        let sk = skew_symmetric2(1.0);
+        let sk = skew_symmetric2_generic(S::one());
 
         ret.fixed_view_mut::<2, 2>(0, 0).copy_from(&r);
 
-        let col = r * sk * pt.into_inner().fixed_view::<2, 1>(0, 0);
+        let col = r * sk * pt.as_inner().fixed_view::<2, 1>(0, 0);
         ret.fixed_view_mut::<2, 1>(0, 2).copy_from(&col);
-        ret.into()
+        ActJacobianManifoldW::<Self>::new(ret)
     }
 
     fn point_jacobian_wrt_point(a: &ManifoldW<Self>) -> ActJacobianPointW<Self> {
         // Micro Lie Theory 166.
-        a.get_rotation()
+        ActJacobianPointW::<Self>::new(a.as_inner().fixed_view::<2, 2>(0, 0).into_owned())
+    }
+}
+
+/// Planar rigid composition for a scalar-parameterized `SE2`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CompositionSE2<S: LieScalar>(core::marker::PhantomData<S>);
+
+impl<S: LieScalar> CompositionTrait<SE2<S>> for CompositionSE2<S> {
+    fn comp(rhs: ManifoldW<SE2<S>>, lhs: ManifoldW<SE2<S>>) -> ManifoldW<SE2<S>> {
+        ManifoldW::new(rhs.into_inner() * lhs.into_inner())
+    }
+
+    fn comp_assign(self_: &mut ManifoldW<SE2<S>>, rhs: ManifoldW<SE2<S>>) {
+        self_.inner *= rhs.inner;
+    }
+
+    fn comp_pt(rhs: ManifoldW<SE2<S>>, lhs: PointW<SE2<S>>) -> PointW<SE2<S>> {
+        let m = rhs.inner;
+        let p = lhs.inner;
+        PointW::new(OVectorf::<S, 2>::new(
+            m[(0, 0)] * p[0] + m[(0, 1)] * p[1] + m[(0, 2)],
+            m[(1, 0)] * p[0] + m[(1, 1)] * p[1] + m[(1, 2)],
+        ))
+    }
+
+    fn comp_pt_assign(self_: &mut PointW<SE2<S>>, rhs: ManifoldW<SE2<S>>) {
+        *self_ = Self::comp_pt(rhs, *self_);
     }
 }
 

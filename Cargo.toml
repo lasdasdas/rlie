@@ -18,6 +18,7 @@ rand_distr = "0.5.1"
 regex = "1.11.1"
 image = "0.25"
 spindle = "0.2.6"
+num-traits = "0.2"
 metis-sys = "0.3"
 
 
