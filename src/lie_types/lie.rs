@@ -9,6 +9,7 @@ use nalgebra as na;
 
 use crate::lie_types::scalar::Dual;
 pub use crate::lie_types::scalar::LieScalar;
+use crate::na::types::OMatrixf;
 
 // Prelude: Matrix properties that we will need
 //
@@ -300,23 +301,89 @@ impl<'a, M1: LieTrait, M2: LieTrait, T, LiePart1, LiePart2>
     }
 }
 
-// Traits needed by LieTrait internal types
-pub trait LieTypeTrait:
-    Copy + fmt::Debug + fmt::Display + 'static + Send + Sync + MatrixTrait + ToDMatrix + FromDMatrix
-{
+/// Common non-math bounds shared by Lie-group storage and wrapper types.
+pub trait LieTypeTrait: Copy + fmt::Debug + fmt::Display + 'static + Send + Sync {}
+
+impl<T> LieTypeTrait for T where T: Copy + fmt::Debug + fmt::Display + 'static + Send + Sync {}
+
+/// Fixed-size matrix storage whose scalar can be changed without changing shape.
+///
+/// One blanket implementation covers every nalgebra `OMatrixf` (including
+/// `OVectorf`, which is a single-column `OMatrixf`), so all scalar-lifting,
+/// seeding, and vector extraction is shared across Lie groups.
+pub trait ScalarMatrix: LieTypeTrait + MatrixTrait + ToDMatrix + FromDMatrix {
+    type Scalar: LieScalar;
+    /// Canonical `f64` storage of the same shape. Routing lifted types through
+    /// `Shape` avoids nested GAT projections (`With<S1>::With<S2>`).
+    type Shape: ScalarMatrix<Scalar = f64, Shape = Self::Shape>;
+    type With<S2: LieScalar>: ScalarMatrix<Scalar = S2, Shape = Self::Shape>
+        + core::ops::Add<Output = Self::With<S2>>
+        + core::ops::Sub<Output = Self::With<S2>>
+        + core::ops::Neg<Output = Self::With<S2>>;
+
+    fn map_scalar<S2: LieScalar, F: Fn(Self::Scalar) -> S2>(
+        self,
+        f: F,
+    ) -> <Self::Shape as ScalarMatrix>::With<S2>;
+    fn as_scalar_slice(&self) -> &[Self::Scalar];
+
+    /// Column-major linear index `k` gets derivative one; all other entries have
+    /// zero derivative. Since `k` only ranges over the optimizable prefix, any
+    /// trailing homogeneous padding stays untouched when added to a lifted point.
+    fn seed_dual(k: usize) -> <Self::Shape as ScalarMatrix>::With<Dual>;
 }
 
-impl<T> LieTypeTrait for T where
-    T: Copy
-        + fmt::Debug
-        + fmt::Display
-        + 'static
-        + Send
-        + Sync
-        + MatrixTrait
-        + ToDMatrix
-        + FromDMatrix
-{
+impl<S: LieScalar, const R: usize, const C: usize> ScalarMatrix for OMatrixf<S, R, C> {
+    type Scalar = S;
+    type Shape = OMatrixf<f64, R, C>;
+    type With<S2: LieScalar> = OMatrixf<S2, R, C>;
+
+    fn map_scalar<S2: LieScalar, F: Fn(S) -> S2>(
+        self,
+        f: F,
+    ) -> <OMatrixf<f64, R, C> as ScalarMatrix>::With<S2> {
+        self.map(f)
+    }
+
+    fn as_scalar_slice(&self) -> &[S] {
+        self.as_slice()
+    }
+
+    fn seed_dual(k: usize) -> <OMatrixf<f64, R, C> as ScalarMatrix>::With<Dual> {
+        OMatrixf::from_fn(|r, c| {
+            if r + c * R == k {
+                Dual::seed(0.0)
+            } else {
+                Dual::constant(0.0)
+            }
+        })
+    }
+}
+
+/// Square [`ScalarMatrix`] storage, lifted with square-matrix operations intact.
+pub trait SqScalarMatrix: ScalarMatrix {
+    type SqShape: SqScalarMatrix<Scalar = f64, SqShape = Self::SqShape>;
+    type SqWith<S2: LieScalar>: SqScalarMatrix<Scalar = S2, SqShape = Self::SqShape>
+        + SqMatrixTrait
+        + core::ops::Mul<Self::SqWith<S2>, Output = Self::SqWith<S2>>
+        + core::ops::MulAssign<Self::SqWith<S2>>;
+
+    fn map_sq_scalar<S2: LieScalar, F: Fn(Self::Scalar) -> S2>(
+        self,
+        f: F,
+    ) -> <Self::SqShape as SqScalarMatrix>::SqWith<S2>;
+}
+
+impl<S: LieScalar, const M: usize> SqScalarMatrix for OMatrixf<S, M, M> {
+    type SqShape = OMatrixf<f64, M, M>;
+    type SqWith<S2: LieScalar> = OMatrixf<S2, M, M>;
+
+    fn map_sq_scalar<S2: LieScalar, F: Fn(S) -> S2>(
+        self,
+        f: F,
+    ) -> <OMatrixf<f64, M, M> as SqScalarMatrix>::SqWith<S2> {
+        self.map(f)
+    }
 }
 
 // LieTrait defines the fundamental types of a LieGroup.
@@ -328,13 +395,13 @@ where
     //
     // Common traits for Underlying types
     //
-    Self::ActJacobianManifoldT: LieTypeTrait,
-    Self::ActJacobianPointT: LieTypeTrait,
-    Self::AlgebraT: LieTypeTrait,
-    Self::JacobianT: LieTypeTrait,
-    Self::ManifoldT: LieTypeTrait,
-    Self::PointT: LieTypeTrait,
-    Self::TangentT: LieTypeTrait,
+    Self::ActJacobianManifoldT: LieTypeTrait + ScalarMatrix,
+    Self::ActJacobianPointT: LieTypeTrait + SqScalarMatrix,
+    Self::AlgebraT: LieTypeTrait + SqScalarMatrix,
+    Self::JacobianT: LieTypeTrait + SqScalarMatrix,
+    Self::ManifoldT: LieTypeTrait + SqScalarMatrix,
+    Self::PointT: LieTypeTrait + ScalarMatrix,
+    Self::TangentT: LieTypeTrait + ScalarMatrix,
     //
     // Operations
     //
@@ -356,9 +423,24 @@ where
     Self::JacobianT: SqMatrixTrait,
     Self::ManifoldT: SqMatrixTrait,
 {
+    /// Scalar of this group's storage.
+    type Scalar: LieScalar;
+
     /// The same group over any scalar: `<SE3 as LieTrait>::Of<Dual>` is
     /// `SE3<Dual>`, the differentiable instantiation of the production type.
-    type Of<S: LieScalar>: LieTrait;
+    /// Its storage is the scalar-lifted version of `Self`'s storage.
+    type Of<S: LieScalar>: LieTrait<
+        Scalar = S,
+        ActJacobianManifoldT =
+            <<Self::ActJacobianManifoldT as ScalarMatrix>::Shape as ScalarMatrix>::With<S>,
+        ActJacobianPointT =
+            <<Self::ActJacobianPointT as SqScalarMatrix>::SqShape as SqScalarMatrix>::SqWith<S>,
+        AlgebraT = <<Self::AlgebraT as SqScalarMatrix>::SqShape as SqScalarMatrix>::SqWith<S>,
+        JacobianT = <<Self::JacobianT as SqScalarMatrix>::SqShape as SqScalarMatrix>::SqWith<S>,
+        ManifoldT = <<Self::ManifoldT as SqScalarMatrix>::SqShape as SqScalarMatrix>::SqWith<S>,
+        PointT = <<Self::PointT as ScalarMatrix>::Shape as ScalarMatrix>::With<S>,
+        TangentT = <<Self::TangentT as ScalarMatrix>::Shape as ScalarMatrix>::With<S>,
+    >;
 
     type ActJacobianManifoldT;
     type ActJacobianPointT;
@@ -371,32 +453,55 @@ where
     type CompositionT: CompositionTrait<Self>;
 
     /// Rebuild a manifold with every entry reinterpreted by `f`.
+    #[must_use]
     fn map_manifold_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
         x: ManifoldW<Self::Of<S1>>,
         f: F,
-    ) -> ManifoldW<Self::Of<S2>>;
+    ) -> ManifoldW<Self::Of<S2>> {
+        ManifoldW::new(x.into_inner().map_sq_scalar(f))
+    }
 
+    #[must_use]
     fn map_tangent_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
         x: TangentW<Self::Of<S1>>,
         f: F,
-    ) -> TangentW<Self::Of<S2>>;
+    ) -> TangentW<Self::Of<S2>> {
+        TangentW::new(x.into_inner().map_scalar(f))
+    }
 
+    #[must_use]
     fn map_point_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
         x: PointW<Self::Of<S1>>,
         f: F,
-    ) -> PointW<Self::Of<S2>>;
+    ) -> PointW<Self::Of<S2>> {
+        PointW::new(x.into_inner().map_scalar(f))
+    }
 
     /// Tangent seed: component `k` carries derivative one.
-    fn seed_tangent(k: usize) -> TangentW<Self::Of<Dual>>;
+    #[must_use]
+    fn seed_tangent(k: usize) -> TangentW<Self::Of<Dual>> {
+        TangentW::new(<Self::TangentT as ScalarMatrix>::seed_dual(k))
+    }
 
     /// Additive point seed: component `k` carries derivative one, padding zero.
-    fn seed_point(k: usize) -> PointW<Self::Of<Dual>>;
+    #[must_use]
+    fn seed_point(k: usize) -> PointW<Self::Of<Dual>> {
+        PointW::new(<Self::PointT as ScalarMatrix>::seed_dual(k))
+    }
 
     /// Copy a tangent over any scalar into a dynamic vector.
-    fn tangent_to_dvector<S: LieScalar>(t: TangentW<Self::Of<S>>) -> na::DVector<S>;
+    #[must_use]
+    fn tangent_to_dvector<S: LieScalar>(t: TangentW<Self::Of<S>>) -> na::DVector<S> {
+        let n = <Self::Of<S> as LieTrait>::OSIZE;
+        na::DVector::from_iterator(n, t.as_inner().as_scalar_slice()[..n].iter().copied())
+    }
 
     /// Copy the optimizable part of a point over any scalar into a dynamic vector.
-    fn point_to_dvector<S: LieScalar>(p: PointW<Self::Of<S>>) -> na::DVector<S>;
+    #[must_use]
+    fn point_to_dvector<S: LieScalar>(p: PointW<Self::Of<S>>) -> na::DVector<S> {
+        let n = <Self::Of<S> as LieTrait>::PTOSIZE;
+        na::DVector::from_iterator(n, p.as_inner().as_scalar_slice()[..n].iter().copied())
+    }
 
     const EPS: f64 = 1e-8;
 

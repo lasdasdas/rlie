@@ -7,7 +7,7 @@ use crate::lie_types::lie::{
     ManifoldW, PointW, TangentW, Wrapper, lie_part,
 };
 use crate::lie_types::ops::CompositionProductEuclideanExtra;
-use crate::lie_types::scalar::{Dual, LieScalar};
+use crate::lie_types::scalar::LieScalar;
 use crate::lie_types::so3::SO3;
 use crate::na::types::{OMatrixf, OVectorf};
 use nalgebra as na;
@@ -159,59 +159,8 @@ pub type ActJacobianCamPointW<T> =
 pub type CamInfo<T> = Wrapper<<T as CamLie>::JacobianInfoT, T, lie_part::INFO>;
 
 impl<S: LieScalar> LieTrait for SE3<S> {
+    type Scalar = S;
     type Of<S2: LieScalar> = SE3<S2>;
-
-    fn map_manifold_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
-        x: ManifoldW<SE3<S1>>,
-        f: F,
-    ) -> ManifoldW<SE3<S2>> {
-        ManifoldW::new(x.into_inner().map(f))
-    }
-
-    fn map_tangent_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
-        x: TangentW<SE3<S1>>,
-        f: F,
-    ) -> TangentW<SE3<S2>> {
-        TangentW::new(x.into_inner().map(f))
-    }
-
-    fn map_point_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
-        x: PointW<SE3<S1>>,
-        f: F,
-    ) -> PointW<SE3<S2>> {
-        PointW::new(x.into_inner().map(f))
-    }
-
-    fn seed_point(k: usize) -> PointW<SE3<Dual>> {
-        PointW::new(OVectorf::<Dual, 3>::from_fn(|i, _| {
-            if i == k {
-                Dual::seed(0.0)
-            } else {
-                Dual::constant(0.0)
-            }
-        }))
-    }
-
-    fn point_to_dvector<S2: LieScalar>(p: PointW<SE3<S2>>) -> na::DVector<S2> {
-        na::DVector::from_iterator(
-            Self::PTOSIZE,
-            p.as_inner().iter().take(Self::PTOSIZE).copied(),
-        )
-    }
-
-    fn tangent_to_dvector<S2: LieScalar>(t: TangentW<SE3<S2>>) -> na::DVector<S2> {
-        na::DVector::from_iterator(6, t.as_inner().iter().copied())
-    }
-
-    fn seed_tangent(k: usize) -> TangentW<SE3<Dual>> {
-        TangentW::new(OVectorf::<Dual, 6>::from_fn(|i, _| {
-            if i == k {
-                Dual::seed(0.0)
-            } else {
-                Dual::constant(0.0)
-            }
-        }))
-    }
 
     type ActJacobianManifoldT = OMatrixf<S, 3, 6>;
     type ActJacobianPointT = OMatrixf<S, 3, 3>;
