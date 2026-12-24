@@ -34,6 +34,24 @@ impl<S: LieScalar> LieFamily for SO3<S> {
         TangentW::new(x.into_inner().map(f))
     }
 
+    fn map_point_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
+        x: PointW<SO3<S1>>,
+        f: F,
+    ) -> PointW<SO3<S2>> {
+        PointW::new(x.into_inner().map(f))
+    }
+
+    fn seed_point(k: usize) -> PointW<SO3<Dual>> {
+        // SO3 points carry a trailing homogeneous 1.
+        PointW::new(OVectorf::<Dual, 4>::from_fn(|i, _| {
+            if i == k && i < 3 {
+                Dual::seed(0.0)
+            } else {
+                Dual::constant(0.0)
+            }
+        }))
+    }
+
     fn seed_tangent(k: usize) -> TangentW<SO3<Dual>> {
         TangentW::new(OVectorf::<Dual, 3>::from_fn(|i, _| {
             if i == k {

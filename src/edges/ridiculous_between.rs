@@ -3,27 +3,31 @@
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::edges::edge::{BaseEdge, DualAutodiffMarker, EdgeEvaluateTrait};
-use crate::lie_types::lie::{JacobianW, ManifoldW, Residual, SqMatrixTrait, TangentW, ToDMatrix};
+use crate::edges::binary_lie_between::{JTypes, VTypes};
+use crate::edges::edge::{AutodiffMarker, BaseEdge, TypedEdge, VertexTuple};
+use crate::lie_types::lie::{JacobianW, ManifoldW, SqMatrixTrait};
+use crate::lie_types::ops_na::ToDVector;
 use crate::lie_types::scalar::LieScalar;
 use crate::lie_types::se3::SE3;
 use crate::na::types::OVectorf;
-use crate::utils::{VertexCastError, try_downcast_vertex};
-use crate::vertices::vertex::{LieVertex, VertexTrait};
+use crate::vertices::vertex::LieVertex;
+#[cfg(test)]
+use crate::vertices::vertex::VertexTrait;
 
 #[derive(Clone, Copy)]
-pub struct RidiculousBetweenTag;
-pub type RidiculousBetweenMarker = DualAutodiffMarker<SE3, RidiculousBetweenTag>;
+pub struct RidiculousBetweenMarkerAdiff;
+impl AutodiffMarker for RidiculousBetweenMarkerAdiff {}
 
 /// A Between edge whose residual is an invented nonlinearity of the relative
 /// pose error, with no hand-written Jacobian: it is computed with forward-mode
 /// dual numbers through the scalar-generic `SE3<Dual>` Lie implementation.
-pub type RidiculousSE3BetweenEdge = BaseEdge<
+pub type RidiculousBetweenSE3EdgeAdiff = BaseEdge<
     ManifoldW<SE3>,
     JacobianW<SE3>,
     2,
-    (JacobianW<SE3>, JacobianW<SE3>),
-    DualAutodiffMarker<SE3>,
+    JTypes<SE3>,
+    VTypes<SE3>,
+    RidiculousBetweenMarkerAdiff,
 >;
 
 /// The invented error function: each component is mixed with its neighbours
@@ -42,36 +46,23 @@ fn ridiculous<S: LieScalar>(r: &OVectorf<S, 6>) -> OVectorf<S, 6> {
 
 /// One residual formula for the whole family: the f64 instantiation feeds the
 /// solver, the dual one gives the Jacobian.
-impl Residual<SE3> for RidiculousSE3BetweenEdge {
-    fn residual<S: LieScalar>(&self, vs: &[ManifoldW<SE3<S>>]) -> TangentW<SE3<S>> {
+impl TypedEdge<(LieVertex<SE3>, LieVertex<SE3>)> for RidiculousBetweenSE3EdgeAdiff {
+    fn eval<S: LieScalar>(
+        &self,
+        (xi, xj): &(ManifoldW<SE3<S>>, ManifoldW<SE3<S>>),
+        _storage: &<(LieVertex<SE3>, LieVertex<SE3>) as VertexTuple>::StorageTuple<'_>,
+    ) -> na::DVector<S> {
         let z = ManifoldW::<SE3<S>>::new(self.data.as_inner().map(S::from_f64));
-        let error = (z.inverse() * (vs[0].inverse() * vs[1])).llog();
-        TangentW::<SE3<S>>::new(ridiculous(error.as_inner()))
-    }
-}
-
-impl RidiculousSE3BetweenEdge {
-    fn vertices<'a>(
-        v: &'a [&'a dyn VertexTrait],
-    ) -> Result<(&'a LieVertex<SE3>, &'a LieVertex<SE3>), VertexCastError> {
-        Ok((
-            try_downcast_vertex::<LieVertex<SE3>>(v[0].as_any())?,
-            try_downcast_vertex::<LieVertex<SE3>>(v[1].as_any())?,
-        ))
-    }
-}
-
-impl EdgeEvaluateTrait for RidiculousSE3BetweenEdge {
-    fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        let (v1, v2) = Self::vertices(v).unwrap_or_else(|e| panic!("{e}"));
-        self.residual::<f64>(&[v1.data, v2.data]).to_dv()
+        let error = (z.inverse() * (xi.inverse() * *xj)).llog();
+        ridiculous(error.as_inner()).to_dvector_s()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::edges::edge::ComputeJacobianTrait;
+    use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait};
+    use crate::lie_types::lie::TangentW;
     use crate::solvers::graph::Graph;
     use crate::solvers::solver_traits::{FactorGraph, LM, SolverTraits};
     use crate::solvers::sparse_solver::SparseSolver;
@@ -87,7 +78,7 @@ mod tests {
         let xi = tangent([0.5, 0.1, -0.2, 0.03, -0.02, 0.05]);
         let xj = tangent([0.2, -0.1, 0.4, -0.01, 0.04, 0.02]);
 
-        let mut edge = RidiculousSE3BetweenEdge::new(z, [0, 1], JacobianW::<SE3>::identity());
+        let mut edge = RidiculousBetweenSE3EdgeAdiff::new(z, [0, 1], JacobianW::<SE3>::identity());
         let v0 = LieVertex::<SE3>::new(xi, true);
         let v1 = LieVertex::<SE3>::new(xj, true);
         edge.compute_jacobians(&[&v0, &v1]);
@@ -160,7 +151,7 @@ mod tests {
         }
         for i in 1..n {
             let meas = truths[i - 1].inverse() * truths[i];
-            graph.add_edge(RidiculousSE3BetweenEdge::new(meas, [i - 1, i], info));
+            graph.add_edge(RidiculousBetweenSE3EdgeAdiff::new(meas, [i - 1, i], info));
         }
 
         let chi_before = graph.get_chi2();
@@ -179,12 +170,12 @@ mod tests {
             result.stop_reason
         );
     }
-    /// A single graph with both analytic (`EdgeSE3SE3`) and dual-autodiff
-    /// (`RidiculousSE3BetweenEdge`) factors: the solver is f64 throughout,
+    /// A single graph with both analytic (`BetweenSE3Edge`) and dual-autodiff
+    /// (`RidiculousBetweenSE3EdgeAdiff`) factors: the solver is f64 throughout,
     /// each edge picks its own linearization strategy via ComputeJacobianTrait.
     #[test]
     fn mixed_analytic_and_autodiff_edges_solve() {
-        use crate::edges::binary_lie_between::EdgeSE3SE3;
+        use crate::edges::binary_lie_between::BetweenSE3Edge;
 
         let n = 7;
         let mut truth = ManifoldW::<SE3>::identity();
@@ -207,14 +198,18 @@ mod tests {
         for i in 1..n {
             let meas = truths[i - 1].inverse() * truths[i];
             if i % 2 == 0 {
-                graph.add_edge(EdgeSE3SE3::new(meas, [i - 1, i], info));
+                graph.add_edge(BetweenSE3Edge::new(meas, [i - 1, i], info));
             } else {
-                graph.add_edge(RidiculousSE3BetweenEdge::new(meas, [i - 1, i], info));
+                graph.add_edge(RidiculousBetweenSE3EdgeAdiff::new(meas, [i - 1, i], info));
             }
         }
         let closure = truths[0].inverse() * truths[n - 1];
-        graph.add_edge(EdgeSE3SE3::new(closure, [0, n - 1], info));
-        graph.add_edge(RidiculousSE3BetweenEdge::new(closure, [0, n - 1], info));
+        graph.add_edge(BetweenSE3Edge::new(closure, [0, n - 1], info));
+        graph.add_edge(RidiculousBetweenSE3EdgeAdiff::new(
+            closure,
+            [0, n - 1],
+            info,
+        ));
 
         let chi_before = graph.get_chi2();
         let mut solver = SparseSolver::new(&mut graph);
@@ -232,4 +227,4 @@ mod tests {
     }
 }
 
-crate::impl_box_copy_edge!(RidiculousSE3BetweenEdge);
+crate::impl_box_copy_edge!(RidiculousBetweenSE3EdgeAdiff);

@@ -30,6 +30,23 @@ impl<S: LieScalar> LieFamily for SE2<S> {
         TangentW::new(x.into_inner().map(f))
     }
 
+    fn map_point_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
+        x: PointW<SE2<S1>>,
+        f: F,
+    ) -> PointW<SE2<S2>> {
+        PointW::new(x.into_inner().map(f))
+    }
+
+    fn seed_point(k: usize) -> PointW<SE2<Dual>> {
+        PointW::new(OVectorf::<Dual, 2>::from_fn(|i, _| {
+            if i == k {
+                Dual::seed(0.0)
+            } else {
+                Dual::constant(0.0)
+            }
+        }))
+    }
+
     fn seed_tangent(k: usize) -> TangentW<SE2<Dual>> {
         TangentW::new(OVectorf::<Dual, 3>::from_fn(|i, _| {
             if i == k {

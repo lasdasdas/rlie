@@ -47,6 +47,7 @@ pub trait LieScalar:
     fn acos(self) -> Self;
     fn atan2(self, x: Self) -> Self;
     fn sqrt(self) -> Self;
+    fn ln(self) -> Self;
 
     /// Threshold under which angle-based formulas switch to their series.
     fn eps() -> Self {
@@ -89,6 +90,9 @@ impl LieScalar for f64 {
     }
     fn sqrt(self) -> Self {
         f64::sqrt(self)
+    }
+    fn ln(self) -> Self {
+        f64::ln(self)
     }
 }
 
@@ -237,5 +241,8 @@ impl LieScalar for Dual {
     fn sqrt(self) -> Self {
         let root = self.re.sqrt();
         Self::new(root, self.eps / (2.0 * root))
+    }
+    fn ln(self) -> Self {
+        Self::new(self.re.ln(), self.eps / self.re)
     }
 }

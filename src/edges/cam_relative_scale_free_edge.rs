@@ -3,14 +3,17 @@
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::edges::edge::{BaseEdge, ComputeJacobianTrait, EdgeEvaluateTrait};
-use crate::lie_types::lie::{JacobianW, ManifoldW, SqMatrixTrait, ToDMatrix};
+use crate::edges::edge::{AnalyticJacobian, BaseEdge, TypedEdge, VertexTuple};
+use crate::lie_types::lie::{JacobianW, LieScalar, ManifoldW, SqMatrixTrait};
+use crate::lie_types::ops_na::ToDVector;
 use crate::lie_types::se3::SE3;
-use crate::utils::{VertexCastError, try_downcast_vertex};
-use crate::vertices::vertex::{CamVertex, VertexTrait};
+use crate::vertices::vertex::CamVertex;
 
 #[derive(Clone, Copy)]
 pub struct CamRelativeScaleFreeEdgeMarker;
+
+pub type JTypes = (JacobianW<SE3>, JacobianW<SE3>);
+pub type VTypes = (CamVertex, CamVertex);
 
 /// Weight of the log-magnitude term relative to the direction error. Small
 /// enough not to fight the map's scale, large enough to keep the pose chain
@@ -48,84 +51,75 @@ const MAGNITUDE_WEIGHT: f64 = 0.1;
 /// The translation block is rank two on purpose. Passing an isotropic
 /// information matrix is equivalent to the projected one, because the
 /// translation Jacobian rows already lie in the `P(d_z)` plane.
-pub type CamRelativeScaleFreeEdge = BaseEdge<
-    ManifoldW<SE3>,
-    JacobianW<SE3>,
-    2,
-    (JacobianW<SE3>, JacobianW<SE3>),
-    CamRelativeScaleFreeEdgeMarker,
->;
+pub type CamRelativeScaleFreeSE3Edge =
+    BaseEdge<ManifoldW<SE3>, JacobianW<SE3>, 2, JTypes, VTypes, CamRelativeScaleFreeEdgeMarker>;
 
-impl CamRelativeScaleFreeEdge {
-    fn cameras<'a>(
-        v: &'a [&'a dyn VertexTrait],
-    ) -> Result<(&'a CamVertex, &'a CamVertex), VertexCastError> {
-        Ok((
-            try_downcast_vertex::<CamVertex>(v[0].as_any())?,
-            try_downcast_vertex::<CamVertex>(v[1].as_any())?,
-        ))
-    }
-
-    fn error_transform(&self, xi: &CamVertex, xj: &CamVertex) -> ManifoldW<SE3> {
-        self.data.inverse() * (xj.data * xi.data.inverse())
-    }
-
-    fn translation(pose: &ManifoldW<SE3>) -> na::Vector3<f64> {
-        pose.as_inner().fixed_view::<3, 1>(0, 3).into_owned()
-    }
-
-    fn degenerate(m: &ManifoldW<SE3>, z: &ManifoldW<SE3>) -> bool {
-        Self::translation(m).norm() < 1.0e-9 || Self::translation(z).norm() < 1.0e-9
-    }
+fn translation_s<S: LieScalar>(pose: &ManifoldW<SE3<S>>) -> na::SVector<S, 3> {
+    pose.as_inner().fixed_view::<3, 1>(0, 3).into_owned()
 }
 
-impl EdgeEvaluateTrait for CamRelativeScaleFreeEdge {
-    fn vertex_type_id(&self, idx: usize) -> Option<std::any::TypeId> {
-        (idx < 2).then(|| std::any::TypeId::of::<CamVertex>())
-    }
+fn norm_s<S: LieScalar>(v: &na::SVector<S, 3>) -> S {
+    (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
+}
 
-    fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        let (xi, xj) = Self::cameras(v).unwrap_or_else(|e| panic!("{}", e));
-        let m = self.error_transform(xi, xj);
+fn project_perp<S: LieScalar>(d: &na::SVector<S, 3>, v: &na::SVector<S, 3>) -> na::SVector<S, 3> {
+    let dot = d[0] * v[0] + d[1] * v[1] + d[2] * v[2];
+    na::SVector::<S, 3>::new(v[0] - d[0] * dot, v[1] - d[1] * dot, v[2] - d[2] * dot)
+}
+
+impl TypedEdge<VTypes> for CamRelativeScaleFreeSE3Edge {
+    fn eval<S: LieScalar>(
+        &self,
+        (xi, xj): &(ManifoldW<SE3<S>>, ManifoldW<SE3<S>>),
+        _storage: &<VTypes as VertexTuple>::StorageTuple<'_>,
+    ) -> na::DVector<S> {
+        let z = ManifoldW::<SE3<S>>::new(self.data.as_inner().map(S::from_f64));
+        let m = z.inverse() * (*xj * xi.inverse());
         let error = m.llog();
+
+        let t_m = translation_s(&m);
+        let t_z = translation_s(&z);
+        let nm = norm_s(&t_m);
+        let nz = norm_s(&t_z);
 
         // No usable direction (a measurement or estimate without baseline):
         // fall back to the full relative error rather than divide by zero.
-        if Self::degenerate(&m, &self.data) {
-            return error.to_dv();
+        if nm.to_f64() < 1.0e-9 || nz.to_f64() < 1.0e-9 {
+            return error.as_inner().to_dvector_s();
         }
 
-        let t_m = Self::translation(&m);
-        let t_z = Self::translation(&self.data);
-        let n = t_m / t_m.norm();
-        let d_z = t_z / t_z.norm();
-        let p_z = na::Matrix3::identity() - d_z * d_z.transpose();
+        let n = t_m / nm;
+        let d_z = t_z / nz;
+        let magnitude = S::from_f64(MAGNITUDE_WEIGHT) * (nm / nz).ln();
+        let dir = project_perp(&d_z, &n) + d_z * magnitude;
 
-        let magnitude = MAGNITUDE_WEIGHT * (t_m.norm() / t_z.norm()).ln();
-        let mut residual = na::Vector6::<f64>::zeros();
-        residual
-            .fixed_rows_mut::<3>(0)
-            .copy_from(&(p_z * n + d_z * magnitude));
+        let mut residual = na::DVector::<S>::zeros(6);
+        residual.fixed_rows_mut::<3>(0).copy_from(&dir);
         residual
             .fixed_rows_mut::<3>(3)
             .copy_from(&error.as_inner().fixed_rows::<3>(3));
-        residual.to_dv()
+        residual
     }
 }
 
-impl ComputeJacobianTrait for CamRelativeScaleFreeEdge {
-    fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
-        let (xi, xj) = Self::cameras(v).unwrap_or_else(|e| panic!("{}", e));
+impl AnalyticJacobian<VTypes> for CamRelativeScaleFreeSE3Edge {
+    fn compute_jacobians_typed(
+        &mut self,
+        (xi, xj): &(ManifoldW<SE3>, ManifoldW<SE3>),
+        _storage: &<VTypes as VertexTuple>::StorageTuple<'_>,
+    ) {
         let z = self.data;
-        let m = self.error_transform(xi, xj);
+        let m = z.inverse() * (*xj * xi.inverse());
         let error = m.llog();
+        let translation = |pose: &ManifoldW<SE3>| translation_s(pose);
+        let degenerate = norm_s(&translation(&m)) < 1.0e-9 || norm_s(&translation(&z)) < 1.0e-9;
 
         // Right perturbation (x <- x * exp(dx)) of m = z^-1 * xj * xi^-1:
         // both perturbations act on the right of m through exp(+-Ad_xi dx).
-        let ad_xi = xi.data.adjoint();
+        let ad_xi = xi.adjoint();
         let ad_xi = ad_xi.as_inner();
 
-        if Self::degenerate(&m, &z) {
+        if degenerate {
             let jac = error.right_jacobian_inv().as_inner() * ad_xi;
             self.jacobians.0 = JacobianW::<SE3>::na_new(-jac);
             self.jacobians.1 = JacobianW::<SE3>::na_new(jac);
@@ -133,8 +127,8 @@ impl ComputeJacobianTrait for CamRelativeScaleFreeEdge {
         }
 
         let r_m = m.get_rotation().into_inner();
-        let t_m = Self::translation(&m);
-        let t_z = Self::translation(&z);
+        let t_m = translation(&m);
+        let t_z = translation(&z);
 
         let mut jac = na::SMatrix::<f64, 6, 6>::zeros();
 
@@ -174,6 +168,7 @@ impl ComputeJacobianTrait for CamRelativeScaleFreeEdge {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait};
     use crate::lie_types::lie::TangentW;
     use crate::vertices::vertex::CameraIntrinsics;
 
@@ -181,8 +176,8 @@ mod tests {
         CamVertex::new_with_storage(pose, true, CameraIntrinsics::default())
     }
 
-    fn edge(z: ManifoldW<SE3>) -> CamRelativeScaleFreeEdge {
-        CamRelativeScaleFreeEdge::new(
+    fn edge(z: ManifoldW<SE3>) -> CamRelativeScaleFreeSE3Edge {
+        CamRelativeScaleFreeSE3Edge::new(
             z,
             [0, 1],
             JacobianW::<SE3>::na_new(na::SMatrix::<f64, 6, 6>::identity()),
@@ -275,4 +270,10 @@ mod tests {
     }
 }
 
-crate::impl_box_copy_edge!(CamRelativeScaleFreeEdge);
+crate::impl_box_copy_edge!(CamRelativeScaleFreeSE3Edge);
+
+crate::impl_analytic_compute!(
+    CamRelativeScaleFreeEdgeMarker,
+    CamRelativeScaleFreeSE3Edge,
+    2
+);

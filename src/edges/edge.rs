@@ -7,11 +7,11 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use crate::lie_types::lie::{
-    FromDMatrix, LieFamily, LieTrait, ManifoldW, MatrixTrait, Residual, SqMatrixTrait, ToDMatrix,
-    Wrapper, dual_jacobian,
+    FromDMatrix, LieTrait, MatrixTrait, SqMatrixTrait, ToDMatrix, VertexDataFamily, Wrapper,
 };
+use crate::lie_types::scalar::{Dual, LieScalar};
 use crate::utils::CastAsAny;
-use crate::vertices::vertex::{LieVertex, VertexTrait};
+use crate::vertices::vertex::VertexTrait;
 
 use crate::assert_is_symetric_d;
 use crate::assert_non_zero;
@@ -139,7 +139,14 @@ where
 }
 
 #[derive(Clone)]
-pub struct BaseEdge<T, I, const V: usize, J: Copy + NewTupleJacobians, ImplMarkerT: Copy> {
+pub struct BaseEdge<
+    T,
+    I,
+    const V: usize,
+    J: Copy + NewTupleJacobians,
+    VTypes: VertexTuple,
+    ImplMarkerT: Copy,
+> {
     pub data: T,
     pub info: I,
     pub vertices: [usize; V],
@@ -148,11 +155,11 @@ pub struct BaseEdge<T, I, const V: usize, J: Copy + NewTupleJacobians, ImplMarke
     /// current state (e.g. a point behind the camera): the jacobians are zero
     /// on purpose and the factor does not constrain anything.
     pub inert: bool,
-    _pd1: PhantomData<ImplMarkerT>,
+    _pd1: PhantomData<(VTypes, ImplMarkerT)>,
 }
 
-impl<T, I, const V: usize, ImplMarkerT: Copy, J: Copy + NewTupleJacobians>
-    BaseEdge<T, I, V, J, ImplMarkerT>
+impl<T, I, const V: usize, ImplMarkerT: Copy, J: Copy + NewTupleJacobians, VTypes: VertexTuple>
+    BaseEdge<T, I, V, J, VTypes, ImplMarkerT>
 {
     pub fn new(d: T, v: [usize; V], info: I) -> Self {
         Self {
@@ -217,9 +224,10 @@ pub trait EdgeTraitBase: Any + CastAsAny {
 // Blanket implementation for any LieType with underlying square SMatrix types
 // No need to have special impls as these are meant to be struct
 // properties.
-impl<T, LieType, Info, J, LiePart, const V: usize, ImplMarkerT> EdgeTraitBase
-    for BaseEdge<Wrapper<T, LieType, LiePart>, Info, V, J, ImplMarkerT>
+impl<T, LieType, Info, J, LiePart, const V: usize, VTypes, ImplMarkerT> EdgeTraitBase
+    for BaseEdge<Wrapper<T, LieType, LiePart>, Info, V, J, VTypes, ImplMarkerT>
 where
+    VTypes: VertexTuple,
     LieType: LieTrait + Copy + 'static,
     T: 'static,
     J: Copy + 'static + NewTupleJacobians,
@@ -352,42 +360,317 @@ pub trait EdgeTrait: EdgeEvaluateTrait + ComputeJacobianTrait + BoxCopyEdge {}
 
 impl<T> EdgeTrait for T where T: EdgeEvaluateTrait + ComputeJacobianTrait + BoxCopyEdge {}
 
-/// Marker selecting blanket dual-number linearization for a `BaseEdge`.
+/// The two halves of a vertex type: optimizable `Data` (lifted and perturbed
+/// for dual arithmetic) and `Storage` (f64 metadata, borrowed unchanged).
+/// Marks the pair of edge markers (`AnalyticMarker` and its
+/// `AutodiffMarker` twin) that share one `TypedEdge::eval` implementation.
 ///
-/// Unlike a hand-written analytic Jacobian, any edge whose marker is
-/// `DualAutodiffMarker<L>` gets `ComputeJacobianTrait` for free from its
-/// `Residual<L>` implementation: the solver still sees an f64 edge and f64
-/// vertices, while the linearization runs internally on `L::Of<Dual>`.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct DualAutodiffMarker<L: LieFamily, Tag = ()>(PhantomData<(L, Tag)>);
+/// The marker only selects how Jacobians are computed; the residual over any
+/// scalar is a property of the edge's data, not of its marker.
+pub trait ResidualKind<VTypes: VertexTuple>: Copy + Send + Sync + 'static {}
 
-impl<L, Tag, Info, J, const V: usize> ComputeJacobianTrait
-    for BaseEdge<ManifoldW<L::Of<f64>>, Info, V, J, DualAutodiffMarker<L, Tag>>
+pub trait VertexSpec: VertexTrait + 'static {
+    type Data: VertexDataFamily;
+    type Storage;
+    const OPTIM_SIZE: usize;
+
+    fn data(&self) -> <Self::Data as VertexDataFamily>::Of<f64>;
+    fn storage(&self) -> &Self::Storage;
+}
+
+macro_rules! impl_vertex_spec {
+    ($vtype:ty, $data:ty, $storage:ty, $size:expr) => {
+        impl VertexSpec for $vtype {
+            type Data = $data;
+            type Storage = $storage;
+            const OPTIM_SIZE: usize = $size;
+
+            fn data(&self) -> <$data as crate::lie_types::lie::VertexDataFamily>::Of<f64> {
+                self.data
+            }
+            fn storage(&self) -> &Self::Storage {
+                &self.storage
+            }
+        }
+    };
+}
+
+impl_vertex_spec!(
+    crate::vertices::vertex::LieVertex<crate::lie_types::se3::SE3>,
+    crate::lie_types::lie::ManifoldW<crate::lie_types::se3::SE3>,
+    std::marker::PhantomData<crate::vertices::vertex::NoneT>,
+    6
+);
+impl_vertex_spec!(
+    crate::vertices::vertex::LieVertex<crate::lie_types::se2::SE2>,
+    crate::lie_types::lie::ManifoldW<crate::lie_types::se2::SE2>,
+    std::marker::PhantomData<crate::vertices::vertex::NoneT>,
+    3
+);
+impl_vertex_spec!(
+    crate::vertices::vertex::LieVertex<crate::lie_types::so3::SO3>,
+    crate::lie_types::lie::ManifoldW<crate::lie_types::so3::SO3>,
+    std::marker::PhantomData<crate::vertices::vertex::NoneT>,
+    3
+);
+impl_vertex_spec!(
+    crate::vertices::vertex::PointLieVertex<crate::lie_types::se3::SE3>,
+    crate::lie_types::lie::PointW<crate::lie_types::se3::SE3>,
+    std::marker::PhantomData<crate::vertices::vertex::NoneT>,
+    3
+);
+impl_vertex_spec!(
+    crate::vertices::vertex::PointLieVertex<crate::lie_types::se2::SE2>,
+    crate::lie_types::lie::PointW<crate::lie_types::se2::SE2>,
+    std::marker::PhantomData<crate::vertices::vertex::NoneT>,
+    2
+);
+impl_vertex_spec!(
+    crate::vertices::vertex::CamVertex,
+    crate::lie_types::lie::ManifoldW<crate::lie_types::se3::SE3>,
+    crate::vertices::vertex::CameraIntrinsics,
+    6
+);
+
+/// A tuple of vertex types that an edge connects to.
+pub trait VertexTuple: 'static + Send + Sync {
+    const LEN: usize;
+    type RefTuple<'a>;
+    type DataTuple<S: LieScalar>;
+    type StorageTuple<'a>;
+
+    fn type_id_at(idx: usize) -> Option<std::any::TypeId>;
+    fn optim_size_at(idx: usize) -> usize;
+    fn downcast<'a>(v: &'a [&'a dyn VertexTrait]) -> Self::RefTuple<'a>;
+    fn lift_data<S: LieScalar>(refs: &Self::RefTuple<'_>) -> Self::DataTuple<S>;
+    fn storage<'a>(refs: &Self::RefTuple<'a>) -> Self::StorageTuple<'a>;
+    fn perturb(refs: &Self::RefTuple<'_>, data: &mut Self::DataTuple<Dual>, vi: usize, k: usize);
+}
+
+macro_rules! impl_vertex_tuple {
+    ($($idx:tt : $V:ident),+ ; $len:expr) => {
+        impl<$($V: VertexSpec),+> VertexTuple for ($($V,)+) {
+            const LEN: usize = $len;
+            type RefTuple<'a> = ($(&'a $V,)+);
+            type DataTuple<S: LieScalar> = ($(<$V::Data as VertexDataFamily>::Of<S>,)+);
+            type StorageTuple<'a> = ($(&'a $V::Storage,)+);
+
+            fn type_id_at(idx: usize) -> Option<std::any::TypeId> {
+                match idx {
+                    $($idx => Some(std::any::TypeId::of::<$V>()),)+
+                    _ => None,
+                }
+            }
+
+            fn optim_size_at(idx: usize) -> usize {
+                match idx {
+                    $($idx => $V::OPTIM_SIZE,)+
+                    _ => panic!("vertex index {idx} out of range for {}-vertex edge", $len),
+                }
+            }
+
+            fn downcast<'a>(v: &'a [&'a dyn VertexTrait]) -> Self::RefTuple<'a> {
+                assert_eq!(v.len(), $len);
+                ($(
+                    v[$idx].as_any().downcast_ref::<$V>().unwrap_or_else(|| {
+                        panic!("edge expected {}", std::any::type_name::<$V>())
+                    }),
+                )+)
+            }
+
+            fn lift_data<S: LieScalar>(refs: &Self::RefTuple<'_>) -> Self::DataTuple<S> {
+                ($(
+                    <$V::Data as VertexDataFamily>::lift::<S>(refs.$idx.data()),
+                )+)
+            }
+
+            fn storage<'a>(refs: &Self::RefTuple<'a>) -> Self::StorageTuple<'a> {
+                ($(refs.$idx.storage(),)+)
+            }
+
+            fn perturb(
+                _refs: &Self::RefTuple<'_>,
+                data: &mut Self::DataTuple<Dual>,
+                vi: usize,
+                k: usize,
+            ) {
+                match vi {
+                    $($idx => <$V::Data as VertexDataFamily>::perturb(k, &mut data.$idx),)+
+                    _ => panic!("vertex index {vi} out of range for {}-vertex edge", $len),
+                }
+            }
+        }
+    };
+}
+
+impl_vertex_tuple!(0: V0 ; 1);
+impl_vertex_tuple!(0: V0, 1: V1 ; 2);
+impl_vertex_tuple!(0: V0, 1: V1, 2: V2 ; 3);
+impl_vertex_tuple!(0: V0, 1: V1, 2: V2, 3: V3 ; 4);
+
+/// A residual formula written once over any scalar of the edge's vertex types.
+///
+/// `data` holds the lifted optimizable vertex data, `storage` the untouched
+/// f64 vertex metadata (e.g. camera intrinsics).
+pub trait TypedEdge<VTypes: VertexTuple> {
+    fn eval<S: LieScalar>(
+        &self,
+        data: &VTypes::DataTuple<S>,
+        storage: &VTypes::StorageTuple<'_>,
+    ) -> na::DVector<S>;
+}
+
+/// Hand-written f64 Jacobian linearization for analytic edges.
+pub trait AnalyticJacobian<VTypes: VertexTuple> {
+    fn compute_jacobians_typed(
+        &mut self,
+        data: &VTypes::DataTuple<f64>,
+        storage: &VTypes::StorageTuple<'_>,
+    );
+}
+
+/// Generic Jacobian blocks by forward-mode dual numbers, for any combination
+/// of vertex kinds: each vertex's `Data` is lifted and perturbed along its own
+/// optimization coordinates, storage stays f64, and blocks are rectangular
+/// `(R, optim_size_i)`.
+pub fn dual_jacobian<E, VTypes, const V: usize>(
+    edge: &E,
+    refs: &VTypes::RefTuple<'_>,
+) -> [na::DMatrix<f64>; V]
 where
-    L: LieFamily + Copy + 'static,
-    Tag: Copy + 'static,
-    Info: 'static,
-    J: Copy + 'static + NewTupleJacobians,
-    Self: Residual<L> + EdgeTraitBase + Send + Sync,
-    J: NewTupleJacobians,
+    VTypes: VertexTuple,
+    E: TypedEdge<VTypes>,
+{
+    let mut blocks: [na::DMatrix<f64>; V] = core::array::from_fn(|_| na::DMatrix::zeros(0, 0));
+    let storage = VTypes::storage(refs);
+    for vi in 0..V {
+        let dim = VTypes::optim_size_at(vi);
+        for k in 0..dim {
+            let mut data = VTypes::lift_data::<Dual>(refs);
+            VTypes::perturb(refs, &mut data, vi, k);
+            let r = edge.eval::<Dual>(&data, &storage);
+            if blocks[vi].is_empty() {
+                blocks[vi] = na::DMatrix::zeros(r.len(), dim);
+            }
+            let eps = r.map(|d: Dual| d.eps);
+            blocks[vi].column_mut(k).copy_from(&eps);
+        }
+    }
+    blocks
+}
+
+/// Marker shared by all hand-written (analytic) edges.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AnalyticMarker;
+
+/// Marks the dual instantiation of a Lie group as an autodiff edge marker.
+///
+/// `SE3<Dual>`, `SE2<Dual>` and `SO3<Dual>` are zero-sized types that already
+/// encode the scalar, so they can serve directly as `BaseEdge`'s marker. Other
+/// dual-specific residual formulas can define their own marker implementing
+/// this trait.
+pub trait AutodiffMarker: Copy + Send + Sync + 'static {}
+
+impl AutodiffMarker for crate::lie_types::se3::SE3<Dual> {}
+impl AutodiffMarker for crate::lie_types::se2::SE2<Dual> {}
+impl AutodiffMarker for crate::lie_types::so3::SO3<Dual> {}
+
+impl<T, I, J, VTypes, M, const V: usize> EdgeEvaluateTrait for BaseEdge<T, I, V, J, VTypes, M>
+where
+    T: Send + Sync + 'static,
+    I: Send + Sync + 'static,
+    J: Copy + Send + Sync + 'static + NewTupleJacobians,
+    VTypes: VertexTuple,
+    M: Copy + Send + Sync + 'static,
+    Self: EdgeTraitBase + TypedEdge<VTypes>,
+{
+    fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
+        let refs = VTypes::downcast(v);
+        let data = VTypes::lift_data::<f64>(&refs);
+        let storage = VTypes::storage(&refs);
+        self.eval::<f64>(&data, &storage)
+    }
+
+    fn vertex_type_id(&self, idx: usize) -> Option<std::any::TypeId> {
+        VTypes::type_id_at(idx)
+    }
+}
+
+/// Implement [`ComputeJacobianTrait`] for an analytic edge by delegating to
+/// its typed `AnalyticJacobian` body.
+#[macro_export]
+macro_rules! impl_analytic_compute {
+    ($marker:ty, $edge:ty, $v:expr) => {
+        impl $crate::edges::edge::ComputeJacobianTrait
+            for $crate::edges::edge::BaseEdge<
+                <$edge as $crate::edges::edge::EdgeData>::T,
+                <$edge as $crate::edges::edge::EdgeData>::I,
+                $v,
+                <$edge as $crate::edges::edge::EdgeData>::J,
+                <$edge as $crate::edges::edge::EdgeData>::VTypes,
+                $marker,
+            >
+        {
+            fn compute_jacobians(&mut self, v: &[&dyn $crate::vertices::vertex::VertexTrait]) {
+                let refs = <$edge as $crate::edges::edge::EdgeData>::VTypes::downcast(v);
+                let data =
+                    <$edge as $crate::edges::edge::EdgeData>::VTypes::lift_data::<f64>(&refs);
+                let storage = <$edge as $crate::edges::edge::EdgeData>::VTypes::storage(&refs);
+                $crate::edges::edge::AnalyticJacobian::compute_jacobians_typed(
+                    self, &data, &storage,
+                );
+            }
+        }
+    };
+}
+
+/// Expose `BaseEdge`'s parameters to the `impl_analytic_compute!` macro.
+pub trait EdgeData {
+    type T;
+    type I;
+    type J;
+    type VTypes: VertexTuple;
+}
+
+impl<T, I, const V: usize, J: Copy + NewTupleJacobians, VTypes: VertexTuple, M: Copy> EdgeData
+    for BaseEdge<T, I, V, J, VTypes, M>
+{
+    type T = T;
+    type I = I;
+    type J = J;
+    type VTypes = VTypes;
+}
+
+impl<T, I, J, VTypes, const V: usize> ComputeJacobianTrait
+    for BaseEdge<T, I, V, J, VTypes, AnalyticMarker>
+where
+    T: Send + Sync + 'static,
+    I: Send + Sync + 'static,
+    J: Copy + Send + Sync + 'static + NewTupleJacobians,
+    VTypes: VertexTuple,
+    Self: EdgeTraitBase + AnalyticJacobian<VTypes>,
 {
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
-        assert_eq!(v.len(), V);
-        let arr: [ManifoldW<L::Of<f64>>; V] = core::array::from_fn(|i| {
-            v[i].as_any()
-                .downcast_ref::<LieVertex<L::Of<f64>>>()
-                .unwrap_or_else(|| {
-                    panic!(
-                        "edge expected LieVertex<{}>",
-                        std::any::type_name::<L::Of<f64>>()
-                    )
-                })
-                .data
-        });
-        let blocks = dual_jacobian::<L, _, V>(self, arr);
+        let refs = VTypes::downcast(v);
+        let data = VTypes::lift_data::<f64>(&refs);
+        let storage = VTypes::storage(&refs);
+        self.compute_jacobians_typed(&data, &storage);
+    }
+}
+
+impl<T, I, J, VTypes, M, const V: usize> ComputeJacobianTrait for BaseEdge<T, I, V, J, VTypes, M>
+where
+    M: AutodiffMarker,
+    T: Send + Sync + 'static,
+    I: Send + Sync + 'static,
+    J: Copy + Send + Sync + 'static + NewTupleJacobians,
+    VTypes: VertexTuple,
+    Self: EdgeTraitBase + TypedEdge<VTypes>,
+{
+    fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
+        let refs = VTypes::downcast(v);
+        let blocks = dual_jacobian::<Self, VTypes, V>(self, &refs);
         for (i, block) in blocks.iter().enumerate() {
-            // The jacobian tuple stores fixed-size wrappers; fill through the
-            // owned f64 matrix via the edge's own NewTupleJacobians contract.
             self.jacobians.set_jacobian_block(i, block);
         }
     }

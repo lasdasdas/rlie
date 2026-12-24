@@ -291,7 +291,7 @@ impl PyVertex {
 #[pymodule]
 fn rsophus(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyVertex>()?;
-    m.add_class::<PyEdgeSE3SE3>()?;
+
     pyrophus_export_lie!(m, SO3);
     pyrophus_export_lie!(m, SE3);
     pyrophus_export_lie!(m, SE2);
@@ -300,8 +300,8 @@ fn rsophus(m: &Bound<'_, PyModule>) -> PyResult<()> {
     pyrophus_export_vertex!(m, SO3Vertex, SO3);
     pyrophus_export_vertex!(m, SE2Vertex, SE2);
 
-    pyrophus_export_edge!(m, EdgeSE3SE3, SE3);
-    pyrophus_export_edge!(m, EdgeSE2SE2, SE2);
+    pyrophus_export_edge!(m, BetweenSE3Edge, SE3);
+    pyrophus_export_edge!(m, BetweenSE2Edge, SE2);
 
     Ok(())
 }

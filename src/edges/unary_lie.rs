@@ -3,64 +3,63 @@
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::lie_types::lie::{JacobianW, LieTrait, ManifoldW, SqMatrixTrait, ToDMatrix};
+use crate::edges::edge::{
+    AnalyticJacobian, AnalyticMarker, BaseEdge, BoxCopyEdge, TypedEdge, VertexTuple,
+};
+use crate::lie_types::lie::{JacobianW, LieFamily, LieScalar, LieTrait, ManifoldW, SqMatrixTrait};
+use crate::lie_types::ops_na::ToDVector;
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
+use crate::vertices::vertex::LieVertex;
 
-use crate::edges::edge::{BaseEdge, ComputeJacobianTrait, EdgeEvaluateTrait};
-use crate::utils::try_downcast_vertex;
-use crate::vertices::vertex::{LieVertex, VertexTrait};
+pub type UnaryEdgeMarker = AnalyticMarker;
 
-#[derive(Clone, Copy)]
-pub struct UnaryEdgeMarker;
+pub type JTypes<T> = (JacobianW<T>,);
+pub type VTypes<T> = (LieVertex<T>,);
 
 /// Represents the constraint a pose in N-space against its global position
 pub type UnaryLieEdge<T> =
-    BaseEdge<ManifoldW<T>, JacobianW<T>, 1, (JacobianW<T>,), UnaryEdgeMarker>;
+    BaseEdge<ManifoldW<T>, JacobianW<T>, 1, JTypes<T>, VTypes<T>, UnaryEdgeMarker>;
 
-/// SE3 edge constraint
-pub type EdgeSE3Unary = UnaryLieEdge<SE3>;
+/// SE3 unary edge constraint
+pub type UnarySE3Edge = UnaryLieEdge<SE3>;
 
-/// SE2 edge constraint
-pub type EdgeSE2Unary = UnaryLieEdge<SE2>;
+/// SE2 unary edge constraint
+pub type UnarySE2Edge = UnaryLieEdge<SE2>;
 
-impl<LieType> EdgeEvaluateTrait for UnaryLieEdge<LieType>
-where
-    LieType: LieTrait + 'static,
-    LieType: LieTrait + 'static,
-{
-    fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        let v1 = try_downcast_vertex::<LieVertex<LieType>>(v[0].as_any())
-            .unwrap_or_else(|e| panic!("{}", e));
-        let e = (self.data.inverse() * v1.data).llog();
-        e.to_dv()
-    }
+macro_rules! impl_unary_edge {
+    ($group:ty) => {
+        impl TypedEdge<VTypes<$group>> for UnaryLieEdge<$group> {
+            fn eval<S: LieScalar>(
+                &self,
+                (xi,): &(ManifoldW<<$group as LieFamily>::Of<S>>,),
+                _storage: &<VTypes<$group> as VertexTuple>::StorageTuple<'_>,
+            ) -> na::DVector<S> {
+                let z = ManifoldW::<<$group as LieFamily>::Of<S>>::new(
+                    self.data.as_inner().map(S::from_f64),
+                );
+                (z.inverse() * *xi).llog().as_inner().to_dvector_s()
+            }
+        }
+
+        impl AnalyticJacobian<VTypes<$group>> for UnaryLieEdge<$group> {
+            fn compute_jacobians_typed(
+                &mut self,
+                (xi,): &(ManifoldW<$group>,),
+                _storage: &<VTypes<$group> as VertexTuple>::StorageTuple<'_>,
+            ) {
+                let e = (self.data.inverse() * *xi).llog();
+                self.jacobians.0 = e.right_jacobian_inv();
+            }
+        }
+
+        impl BoxCopyEdge for UnaryLieEdge<$group> {
+            fn clone_as_box_edge(&self) -> Box<dyn crate::edges::edge::EdgeTrait> {
+                Box::new(self.clone())
+            }
+        }
+    };
 }
 
-impl<LieType> ComputeJacobianTrait for UnaryLieEdge<LieType>
-where
-    LieType: LieTrait + 'static,
-    LieType: LieTrait + 'static,
-{
-    fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
-        let v1 = try_downcast_vertex::<LieVertex<LieType>>(v[0].as_any())
-            .unwrap_or_else(|e| panic!("{}", e));
-
-        let z = self.data;
-        let xi = v1.data;
-
-        let e = (z.inverse() * xi).llog();
-        let jr_inv = e.right_jacobian_inv();
-
-        self.jacobians.0 = jr_inv;
-    }
-}
-
-impl<LieType> crate::edges::edge::BoxCopyEdge for UnaryLieEdge<LieType>
-where
-    LieType: LieTrait + 'static,
-{
-    fn clone_as_box_edge(&self) -> Box<dyn crate::edges::edge::EdgeTrait> {
-        Box::new(self.clone())
-    }
-}
+impl_unary_edge!(SE3);
+impl_unary_edge!(SE2);

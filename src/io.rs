@@ -9,9 +9,9 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use crate::assert_no_nan;
-use crate::edges::binary_lie_between::{EdgeSE2SE2, EdgeSE3SE3};
+use crate::edges::binary_lie_between::{BetweenSE2Edge, BetweenSE3Edge};
 use crate::edges::cam_edge::*;
-use crate::edges::edge::{BaseEdge, NewTupleJacobians};
+use crate::edges::edge::{BaseEdge, NewTupleJacobians, VertexTuple};
 use crate::lie_types::lie::*;
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::CamLie;
@@ -114,10 +114,10 @@ pub fn parse_to_solver(path: String) -> Result<Graph, ParseError> {
             let (i, v) = CamVertex::read(line_str)?;
             s.add_vertex_i(i, v);
         } else if line_str.starts_with("EDGE_SE3:QUAT") {
-            let (_i, e) = EdgeSE3SE3::read(line_str)?;
+            let (_i, e) = BetweenSE3Edge::read(line_str)?;
             s.add_edge(*e);
         } else if line_str.starts_with("EDGE_SE2") {
-            let (_i, e) = EdgeSE2SE2::read(line_str)?;
+            let (_i, e) = BetweenSE2Edge::read(line_str)?;
             s.add_edge(*e);
         } else if line_str.starts_with("EDGE_PROJECT_P2MC") {
             let (_i, e) = PointCam3dEdge::read(line_str)?;
@@ -183,9 +183,10 @@ where
     }
 }
 
-impl<T, J, const V: usize, const R: usize, const S: usize, MarkerT> IO
-    for BaseEdge<ManifoldW<T>, JacobianW<T>, V, J, MarkerT>
+impl<T, J, VTypes, const V: usize, const R: usize, const S: usize, MarkerT> IO
+    for BaseEdge<ManifoldW<T>, JacobianW<T>, V, J, VTypes, MarkerT>
 where
+    VTypes: VertexTuple,
     T: LieTrait<ManifoldT = OMatrixf<f64, S, S>, JacobianT = OMatrixf<f64, R, R>> + Copy,
     ManifoldW<T>: Iter,
     T::TangentT: std::fmt::Display,

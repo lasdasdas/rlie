@@ -46,6 +46,8 @@ where
     LieType: RandTangentProvider<LieType>,
     ManifoldW<LieType>: FromDMatrix,
     TangentW<LieType>: FromDMatrix,
+    crate::vertices::vertex::LieVertex<LieType>: crate::edges::edge::VertexSpec,
+    BinaryLieEdgeBetween<LieType>: EdgeTrait,
 {
     fn default() -> Self {
         Self::new()
@@ -58,6 +60,8 @@ where
     LieType: RandTangentProvider<LieType>,
     ManifoldW<LieType>: FromDMatrix,
     TangentW<LieType>: FromDMatrix,
+    crate::vertices::vertex::LieVertex<LieType>: crate::edges::edge::VertexSpec,
+    BinaryLieEdgeBetween<LieType>: EdgeTrait,
 {
     pub fn new() -> Self {
         let graph = Rc::new(RefCell::new(Graph::default()));

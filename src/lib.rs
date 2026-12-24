@@ -34,6 +34,9 @@ pub mod na {
     pub mod types;
 }
 
+#[cfg(test)]
+mod lie_types_test;
+
 pub mod solvers {
     pub mod bayes_solver;
     pub mod bayes_tree;

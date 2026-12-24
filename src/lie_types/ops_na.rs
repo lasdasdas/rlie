@@ -54,6 +54,17 @@ impl<S: LieScalar, const N: usize, const M: usize> FromDMatrix for OMatrixf<S, N
     }
 }
 
+/// Copy a fixed-size vector over any scalar into a dynamic vector.
+pub trait ToDVector<S> {
+    fn to_dvector_s(&self) -> na::DVector<S>;
+}
+
+impl<S: LieScalar, const N: usize> ToDVector<S> for na::SVector<S, N> {
+    fn to_dvector_s(&self) -> na::DVector<S> {
+        na::DVector::from_iterator(N, self.iter().copied())
+    }
+}
+
 impl<S: LieScalar, const N: usize, const M: usize> ToDMatrix for OMatrixf<S, N, M> {
     fn to_dm(&self) -> na::DMatrix<f64> {
         na::DMatrix::<f64>::from_iterator(N, M, self.iter().map(|x| x.to_f64()))

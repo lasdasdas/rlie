@@ -7,7 +7,8 @@ use std::marker::PhantomData;
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::lie_types::scalar::{Dual, LieScalar};
+use crate::lie_types::scalar::Dual;
+pub use crate::lie_types::scalar::LieScalar;
 
 // Prelude: Matrix properties that we will need
 //
@@ -80,9 +81,19 @@ pub trait LieFamily {
         f: F,
     ) -> TangentW<Self::Of<S2>>;
 
+    /// Same for a point.
+    fn map_point_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
+        x: PointW<Self::Of<S1>>,
+        f: F,
+    ) -> PointW<Self::Of<S2>>;
+
     /// Tangent seed: component `k` is the dual with derivative one, the rest
     /// are constants.
     fn seed_tangent(k: usize) -> TangentW<Self::Of<Dual>>;
+
+    /// Additive point seed: component `k` is the dual with derivative one,
+    /// padding entries stay zero.
+    fn seed_point(k: usize) -> PointW<Self::Of<Dual>>;
 
     /// The f64 -> any-scalar direction: lift real values to constants.
     fn lift<S: LieScalar>(x: ManifoldW<Self::Of<f64>>) -> ManifoldW<Self::Of<S>> {
@@ -100,41 +111,59 @@ pub trait LieFamily {
     }
 }
 
-/// A residual written once over any scalar of a family.
+/// The optimizable data of a vertex, lifted and perturbed over any scalar.
 ///
-/// `residual::<f64>` gives the value used by the solver, `residual::<Dual>`
-/// the same formula in dual arithmetic, whose derivative lane is the
-/// Jacobian.
-pub trait Residual<L: LieFamily> {
-    fn residual<S: LieScalar>(&self, vs: &[ManifoldW<L::Of<S>>]) -> TangentW<L::Of<S>>;
+/// This deliberately excludes vertex *storage* (e.g. camera intrinsics):
+/// storage is f64 metadata, borrowed as-is by the residual and never lifted.
+pub trait VertexDataFamily {
+    type Of<S: LieScalar>: Copy;
+    const OPTIM_SIZE: usize;
+
+    fn lift<S: LieScalar>(x: Self::Of<f64>) -> Self::Of<S>;
+
+    /// Right-perturb component `k` with a seeded dual.
+    fn perturb(k: usize, x: &mut Self::Of<Dual>);
 }
 
-/// Jacobian blocks of `edge` at `vs`, by forward-mode dual numbers.
-///
-/// Perturbs one vertex component at a time with `x · exp(δ_k)`, evaluates the
-/// residual at `Dual` and reads the derivative lane. Fully generic over the
-/// family: all matrix knowledge lives in the `LieFamily` impl.
-pub fn dual_jacobian<L, E, const V: usize>(
-    edge: &E,
-    vs: [ManifoldW<L::Of<f64>>; V],
-) -> [na::DMatrix<f64>; V]
-where
-    L: LieFamily,
-    E: Residual<L>,
-{
-    let n = <L::Of<f64> as LieTrait>::OSIZE;
-    let mut blocks: [na::DMatrix<f64>; V] = core::array::from_fn(|_| na::DMatrix::zeros(n, n));
+/// `L` appears only inside `L::Of<f64>` in a blanket impl, which E0207
+/// rejects, so instantiate the two data shapes per family.
+macro_rules! impl_vertex_data_family {
+    ($family:ty) => {
+        impl VertexDataFamily for ManifoldW<<$family as LieFamily>::Of<f64>> {
+            type Of<S: LieScalar> = ManifoldW<<$family as LieFamily>::Of<S>>;
+            const OPTIM_SIZE: usize = <$family as LieFamily>::Of::<f64>::OSIZE;
 
-    for vi in 0..V {
-        for k in 0..n {
-            let mut dual_vs: [ManifoldW<L::Of<Dual>>; V] = core::array::from_fn(|j| L::lift(vs[j]));
-            dual_vs[vi] = dual_vs[vi] * L::seed_tangent(k).eexp();
+            fn lift<S: LieScalar>(x: Self::Of<f64>) -> Self::Of<S> {
+                <$family as LieFamily>::lift(x)
+            }
 
-            let r = edge.residual::<Dual>(&dual_vs);
-            blocks[vi].set_column(k, &L::eps(r).as_inner().to_dv());
+            fn perturb(k: usize, x: &mut Self::Of<Dual>) {
+                *x = *x * <$family as LieFamily>::seed_tangent(k).eexp();
+            }
         }
-    }
-    blocks
+
+        impl VertexDataFamily for PointW<<$family as LieFamily>::Of<f64>> {
+            type Of<S: LieScalar> = PointW<<$family as LieFamily>::Of<S>>;
+            const OPTIM_SIZE: usize = <$family as LieFamily>::Of::<f64>::PTOSIZE;
+
+            fn lift<S: LieScalar>(x: PointW<<$family as LieFamily>::Of<f64>>) -> Self::Of<S> {
+                <$family as LieFamily>::map_point_scalar(x, S::from_f64)
+            }
+
+            fn perturb(k: usize, x: &mut Self::Of<Dual>) {
+                *x = *x + <$family as LieFamily>::seed_point(k);
+            }
+        }
+    };
+}
+
+impl_vertex_data_family!(crate::lie_types::se3::SE3);
+impl_vertex_data_family!(crate::lie_types::se2::SE2);
+impl_vertex_data_family!(crate::lie_types::so3::SO3);
+
+/// Copy a fixed-size SVector over any scalar into a dynamic vector.
+pub fn to_dvector_s<S: LieScalar, const N: usize>(v: &na::SVector<S, N>) -> na::DVector<S> {
+    na::DVector::from_iterator(N, v.iter().copied())
 }
 
 pub mod lie_part {

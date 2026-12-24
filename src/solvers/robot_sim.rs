@@ -163,6 +163,11 @@ where
     ManifoldW<LieType>: FromDMatrix,
     PointW<LieType>: FromDMatrix,
     TangentW<LieType>: FromDMatrix,
+    crate::vertices::vertex::LieVertex<LieType>: crate::edges::edge::VertexSpec,
+    crate::vertices::vertex::PointLieVertex<LieType>: crate::edges::edge::VertexSpec,
+    BinaryLieEdgeBetween<LieType>: crate::edges::edge::EdgeTrait,
+    crate::edges::unary_lie::UnaryLieEdge<LieType>: crate::edges::edge::EdgeTrait,
+    crate::edges::pt_lie::PointLieEdge<LieType>: crate::edges::edge::EdgeTrait,
 {
     fn new_trajectory(num_poses: usize) -> Self {
         // type LieVertex<U> = BaseVertex<ManifoldW<U>, U>;
