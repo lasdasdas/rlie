@@ -14,7 +14,7 @@ use crate::edges::cam_edge::*;
 use crate::edges::edge::{BaseEdge, JacobianTuple, VertexTuple};
 use crate::lie_types::lie::*;
 use crate::lie_types::se2::SE2;
-use crate::lie_types::se3::CamLie;
+
 use crate::lie_types::se3::SE3;
 use crate::na::types::*;
 use crate::solvers::graph::Graph;
@@ -294,7 +294,7 @@ impl IO for PointCam3dEdge {
         let info_size = 3;
         let mut info_f = (0..info_size).map(|_| c.next().unwrap().parse::<f64>().expect(_s));
 
-        let mut info = <SE3 as CamLie>::JacobianInfoT::zeros();
+        let mut info = CamInfo::zeros().into_inner();
         for i in 0..2 {
             for j in i..2 {
                 let local = info_f.next().unwrap();

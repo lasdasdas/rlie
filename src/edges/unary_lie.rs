@@ -4,7 +4,9 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use crate::edges::edge::{AnalyticJacobian, AnalyticMarker, BaseEdge, TypedEdge, VertexTuple};
-use crate::lie_types::lie::{JacobianW, LieScalar, LieTrait, ManifoldW, SqMatrixTrait};
+use crate::lie_types::lie::{
+    JacobianW, LieScalar, LieTrait, ManifoldW, SqMatrixTrait, map_manifold_scalar,
+};
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::LieVertex;
@@ -33,8 +35,8 @@ where
         (xi,): &(ManifoldW<T::Of<S>>,),
         _storage: &<VTypes<T> as VertexTuple>::StorageTuple<'_>,
     ) -> na::DVector<S> {
-        let z = T::map_manifold_scalar(self.data, S::from_f64);
-        T::tangent_to_dvector((z.inverse() * *xi).llog())
+        let z = map_manifold_scalar::<T, _, _, _>(self.data, S::from_f64);
+        (z.inverse() * *xi).llog().to_dvector()
     }
 }
 

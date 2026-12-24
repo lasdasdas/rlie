@@ -1,7 +1,6 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 extern crate nalgebra;
-use nalgebra as na;
 
 use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, AlgebraW, CompositionTrait, JacobianW, LieTrait,
@@ -14,7 +13,7 @@ use crate::na::types::{OMatrixf, OVectorf};
 #[derive(Debug, Copy, Clone)]
 pub struct SE2<S: LieScalar = f64>(core::marker::PhantomData<fn() -> S>);
 
-fn wrap_to_pi(angle: f64) -> f64 {
+fn wrap_to_pi_f64(angle: f64) -> f64 {
     const TWO_PI: f64 = 2.0 * std::f64::consts::PI;
     const PI: f64 = std::f64::consts::PI;
     let mut result = angle.rem_euclid(TWO_PI);
@@ -26,9 +25,9 @@ fn wrap_to_pi(angle: f64) -> f64 {
 
 /// Angle reduction for any scalar: the wrap is a constant shift almost
 /// everywhere, so a dual keeps its derivative.
-fn wrap_to_pi_generic<S: LieScalar>(angle: S) -> S {
+fn wrap_to_pi<S: LieScalar>(angle: S) -> S {
     let a = angle.to_f64();
-    let wrapped = wrap_to_pi(a);
+    let wrapped = wrap_to_pi_f64(a);
     if wrapped == a {
         angle
     } else {
@@ -37,14 +36,14 @@ fn wrap_to_pi_generic<S: LieScalar>(angle: S) -> S {
 }
 
 /// Skew-symmetric 2x2 of a scalar, over any scalar.
-pub fn skew_symmetric2_generic<S: LieScalar>(th: S) -> OMatrixf<S, 2, 2> {
+pub fn skew_symmetric2<S: LieScalar>(th: S) -> OMatrixf<S, 2, 2> {
     OMatrixf::<S, 2, 2>::new(S::zero(), -th, th, S::zero())
 }
 
 /// The SE2 `V` matrix `exp(θ ẑ)`, over any scalar.
-fn get_v_generic<S: LieScalar>(theta: S) -> OMatrixf<S, 2, 2> {
+fn get_v<S: LieScalar>(theta: S) -> OMatrixf<S, 2, 2> {
     let i = OMatrixf::<S, 2, 2>::identity();
-    let x1 = skew_symmetric2_generic(S::one());
+    let x1 = skew_symmetric2(S::one());
 
     if theta.to_f64().abs() < S::eps().to_f64() {
         return i;
@@ -71,12 +70,6 @@ impl ManifoldW<SE2<f64>> {
     #[must_use]
     pub fn from_x(a: OMatrixf<f64, 3, 3>) -> Self {
         a.into()
-    }
-    fn get_rotation(&self) -> ActJacobianPointW<SE2<f64>> {
-        SE2::<f64>::get_rotation(*self)
-    }
-    fn get_translation(&self) -> PointW<SE2<f64>> {
-        SE2::<f64>::get_translation(*self)
     }
 }
 
@@ -106,7 +99,7 @@ impl<S: LieScalar> LieTrait for SE2<S> {
 
         let theta = sin_th.atan2(cos_th);
 
-        let v_inv = get_v_generic(theta).inverse();
+        let v_inv = get_v(theta).inverse();
         let translation = OVectorf::<S, 2>::new(m[(0, 2)], m[(1, 2)]);
         let v_invp = v_inv * translation;
 
@@ -119,7 +112,7 @@ impl<S: LieScalar> LieTrait for SE2<S> {
         let cos_th = t[2].cos();
         let sin_th = t[2].sin();
 
-        let v = get_v_generic(t[2]);
+        let v = get_v(t[2]);
         let vp = v * t.fixed_view::<2, 1>(0, 0);
 
         ManifoldW::<Self>::new(OMatrixf::<S, 3, 3>::new(
@@ -142,7 +135,7 @@ impl<S: LieScalar> LieTrait for SE2<S> {
 
     fn hat(inpt: &TangentW<Self>) -> AlgebraW<Self> {
         let t = inpt.as_inner();
-        let ang = wrap_to_pi_generic(t[2]);
+        let ang = wrap_to_pi(t[2]);
 
         AlgebraW::<Self>::new(OMatrixf::<S, 3, 3>::new(
             S::zero(),
@@ -226,7 +219,7 @@ impl<S: LieScalar> LieTrait for SE2<S> {
         let mut ret = OMatrixf::<S, 2, 3>::zeros();
         let r = a.as_inner().fixed_view::<2, 2>(0, 0).into_owned();
 
-        let sk = skew_symmetric2_generic(S::one());
+        let sk = skew_symmetric2(S::one());
 
         ret.fixed_view_mut::<2, 2>(0, 0).copy_from(&r);
 

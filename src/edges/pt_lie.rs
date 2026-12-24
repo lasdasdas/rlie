@@ -7,6 +7,7 @@ use crate::edges::edge::{
 };
 use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, LieScalar, LieTrait, ManifoldW, PointW, SqMatrixTrait,
+    map_point_scalar,
 };
 use crate::lie_types::scalar::Dual;
 use crate::lie_types::se2::SE2;
@@ -43,8 +44,8 @@ where
         (pose, point): &(ManifoldW<T::Of<S>>, PointW<T::Of<S>>),
         _storage: &<VTypes<T> as VertexTuple>::StorageTuple<'_>,
     ) -> na::DVector<S> {
-        let offset = T::map_point_scalar(self.data, S::from_f64);
-        T::point_to_dvector(*point - (*pose * offset))
+        let offset = map_point_scalar::<T, _, _, _>(self.data, S::from_f64);
+        (*point - (*pose * offset)).to_dvector()
     }
 }
 

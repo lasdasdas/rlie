@@ -11,7 +11,6 @@ use crate::lie_types::lie::{
     TangentW,
 };
 use crate::lie_types::scalar::LieScalar;
-use crate::lie_types::se3::{hat_generic, so3_exp_generic, so3_log_generic};
 use crate::na::types::{OMatrixf, OVectorf};
 
 #[derive(Copy, Clone)]
@@ -87,15 +86,65 @@ impl<S: LieScalar> LieTrait for SO3<S> {
     const PTOSIZE: usize = 3;
 
     fn log(a: &ManifoldW<Self>) -> AlgebraW<Self> {
-        // The algebra is the skew matrix of the rotation vector.
-        let vee = so3_log_generic(a.as_inner());
-        AlgebraW::<Self>::new(hat_generic(&vee))
+        let m = a.as_inner();
+        let trace = m[(0, 0)] + m[(1, 1)] + m[(2, 2)];
+        let cos_theta = (S::from_f64(0.5) * (trace - S::one())).clamp_unit();
+        let sin_theta = (S::one() - cos_theta * cos_theta).sqrt();
+        let theta = cos_theta.acos();
+
+        let w = m - m.transpose();
+        let vee = OVectorf::<S, 3>::new(w[(2, 1)], w[(0, 2)], w[(1, 0)]);
+
+        let v = if theta < S::eps() {
+            vee * S::from_f64(0.5)
+        } else if (theta - S::from_f64(core::f64::consts::PI)).to_f64().abs() < S::eps().to_f64() {
+            let m_div = (m + m.transpose() + OMatrixf::<S, 3, 3>::identity() * (S::one() - trace))
+                / (S::from_f64(3.0) - trace);
+            let (axis, _) = m_div.diagonal().argmax();
+            let column = m_div.column(axis).into_owned();
+            let norm = column.dot(&column).sqrt();
+            (column / norm) * S::from_f64(core::f64::consts::PI)
+        } else {
+            vee * (theta / (S::from_f64(2.0) * sin_theta))
+        };
+        AlgebraW::<Self>::new(OMatrixf::<S, 3, 3>::new(
+            S::zero(),
+            -v[2],
+            v[1],
+            v[2],
+            S::zero(),
+            -v[0],
+            -v[1],
+            v[0],
+            S::zero(),
+        ))
     }
 
     fn exp(a: &AlgebraW<Self>) -> ManifoldW<Self> {
         let m = a.as_inner();
-        let vee = OVectorf::<S, 3>::new(m[(2, 1)], m[(0, 2)], m[(1, 0)]);
-        ManifoldW::<Self>::new(so3_exp_generic(&vee))
+        let phi = OVectorf::<S, 3>::new(m[(2, 1)], m[(0, 2)], m[(1, 0)]);
+        let theta = phi.dot(&phi).sqrt();
+        let phi_hat = OMatrixf::<S, 3, 3>::new(
+            S::zero(),
+            -phi[2],
+            phi[1],
+            phi[2],
+            S::zero(),
+            -phi[0],
+            -phi[1],
+            phi[0],
+            S::zero(),
+        );
+        let phi_hat2 = phi_hat * phi_hat;
+        let (a1, b1) = if theta < S::eps() {
+            (S::one(), S::from_f64(0.5))
+        } else {
+            (
+                theta.sin() / theta,
+                (S::one() - theta.cos()) / (theta * theta),
+            )
+        };
+        ManifoldW::<Self>::new(OMatrixf::<S, 3, 3>::identity() + phi_hat * a1 + phi_hat2 * b1)
     }
 
     fn vee(inpt: &AlgebraW<Self>) -> TangentW<Self> {
@@ -104,12 +153,23 @@ impl<S: LieScalar> LieTrait for SO3<S> {
     }
 
     fn hat(inpt: &TangentW<Self>) -> AlgebraW<Self> {
-        AlgebraW::<Self>::new(hat_generic(inpt.as_inner()))
+        let v = inpt.as_inner();
+        AlgebraW::<Self>::new(OMatrixf::<S, 3, 3>::new(
+            S::zero(),
+            -v[2],
+            v[1],
+            v[2],
+            S::zero(),
+            -v[0],
+            -v[1],
+            v[0],
+            S::zero(),
+        ))
     }
 
     fn left_jacobian(a: &TangentW<Self>) -> JacobianW<Self> {
-        let theta = vector_norm(a.as_inner());
-        let that = hat_generic(a.as_inner());
+        let theta = a.as_inner().dot(a.as_inner()).sqrt();
+        let that = Self::hat(a).into_inner();
         let that_sq = that * that;
         let (c1, c2) = if theta < S::eps() {
             (S::from_f64(0.5), S::from_f64(1.0 / 6.0))
@@ -123,8 +183,8 @@ impl<S: LieScalar> LieTrait for SO3<S> {
     }
 
     fn left_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self> {
-        let theta = vector_norm(a.as_inner());
-        let that = hat_generic(a.as_inner());
+        let theta = a.as_inner().dot(a.as_inner()).sqrt();
+        let that = Self::hat(a).into_inner();
         let that_sq = that * that;
         if theta < S::eps() {
             JacobianW::<Self>::new(
@@ -158,11 +218,6 @@ impl<S: LieScalar> LieTrait for SO3<S> {
     fn point_jacobian_wrt_point(_a: &ManifoldW<Self>) -> ActJacobianPointW<Self> {
         unimplemented!("This functionality is still not needed");
     }
-}
-
-/// Norm of a 3-vector over any scalar.
-fn vector_norm<S: LieScalar>(v: &OVectorf<S, 3>) -> S {
-    (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
 }
 
 #[cfg(test)]

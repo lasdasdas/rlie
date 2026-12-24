@@ -88,11 +88,11 @@ where
     const OPTIM_SIZE: usize = T::OSIZE;
 
     fn lift<S: LieScalar>(x: ManifoldW<T>) -> ManifoldW<T::Of<S>> {
-        T::map_manifold_scalar(x, S::from_f64)
+        map_manifold_scalar::<T, _, _, _>(x, S::from_f64)
     }
 
     fn perturb(k: usize, x: &mut ManifoldW<T::Of<Dual>>) {
-        *x = *x * T::seed_tangent(k).eexp();
+        *x = *x * seed_tangent::<T>(k).eexp();
     }
 }
 
@@ -104,11 +104,11 @@ where
     const OPTIM_SIZE: usize = T::PTOSIZE;
 
     fn lift<S: LieScalar>(x: PointW<T>) -> PointW<T::Of<S>> {
-        T::map_point_scalar(x, S::from_f64)
+        map_point_scalar::<T, _, _, _>(x, S::from_f64)
     }
 
     fn perturb(k: usize, x: &mut PointW<T::Of<Dual>>) {
-        *x = *x + T::seed_point(k);
+        *x = *x + seed_point::<T>(k);
     }
 }
 
@@ -452,57 +452,6 @@ where
 
     type CompositionT: CompositionTrait<Self>;
 
-    /// Rebuild a manifold with every entry reinterpreted by `f`.
-    #[must_use]
-    fn map_manifold_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
-        x: ManifoldW<Self::Of<S1>>,
-        f: F,
-    ) -> ManifoldW<Self::Of<S2>> {
-        ManifoldW::new(x.into_inner().map_sq_scalar(f))
-    }
-
-    #[must_use]
-    fn map_tangent_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
-        x: TangentW<Self::Of<S1>>,
-        f: F,
-    ) -> TangentW<Self::Of<S2>> {
-        TangentW::new(x.into_inner().map_scalar(f))
-    }
-
-    #[must_use]
-    fn map_point_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
-        x: PointW<Self::Of<S1>>,
-        f: F,
-    ) -> PointW<Self::Of<S2>> {
-        PointW::new(x.into_inner().map_scalar(f))
-    }
-
-    /// Tangent seed: component `k` carries derivative one.
-    #[must_use]
-    fn seed_tangent(k: usize) -> TangentW<Self::Of<Dual>> {
-        TangentW::new(<Self::TangentT as ScalarMatrix>::seed_dual(k))
-    }
-
-    /// Additive point seed: component `k` carries derivative one, padding zero.
-    #[must_use]
-    fn seed_point(k: usize) -> PointW<Self::Of<Dual>> {
-        PointW::new(<Self::PointT as ScalarMatrix>::seed_dual(k))
-    }
-
-    /// Copy a tangent over any scalar into a dynamic vector.
-    #[must_use]
-    fn tangent_to_dvector<S: LieScalar>(t: TangentW<Self::Of<S>>) -> na::DVector<S> {
-        let n = <Self::Of<S> as LieTrait>::OSIZE;
-        na::DVector::from_iterator(n, t.as_inner().as_scalar_slice()[..n].iter().copied())
-    }
-
-    /// Copy the optimizable part of a point over any scalar into a dynamic vector.
-    #[must_use]
-    fn point_to_dvector<S: LieScalar>(p: PointW<Self::Of<S>>) -> na::DVector<S> {
-        let n = <Self::Of<S> as LieTrait>::PTOSIZE;
-        na::DVector::from_iterator(n, p.as_inner().as_scalar_slice()[..n].iter().copied())
-    }
-
     const EPS: f64 = 1e-8;
 
     const OSIZE: usize; // Optimization parameters
@@ -520,23 +469,65 @@ where
     fn right_jacobian(a: &TangentW<Self>) -> JacobianW<Self> {
         Self::left_jacobian(&-*a)
     }
-
     fn point_jacobian_wrt_manifold(
         a: &ManifoldW<Self>,
         pt: &PointW<Self>,
     ) -> ActJacobianManifoldW<Self>;
-
     fn point_jacobian_wrt_point(a: &ManifoldW<Self>) -> ActJacobianPointW<Self>;
-
     fn left_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self>;
-
     fn right_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self>;
-
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self>;
+}
 
-    fn delta_update_impl(self_: &ManifoldW<Self>, a: TangentW<Self>) -> ManifoldW<Self> {
-        Self::CompositionT::comp(*self_, a.eexp())
-    }
+/// Rebuild a manifold with every entry reinterpreted by `f`.
+#[must_use]
+pub fn map_manifold_scalar<T, S1, S2, F>(x: ManifoldW<T::Of<S1>>, f: F) -> ManifoldW<T::Of<S2>>
+where
+    T: LieTrait,
+    S1: LieScalar,
+    S2: LieScalar,
+    F: Fn(S1) -> S2,
+{
+    ManifoldW::new(x.into_inner().map_sq_scalar(f))
+}
+
+#[must_use]
+pub fn map_tangent_scalar<T, S1, S2, F>(x: TangentW<T::Of<S1>>, f: F) -> TangentW<T::Of<S2>>
+where
+    T: LieTrait,
+    S1: LieScalar,
+    S2: LieScalar,
+    F: Fn(S1) -> S2,
+{
+    TangentW::new(x.into_inner().map_scalar(f))
+}
+
+#[must_use]
+pub fn map_point_scalar<T, S1, S2, F>(x: PointW<T::Of<S1>>, f: F) -> PointW<T::Of<S2>>
+where
+    T: LieTrait,
+    S1: LieScalar,
+    S2: LieScalar,
+    F: Fn(S1) -> S2,
+{
+    PointW::new(x.into_inner().map_scalar(f))
+}
+
+/// Tangent seed: component `k` carries derivative one.
+#[must_use]
+pub fn seed_tangent<T: LieTrait>(k: usize) -> TangentW<T::Of<Dual>> {
+    TangentW::new(<T::TangentT as ScalarMatrix>::seed_dual(k))
+}
+
+/// Additive point seed: component `k` carries derivative one, padding zero.
+#[must_use]
+pub fn seed_point<T: LieTrait>(k: usize) -> PointW<T::Of<Dual>> {
+    PointW::new(<T::PointT as ScalarMatrix>::seed_dual(k))
+}
+
+#[must_use]
+pub fn delta_update_impl<T: LieTrait>(self_: &ManifoldW<T>, a: TangentW<T>) -> ManifoldW<T> {
+    T::CompositionT::comp(*self_, a.eexp())
 }
 
 // ------------------------- Free functions API.
@@ -560,7 +551,7 @@ impl<LieType: LieTrait> ManifoldW<LieType> {
 
     // Oboxplus
     pub fn delta_update(&mut self, d: TangentW<LieType>) {
-        *self = LieType::delta_update_impl(self, d);
+        *self = delta_update_impl::<LieType>(self, d);
     }
     pub fn point_jacobian_wrt_manifold(
         &self,
@@ -607,5 +598,21 @@ impl<LieType: LieTrait> TangentW<LieType> {
 
     pub fn right_jacobian_inv(&self) -> JacobianW<LieType> {
         LieType::right_jacobian_inv(self)
+    }
+
+    /// Copy the optimizable tangent into a dynamic vector.
+    #[must_use]
+    pub fn to_dvector(&self) -> na::DVector<<LieType::TangentT as ScalarMatrix>::Scalar> {
+        let n = LieType::OSIZE;
+        na::DVector::from_iterator(n, self.as_inner().as_scalar_slice()[..n].iter().copied())
+    }
+}
+
+impl<LieType: LieTrait> PointW<LieType> {
+    /// Copy the optimizable point coordinates into a dynamic vector.
+    #[must_use]
+    pub fn to_dvector(&self) -> na::DVector<<LieType::PointT as ScalarMatrix>::Scalar> {
+        let n = LieType::PTOSIZE;
+        na::DVector::from_iterator(n, self.as_inner().as_scalar_slice()[..n].iter().copied())
     }
 }

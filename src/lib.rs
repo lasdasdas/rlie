@@ -26,7 +26,6 @@ pub mod lie_types {
     pub mod scalar;
     pub mod se2;
     pub mod se3;
-    pub mod se3_proto;
     pub mod so3;
 }
 
