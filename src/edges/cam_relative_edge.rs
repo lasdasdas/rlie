@@ -3,7 +3,7 @@
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::edges::edge::{BaseEdge, EdgeTrait};
+use crate::edges::edge::{BaseEdge, ComputeJacobianTrait, EdgeEvaluateTrait};
 use crate::lie_types::lie::{JacobianW, ManifoldW, SqMatrixTrait, ToDMatrix};
 use crate::lie_types::se3::SE3;
 use crate::utils::{VertexCastError, try_downcast_vertex};
@@ -39,24 +39,19 @@ impl CamRelativeEdge {
     }
 }
 
-impl EdgeTrait for CamRelativeEdge {
+impl EdgeEvaluateTrait for CamRelativeEdge {
     fn vertex_type_id(&self, idx: usize) -> Option<std::any::TypeId> {
         (idx < 2).then(|| std::any::TypeId::of::<CamVertex>())
     }
 
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        self.try_get_residual(v).unwrap_or_else(|e| panic!("{}", e))
-    }
-
-    fn try_get_residual(
-        &self,
-        v: &[&dyn VertexTrait],
-    ) -> Result<na::DVector<f64>, VertexCastError> {
-        let (xi, xj) = Self::cameras(v)?;
+        let (xi, xj) = Self::cameras(v).unwrap_or_else(|e| panic!("{}", e));
         let error = (self.data.inverse() * (xj.data * xi.data.inverse())).llog();
-        Ok(error.to_dv())
+        error.to_dv()
     }
+}
 
+impl ComputeJacobianTrait for CamRelativeEdge {
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
         let (xi, xj) = Self::cameras(v).unwrap_or_else(|e| panic!("{}", e));
 
@@ -71,3 +66,5 @@ impl EdgeTrait for CamRelativeEdge {
         self.jacobians.1 = jac;
     }
 }
+
+crate::impl_box_copy_edge!(CamRelativeEdge);

@@ -3,7 +3,7 @@
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::edges::edge::{BaseEdge, EdgeTrait};
+use crate::edges::edge::{BaseEdge, ComputeJacobianTrait, EdgeEvaluateTrait};
 use crate::lie_types::lie::{JacobianW, ManifoldW, SqMatrixTrait, ToDMatrix};
 use crate::lie_types::se3::SE3;
 use crate::utils::{VertexCastError, try_downcast_vertex};
@@ -79,27 +79,20 @@ impl CamRelativeScaleFreeEdge {
     }
 }
 
-impl EdgeTrait for CamRelativeScaleFreeEdge {
+impl EdgeEvaluateTrait for CamRelativeScaleFreeEdge {
     fn vertex_type_id(&self, idx: usize) -> Option<std::any::TypeId> {
         (idx < 2).then(|| std::any::TypeId::of::<CamVertex>())
     }
 
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        self.try_get_residual(v).unwrap_or_else(|e| panic!("{}", e))
-    }
-
-    fn try_get_residual(
-        &self,
-        v: &[&dyn VertexTrait],
-    ) -> Result<na::DVector<f64>, VertexCastError> {
-        let (xi, xj) = Self::cameras(v)?;
+        let (xi, xj) = Self::cameras(v).unwrap_or_else(|e| panic!("{}", e));
         let m = self.error_transform(xi, xj);
         let error = m.llog();
 
         // No usable direction (a measurement or estimate without baseline):
         // fall back to the full relative error rather than divide by zero.
         if Self::degenerate(&m, &self.data) {
-            return Ok(error.to_dv());
+            return error.to_dv();
         }
 
         let t_m = Self::translation(&m);
@@ -116,9 +109,11 @@ impl EdgeTrait for CamRelativeScaleFreeEdge {
         residual
             .fixed_rows_mut::<3>(3)
             .copy_from(&error.as_inner().fixed_rows::<3>(3));
-        Ok(residual.to_dv())
+        residual.to_dv()
     }
+}
 
+impl ComputeJacobianTrait for CamRelativeScaleFreeEdge {
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
         let (xi, xj) = Self::cameras(v).unwrap_or_else(|e| panic!("{}", e));
         let z = self.data;
@@ -213,7 +208,7 @@ mod tests {
 
         let (v0, v1) = (camera(xi), camera(xj));
         let e = edge(z);
-        let residual = e.try_get_residual(&[&v0, &v1]).expect("residual");
+        let residual = e.get_residual(&[&v0, &v1]);
         assert!(residual.norm() < 1.0e-9, "not zero at truth: {residual:?}");
 
         // Scale the translation of the measurement and both poses.
@@ -222,7 +217,7 @@ mod tests {
             camera(with_scaled_translation(xj, 7.0)),
         );
         let e = edge(with_scaled_translation(z, 7.0));
-        let residual = e.try_get_residual(&[&v0, &v1]).expect("residual");
+        let residual = e.get_residual(&[&v0, &v1]);
         assert!(
             residual.norm() < 1.0e-9,
             "not scale invariant: {residual:?}"
@@ -259,17 +254,15 @@ mod tests {
                 let minus = base * TangentW::<SE3>::na_new(-delta).eexp();
                 let (vp, vm) = (camera(plus), camera(minus));
                 let rp = if slot == 0 {
-                    edge(z).try_get_residual(&[&vp, &v1])
+                    edge(z).get_residual(&[&vp, &v1])
                 } else {
-                    edge(z).try_get_residual(&[&v0, &vp])
-                }
-                .expect("residual +");
+                    edge(z).get_residual(&[&v0, &vp])
+                };
                 let rm = if slot == 0 {
-                    edge(z).try_get_residual(&[&vm, &v1])
+                    edge(z).get_residual(&[&vm, &v1])
                 } else {
-                    edge(z).try_get_residual(&[&v0, &vm])
-                }
-                .expect("residual -");
+                    edge(z).get_residual(&[&v0, &vm])
+                };
                 numeric.set_column(k, &((rp - rm) / (2.0 * eps)));
             }
             let error = (numeric - analytic[slot]).norm();
@@ -281,3 +274,5 @@ mod tests {
         }
     }
 }
+
+crate::impl_box_copy_edge!(CamRelativeScaleFreeEdge);

@@ -2,11 +2,11 @@
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::edges::edge::{BaseEdge, EdgeTrait};
+use crate::edges::edge::{BaseEdge, ComputeJacobianTrait, EdgeEvaluateTrait};
 use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, LieTrait, PointW, SqMatrixTrait, ToDMatrix,
 };
-use crate::utils::{VertexCastError, try_downcast_vertex};
+use crate::utils::try_downcast_vertex;
 use crate::vertices::vertex::{LieVertex, PointLieVertex, VertexTrait};
 
 #[derive(Clone, Copy)]
@@ -22,7 +22,11 @@ pub type PointLieEdge<T> = BaseEdge<
     PointLieEdgeMarker,
 >;
 
-impl<LieType: LieTrait + 'static> EdgeTrait for PointLieEdge<LieType> {
+impl<LieType> EdgeEvaluateTrait for PointLieEdge<LieType>
+where
+    LieType: LieTrait + 'static,
+    LieType: LieTrait + 'static,
+{
     fn vertex_type_id(&self, idx: usize) -> Option<std::any::TypeId> {
         match idx {
             0 => Some(std::any::TypeId::of::<LieVertex<LieType>>()),
@@ -32,22 +36,23 @@ impl<LieType: LieTrait + 'static> EdgeTrait for PointLieEdge<LieType> {
     }
 
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        self.try_get_residual(v).unwrap_or_else(|e| panic!("{}", e))
-    }
-
-    fn try_get_residual(
-        &self,
-        v: &[&dyn VertexTrait],
-    ) -> Result<na::DVector<f64>, VertexCastError> {
-        let v1 = try_downcast_vertex::<LieVertex<LieType>>(v[0].as_any())?;
-        let v2 = try_downcast_vertex::<PointLieVertex<LieType>>(v[1].as_any())?;
+        let v1 = try_downcast_vertex::<LieVertex<LieType>>(v[0].as_any())
+            .unwrap_or_else(|e| panic!("{}", e));
+        let v2 = try_downcast_vertex::<PointLieVertex<LieType>>(v[1].as_any())
+            .unwrap_or_else(|e| panic!("{}", e));
 
         let prediction = v1.data * self.data;
         let error = (v2.data - prediction).to_dv();
         assert_eq!(error.len(), LieType::PTOSIZE);
-        Ok(error)
+        error
     }
+}
 
+impl<LieType> ComputeJacobianTrait for PointLieEdge<LieType>
+where
+    LieType: LieTrait + 'static,
+    LieType: LieTrait + 'static,
+{
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
         let v1 = try_downcast_vertex::<LieVertex<LieType>>(v[0].as_any())
             .unwrap_or_else(|e| panic!("{}", e));
@@ -57,5 +62,14 @@ impl<LieType: LieTrait + 'static> EdgeTrait for PointLieEdge<LieType> {
 
         self.jacobians.0 = j1;
         self.jacobians.1 = j2.into();
+    }
+}
+
+impl<LieType> crate::edges::edge::BoxCopyEdge for PointLieEdge<LieType>
+where
+    LieType: LieTrait + 'static,
+{
+    fn clone_as_box_edge(&self) -> Box<dyn crate::edges::edge::EdgeTrait> {
+        Box::new(self.clone())
     }
 }

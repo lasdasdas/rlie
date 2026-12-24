@@ -4,7 +4,7 @@ extern crate nalgebra;
 use nalgebra as na;
 use std::collections::HashMap;
 
-use crate::edges::edge::{EdgeTrait, EdgeTraitBase};
+use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
 use crate::vertices::vertex::VertexTrait;
 
 /// Bayes-tree separator factor: the elimination result `H_marginal * dx =
@@ -75,9 +75,7 @@ impl MarginalEdge {
     }
 }
 
-impl EdgeTrait for MarginalEdge {
-    fn compute_jacobians(&mut self, _v: &[&dyn VertexTrait]) {}
-
+impl EdgeEvaluateTrait for MarginalEdge {
     fn get_residual(&self, _v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         na::DVector::zeros(self.get_residual_size())
     }
@@ -85,6 +83,10 @@ impl EdgeTrait for MarginalEdge {
     fn get_b_vec(&self, _v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         self.b_marginal.clone()
     }
+}
+
+impl ComputeJacobianTrait for MarginalEdge {
+    fn compute_jacobians(&mut self, _v: &[&dyn VertexTrait]) {}
 }
 
 impl EdgeTraitBase for MarginalEdge {
@@ -147,3 +149,5 @@ impl GaussianConditional {
         &self.g - (&self.gg * &sep_delta)
     }
 }
+
+crate::impl_box_copy_edge!(MarginalEdge);

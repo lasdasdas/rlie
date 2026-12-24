@@ -7,15 +7,43 @@ use nalgebra as na;
 
 use crate::lie_types::lie::CompositionTrait;
 use crate::lie_types::lie::{
-    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieTrait, ManifoldW, PointW,
-    TangentW,
+    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieFamily, LieTrait, ManifoldW,
+    PointW, TangentW,
 };
-use crate::lie_types::scalar::LieScalar;
+use crate::lie_types::scalar::{Dual, LieScalar};
 use crate::lie_types::se3::{hat_generic, so3_exp_generic, so3_log_generic};
 use crate::na::types::{OMatrixf, OVectorf};
 
 #[derive(Copy, Clone)]
 pub struct SO3<S: LieScalar = f64>(core::marker::PhantomData<fn() -> S>);
+
+impl<S: LieScalar> LieFamily for SO3<S> {
+    type Of<S2: LieScalar> = SO3<S2>;
+
+    fn map_manifold_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
+        x: ManifoldW<SO3<S1>>,
+        f: F,
+    ) -> ManifoldW<SO3<S2>> {
+        ManifoldW::new(x.into_inner().map(f))
+    }
+
+    fn map_tangent_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
+        x: TangentW<SO3<S1>>,
+        f: F,
+    ) -> TangentW<SO3<S2>> {
+        TangentW::new(x.into_inner().map(f))
+    }
+
+    fn seed_tangent(k: usize) -> TangentW<SO3<Dual>> {
+        TangentW::new(OVectorf::<Dual, 3>::from_fn(|i, _| {
+            if i == k {
+                Dual::seed(0.0)
+            } else {
+                Dual::constant(0.0)
+            }
+        }))
+    }
+}
 
 //Jblanco eq: TODO
 #[allow(clippy::suboptimal_flops)]

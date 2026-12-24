@@ -31,20 +31,26 @@ where
     }
 }
 
-impl<LieGroup, LiePart, const MZ: usize, const NZ: usize> FromDMatrix
-    for Wrapper<OMatrixf<f64, MZ, NZ>, LieGroup, LiePart>
+impl<T, LieGroup, LiePart> FromDMatrix for Wrapper<T, LieGroup, LiePart>
 where
-    LieGroup: LieTrait,
+    T: FromDMatrix,
 {
     fn from_dm(dmatrix: na::DMatrix<f64>) -> Self {
-        let m = OMatrixf::<f64, MZ, NZ>::from_column_slice(dmatrix.as_slice());
-        m.into()
+        Self::new(T::from_dm(dmatrix))
     }
     fn from_dv(vector: na::DVector<f64>) -> Self {
-        let expected_len = MZ * NZ;
-        let input_len = vector.len();
-        assert_eq!(input_len, expected_len);
-        OMatrixf::<f64, MZ, NZ>::from_column_slice(vector.as_slice()).into()
+        Self::new(T::from_dv(vector))
+    }
+}
+
+impl<S: LieScalar, const N: usize, const M: usize> FromDMatrix for OMatrixf<S, N, M> {
+    fn from_dm(dmatrix: na::DMatrix<f64>) -> Self {
+        assert_eq!(dmatrix.shape(), (N, M));
+        Self::from_fn(|r, c| S::from_f64(dmatrix[(r, c)]))
+    }
+    fn from_dv(vector: na::DVector<f64>) -> Self {
+        assert_eq!(vector.len(), N * M);
+        Self::from_fn(|r, c| S::from_f64(vector[r * M + c]))
     }
 }
 
@@ -95,7 +101,7 @@ impl<S: LieScalar, const M: usize> SqMatrixTrait for OMatrixf<S, M, M> {
                     continue;
                 }
                 let f = a[(row, col)];
-                if f.to_f64() == 0.0 {
+                if f.is_zero_scalar() {
                     continue;
                 }
                 for k in 0..M {

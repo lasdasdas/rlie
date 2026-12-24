@@ -3,17 +3,44 @@
 extern crate nalgebra;
 use crate::io::Iter;
 use crate::lie_types::lie::{
-    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, CompositionTrait, JacobianW, LieTrait,
-    ManifoldW, PointW, SqMatrixTrait, TangentW, Wrapper, lie_part,
+    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, CompositionTrait, JacobianW, LieFamily,
+    LieTrait, ManifoldW, PointW, TangentW, Wrapper, lie_part,
 };
 use crate::lie_types::ops::CompositionProductEuclideanExtra;
-use crate::lie_types::scalar::LieScalar;
+use crate::lie_types::scalar::{Dual, LieScalar};
 use crate::lie_types::so3::SO3;
 use crate::na::types::{OMatrixf, OVectorf};
-use num_traits::{One, Zero};
 
 #[derive(Debug, Copy, Clone)]
 pub struct SE3<S: LieScalar = f64>(core::marker::PhantomData<fn() -> S>);
+
+impl<S: LieScalar> LieFamily for SE3<S> {
+    type Of<S2: LieScalar> = SE3<S2>;
+
+    fn map_manifold_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
+        x: ManifoldW<SE3<S1>>,
+        f: F,
+    ) -> ManifoldW<SE3<S2>> {
+        ManifoldW::new(x.into_inner().map(f))
+    }
+
+    fn map_tangent_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
+        x: TangentW<SE3<S1>>,
+        f: F,
+    ) -> TangentW<SE3<S2>> {
+        TangentW::new(x.into_inner().map(f))
+    }
+
+    fn seed_tangent(k: usize) -> TangentW<SE3<Dual>> {
+        TangentW::new(OVectorf::<Dual, 6>::from_fn(|i, _| {
+            if i == k {
+                Dual::seed(0.0)
+            } else {
+                Dual::constant(0.0)
+            }
+        }))
+    }
+}
 
 impl CompositionProductEuclideanExtra<Self> for SE3<f64> {
     fn get_rotation(rhs: ManifoldW<Self>) -> ActJacobianPointW<Self> {
@@ -459,6 +486,7 @@ mod tests {
 
     use super::*;
     use crate::assert_matrices_approx_eq;
+    use crate::lie_types::lie::SqMatrixTrait;
 
     const CMP_E: f64 = 1e-5;
     const CMP_HIGH: f64 = 1e-3;
@@ -596,6 +624,38 @@ mod tests {
 
         println!("rotation: {}", R.as_inner());
         println!("translation: {}", t.as_inner());
+    }
+
+    #[test]
+    fn lie_family_instantiations() {
+        use crate::lie_types::lie::LieFamily;
+        use crate::lie_types::scalar::Dual;
+        use crate::lie_types::se2::SE2;
+
+        fn assert_lie<T: LieTrait>() {}
+        assert_lie::<<SE3 as LieFamily>::Of<f64>>();
+        assert_lie::<<SE3 as LieFamily>::Of<Dual>>();
+        assert_lie::<<SE2 as LieFamily>::Of<Dual>>();
+        assert_lie::<<SO3 as LieFamily>::Of<Dual>>();
+
+        // Generic code over the family, instantiated per group.
+        fn optim_size<L: LieFamily>() -> usize {
+            <L::Of<f64> as LieTrait>::OSIZE
+        }
+        assert_eq!(optim_size::<SE3>(), 6);
+        assert_eq!(optim_size::<SE2>(), 3);
+        assert_eq!(optim_size::<SO3>(), 3);
+
+        // f64 -> Dual -> f64 keeps the value...
+        let x = SE3::from_xyzrpy(0.3, -0.2, 0.1, 0.02, -0.01, 0.03);
+        let back = <SE3 as LieFamily>::real(<SE3 as LieFamily>::lift::<Dual>(x));
+        assert_matrices_approx_eq!(x.as_inner(), back.as_inner(), 1e-12);
+
+        // ...and a seeded tangent extracts as the matching unit column.
+        let eps = <SE3 as LieFamily>::eps(<SE3 as LieFamily>::seed_tangent(2));
+        let mut expected = OVectorf::<f64, 6>::zeros();
+        expected[2] = 1.0;
+        assert_matrices_approx_eq!(eps.as_inner(), expected.as_view(), 1e-12);
     }
 
     #[test]

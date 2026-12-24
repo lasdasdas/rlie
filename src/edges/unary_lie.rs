@@ -7,8 +7,8 @@ use crate::lie_types::lie::{JacobianW, LieTrait, ManifoldW, SqMatrixTrait, ToDMa
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
 
-use crate::edges::edge::{BaseEdge, EdgeTrait};
-use crate::utils::{VertexCastError, try_downcast_vertex};
+use crate::edges::edge::{BaseEdge, ComputeJacobianTrait, EdgeEvaluateTrait};
+use crate::utils::try_downcast_vertex;
 use crate::vertices::vertex::{LieVertex, VertexTrait};
 
 #[derive(Clone, Copy)]
@@ -24,20 +24,24 @@ pub type EdgeSE3Unary = UnaryLieEdge<SE3>;
 /// SE2 edge constraint
 pub type EdgeSE2Unary = UnaryLieEdge<SE2>;
 
-impl<LieType: LieTrait> EdgeTrait for UnaryLieEdge<LieType> {
+impl<LieType> EdgeEvaluateTrait for UnaryLieEdge<LieType>
+where
+    LieType: LieTrait + 'static,
+    LieType: LieTrait + 'static,
+{
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        self.try_get_residual(v).unwrap_or_else(|e| panic!("{}", e))
-    }
-
-    fn try_get_residual(
-        &self,
-        v: &[&dyn VertexTrait],
-    ) -> Result<na::DVector<f64>, VertexCastError> {
-        let v1 = try_downcast_vertex::<LieVertex<LieType>>(v[0].as_any())?;
+        let v1 = try_downcast_vertex::<LieVertex<LieType>>(v[0].as_any())
+            .unwrap_or_else(|e| panic!("{}", e));
         let e = (self.data.inverse() * v1.data).llog();
-        Ok(e.to_dv())
+        e.to_dv()
     }
+}
 
+impl<LieType> ComputeJacobianTrait for UnaryLieEdge<LieType>
+where
+    LieType: LieTrait + 'static,
+    LieType: LieTrait + 'static,
+{
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
         let v1 = try_downcast_vertex::<LieVertex<LieType>>(v[0].as_any())
             .unwrap_or_else(|e| panic!("{}", e));
@@ -49,5 +53,14 @@ impl<LieType: LieTrait> EdgeTrait for UnaryLieEdge<LieType> {
         let jr_inv = e.right_jacobian_inv();
 
         self.jacobians.0 = jr_inv;
+    }
+}
+
+impl<LieType> crate::edges::edge::BoxCopyEdge for UnaryLieEdge<LieType>
+where
+    LieType: LieTrait + 'static,
+{
+    fn clone_as_box_edge(&self) -> Box<dyn crate::edges::edge::EdgeTrait> {
+        Box::new(self.clone())
     }
 }

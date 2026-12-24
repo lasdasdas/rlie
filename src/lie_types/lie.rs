@@ -7,6 +7,8 @@ use std::marker::PhantomData;
 extern crate nalgebra;
 use nalgebra as na;
 
+use crate::lie_types::scalar::{Dual, LieScalar};
+
 // Prelude: Matrix properties that we will need
 //
 
@@ -52,6 +54,87 @@ pub trait CompositionTrait<T: LieTrait>: Sized {
 
 pub trait LieWrapperTrait {
     type LieType: LieTrait;
+}
+
+/// The family of a Lie group over every supported scalar: `<SE3 as
+/// LieFamily>::Of<f64>` is the production type, `Of<Dual>` the differentiable
+/// one.
+///
+/// This is the GAT encoding of a type constructor. `LieTrait` describes one
+/// instantiation, `LieFamily` the whole set, so generic code can be written
+/// once and instantiated at any scalar.
+pub trait LieFamily {
+    type Of<S: LieScalar>: LieTrait;
+
+    /// Rebuild a manifold with every entry reinterpreted by `f`. This is the
+    /// only operation that needs the concrete matrix type, so it is the only
+    /// one each family implements; everything else derives from it.
+    fn map_manifold_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
+        x: ManifoldW<Self::Of<S1>>,
+        f: F,
+    ) -> ManifoldW<Self::Of<S2>>;
+
+    /// Same for a tangent vector.
+    fn map_tangent_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
+        x: TangentW<Self::Of<S1>>,
+        f: F,
+    ) -> TangentW<Self::Of<S2>>;
+
+    /// Tangent seed: component `k` is the dual with derivative one, the rest
+    /// are constants.
+    fn seed_tangent(k: usize) -> TangentW<Self::Of<Dual>>;
+
+    /// The f64 -> any-scalar direction: lift real values to constants.
+    fn lift<S: LieScalar>(x: ManifoldW<Self::Of<f64>>) -> ManifoldW<Self::Of<S>> {
+        Self::map_manifold_scalar(x, S::from_f64)
+    }
+
+    /// The Dual -> f64 direction: keep the real part.
+    fn real(x: ManifoldW<Self::Of<Dual>>) -> ManifoldW<Self::Of<f64>> {
+        Self::map_manifold_scalar(x, |d: Dual| d.re)
+    }
+
+    /// The Dual -> f64 direction for tangents: keep the derivative lane.
+    fn eps(x: TangentW<Self::Of<Dual>>) -> TangentW<Self::Of<f64>> {
+        Self::map_tangent_scalar(x, |d: Dual| d.eps)
+    }
+}
+
+/// A residual written once over any scalar of a family.
+///
+/// `residual::<f64>` gives the value used by the solver, `residual::<Dual>`
+/// the same formula in dual arithmetic, whose derivative lane is the
+/// Jacobian.
+pub trait Residual<L: LieFamily> {
+    fn residual<S: LieScalar>(&self, vs: &[ManifoldW<L::Of<S>>]) -> TangentW<L::Of<S>>;
+}
+
+/// Jacobian blocks of `edge` at `vs`, by forward-mode dual numbers.
+///
+/// Perturbs one vertex component at a time with `x · exp(δ_k)`, evaluates the
+/// residual at `Dual` and reads the derivative lane. Fully generic over the
+/// family: all matrix knowledge lives in the `LieFamily` impl.
+pub fn dual_jacobian<L, E, const V: usize>(
+    edge: &E,
+    vs: [ManifoldW<L::Of<f64>>; V],
+) -> [na::DMatrix<f64>; V]
+where
+    L: LieFamily,
+    E: Residual<L>,
+{
+    let n = <L::Of<f64> as LieTrait>::OSIZE;
+    let mut blocks: [na::DMatrix<f64>; V] = core::array::from_fn(|_| na::DMatrix::zeros(n, n));
+
+    for vi in 0..V {
+        for k in 0..n {
+            let mut dual_vs: [ManifoldW<L::Of<Dual>>; V] = core::array::from_fn(|j| L::lift(vs[j]));
+            dual_vs[vi] = dual_vs[vi] * L::seed_tangent(k).eexp();
+
+            let r = edge.residual::<Dual>(&dual_vs);
+            blocks[vi].set_column(k, &L::eps(r).as_inner().to_dv());
+        }
+    }
+    blocks
 }
 
 pub mod lie_part {
@@ -241,10 +324,10 @@ where
     //
     // Common traits for Underlying types
     //
-    Self::ActJacobianManifoldT: LieTypeTrait,
-    Self::ActJacobianPointT: LieTypeTrait,
+    Self::ActJacobianManifoldT: LieTypeTrait + FromDMatrix,
+    Self::ActJacobianPointT: LieTypeTrait + FromDMatrix,
     Self::AlgebraT: LieTypeTrait,
-    Self::JacobianT: LieTypeTrait,
+    Self::JacobianT: LieTypeTrait + FromDMatrix,
     Self::ManifoldT: LieTypeTrait,
     Self::PointT: LieTypeTrait,
     Self::TangentT: LieTypeTrait,

@@ -3,7 +3,7 @@
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::edges::edge::{BaseEdge, EdgeTrait};
+use crate::edges::edge::{BaseEdge, ComputeJacobianTrait, EdgeEvaluateTrait};
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::{ActJacobianCamPointW, ActJacobianCamW, CamInfo, SE3};
 use crate::utils::{VertexCastError, try_downcast_vertex};
@@ -55,7 +55,7 @@ impl PointCam3dEdge {
     }
 }
 
-impl EdgeTrait for PointCam3dEdge {
+impl EdgeEvaluateTrait for PointCam3dEdge {
     fn vertex_type_id(&self, idx: usize) -> Option<std::any::TypeId> {
         match idx {
             0 => Some(std::any::TypeId::of::<PointLieVertex<SE3>>()),
@@ -65,17 +65,10 @@ impl EdgeTrait for PointCam3dEdge {
     }
 
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        self.try_get_residual(v).unwrap_or_else(|e| panic!("{}", e))
-    }
-
-    fn try_get_residual(
-        &self,
-        v: &[&dyn VertexTrait],
-    ) -> Result<na::DVector<f64>, VertexCastError> {
-        let (v_point, v_cam) = Self::downcast_pair(v)?;
+        let (v_point, v_cam) = Self::downcast_pair(v).unwrap_or_else(|e| panic!("{}", e));
 
         if !Self::is_projectable(v_point, v_cam) {
-            return Ok(na::DVector::zeros(2));
+            return na::DVector::zeros(2);
         }
 
         let p_cam = (v_cam.data * v_point.data).into_inner();
@@ -84,9 +77,11 @@ impl EdgeTrait for PointCam3dEdge {
         let v_img = (v_cam.storage.fy * p_cam.y).mul_add(inv_z, v_cam.storage.cy);
 
         let prediction = na::Vector2::new(u, v_img);
-        Ok((self.data.as_inner() - prediction).to_dv())
+        (self.data.as_inner() - prediction).to_dv()
     }
+}
 
+impl ComputeJacobianTrait for PointCam3dEdge {
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
         let (v_point, v_cam) = Self::downcast_pair(v).unwrap_or_else(|e| panic!("{}", e));
 
@@ -169,3 +164,5 @@ mod tests {
         graph.add_edge(edge(cam, point));
     }
 }
+
+crate::impl_box_copy_edge!(PointCam3dEdge);

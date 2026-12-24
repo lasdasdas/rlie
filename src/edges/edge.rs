@@ -6,9 +6,12 @@ use std::marker::PhantomData;
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::lie_types::lie::{LieTrait, MatrixTrait, SqMatrixTrait, ToDMatrix, Wrapper};
-use crate::utils::{CastAsAny, VertexCastError};
-use crate::vertices::vertex::VertexTrait;
+use crate::lie_types::lie::{
+    FromDMatrix, LieFamily, LieTrait, ManifoldW, MatrixTrait, Residual, SqMatrixTrait, ToDMatrix,
+    Wrapper, dual_jacobian,
+};
+use crate::utils::CastAsAny;
+use crate::vertices::vertex::{LieVertex, VertexTrait};
 
 use crate::assert_is_symetric_d;
 use crate::assert_non_zero;
@@ -18,16 +21,24 @@ pub trait NewTupleJacobians {
     fn new_empty() -> Self;
     /// The `idx`-th jacobian block. Panics if `idx` is out of range.
     fn get_jacobian(&self, idx: usize) -> na::DMatrix<f64>;
+
+    /// Replace the `idx`-th jacobian block from an owned f64 matrix.
+    fn set_jacobian_block(&mut self, idx: usize, block: &na::DMatrix<f64>);
 }
 
 pub trait IsWrapper: MatrixTrait {}
+
+/// A fixed-size f64 Jacobian block stored in an edge's jacobian tuple.
+pub trait JacobianBlock: ToDMatrix + FromDMatrix + IsWrapper {}
+
+impl<T> JacobianBlock for T where T: ToDMatrix + FromDMatrix + IsWrapper {}
 
 impl<T, M, LiePart> IsWrapper for Wrapper<T, M, LiePart> where Self: MatrixTrait {}
 
 /// `NewTuple` jacobians will simply be implemented with tuples.
 impl<T1> NewTupleJacobians for (T1,)
 where
-    T1: ToDMatrix + IsWrapper,
+    T1: JacobianBlock,
 {
     fn new_empty() -> Self {
         (T1::zeros(),)
@@ -38,12 +49,18 @@ where
             _ => panic!("Called out of range in get_jacobian: {idx}, tuple has 1 block"),
         }
     }
+    fn set_jacobian_block(&mut self, idx: usize, block: &na::DMatrix<f64>) {
+        match idx {
+            0 => self.0 = T1::from_dm(block.clone()),
+            _ => panic!("Called out of range in set_jacobian_block: {idx}, tuple has 1 block"),
+        }
+    }
 }
 
 impl<T1, T2> NewTupleJacobians for (T1, T2)
 where
-    T1: ToDMatrix + IsWrapper,
-    T2: ToDMatrix + IsWrapper,
+    T1: JacobianBlock,
+    T2: JacobianBlock,
 {
     fn new_empty() -> Self {
         (T1::zeros(), T2::zeros())
@@ -55,13 +72,20 @@ where
             _ => panic!("Called out of range in get_jacobian: {idx}, tuple has 2 blocks"),
         }
     }
+    fn set_jacobian_block(&mut self, idx: usize, block: &na::DMatrix<f64>) {
+        match idx {
+            0 => self.0 = T1::from_dm(block.clone()),
+            1 => self.1 = T2::from_dm(block.clone()),
+            _ => panic!("Called out of range in set_jacobian_block: {idx}, tuple has 2 blocks"),
+        }
+    }
 }
 
 impl<T1, T2, T3> NewTupleJacobians for (T1, T2, T3)
 where
-    T1: ToDMatrix + IsWrapper,
-    T2: ToDMatrix + IsWrapper,
-    T3: ToDMatrix + IsWrapper,
+    T1: JacobianBlock,
+    T2: JacobianBlock,
+    T3: JacobianBlock,
 {
     fn new_empty() -> Self {
         (T1::zeros(), T2::zeros(), T3::zeros())
@@ -74,14 +98,22 @@ where
             _ => panic!("Called out of range in get_jacobian: {idx}, tuple has 3 blocks"),
         }
     }
+    fn set_jacobian_block(&mut self, idx: usize, block: &na::DMatrix<f64>) {
+        match idx {
+            0 => self.0 = T1::from_dm(block.clone()),
+            1 => self.1 = T2::from_dm(block.clone()),
+            2 => self.2 = T3::from_dm(block.clone()),
+            _ => panic!("Called out of range in set_jacobian_block: {idx}, tuple has 3 blocks"),
+        }
+    }
 }
 
 impl<T1, T2, T3, T4> NewTupleJacobians for (T1, T2, T3, T4)
 where
-    T1: ToDMatrix + IsWrapper,
-    T2: ToDMatrix + IsWrapper,
-    T3: ToDMatrix + IsWrapper,
-    T4: ToDMatrix + IsWrapper,
+    T1: JacobianBlock,
+    T2: JacobianBlock,
+    T3: JacobianBlock,
+    T4: JacobianBlock,
 {
     fn new_empty() -> Self {
         (T1::zeros(), T2::zeros(), T3::zeros(), T4::zeros())
@@ -93,6 +125,15 @@ where
             2 => self.2.to_dm(),
             3 => self.3.to_dm(),
             _ => panic!("Called out of range in get_jacobian: {idx}, tuple has 4 blocks"),
+        }
+    }
+    fn set_jacobian_block(&mut self, idx: usize, block: &na::DMatrix<f64>) {
+        match idx {
+            0 => self.0 = T1::from_dm(block.clone()),
+            1 => self.1 = T2::from_dm(block.clone()),
+            2 => self.2 = T3::from_dm(block.clone()),
+            3 => self.3 = T4::from_dm(block.clone()),
+            _ => panic!("Called out of range in set_jacobian_block: {idx}, tuple has 4 blocks"),
         }
     }
 }
@@ -129,17 +170,21 @@ impl<T, I, const V: usize, ImplMarkerT: Copy, J: Copy + NewTupleJacobians>
 // 1. Implementation of functions that will used as generic outside of VertexTrait
 // 2. Conversions to dyn EdgeTraitBase to perform dynamic dispatch
 
+/// Clone a concrete edge into the solver's trait object.
 pub trait BoxCopyEdge {
     fn clone_as_box_edge(&self) -> Box<dyn EdgeTrait>;
 }
 
-impl<T> BoxCopyEdge for T
-where
-    T: Clone + EdgeTrait,
-{
-    fn clone_as_box_edge(&self) -> Box<dyn EdgeTrait> {
-        Box::new(self.clone())
-    }
+/// Implement [`BoxCopyEdge`] for a concrete edge type.
+#[macro_export]
+macro_rules! impl_box_copy_edge {
+    ($t:ty) => {
+        impl $crate::edges::edge::BoxCopyEdge for $t {
+            fn clone_as_box_edge(&self) -> Box<dyn $crate::edges::edge::EdgeTrait> {
+                Box::new(self.clone())
+            }
+        }
+    };
 }
 
 impl Clone for Box<dyn EdgeTrait> {
@@ -258,10 +303,9 @@ where
     }
 }
 
-// EdgeTrait will be implemented with different impl traits.
-// Only compute_jacobians and get_residual are mandatory
-pub trait EdgeTrait: EdgeTraitBase + BoxCopyEdge + Send + Sync {
-    fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]);
+/// Residual evaluation: implemented by every edge, independent of how its
+/// Jacobians are obtained.
+pub trait EdgeEvaluateTrait: EdgeTraitBase + Send + Sync {
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64>;
 
     /// Type of the vertex this edge expects at position `idx`, when it knows
@@ -270,20 +314,6 @@ pub trait EdgeTrait: EdgeTraitBase + BoxCopyEdge + Send + Sync {
     fn vertex_type_id(&self, idx: usize) -> Option<std::any::TypeId> {
         let _ = idx;
         None
-    }
-
-    /// Checked form of [`Self::get_residual`].
-    ///
-    /// The default implementation defers to [`Self::get_residual`]; edges that
-    /// inspect their vertices override it.
-    ///
-    /// # Errors
-    /// `VertexCastError` if the vertices are not of the expected type.
-    fn try_get_residual(
-        &self,
-        v: &[&dyn VertexTrait],
-    ) -> Result<na::DVector<f64>, VertexCastError> {
-        Ok(self.get_residual(v))
     }
 
     fn get_residual_i(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
@@ -308,5 +338,57 @@ pub trait EdgeTrait: EdgeTraitBase + BoxCopyEdge + Send + Sync {
             offset += dim_i;
         }
         b
+    }
+}
+
+/// Jacobian linearization: analytic for f64 edges, blanket autodiff for dual
+/// edges.
+pub trait ComputeJacobianTrait: EdgeTraitBase + Send + Sync {
+    fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]);
+}
+
+/// Solver-facing edge: residual evaluation plus Jacobian linearization.
+pub trait EdgeTrait: EdgeEvaluateTrait + ComputeJacobianTrait + BoxCopyEdge {}
+
+impl<T> EdgeTrait for T where T: EdgeEvaluateTrait + ComputeJacobianTrait + BoxCopyEdge {}
+
+/// Marker selecting blanket dual-number linearization for a `BaseEdge`.
+///
+/// Unlike a hand-written analytic Jacobian, any edge whose marker is
+/// `DualAutodiffMarker<L>` gets `ComputeJacobianTrait` for free from its
+/// `Residual<L>` implementation: the solver still sees an f64 edge and f64
+/// vertices, while the linearization runs internally on `L::Of<Dual>`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DualAutodiffMarker<L: LieFamily, Tag = ()>(PhantomData<(L, Tag)>);
+
+impl<L, Tag, Info, J, const V: usize> ComputeJacobianTrait
+    for BaseEdge<ManifoldW<L::Of<f64>>, Info, V, J, DualAutodiffMarker<L, Tag>>
+where
+    L: LieFamily + Copy + 'static,
+    Tag: Copy + 'static,
+    Info: 'static,
+    J: Copy + 'static + NewTupleJacobians,
+    Self: Residual<L> + EdgeTraitBase + Send + Sync,
+    J: NewTupleJacobians,
+{
+    fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
+        assert_eq!(v.len(), V);
+        let arr: [ManifoldW<L::Of<f64>>; V] = core::array::from_fn(|i| {
+            v[i].as_any()
+                .downcast_ref::<LieVertex<L::Of<f64>>>()
+                .unwrap_or_else(|| {
+                    panic!(
+                        "edge expected LieVertex<{}>",
+                        std::any::type_name::<L::Of<f64>>()
+                    )
+                })
+                .data
+        });
+        let blocks = dual_jacobian::<L, _, V>(self, arr);
+        for (i, block) in blocks.iter().enumerate() {
+            // The jacobian tuple stores fixed-size wrappers; fill through the
+            // owned f64 matrix via the edge's own NewTupleJacobians contract.
+            self.jacobians.set_jacobian_block(i, block);
+        }
     }
 }
