@@ -11,7 +11,7 @@ use nalgebra as na;
 use crate::assert_no_nan;
 use crate::edges::binary_lie_between::{BetweenSE2Edge, BetweenSE3Edge};
 use crate::edges::cam_edge::*;
-use crate::edges::edge::{BaseEdge, NewTupleJacobians, VertexTuple};
+use crate::edges::edge::{BaseEdge, JacobianTuple, VertexTuple};
 use crate::lie_types::lie::*;
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::CamLie;
@@ -191,7 +191,7 @@ where
     ManifoldW<T>: Iter,
     T::TangentT: std::fmt::Display,
     MarkerT: Copy,
-    J: Copy + NewTupleJacobians,
+    J: Copy + JacobianTuple,
 {
     fn write(&self, _index: &usize) -> String {
         unimplemented!();

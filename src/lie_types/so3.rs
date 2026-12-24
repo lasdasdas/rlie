@@ -7,8 +7,8 @@ use nalgebra as na;
 
 use crate::lie_types::lie::CompositionTrait;
 use crate::lie_types::lie::{
-    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieFamily, LieTrait, ManifoldW,
-    PointW, TangentW,
+    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieTrait, ManifoldW, PointW,
+    TangentW,
 };
 use crate::lie_types::scalar::{Dual, LieScalar};
 use crate::lie_types::se3::{hat_generic, so3_exp_generic, so3_log_generic};
@@ -16,52 +16,6 @@ use crate::na::types::{OMatrixf, OVectorf};
 
 #[derive(Copy, Clone)]
 pub struct SO3<S: LieScalar = f64>(core::marker::PhantomData<fn() -> S>);
-
-impl<S: LieScalar> LieFamily for SO3<S> {
-    type Of<S2: LieScalar> = SO3<S2>;
-
-    fn map_manifold_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
-        x: ManifoldW<SO3<S1>>,
-        f: F,
-    ) -> ManifoldW<SO3<S2>> {
-        ManifoldW::new(x.into_inner().map(f))
-    }
-
-    fn map_tangent_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
-        x: TangentW<SO3<S1>>,
-        f: F,
-    ) -> TangentW<SO3<S2>> {
-        TangentW::new(x.into_inner().map(f))
-    }
-
-    fn map_point_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
-        x: PointW<SO3<S1>>,
-        f: F,
-    ) -> PointW<SO3<S2>> {
-        PointW::new(x.into_inner().map(f))
-    }
-
-    fn seed_point(k: usize) -> PointW<SO3<Dual>> {
-        // SO3 points carry a trailing homogeneous 1.
-        PointW::new(OVectorf::<Dual, 4>::from_fn(|i, _| {
-            if i == k && i < 3 {
-                Dual::seed(0.0)
-            } else {
-                Dual::constant(0.0)
-            }
-        }))
-    }
-
-    fn seed_tangent(k: usize) -> TangentW<SO3<Dual>> {
-        TangentW::new(OVectorf::<Dual, 3>::from_fn(|i, _| {
-            if i == k {
-                Dual::seed(0.0)
-            } else {
-                Dual::constant(0.0)
-            }
-        }))
-    }
-}
 
 //Jblanco eq: TODO
 #[allow(clippy::suboptimal_flops)]
@@ -115,6 +69,61 @@ impl TangentW<SO3<f64>> {
 
 #[allow(clippy::suboptimal_flops)]
 impl<S: LieScalar> LieTrait for SO3<S> {
+    type Of<S2: LieScalar> = SO3<S2>;
+
+    fn map_manifold_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
+        x: ManifoldW<SO3<S1>>,
+        f: F,
+    ) -> ManifoldW<SO3<S2>> {
+        ManifoldW::new(x.into_inner().map(f))
+    }
+
+    fn map_tangent_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
+        x: TangentW<SO3<S1>>,
+        f: F,
+    ) -> TangentW<SO3<S2>> {
+        TangentW::new(x.into_inner().map(f))
+    }
+
+    fn map_point_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
+        x: PointW<SO3<S1>>,
+        f: F,
+    ) -> PointW<SO3<S2>> {
+        PointW::new(x.into_inner().map(f))
+    }
+
+    fn seed_point(k: usize) -> PointW<SO3<Dual>> {
+        // SO3 points carry a trailing homogeneous 1.
+        PointW::new(OVectorf::<Dual, 4>::from_fn(|i, _| {
+            if i == k && i < 3 {
+                Dual::seed(0.0)
+            } else {
+                Dual::constant(0.0)
+            }
+        }))
+    }
+
+    fn point_to_dvector<S2: LieScalar>(p: PointW<SO3<S2>>) -> na::DVector<S2> {
+        na::DVector::from_iterator(
+            Self::PTOSIZE,
+            p.as_inner().iter().take(Self::PTOSIZE).copied(),
+        )
+    }
+
+    fn tangent_to_dvector<S2: LieScalar>(t: TangentW<SO3<S2>>) -> na::DVector<S2> {
+        na::DVector::from_iterator(3, t.as_inner().iter().copied())
+    }
+
+    fn seed_tangent(k: usize) -> TangentW<SO3<Dual>> {
+        TangentW::new(OVectorf::<Dual, 3>::from_fn(|i, _| {
+            if i == k {
+                Dual::seed(0.0)
+            } else {
+                Dual::constant(0.0)
+            }
+        }))
+    }
+
     type ManifoldT = OMatrixf<S, 3, 3>;
     type TangentT = OMatrixf<S, 3, 1>;
     type AlgebraT = OMatrixf<S, 3, 3>;

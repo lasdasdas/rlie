@@ -4,12 +4,12 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use crate::edges::edge::{AnalyticJacobian, AnalyticMarker, BaseEdge, TypedEdge, VertexTuple};
-use crate::lie_types::lie::{JacobianW, LieScalar, ManifoldW, SqMatrixTrait, ToDMatrix};
+use crate::lie_types::lie::{JacobianW, LieScalar, ManifoldW, SqMatrixTrait};
 use crate::lie_types::ops_na::ToDVector;
 use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::CamVertex;
 
-pub type CamRelativeEdgeMarker = AnalyticMarker;
+pub type CamRelativeEdgeMarker = AnalyticMarker<4>;
 
 pub type JTypes = (JacobianW<SE3>, JacobianW<SE3>);
 pub type VTypes = (CamVertex, CamVertex);

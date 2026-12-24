@@ -29,9 +29,17 @@ pub trait SqMatrixTrait: MatrixTrait {
     fn inverse(&self) -> Self;
 }
 
+/// Borrowed dynamic `f64` view with arbitrary (runtime) strides, so dual
+/// buffers can be viewed zero-copy through their real parts.
+pub type DMatrixViewAny<'a> = na::DMatrixView<'a, f64, na::Dyn, na::Dyn>;
+
 pub trait ToDMatrix {
     /// Map-units conversion, defined for every scalar.
     fn to_dm(&self) -> na::DMatrix<f64>;
+
+    /// Borrowed `f64` view over the underlying scalar buffer: contiguous for
+    /// `f64`, strided over the real parts for `Dual`.
+    fn to_dmv(&self) -> DMatrixViewAny<'_>;
 
     fn to_dv(&self) -> na::DVector<f64> {
         self.to_dm().column(0).into()
@@ -57,60 +65,6 @@ pub trait LieWrapperTrait {
     type LieType: LieTrait;
 }
 
-/// The family of a Lie group over every supported scalar: `<SE3 as
-/// LieFamily>::Of<f64>` is the production type, `Of<Dual>` the differentiable
-/// one.
-///
-/// This is the GAT encoding of a type constructor. `LieTrait` describes one
-/// instantiation, `LieFamily` the whole set, so generic code can be written
-/// once and instantiated at any scalar.
-pub trait LieFamily {
-    type Of<S: LieScalar>: LieTrait;
-
-    /// Rebuild a manifold with every entry reinterpreted by `f`. This is the
-    /// only operation that needs the concrete matrix type, so it is the only
-    /// one each family implements; everything else derives from it.
-    fn map_manifold_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
-        x: ManifoldW<Self::Of<S1>>,
-        f: F,
-    ) -> ManifoldW<Self::Of<S2>>;
-
-    /// Same for a tangent vector.
-    fn map_tangent_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
-        x: TangentW<Self::Of<S1>>,
-        f: F,
-    ) -> TangentW<Self::Of<S2>>;
-
-    /// Same for a point.
-    fn map_point_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
-        x: PointW<Self::Of<S1>>,
-        f: F,
-    ) -> PointW<Self::Of<S2>>;
-
-    /// Tangent seed: component `k` is the dual with derivative one, the rest
-    /// are constants.
-    fn seed_tangent(k: usize) -> TangentW<Self::Of<Dual>>;
-
-    /// Additive point seed: component `k` is the dual with derivative one,
-    /// padding entries stay zero.
-    fn seed_point(k: usize) -> PointW<Self::Of<Dual>>;
-
-    /// The f64 -> any-scalar direction: lift real values to constants.
-    fn lift<S: LieScalar>(x: ManifoldW<Self::Of<f64>>) -> ManifoldW<Self::Of<S>> {
-        Self::map_manifold_scalar(x, S::from_f64)
-    }
-
-    /// The Dual -> f64 direction: keep the real part.
-    fn real(x: ManifoldW<Self::Of<Dual>>) -> ManifoldW<Self::Of<f64>> {
-        Self::map_manifold_scalar(x, |d: Dual| d.re)
-    }
-
-    /// The Dual -> f64 direction for tangents: keep the derivative lane.
-    fn eps(x: TangentW<Self::Of<Dual>>) -> TangentW<Self::Of<f64>> {
-        Self::map_tangent_scalar(x, |d: Dual| d.eps)
-    }
-}
-
 /// The optimizable data of a vertex, lifted and perturbed over any scalar.
 ///
 /// This deliberately excludes vertex *storage* (e.g. camera intrinsics):
@@ -125,46 +79,54 @@ pub trait VertexDataFamily {
     fn perturb(k: usize, x: &mut Self::Of<Dual>);
 }
 
-/// `L` appears only inside `L::Of<f64>` in a blanket impl, which E0207
-/// rejects, so instantiate the two data shapes per family.
-macro_rules! impl_vertex_data_family {
-    ($family:ty) => {
-        impl VertexDataFamily for ManifoldW<<$family as LieFamily>::Of<f64>> {
-            type Of<S: LieScalar> = ManifoldW<<$family as LieFamily>::Of<S>>;
-            const OPTIM_SIZE: usize = <$family as LieFamily>::Of::<f64>::OSIZE;
+impl<T> VertexDataFamily for ManifoldW<T>
+where
+    T: LieTrait<Of<f64> = T>,
+{
+    type Of<S: LieScalar> = ManifoldW<T::Of<S>>;
+    const OPTIM_SIZE: usize = T::OSIZE;
 
-            fn lift<S: LieScalar>(x: Self::Of<f64>) -> Self::Of<S> {
-                <$family as LieFamily>::lift(x)
-            }
+    fn lift<S: LieScalar>(x: ManifoldW<T>) -> ManifoldW<T::Of<S>> {
+        T::map_manifold_scalar(x, S::from_f64)
+    }
 
-            fn perturb(k: usize, x: &mut Self::Of<Dual>) {
-                *x = *x * <$family as LieFamily>::seed_tangent(k).eexp();
-            }
-        }
-
-        impl VertexDataFamily for PointW<<$family as LieFamily>::Of<f64>> {
-            type Of<S: LieScalar> = PointW<<$family as LieFamily>::Of<S>>;
-            const OPTIM_SIZE: usize = <$family as LieFamily>::Of::<f64>::PTOSIZE;
-
-            fn lift<S: LieScalar>(x: PointW<<$family as LieFamily>::Of<f64>>) -> Self::Of<S> {
-                <$family as LieFamily>::map_point_scalar(x, S::from_f64)
-            }
-
-            fn perturb(k: usize, x: &mut Self::Of<Dual>) {
-                *x = *x + <$family as LieFamily>::seed_point(k);
-            }
-        }
-    };
+    fn perturb(k: usize, x: &mut ManifoldW<T::Of<Dual>>) {
+        *x = *x * T::seed_tangent(k).eexp();
+    }
 }
 
-impl_vertex_data_family!(crate::lie_types::se3::SE3);
-impl_vertex_data_family!(crate::lie_types::se2::SE2);
-impl_vertex_data_family!(crate::lie_types::so3::SO3);
+impl<T> VertexDataFamily for PointW<T>
+where
+    T: LieTrait<Of<f64> = T>,
+{
+    type Of<S: LieScalar> = PointW<T::Of<S>>;
+    const OPTIM_SIZE: usize = T::PTOSIZE;
+
+    fn lift<S: LieScalar>(x: PointW<T>) -> PointW<T::Of<S>> {
+        T::map_point_scalar(x, S::from_f64)
+    }
+
+    fn perturb(k: usize, x: &mut PointW<T::Of<Dual>>) {
+        *x = *x + T::seed_point(k);
+    }
+}
 
 /// Copy a fixed-size SVector over any scalar into a dynamic vector.
 pub fn to_dvector_s<S: LieScalar, const N: usize>(v: &na::SVector<S, N>) -> na::DVector<S> {
     na::DVector::from_iterator(N, v.iter().copied())
 }
+
+/// Marks the dual instantiation of a Lie group as an autodiff edge marker.
+///
+/// `SE3<Dual>`, `SE2<Dual>` and `SO3<Dual>` are zero-sized types that already
+/// encode the scalar, so they can serve directly as `BaseEdge`'s marker. Other
+/// dual-specific residual formulas can define their own marker implementing
+/// this trait.
+pub trait AutodiffMarker: Copy + Send + Sync + 'static {}
+
+impl AutodiffMarker for crate::lie_types::se3::SE3<Dual> {}
+impl AutodiffMarker for crate::lie_types::se2::SE2<Dual> {}
+impl AutodiffMarker for crate::lie_types::so3::SO3<Dual> {}
 
 pub mod lie_part {
     #[derive(Default, Clone, Copy)]
@@ -289,6 +251,10 @@ where
     fn to_dm(&self) -> na::DMatrix<f64> {
         self.inner.to_dm()
     }
+
+    fn to_dmv(&self) -> DMatrixViewAny<'_> {
+        self.inner.to_dmv()
+    }
 }
 
 // Force wrapper into another wrapper where the underlying type is the same.
@@ -334,13 +300,22 @@ impl<'a, M1: LieTrait, M2: LieTrait, T, LiePart1, LiePart2>
     }
 }
 
+// Traits needed by LieTrait internal types
 pub trait LieTypeTrait:
-    Copy + fmt::Debug + fmt::Display + 'static + Send + Sync + MatrixTrait + ToDMatrix
+    Copy + fmt::Debug + fmt::Display + 'static + Send + Sync + MatrixTrait + ToDMatrix + FromDMatrix
 {
 }
 
 impl<T> LieTypeTrait for T where
-    T: Copy + fmt::Debug + fmt::Display + 'static + Send + Sync + MatrixTrait + ToDMatrix
+    T: Copy
+        + fmt::Debug
+        + fmt::Display
+        + 'static
+        + Send
+        + Sync
+        + MatrixTrait
+        + ToDMatrix
+        + FromDMatrix
 {
 }
 
@@ -353,10 +328,10 @@ where
     //
     // Common traits for Underlying types
     //
-    Self::ActJacobianManifoldT: LieTypeTrait + FromDMatrix,
-    Self::ActJacobianPointT: LieTypeTrait + FromDMatrix,
+    Self::ActJacobianManifoldT: LieTypeTrait,
+    Self::ActJacobianPointT: LieTypeTrait,
     Self::AlgebraT: LieTypeTrait,
-    Self::JacobianT: LieTypeTrait + FromDMatrix,
+    Self::JacobianT: LieTypeTrait,
     Self::ManifoldT: LieTypeTrait,
     Self::PointT: LieTypeTrait,
     Self::TangentT: LieTypeTrait,
@@ -381,6 +356,10 @@ where
     Self::JacobianT: SqMatrixTrait,
     Self::ManifoldT: SqMatrixTrait,
 {
+    /// The same group over any scalar: `<SE3 as LieTrait>::Of<Dual>` is
+    /// `SE3<Dual>`, the differentiable instantiation of the production type.
+    type Of<S: LieScalar>: LieTrait;
+
     type ActJacobianManifoldT;
     type ActJacobianPointT;
     type AlgebraT;
@@ -390,6 +369,34 @@ where
     type TangentT;
 
     type CompositionT: CompositionTrait<Self>;
+
+    /// Rebuild a manifold with every entry reinterpreted by `f`.
+    fn map_manifold_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
+        x: ManifoldW<Self::Of<S1>>,
+        f: F,
+    ) -> ManifoldW<Self::Of<S2>>;
+
+    fn map_tangent_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
+        x: TangentW<Self::Of<S1>>,
+        f: F,
+    ) -> TangentW<Self::Of<S2>>;
+
+    fn map_point_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
+        x: PointW<Self::Of<S1>>,
+        f: F,
+    ) -> PointW<Self::Of<S2>>;
+
+    /// Tangent seed: component `k` carries derivative one.
+    fn seed_tangent(k: usize) -> TangentW<Self::Of<Dual>>;
+
+    /// Additive point seed: component `k` carries derivative one, padding zero.
+    fn seed_point(k: usize) -> PointW<Self::Of<Dual>>;
+
+    /// Copy a tangent over any scalar into a dynamic vector.
+    fn tangent_to_dvector<S: LieScalar>(t: TangentW<Self::Of<S>>) -> na::DVector<S>;
+
+    /// Copy the optimizable part of a point over any scalar into a dynamic vector.
+    fn point_to_dvector<S: LieScalar>(p: PointW<Self::Of<S>>) -> na::DVector<S>;
 
     const EPS: f64 = 1e-8;
 

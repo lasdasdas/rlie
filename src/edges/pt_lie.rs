@@ -6,89 +6,76 @@ use crate::edges::edge::{
     AnalyticJacobian, AnalyticMarker, BaseEdge, ResidualKind, TypedEdge, VertexTuple,
 };
 use crate::lie_types::lie::{
-    ActJacobianManifoldW, ActJacobianPointW, LieFamily, LieScalar, ManifoldW, PointW, SqMatrixTrait,
+    ActJacobianManifoldW, ActJacobianPointW, LieScalar, LieTrait, ManifoldW, PointW, SqMatrixTrait,
 };
-use crate::lie_types::ops_na::ToDVector;
 use crate::lie_types::scalar::Dual;
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::{LieVertex, PointLieVertex};
 
-pub type PointLieEdgeMarker = AnalyticMarker;
+pub type PointLieEdgeMarker = AnalyticMarker<2>;
 
 pub type JTypes<T> = (ActJacobianManifoldW<T>, ActJacobianPointW<T>);
-pub type VTypesSE3 = (LieVertex<SE3>, PointLieVertex<SE3>);
-pub type VTypesSE2 = (LieVertex<SE2>, PointLieVertex<SE2>);
+pub type VTypes<T> = (LieVertex<T>, PointLieVertex<T>);
 
 pub type PointLieSE3Edge = PointLieEdge<SE3>;
 pub type PointLieSE2Edge = PointLieEdge<SE2>;
 
 /// Represents the constraint of a pose in N-space and a point in N-space
-pub type PointLieEdge<T> = BaseEdge<
-    PointW<T>,
-    ActJacobianPointW<T>,
-    2,
-    JTypes<T>,
-    (LieVertex<T>, PointLieVertex<T>),
-    PointLieEdgeMarker,
->;
+pub type PointLieEdge<T> =
+    BaseEdge<PointW<T>, ActJacobianPointW<T>, 2, JTypes<T>, VTypes<T>, PointLieEdgeMarker>;
 
-macro_rules! impl_point_lie_edge {
-    ($group:ty, $vtypes:ty) => {
-        impl ResidualKind<$vtypes> for AnalyticMarker {}
-        impl ResidualKind<$vtypes> for SE3<Dual> {}
+impl<T, const ID: usize> ResidualKind<VTypes<T>> for AnalyticMarker<ID> where
+    T: LieTrait<Of<f64> = T>
+{
+}
+impl ResidualKind<VTypes<SE3>> for SE3<Dual> {}
+impl ResidualKind<VTypes<SE2>> for SE2<Dual> {}
 
-        impl<M> TypedEdge<$vtypes>
-            for BaseEdge<PointW<$group>, ActJacobianPointW<$group>, 2, JTypes<$group>, $vtypes, M>
-        where
-            M: ResidualKind<$vtypes>,
-        {
-            fn eval<S: LieScalar>(
-                &self,
-                (pose, point): &(
-                    ManifoldW<<$group as LieFamily>::Of<S>>,
-                    PointW<<$group as LieFamily>::Of<S>>,
-                ),
-                _storage: &<$vtypes as VertexTuple>::StorageTuple<'_>,
-            ) -> na::DVector<S> {
-                let offset = PointW::<<$group as LieFamily>::Of<S>>::new(
-                    self.data.as_inner().map(S::from_f64),
-                );
-                (*point - (*pose * offset)).as_inner().to_dvector_s()
-            }
-        }
-
-        impl AnalyticJacobian<$vtypes> for PointLieEdge<$group> {
-            fn compute_jacobians_typed(
-                &mut self,
-                (pose, _point): &(ManifoldW<$group>, PointW<$group>),
-                _storage: &<$vtypes as VertexTuple>::StorageTuple<'_>,
-            ) {
-                self.jacobians.0 = -pose.point_jacobian_wrt_manifold(&self.data);
-                self.jacobians.1 =
-                    <$group as crate::lie_types::lie::LieTrait>::ActJacobianPointT::identity()
-                        .into();
-            }
-        }
-
-        crate::impl_box_copy_edge!(PointLieEdge<$group>);
-    };
+impl<T, M> TypedEdge<VTypes<T>>
+    for BaseEdge<PointW<T>, ActJacobianPointW<T>, 2, JTypes<T>, VTypes<T>, M>
+where
+    T: LieTrait<Of<f64> = T>,
+    M: ResidualKind<VTypes<T>>,
+{
+    fn eval<S: LieScalar>(
+        &self,
+        (pose, point): &(ManifoldW<T::Of<S>>, PointW<T::Of<S>>),
+        _storage: &<VTypes<T> as VertexTuple>::StorageTuple<'_>,
+    ) -> na::DVector<S> {
+        let offset = T::map_point_scalar(self.data, S::from_f64);
+        T::point_to_dvector(*point - (*pose * offset))
+    }
 }
 
-impl_point_lie_edge!(SE3, VTypesSE3);
-impl_point_lie_edge!(SE2, VTypesSE2);
+impl<T> AnalyticJacobian<VTypes<T>> for PointLieEdge<T>
+where
+    T: LieTrait<Of<f64> = T>,
+{
+    fn compute_jacobians_typed(
+        &mut self,
+        (pose, _point): &(ManifoldW<T>, PointW<T>),
+        _storage: &<VTypes<T> as VertexTuple>::StorageTuple<'_>,
+    ) {
+        self.jacobians.0 = -pose.point_jacobian_wrt_manifold(&self.data);
+        self.jacobians.1 = T::ActJacobianPointT::identity().into();
+    }
+}
+
+impl<T> crate::edges::edge::BoxCopyEdge for PointLieEdge<T>
+where
+    T: LieTrait<Of<f64> = T> + 'static,
+{
+    fn clone_as_box_edge(&self) -> Box<dyn crate::edges::edge::EdgeTrait> {
+        Box::new(self.clone())
+    }
+}
 
 /// Heterogeneous dual edge: pose vertex (right-perturbed, 6 DoF) plus point
 /// vertex (additively perturbed, 3 DoF), producing rectangular 3x6 and 3x3
 /// Jacobian blocks via the blanket `AutodiffMarker` impl.
-pub type PointLieSE3EdgeAdiff = BaseEdge<
-    PointW<SE3>,
-    ActJacobianPointW<SE3>,
-    2,
-    (ActJacobianManifoldW<SE3>, ActJacobianPointW<SE3>),
-    VTypesSE3,
-    SE3<Dual>,
->;
+pub type PointLieSE3EdgeAdiff =
+    BaseEdge<PointW<SE3>, ActJacobianPointW<SE3>, 2, JTypes<SE3>, VTypes<SE3>, SE3<Dual>>;
 
 crate::impl_box_copy_edge!(PointLieSE3EdgeAdiff);
 
@@ -114,7 +101,7 @@ mod tests {
         let vs: [&dyn VertexTrait; 2] = [&v0, &v1];
 
         let info = ActJacobianPointW::<SE3>::identity();
-        let mut analytic = PointLieEdge::<SE3>::new(offset, [0, 1], info);
+        let mut analytic = PointLieSE3Edge::new(offset, [0, 1], info);
         let mut autodiff = PointLieSE3EdgeAdiff::new(offset, [0, 1], info);
         analytic.compute_jacobians(&vs);
         autodiff.compute_jacobians(&vs);

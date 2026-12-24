@@ -1,10 +1,11 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 extern crate nalgebra;
+use nalgebra as na;
 
 use crate::lie_types::lie::{
-    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, CompositionTrait, JacobianW, LieFamily,
-    LieTrait, ManifoldW, PointW, SqMatrixTrait, TangentW,
+    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, CompositionTrait, JacobianW, LieTrait,
+    ManifoldW, PointW, SqMatrixTrait, TangentW,
 };
 use crate::lie_types::ops::CompositionProductEuclideanExtra;
 use crate::lie_types::scalar::{Dual, LieScalar};
@@ -12,51 +13,6 @@ use crate::na::types::{OMatrixf, OVectorf};
 
 #[derive(Debug, Copy, Clone)]
 pub struct SE2<S: LieScalar = f64>(core::marker::PhantomData<fn() -> S>);
-
-impl<S: LieScalar> LieFamily for SE2<S> {
-    type Of<S2: LieScalar> = SE2<S2>;
-
-    fn map_manifold_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
-        x: ManifoldW<SE2<S1>>,
-        f: F,
-    ) -> ManifoldW<SE2<S2>> {
-        ManifoldW::new(x.into_inner().map(f))
-    }
-
-    fn map_tangent_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
-        x: TangentW<SE2<S1>>,
-        f: F,
-    ) -> TangentW<SE2<S2>> {
-        TangentW::new(x.into_inner().map(f))
-    }
-
-    fn map_point_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
-        x: PointW<SE2<S1>>,
-        f: F,
-    ) -> PointW<SE2<S2>> {
-        PointW::new(x.into_inner().map(f))
-    }
-
-    fn seed_point(k: usize) -> PointW<SE2<Dual>> {
-        PointW::new(OVectorf::<Dual, 2>::from_fn(|i, _| {
-            if i == k {
-                Dual::seed(0.0)
-            } else {
-                Dual::constant(0.0)
-            }
-        }))
-    }
-
-    fn seed_tangent(k: usize) -> TangentW<SE2<Dual>> {
-        TangentW::new(OVectorf::<Dual, 3>::from_fn(|i, _| {
-            if i == k {
-                Dual::seed(0.0)
-            } else {
-                Dual::constant(0.0)
-            }
-        }))
-    }
-}
 
 fn wrap_to_pi(angle: f64) -> f64 {
     const TWO_PI: f64 = 2.0 * std::f64::consts::PI;
@@ -125,6 +81,60 @@ impl ManifoldW<SE2<f64>> {
 }
 
 impl<S: LieScalar> LieTrait for SE2<S> {
+    type Of<S2: LieScalar> = SE2<S2>;
+
+    fn map_manifold_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
+        x: ManifoldW<SE2<S1>>,
+        f: F,
+    ) -> ManifoldW<SE2<S2>> {
+        ManifoldW::new(x.into_inner().map(f))
+    }
+
+    fn map_tangent_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
+        x: TangentW<SE2<S1>>,
+        f: F,
+    ) -> TangentW<SE2<S2>> {
+        TangentW::new(x.into_inner().map(f))
+    }
+
+    fn map_point_scalar<S1: LieScalar, S2: LieScalar, F: Fn(S1) -> S2>(
+        x: PointW<SE2<S1>>,
+        f: F,
+    ) -> PointW<SE2<S2>> {
+        PointW::new(x.into_inner().map(f))
+    }
+
+    fn seed_point(k: usize) -> PointW<SE2<Dual>> {
+        PointW::new(OVectorf::<Dual, 2>::from_fn(|i, _| {
+            if i == k {
+                Dual::seed(0.0)
+            } else {
+                Dual::constant(0.0)
+            }
+        }))
+    }
+
+    fn point_to_dvector<S2: LieScalar>(p: PointW<SE2<S2>>) -> na::DVector<S2> {
+        na::DVector::from_iterator(
+            Self::PTOSIZE,
+            p.as_inner().iter().take(Self::PTOSIZE).copied(),
+        )
+    }
+
+    fn tangent_to_dvector<S2: LieScalar>(t: TangentW<SE2<S2>>) -> na::DVector<S2> {
+        na::DVector::from_iterator(3, t.as_inner().iter().copied())
+    }
+
+    fn seed_tangent(k: usize) -> TangentW<SE2<Dual>> {
+        TangentW::new(OVectorf::<Dual, 3>::from_fn(|i, _| {
+            if i == k {
+                Dual::seed(0.0)
+            } else {
+                Dual::constant(0.0)
+            }
+        }))
+    }
+
     type ActJacobianManifoldT = OMatrixf<S, 2, 3>;
     type ActJacobianPointT = OMatrixf<S, 2, 2>;
     type AlgebraT = OMatrixf<S, 3, 3>;

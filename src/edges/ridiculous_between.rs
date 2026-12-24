@@ -4,7 +4,8 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use crate::edges::binary_lie_between::{JTypes, VTypes};
-use crate::edges::edge::{AutodiffMarker, BaseEdge, TypedEdge, VertexTuple};
+use crate::edges::edge::{BaseEdge, TypedEdge, VertexTuple};
+use crate::lie_types::lie::AutodiffMarker;
 use crate::lie_types::lie::{JacobianW, ManifoldW, SqMatrixTrait};
 use crate::lie_types::ops_na::ToDVector;
 use crate::lie_types::scalar::LieScalar;

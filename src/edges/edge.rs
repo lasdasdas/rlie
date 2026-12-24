@@ -7,133 +7,140 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use crate::lie_types::lie::{
-    FromDMatrix, LieTrait, MatrixTrait, SqMatrixTrait, ToDMatrix, VertexDataFamily, Wrapper,
+    AutodiffMarker, DMatrixViewAny, FromDMatrix, LieTrait, MatrixTrait, SqMatrixTrait, ToDMatrix,
+    VertexDataFamily, Wrapper,
 };
 use crate::lie_types::scalar::{Dual, LieScalar};
 use crate::utils::CastAsAny;
-use crate::vertices::vertex::VertexTrait;
+use crate::vertices::vertex::{BaseVertex, VertexTrait};
 
 use crate::assert_is_symetric_d;
 use crate::assert_non_zero;
 
 /// Container of per-vertex jacobian blocks, zero-initialized on construction.
-pub trait NewTupleJacobians {
+pub trait JacobianTuple {
     fn new_empty() -> Self;
     /// The `idx`-th jacobian block. Panics if `idx` is out of range.
-    fn get_jacobian(&self, idx: usize) -> na::DMatrix<f64>;
+    fn get_jacobian(&self, idx: usize) -> DMatrixViewAny<'_>;
 
     /// Replace the `idx`-th jacobian block from an owned f64 matrix.
-    fn set_jacobian_block(&mut self, idx: usize, block: &na::DMatrix<f64>);
+    fn set_jacobian(&mut self, idx: usize, block: &na::DMatrix<f64>);
 }
 
-pub trait IsWrapper: MatrixTrait {}
-
 /// A fixed-size f64 Jacobian block stored in an edge's jacobian tuple.
-pub trait JacobianBlock: ToDMatrix + FromDMatrix + IsWrapper {}
+pub trait JacobianEntry: ToDMatrix + FromDMatrix + MatrixTrait {
+    /// Borrow the cached f64 block as a dynamic view (zero copy).
+    fn as_view(&self) -> DMatrixViewAny<'_>;
+}
 
-impl<T> JacobianBlock for T where T: ToDMatrix + FromDMatrix + IsWrapper {}
-
-impl<T, M, LiePart> IsWrapper for Wrapper<T, M, LiePart> where Self: MatrixTrait {}
+impl<T> JacobianEntry for T
+where
+    T: ToDMatrix + FromDMatrix + MatrixTrait,
+{
+    fn as_view(&self) -> DMatrixViewAny<'_> {
+        self.to_dmv()
+    }
+}
 
 /// `NewTuple` jacobians will simply be implemented with tuples.
-impl<T1> NewTupleJacobians for (T1,)
+impl<T1> JacobianTuple for (T1,)
 where
-    T1: JacobianBlock,
+    T1: JacobianEntry,
 {
     fn new_empty() -> Self {
         (T1::zeros(),)
     }
-    fn get_jacobian(&self, idx: usize) -> na::DMatrix<f64> {
+    fn get_jacobian(&self, idx: usize) -> DMatrixViewAny<'_> {
         match idx {
-            0 => self.0.to_dm(),
+            0 => self.0.as_view(),
             _ => panic!("Called out of range in get_jacobian: {idx}, tuple has 1 block"),
         }
     }
-    fn set_jacobian_block(&mut self, idx: usize, block: &na::DMatrix<f64>) {
+    fn set_jacobian(&mut self, idx: usize, block: &na::DMatrix<f64>) {
         match idx {
             0 => self.0 = T1::from_dm(block.clone()),
-            _ => panic!("Called out of range in set_jacobian_block: {idx}, tuple has 1 block"),
+            _ => panic!("Called out of range in set_jacobian: {idx}, tuple has 1 block"),
         }
     }
 }
 
-impl<T1, T2> NewTupleJacobians for (T1, T2)
+impl<T1, T2> JacobianTuple for (T1, T2)
 where
-    T1: JacobianBlock,
-    T2: JacobianBlock,
+    T1: JacobianEntry,
+    T2: JacobianEntry,
 {
     fn new_empty() -> Self {
         (T1::zeros(), T2::zeros())
     }
-    fn get_jacobian(&self, idx: usize) -> na::DMatrix<f64> {
+    fn get_jacobian(&self, idx: usize) -> DMatrixViewAny<'_> {
         match idx {
-            0 => self.0.to_dm(),
-            1 => self.1.to_dm(),
+            0 => self.0.as_view(),
+            1 => self.1.as_view(),
             _ => panic!("Called out of range in get_jacobian: {idx}, tuple has 2 blocks"),
         }
     }
-    fn set_jacobian_block(&mut self, idx: usize, block: &na::DMatrix<f64>) {
+    fn set_jacobian(&mut self, idx: usize, block: &na::DMatrix<f64>) {
         match idx {
             0 => self.0 = T1::from_dm(block.clone()),
             1 => self.1 = T2::from_dm(block.clone()),
-            _ => panic!("Called out of range in set_jacobian_block: {idx}, tuple has 2 blocks"),
+            _ => panic!("Called out of range in set_jacobian: {idx}, tuple has 2 blocks"),
         }
     }
 }
 
-impl<T1, T2, T3> NewTupleJacobians for (T1, T2, T3)
+impl<T1, T2, T3> JacobianTuple for (T1, T2, T3)
 where
-    T1: JacobianBlock,
-    T2: JacobianBlock,
-    T3: JacobianBlock,
+    T1: JacobianEntry,
+    T2: JacobianEntry,
+    T3: JacobianEntry,
 {
     fn new_empty() -> Self {
         (T1::zeros(), T2::zeros(), T3::zeros())
     }
-    fn get_jacobian(&self, idx: usize) -> na::DMatrix<f64> {
+    fn get_jacobian(&self, idx: usize) -> DMatrixViewAny<'_> {
         match idx {
-            0 => self.0.to_dm(),
-            1 => self.1.to_dm(),
-            2 => self.2.to_dm(),
+            0 => self.0.as_view(),
+            1 => self.1.as_view(),
+            2 => self.2.as_view(),
             _ => panic!("Called out of range in get_jacobian: {idx}, tuple has 3 blocks"),
         }
     }
-    fn set_jacobian_block(&mut self, idx: usize, block: &na::DMatrix<f64>) {
+    fn set_jacobian(&mut self, idx: usize, block: &na::DMatrix<f64>) {
         match idx {
             0 => self.0 = T1::from_dm(block.clone()),
             1 => self.1 = T2::from_dm(block.clone()),
             2 => self.2 = T3::from_dm(block.clone()),
-            _ => panic!("Called out of range in set_jacobian_block: {idx}, tuple has 3 blocks"),
+            _ => panic!("Called out of range in set_jacobian: {idx}, tuple has 3 blocks"),
         }
     }
 }
 
-impl<T1, T2, T3, T4> NewTupleJacobians for (T1, T2, T3, T4)
+impl<T1, T2, T3, T4> JacobianTuple for (T1, T2, T3, T4)
 where
-    T1: JacobianBlock,
-    T2: JacobianBlock,
-    T3: JacobianBlock,
-    T4: JacobianBlock,
+    T1: JacobianEntry,
+    T2: JacobianEntry,
+    T3: JacobianEntry,
+    T4: JacobianEntry,
 {
     fn new_empty() -> Self {
         (T1::zeros(), T2::zeros(), T3::zeros(), T4::zeros())
     }
-    fn get_jacobian(&self, idx: usize) -> na::DMatrix<f64> {
+    fn get_jacobian(&self, idx: usize) -> DMatrixViewAny<'_> {
         match idx {
-            0 => self.0.to_dm(),
-            1 => self.1.to_dm(),
-            2 => self.2.to_dm(),
-            3 => self.3.to_dm(),
+            0 => self.0.as_view(),
+            1 => self.1.as_view(),
+            2 => self.2.as_view(),
+            3 => self.3.as_view(),
             _ => panic!("Called out of range in get_jacobian: {idx}, tuple has 4 blocks"),
         }
     }
-    fn set_jacobian_block(&mut self, idx: usize, block: &na::DMatrix<f64>) {
+    fn set_jacobian(&mut self, idx: usize, block: &na::DMatrix<f64>) {
         match idx {
             0 => self.0 = T1::from_dm(block.clone()),
             1 => self.1 = T2::from_dm(block.clone()),
             2 => self.2 = T3::from_dm(block.clone()),
             3 => self.3 = T4::from_dm(block.clone()),
-            _ => panic!("Called out of range in set_jacobian_block: {idx}, tuple has 4 blocks"),
+            _ => panic!("Called out of range in set_jacobian: {idx}, tuple has 4 blocks"),
         }
     }
 }
@@ -143,7 +150,7 @@ pub struct BaseEdge<
     T,
     I,
     const V: usize,
-    J: Copy + NewTupleJacobians,
+    J: Copy + JacobianTuple,
     VTypes: VertexTuple,
     ImplMarkerT: Copy,
 > {
@@ -158,7 +165,7 @@ pub struct BaseEdge<
     _pd1: PhantomData<(VTypes, ImplMarkerT)>,
 }
 
-impl<T, I, const V: usize, ImplMarkerT: Copy, J: Copy + NewTupleJacobians, VTypes: VertexTuple>
+impl<T, I, const V: usize, ImplMarkerT: Copy, J: Copy + JacobianTuple, VTypes: VertexTuple>
     BaseEdge<T, I, V, J, VTypes, ImplMarkerT>
 {
     pub fn new(d: T, v: [usize; V], info: I) -> Self {
@@ -166,7 +173,7 @@ impl<T, I, const V: usize, ImplMarkerT: Copy, J: Copy + NewTupleJacobians, VType
             data: d,
             info,
             vertices: v,
-            jacobians: <J as NewTupleJacobians>::new_empty(),
+            jacobians: <J as JacobianTuple>::new_empty(),
             inert: false,
             _pd1: PhantomData,
         }
@@ -205,7 +212,7 @@ pub trait EdgeTraitBase: Any + CastAsAny {
     fn get_vertices_size(&self) -> usize;
     fn get_residual_size(&self) -> usize;
     fn get_info(&self) -> na::DMatrix<f64>;
-    fn get_jacobian(&self, idx: usize) -> na::DMatrix<f64>;
+    fn get_jacobian(&self, idx: usize) -> DMatrixViewAny<'_>;
     fn get_hessian(&self) -> na::DMatrix<f64>;
 
     /// True if any jacobian block is non-zero, i.e. the edge was linearized.
@@ -230,7 +237,7 @@ where
     VTypes: VertexTuple,
     LieType: LieTrait + Copy + 'static,
     T: 'static,
-    J: Copy + 'static + NewTupleJacobians,
+    J: Copy + 'static + JacobianTuple,
     Info: ToDMatrix + SqMatrixTrait + 'static,
     ImplMarkerT: 'static + Copy,
     LiePart: 'static,
@@ -245,42 +252,37 @@ where
         );
 
         // Determine total dimension of all connected vertices
-        let mut total_dim = 0;
         let mut dims = Vec::with_capacity(V);
+        let mut total_dim = 0;
         for i in 0..V {
-            let dim = self.get_jacobian(i).ncols();
+            let ji = self.get_jacobian(i); // cheap borrowed view
             debug_assert_eq!(
-                self.get_jacobian(i).nrows(),
+                ji.nrows(),
                 info.nrows(),
                 "jacobian block {i} has {} rows, expected the residual size {}",
-                self.get_jacobian(i).nrows(),
+                ji.nrows(),
                 info.nrows(),
             );
-            dims.push(dim);
-            total_dim += dim;
+            dims.push(ji.ncols());
+            total_dim += ji.ncols();
         }
+
+        // Omega * J_j does not depend on i: compute it once per vertex.
+        let omega_j: Vec<na::DMatrix<f64>> = (0..V).map(|j| &info * self.get_jacobian(j)).collect();
 
         // Build the full Hessian matrix H = J^T * Omega * J
         let mut hessian = na::DMatrix::zeros(total_dim, total_dim);
-
         let mut row_offset = 0;
         for i in 0..V {
             let ji = self.get_jacobian(i);
             let row_dim = dims[i];
-
             let mut col_offset = 0;
             for j in 0..V {
-                let jj = self.get_jacobian(j);
                 let col_dim = dims[j];
-
-                // Block H_ij = Ji^T * Omega * Jj
-                // We use Ji.transpose() * (Omega * Jj)
-                let block = ji.transpose() * (&info * &jj);
-
+                let block = ji.transpose() * &omega_j[j];
                 hessian
                     .view_mut((row_offset, col_offset), (row_dim, col_dim))
                     .copy_from(&block);
-
                 col_offset += col_dim;
             }
             row_offset += row_dim;
@@ -302,7 +304,7 @@ where
     fn get_info(&self) -> na::DMatrix<f64> {
         self.info.to_dm()
     }
-    fn get_jacobian(&self, idx: usize) -> na::DMatrix<f64> {
+    fn get_jacobian(&self, idx: usize) -> DMatrixViewAny<'_> {
         self.jacobians.get_jacobian(idx)
     }
 
@@ -360,8 +362,6 @@ pub trait EdgeTrait: EdgeEvaluateTrait + ComputeJacobianTrait + BoxCopyEdge {}
 
 impl<T> EdgeTrait for T where T: EdgeEvaluateTrait + ComputeJacobianTrait + BoxCopyEdge {}
 
-/// The two halves of a vertex type: optimizable `Data` (lifted and perturbed
-/// for dual arithmetic) and `Storage` (f64 metadata, borrowed unchanged).
 /// Marks the pair of edge markers (`AnalyticMarker` and its
 /// `AutodiffMarker` twin) that share one `TypedEdge::eval` implementation.
 ///
@@ -378,63 +378,28 @@ pub trait VertexSpec: VertexTrait + 'static {
     fn storage(&self) -> &Self::Storage;
 }
 
-macro_rules! impl_vertex_spec {
-    ($vtype:ty, $data:ty, $storage:ty, $size:expr) => {
-        impl VertexSpec for $vtype {
-            type Data = $data;
-            type Storage = $storage;
-            const OPTIM_SIZE: usize = $size;
+impl<T, Q, St, M> VertexSpec for BaseVertex<T, Q, St, M>
+where
+    T: VertexDataFamily<Of<f64> = T> + Copy + 'static,
+    Q: 'static,
+    St: 'static,
+    M: Clone + 'static,
+    Self: VertexTrait,
+{
+    type Data = T;
+    type Storage = St;
+    const OPTIM_SIZE: usize = T::OPTIM_SIZE;
 
-            fn data(&self) -> <$data as crate::lie_types::lie::VertexDataFamily>::Of<f64> {
-                self.data
-            }
-            fn storage(&self) -> &Self::Storage {
-                &self.storage
-            }
-        }
-    };
+    fn data(&self) -> T {
+        self.data
+    }
+    fn storage(&self) -> &St {
+        &self.storage
+    }
 }
-
-impl_vertex_spec!(
-    crate::vertices::vertex::LieVertex<crate::lie_types::se3::SE3>,
-    crate::lie_types::lie::ManifoldW<crate::lie_types::se3::SE3>,
-    std::marker::PhantomData<crate::vertices::vertex::NoneT>,
-    6
-);
-impl_vertex_spec!(
-    crate::vertices::vertex::LieVertex<crate::lie_types::se2::SE2>,
-    crate::lie_types::lie::ManifoldW<crate::lie_types::se2::SE2>,
-    std::marker::PhantomData<crate::vertices::vertex::NoneT>,
-    3
-);
-impl_vertex_spec!(
-    crate::vertices::vertex::LieVertex<crate::lie_types::so3::SO3>,
-    crate::lie_types::lie::ManifoldW<crate::lie_types::so3::SO3>,
-    std::marker::PhantomData<crate::vertices::vertex::NoneT>,
-    3
-);
-impl_vertex_spec!(
-    crate::vertices::vertex::PointLieVertex<crate::lie_types::se3::SE3>,
-    crate::lie_types::lie::PointW<crate::lie_types::se3::SE3>,
-    std::marker::PhantomData<crate::vertices::vertex::NoneT>,
-    3
-);
-impl_vertex_spec!(
-    crate::vertices::vertex::PointLieVertex<crate::lie_types::se2::SE2>,
-    crate::lie_types::lie::PointW<crate::lie_types::se2::SE2>,
-    std::marker::PhantomData<crate::vertices::vertex::NoneT>,
-    2
-);
-impl_vertex_spec!(
-    crate::vertices::vertex::CamVertex,
-    crate::lie_types::lie::ManifoldW<crate::lie_types::se3::SE3>,
-    crate::vertices::vertex::CameraIntrinsics,
-    6
-);
 
 /// A tuple of vertex types that an edge connects to.
 pub trait VertexTuple: 'static + Send + Sync {
-    const LEN: usize;
     type RefTuple<'a>;
     type DataTuple<S: LieScalar>;
     type StorageTuple<'a>;
@@ -444,13 +409,13 @@ pub trait VertexTuple: 'static + Send + Sync {
     fn downcast<'a>(v: &'a [&'a dyn VertexTrait]) -> Self::RefTuple<'a>;
     fn lift_data<S: LieScalar>(refs: &Self::RefTuple<'_>) -> Self::DataTuple<S>;
     fn storage<'a>(refs: &Self::RefTuple<'a>) -> Self::StorageTuple<'a>;
-    fn perturb(refs: &Self::RefTuple<'_>, data: &mut Self::DataTuple<Dual>, vi: usize, k: usize);
+    fn perturb(data: &mut Self::DataTuple<Dual>, vi: usize, k: usize);
 }
 
+#[macro_export]
 macro_rules! impl_vertex_tuple {
     ($($idx:tt : $V:ident),+ ; $len:expr) => {
         impl<$($V: VertexSpec),+> VertexTuple for ($($V,)+) {
-            const LEN: usize = $len;
             type RefTuple<'a> = ($(&'a $V,)+);
             type DataTuple<S: LieScalar> = ($(<$V::Data as VertexDataFamily>::Of<S>,)+);
             type StorageTuple<'a> = ($(&'a $V::Storage,)+);
@@ -488,12 +453,7 @@ macro_rules! impl_vertex_tuple {
                 ($(refs.$idx.storage(),)+)
             }
 
-            fn perturb(
-                _refs: &Self::RefTuple<'_>,
-                data: &mut Self::DataTuple<Dual>,
-                vi: usize,
-                k: usize,
-            ) {
+            fn perturb(data: &mut Self::DataTuple<Dual>, vi: usize, k: usize) {
                 match vi {
                     $($idx => <$V::Data as VertexDataFamily>::perturb(k, &mut data.$idx),)+
                     _ => panic!("vertex index {vi} out of range for {}-vertex edge", $len),
@@ -547,7 +507,7 @@ where
         let dim = VTypes::optim_size_at(vi);
         for k in 0..dim {
             let mut data = VTypes::lift_data::<Dual>(refs);
-            VTypes::perturb(refs, &mut data, vi, k);
+            VTypes::perturb(&mut data, vi, k);
             let r = edge.eval::<Dual>(&data, &storage);
             if blocks[vi].is_empty() {
                 blocks[vi] = na::DMatrix::zeros(r.len(), dim);
@@ -559,27 +519,16 @@ where
     blocks
 }
 
-/// Marker shared by all hand-written (analytic) edges.
+/// Marker for hand-written (analytic) edges; each edge family gets a unique
+/// `ID` so distinct residual formulas can share the same data types.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct AnalyticMarker;
-
-/// Marks the dual instantiation of a Lie group as an autodiff edge marker.
-///
-/// `SE3<Dual>`, `SE2<Dual>` and `SO3<Dual>` are zero-sized types that already
-/// encode the scalar, so they can serve directly as `BaseEdge`'s marker. Other
-/// dual-specific residual formulas can define their own marker implementing
-/// this trait.
-pub trait AutodiffMarker: Copy + Send + Sync + 'static {}
-
-impl AutodiffMarker for crate::lie_types::se3::SE3<Dual> {}
-impl AutodiffMarker for crate::lie_types::se2::SE2<Dual> {}
-impl AutodiffMarker for crate::lie_types::so3::SO3<Dual> {}
+pub struct AnalyticMarker<const ID: usize>;
 
 impl<T, I, J, VTypes, M, const V: usize> EdgeEvaluateTrait for BaseEdge<T, I, V, J, VTypes, M>
 where
     T: Send + Sync + 'static,
     I: Send + Sync + 'static,
-    J: Copy + Send + Sync + 'static + NewTupleJacobians,
+    J: Copy + Send + Sync + 'static + JacobianTuple,
     VTypes: VertexTuple,
     M: Copy + Send + Sync + 'static,
     Self: EdgeTraitBase + TypedEdge<VTypes>,
@@ -596,57 +545,12 @@ where
     }
 }
 
-/// Implement [`ComputeJacobianTrait`] for an analytic edge by delegating to
-/// its typed `AnalyticJacobian` body.
-#[macro_export]
-macro_rules! impl_analytic_compute {
-    ($marker:ty, $edge:ty, $v:expr) => {
-        impl $crate::edges::edge::ComputeJacobianTrait
-            for $crate::edges::edge::BaseEdge<
-                <$edge as $crate::edges::edge::EdgeData>::T,
-                <$edge as $crate::edges::edge::EdgeData>::I,
-                $v,
-                <$edge as $crate::edges::edge::EdgeData>::J,
-                <$edge as $crate::edges::edge::EdgeData>::VTypes,
-                $marker,
-            >
-        {
-            fn compute_jacobians(&mut self, v: &[&dyn $crate::vertices::vertex::VertexTrait]) {
-                let refs = <$edge as $crate::edges::edge::EdgeData>::VTypes::downcast(v);
-                let data =
-                    <$edge as $crate::edges::edge::EdgeData>::VTypes::lift_data::<f64>(&refs);
-                let storage = <$edge as $crate::edges::edge::EdgeData>::VTypes::storage(&refs);
-                $crate::edges::edge::AnalyticJacobian::compute_jacobians_typed(
-                    self, &data, &storage,
-                );
-            }
-        }
-    };
-}
-
-/// Expose `BaseEdge`'s parameters to the `impl_analytic_compute!` macro.
-pub trait EdgeData {
-    type T;
-    type I;
-    type J;
-    type VTypes: VertexTuple;
-}
-
-impl<T, I, const V: usize, J: Copy + NewTupleJacobians, VTypes: VertexTuple, M: Copy> EdgeData
-    for BaseEdge<T, I, V, J, VTypes, M>
-{
-    type T = T;
-    type I = I;
-    type J = J;
-    type VTypes = VTypes;
-}
-
-impl<T, I, J, VTypes, const V: usize> ComputeJacobianTrait
-    for BaseEdge<T, I, V, J, VTypes, AnalyticMarker>
+impl<T, I, J, VTypes, const V: usize, const ID: usize> ComputeJacobianTrait
+    for BaseEdge<T, I, V, J, VTypes, AnalyticMarker<ID>>
 where
     T: Send + Sync + 'static,
     I: Send + Sync + 'static,
-    J: Copy + Send + Sync + 'static + NewTupleJacobians,
+    J: Copy + Send + Sync + 'static + JacobianTuple,
     VTypes: VertexTuple,
     Self: EdgeTraitBase + AnalyticJacobian<VTypes>,
 {
@@ -663,7 +567,7 @@ where
     M: AutodiffMarker,
     T: Send + Sync + 'static,
     I: Send + Sync + 'static,
-    J: Copy + Send + Sync + 'static + NewTupleJacobians,
+    J: Copy + Send + Sync + 'static + JacobianTuple,
     VTypes: VertexTuple,
     Self: EdgeTraitBase + TypedEdge<VTypes>,
 {
@@ -671,7 +575,7 @@ where
         let refs = VTypes::downcast(v);
         let blocks = dual_jacobian::<Self, VTypes, V>(self, &refs);
         for (i, block) in blocks.iter().enumerate() {
-            self.jacobians.set_jacobian_block(i, block);
+            self.jacobians.set_jacobian(i, block);
         }
     }
 }

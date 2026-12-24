@@ -1,8 +1,8 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 use crate::lie_types::lie::{
-    CompositionTrait, FromDMatrix, LieTrait, ManifoldW, MatrixTrait, PointW, SqMatrixTrait,
-    ToDMatrix, Wrapper,
+    CompositionTrait, DMatrixViewAny, FromDMatrix, LieTrait, ManifoldW, MatrixTrait, PointW,
+    SqMatrixTrait, ToDMatrix, Wrapper,
 };
 extern crate nalgebra;
 use crate::lie_types::ops::CompositionProductRotation;
@@ -68,6 +68,11 @@ impl<S: LieScalar, const N: usize> ToDVector<S> for na::SVector<S, N> {
 impl<S: LieScalar, const N: usize, const M: usize> ToDMatrix for OMatrixf<S, N, M> {
     fn to_dm(&self) -> na::DMatrix<f64> {
         na::DMatrix::<f64>::from_iterator(N, M, self.iter().map(|x| x.to_f64()))
+    }
+
+    fn to_dmv(&self) -> DMatrixViewAny<'_> {
+        let (data, rstride) = S::as_f64_strided(self.as_slice());
+        DMatrixViewAny::from_slice_with_strides(data, N, M, rstride, N * rstride)
     }
 }
 
@@ -204,5 +209,23 @@ mod tests {
         let mut a = nalgebra::SMatrix::<f64, 2, 2>::zeros();
         a[(1, 0)] = 1.0;
         println!("{a}");
+    }
+
+    #[test]
+    fn strided_f64_view_over_dual() {
+        use crate::lie_types::scalar::Dual;
+
+        let dual = na::SMatrix::<Dual, 3, 2>::from_fn(|r, c| {
+            Dual::new((r * 2 + c) as f64 + 1.0, (r * 2 + c) as f64 + 100.0)
+        });
+        let view = dual.to_dmv();
+        assert_eq!(view.shape(), (3, 2));
+        assert_eq!(view.strides(), (2, 6));
+        assert_eq!(view, dual.to_dm());
+
+        let real = na::SMatrix::<f64, 2, 3>::from_fn(|r, c| (r * 3 + c) as f64 + 1.0);
+        let view = real.to_dmv();
+        assert_eq!(view.strides(), (1, 2));
+        assert_eq!(view, real.to_dm());
     }
 }

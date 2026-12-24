@@ -5,6 +5,7 @@ use nalgebra as na;
 use std::collections::HashMap;
 
 use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
+use crate::lie_types::lie::DMatrixViewAny;
 use crate::vertices::vertex::VertexTrait;
 
 /// Bayes-tree separator factor: the elimination result `H_marginal * dx =
@@ -104,8 +105,8 @@ impl EdgeTraitBase for MarginalEdge {
     }
 
     /// Always the whole separator identity, not a per-vertex block.
-    fn get_jacobian(&self, _idx: usize) -> na::DMatrix<f64> {
-        self.jac.clone()
+    fn get_jacobian(&self, _idx: usize) -> DMatrixViewAny<'_> {
+        self.jac.as_view()
     }
 
     fn get_vertices_size(&self) -> usize {

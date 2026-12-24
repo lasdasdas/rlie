@@ -42,6 +42,10 @@ pub trait LieScalar:
     /// eps == 0`; checking only the real part would drop derivative lanes).
     fn is_zero_scalar(self) -> bool;
 
+    /// Borrow a slice as `f64` data plus the row stride (in `f64` elements)
+    /// between consecutive entries of `values`.
+    fn as_f64_strided(values: &[Self]) -> (&[f64], usize);
+
     fn sin(self) -> Self;
     fn cos(self) -> Self;
     fn acos(self) -> Self;
@@ -76,6 +80,9 @@ impl LieScalar for f64 {
     fn is_zero_scalar(self) -> bool {
         self == 0.0
     }
+    fn as_f64_strided(values: &[Self]) -> (&[f64], usize) {
+        (values, 1)
+    }
     fn sin(self) -> Self {
         f64::sin(self)
     }
@@ -100,11 +107,18 @@ impl LieScalar for f64 {
 ///
 /// Used to differentiate a residual with respect to one tangent component at
 /// a time: seed `eps = 1` on the input, read `eps` off the output.
+#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Dual {
     pub re: f64,
     pub eps: f64,
 }
+
+// Guard the `[re, eps]` layout that `as_f64_strided` relies on.
+const _: () = assert!(core::mem::size_of::<Dual>() == 2 * core::mem::size_of::<f64>());
+const _: () = assert!(core::mem::align_of::<Dual>() == core::mem::align_of::<f64>());
+const _: () = assert!(core::mem::offset_of!(Dual, re) == 0);
+const _: () = assert!(core::mem::offset_of!(Dual, eps) == core::mem::size_of::<f64>());
 
 impl Dual {
     pub const fn new(re: f64, eps: f64) -> Self {
@@ -220,6 +234,15 @@ impl LieScalar for Dual {
     }
     fn is_zero_scalar(self) -> bool {
         self.re == 0.0 && self.eps == 0.0
+    }
+    fn as_f64_strided(values: &[Self]) -> (&[f64], usize) {
+        // SAFETY: `Dual` is `#[repr(C)]` with two `f64` fields, so its layout is
+        // `[re, eps]` with alignment `align_of::<f64>()` and no padding.
+        // Reinterpreting the buffer as `[f64]` of twice the length is sound;
+        // the real parts are the even-indexed entries, hence stride 2.
+        let flat =
+            unsafe { core::slice::from_raw_parts(values.as_ptr().cast::<f64>(), values.len() * 2) };
+        (flat, 2)
     }
     fn sin(self) -> Self {
         Self::new(self.re.sin(), self.eps * self.re.cos())

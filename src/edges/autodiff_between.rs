@@ -1,11 +1,8 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 #![allow(clippy::many_single_char_names)]
-extern crate nalgebra;
-use nalgebra as na;
-
 use crate::edges::binary_lie_between::{JTypes, VTypes};
 use crate::edges::edge::BaseEdge;
-use crate::lie_types::lie::{JacobianW, ManifoldW, SqMatrixTrait};
+use crate::lie_types::lie::{JacobianW, ManifoldW};
 use crate::lie_types::scalar::Dual;
 use crate::lie_types::se3::SE3;
 
@@ -23,6 +20,7 @@ mod tests {
     use crate::edges::binary_lie_between::BetweenSE3Edge;
     use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait};
     use crate::vertices::vertex::LieVertex;
+    use nalgebra as na;
 
     fn check(z: ManifoldW<SE3>, xi: ManifoldW<SE3>, xj: ManifoldW<SE3>) {
         let information = na::Matrix6::<f64>::identity();

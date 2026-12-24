@@ -6,13 +6,13 @@ use nalgebra as na;
 use crate::edges::edge::{
     AnalyticJacobian, AnalyticMarker, BaseEdge, ResidualKind, TypedEdge, VertexTuple,
 };
-use crate::lie_types::lie::{LieScalar, PointW, ToDMatrix};
+use crate::lie_types::lie::{LieScalar, PointW};
 use crate::lie_types::scalar::Dual;
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::{ActJacobianCamPointW, ActJacobianCamW, CamInfo, SE3};
 use crate::vertices::vertex::{CamVertex, PointLieVertex, VertexTrait};
 
-pub type PointCamEdgeMarker = AnalyticMarker;
+pub type PointCamEdgeMarker = AnalyticMarker<3>;
 
 pub type JTypes = (ActJacobianCamPointW<SE3>, ActJacobianCamW<SE3>);
 pub type VTypes = (PointLieVertex<SE3>, CamVertex);
@@ -39,7 +39,7 @@ impl PointCam3dEdge {
     }
 }
 
-impl ResidualKind<VTypes> for AnalyticMarker {}
+impl ResidualKind<VTypes> for PointCamEdgeMarker {}
 impl ResidualKind<VTypes> for SE3<Dual> {}
 
 impl<M> TypedEdge<VTypes> for BaseEdge<PointW<SE2>, CamInfo<SE3>, 2, JTypes, VTypes, M>
