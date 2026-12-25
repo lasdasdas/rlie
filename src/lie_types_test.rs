@@ -131,7 +131,7 @@ compare_edge_impls!(
 /// no changes to any hardcoded rsophus list. Implementing `LieTrait` (with its
 /// `Of<S>` GAT and scalar-mapping methods) automatically supplies
 /// `VertexDataFamily`, `VertexSpec`, `VertexTuple`, the blanket `EdgeEvaluateTrait`
-/// and the `Autodiff<K>` `ComputeJacobianTrait`.
+/// and the `Autodiff` `ComputeJacobianTrait`.
 mod external_lie_type {
     use crate::edges::edge::{
         Autodiff, BaseEdge, TypedEdge, VertexSpec, VertexTuple, dual_jacobian,
@@ -216,7 +216,8 @@ mod external_lie_type {
         1,
         (JacobianW<R1>,),
         (LieVertex<R1>,),
-        Autodiff<ExtKind>,
+        Autodiff,
+        ExtKind,
     >;
 
     struct NonlinearR1Edge;

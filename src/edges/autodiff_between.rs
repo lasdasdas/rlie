@@ -11,7 +11,7 @@ use crate::lie_types::se3::SE3;
 /// The residual is the same as [`crate::edges::binary_lie_between::BetweenSE3Edge`]:
 /// `Log(z⁻¹ · xi⁻¹ · xj)`, with right perturbations `x ← x·exp(δ)`.
 pub type BetweenSE3EdgeAdiff =
-    BaseEdge<ManifoldW<SE3>, JacobianW<SE3>, 2, JTypes<SE3>, VTypes<SE3>, Autodiff<BetweenKind>>;
+    BaseEdge<ManifoldW<SE3>, JacobianW<SE3>, 2, JTypes<SE3>, VTypes<SE3>, Autodiff, BetweenKind>;
 
 #[cfg(test)]
 mod tests {

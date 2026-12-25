@@ -3,7 +3,9 @@
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::edges::edge::{Analytic, AnalyticJacobian, Autodiff, BaseEdge, TypedEdge, VertexTuple};
+use crate::edges::edge::{
+    Analytic, AnalyticJacobian, Autodiff, BaseEdge, JacobianMode, TypedEdge, VertexTuple,
+};
 use crate::lie_types::lie::{LieScalar, PointW, Wrapper, lie_part};
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
@@ -17,7 +19,6 @@ pub type CamInfo = Wrapper<OMatrixf<f64, 2, 2>, SE3<f64>, lie_part::INFO>;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PointCamKind;
-pub type PointCamEdgeMarker = Analytic<PointCamKind>;
 
 pub type JTypes = (ActJacobianCamPointW, ActJacobianCamW);
 pub type VTypes = (PointLieVertex<SE3>, CamVertex);
@@ -29,7 +30,7 @@ pub type VTypes = (PointLieVertex<SE3>, CamVertex);
 /// residual and jacobian are both zero, so the observation is skipped instead
 /// of distorting the solution or the chi2. Use
 /// [`PointCam3dEdge::projects_point`] to reject such measurements up front.
-pub type PointCam3dEdge = BaseEdge<PointW<SE2>, CamInfo, 2, JTypes, VTypes, PointCamEdgeMarker>;
+pub type PointCam3dEdge = BaseEdge<PointW<SE2>, CamInfo, 2, JTypes, VTypes, Analytic, PointCamKind>;
 
 /// Depth under which the projection is singular.
 const MIN_DEPTH: f64 = 1e-6;
@@ -43,9 +44,10 @@ impl PointCam3dEdge {
     }
 }
 
-impl<M> TypedEdge<VTypes> for BaseEdge<PointW<SE2>, CamInfo, 2, JTypes, VTypes, M>
+impl<Mode> TypedEdge<VTypes>
+    for BaseEdge<PointW<SE2>, CamInfo, 2, JTypes, VTypes, Mode, PointCamKind>
 where
-    M: crate::edges::edge::JacobianMode,
+    Mode: JacobianMode,
 {
     fn eval<S: LieScalar>(
         &self,
@@ -112,7 +114,7 @@ impl AnalyticJacobian<VTypes> for PointCam3dEdge {
 /// lifted to `Dual`, while the camera intrinsics in `storage` stay f64 and are
 /// lifted to `S` as constants at the point of use.
 pub type PointCam3dEdgeAdiff =
-    BaseEdge<PointW<SE2>, CamInfo, 2, JTypes, VTypes, Autodiff<PointCamKind>>;
+    BaseEdge<PointW<SE2>, CamInfo, 2, JTypes, VTypes, Autodiff, PointCamKind>;
 
 #[cfg(test)]
 mod tests {
@@ -168,7 +170,8 @@ mod tests {
             2,
             (ActJacobianCamPointW, ActJacobianCamW),
             VTypes,
-            Autodiff<PointCamKind>,
+            Autodiff,
+            PointCamKind,
         >;
         let _ = std::any::TypeId::of::<DualEdge>();
 

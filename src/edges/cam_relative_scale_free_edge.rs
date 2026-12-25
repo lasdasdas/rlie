@@ -11,7 +11,6 @@ use crate::vertices::vertex::CamVertex;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CamRelativeScaleFreeKind;
-pub type CamRelativeScaleFreeEdgeMarker = Analytic<CamRelativeScaleFreeKind>;
 
 pub type JTypes = (JacobianW<SE3>, JacobianW<SE3>);
 pub type VTypes = (CamVertex, CamVertex);
@@ -53,7 +52,7 @@ const MAGNITUDE_WEIGHT: f64 = 0.1;
 /// information matrix is equivalent to the projected one, because the
 /// translation Jacobian rows already lie in the `P(d_z)` plane.
 pub type CamRelativeScaleFreeSE3Edge =
-    BaseEdge<ManifoldW<SE3>, JacobianW<SE3>, 2, JTypes, VTypes, CamRelativeScaleFreeEdgeMarker>;
+    BaseEdge<ManifoldW<SE3>, JacobianW<SE3>, 2, JTypes, VTypes, Analytic, CamRelativeScaleFreeKind>;
 
 fn translation_s<S: LieScalar>(pose: &ManifoldW<SE3<S>>) -> na::SVector<S, 3> {
     pose.as_inner().fixed_view::<3, 1>(0, 3).into_owned()

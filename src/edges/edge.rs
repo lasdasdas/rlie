@@ -25,7 +25,8 @@ pub struct BaseEdge<
     const V: usize,
     J: Copy + JacobianTuple,
     VTypes: VertexTuple,
-    ImplMarkerT: JacobianMode,
+    Mode: JacobianMode,
+    Kind: Copy + Send + Sync + 'static,
 > {
     pub data: T,
     pub info: I,
@@ -35,11 +36,18 @@ pub struct BaseEdge<
     /// current state (e.g. a point behind the camera): the jacobians are zero
     /// on purpose and the factor does not constrain anything.
     pub inert: bool,
-    _pd1: PhantomData<(VTypes, ImplMarkerT)>,
+    _pd1: PhantomData<(VTypes, Mode, Kind)>,
 }
 
-impl<T, I, const V: usize, ImplMarkerT: JacobianMode, J: Copy + JacobianTuple, VTypes: VertexTuple>
-    BaseEdge<T, I, V, J, VTypes, ImplMarkerT>
+impl<
+    T,
+    I,
+    const V: usize,
+    Mode: JacobianMode,
+    Kind: Copy + Send + Sync + 'static,
+    J: Copy + JacobianTuple,
+    VTypes: VertexTuple,
+> BaseEdge<T, I, V, J, VTypes, Mode, Kind>
 {
     pub fn new(d: T, v: [usize; V], info: I) -> Self {
         Self {
@@ -94,15 +102,16 @@ pub trait EdgeTraitBase: Any + CastAsAny {
     }
 }
 
-impl<T, LieType, Info, J, LiePart, const V: usize, VTypes, ImplMarkerT> EdgeTraitBase
-    for BaseEdge<Wrapper<T, LieType, LiePart>, Info, V, J, VTypes, ImplMarkerT>
+impl<T, LieType, Info, J, LiePart, const V: usize, VTypes, Mode, Kind> EdgeTraitBase
+    for BaseEdge<Wrapper<T, LieType, LiePart>, Info, V, J, VTypes, Mode, Kind>
 where
     VTypes: VertexTuple,
     LieType: LieTrait + Copy + 'static,
     T: 'static,
     J: Copy + 'static + JacobianTuple,
     Info: ToDMatrix + SqMatrixTrait + 'static,
-    ImplMarkerT: JacobianMode,
+    Mode: JacobianMode,
+    Kind: Copy + Send + Sync + 'static,
     LiePart: 'static,
 {
     #[allow(clippy::needless_range_loop)]
@@ -226,32 +235,27 @@ pub trait EdgeTrait: EdgeEvaluateTrait + ComputeJacobianTrait + BoxCopyEdge {}
 impl<T> EdgeTrait for T where T: EdgeEvaluateTrait + ComputeJacobianTrait + BoxCopyEdge {}
 
 /// Jacobian-computation mode for an edge (`Analytic` or `Autodiff`).
-pub trait JacobianMode: Copy + Send + Sync + 'static {
-    type Kind: Copy + Send + Sync + 'static;
-}
+pub trait JacobianMode: Copy + Send + Sync + 'static {}
 
-/// Mode marker for hand-written Jacobians.
+/// Hand-written Jacobians.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Analytic<K>(PhantomData<K>);
+pub struct Analytic;
+impl JacobianMode for Analytic {}
 
-/// Mode marker for automatic-differentiation Jacobians.
+/// Automatic-differentiation Jacobians.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Autodiff<K>(PhantomData<K>);
+pub struct Autodiff;
+impl JacobianMode for Autodiff {}
 
-impl<K: Copy + Send + Sync + 'static> JacobianMode for Analytic<K> {
-    type Kind = K;
-}
-impl<K: Copy + Send + Sync + 'static> JacobianMode for Autodiff<K> {
-    type Kind = K;
-}
-
-impl<T, I, J, VTypes, M, const V: usize> EdgeEvaluateTrait for BaseEdge<T, I, V, J, VTypes, M>
+impl<T, I, J, VTypes, Mode, Kind, const V: usize> EdgeEvaluateTrait
+    for BaseEdge<T, I, V, J, VTypes, Mode, Kind>
 where
     T: Send + Sync + 'static,
     I: Send + Sync + 'static,
     J: Copy + Send + Sync + 'static + JacobianTuple,
     VTypes: VertexTuple,
-    M: JacobianMode,
+    Mode: JacobianMode,
+    Kind: Copy + Send + Sync + 'static,
     Self: EdgeTraitBase + TypedEdge<VTypes>,
 {
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
@@ -266,10 +270,10 @@ where
     }
 }
 
-impl<T, I, J, VTypes, K, const V: usize> ComputeJacobianTrait
-    for BaseEdge<T, I, V, J, VTypes, Analytic<K>>
+impl<T, I, J, VTypes, Kind, const V: usize> ComputeJacobianTrait
+    for BaseEdge<T, I, V, J, VTypes, Analytic, Kind>
 where
-    K: Copy + Send + Sync + 'static,
+    Kind: Copy + Send + Sync + 'static,
     T: Send + Sync + 'static,
     I: Send + Sync + 'static,
     J: Copy + Send + Sync + 'static + JacobianTuple,
@@ -284,10 +288,10 @@ where
     }
 }
 
-impl<T, I, J, VTypes, K, const V: usize> ComputeJacobianTrait
-    for BaseEdge<T, I, V, J, VTypes, Autodiff<K>>
+impl<T, I, J, VTypes, Kind, const V: usize> ComputeJacobianTrait
+    for BaseEdge<T, I, V, J, VTypes, Autodiff, Kind>
 where
-    K: Copy + Send + Sync + 'static,
+    Kind: Copy + Send + Sync + 'static,
     T: Send + Sync + 'static,
     I: Send + Sync + 'static,
     J: Copy + Send + Sync + 'static + JacobianTuple,

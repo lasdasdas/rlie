@@ -2,7 +2,9 @@
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::edges::edge::{Analytic, AnalyticJacobian, Autodiff, BaseEdge, TypedEdge, VertexTuple};
+use crate::edges::edge::{
+    Analytic, AnalyticJacobian, Autodiff, BaseEdge, JacobianMode, TypedEdge, VertexTuple,
+};
 use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, LieScalar, LieTrait, ManifoldOf, ManifoldW, PointOf,
     PointW, SqMatrixTrait,
@@ -13,7 +15,6 @@ use crate::vertices::vertex::{LieVertex, PointLieVertex};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PointLieKind;
-pub type PointLieEdgeMarker = Analytic<PointLieKind>;
 
 pub type JTypes<T> = (ActJacobianManifoldW<T>, ActJacobianPointW<T>);
 pub type VTypes<T> = (LieVertex<T>, PointLieVertex<T>);
@@ -23,13 +24,13 @@ pub type PointLieSE2Edge = PointLieEdge<SE2>;
 
 /// Represents the constraint of a pose in N-space and a point in N-space
 pub type PointLieEdge<T> =
-    BaseEdge<PointW<T>, ActJacobianPointW<T>, 2, JTypes<T>, VTypes<T>, PointLieEdgeMarker>;
+    BaseEdge<PointW<T>, ActJacobianPointW<T>, 2, JTypes<T>, VTypes<T>, Analytic, PointLieKind>;
 
-impl<T, M> TypedEdge<VTypes<T>>
-    for BaseEdge<PointW<T>, ActJacobianPointW<T>, 2, JTypes<T>, VTypes<T>, M>
+impl<T, Mode> TypedEdge<VTypes<T>>
+    for BaseEdge<PointW<T>, ActJacobianPointW<T>, 2, JTypes<T>, VTypes<T>, Mode, PointLieKind>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64>,
-    M: crate::edges::edge::JacobianMode,
+    Mode: JacobianMode,
 {
     fn eval<S: LieScalar>(
         &self,
@@ -57,14 +58,15 @@ where
 
 /// Heterogeneous dual edge: pose vertex (right-perturbed, 6 DoF) plus point
 /// vertex (additively perturbed, 3 DoF), producing rectangular 3x6 and 3x3
-/// Jacobian blocks via the `Autodiff<K>` impl.
+/// Jacobian blocks via the `Autodiff` impl.
 pub type PointLieSE3EdgeAdiff = BaseEdge<
     PointW<SE3>,
     ActJacobianPointW<SE3>,
     2,
     JTypes<SE3>,
     VTypes<SE3>,
-    Autodiff<PointLieKind>,
+    Autodiff,
+    PointLieKind,
 >;
 
 #[cfg(test)]

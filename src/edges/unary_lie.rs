@@ -11,14 +11,13 @@ use crate::vertices::vertex::LieVertex;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct UnaryKind;
-pub type UnaryEdgeMarker = Analytic<UnaryKind>;
 
 pub type JTypes<T> = (JacobianW<T>,);
 pub type VTypes<T> = (LieVertex<T>,);
 
 /// Represents the constraint a pose in N-space against its global position
 pub type UnaryLieEdge<T> =
-    BaseEdge<ManifoldW<T>, JacobianW<T>, 1, JTypes<T>, VTypes<T>, UnaryEdgeMarker>;
+    BaseEdge<ManifoldW<T>, JacobianW<T>, 1, JTypes<T>, VTypes<T>, Analytic, UnaryKind>;
 
 /// SE3 unary edge constraint
 pub type UnarySE3Edge = UnaryLieEdge<SE3>;

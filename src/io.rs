@@ -183,14 +183,15 @@ where
     }
 }
 
-impl<T, J, VTypes, const V: usize, const R: usize, const S: usize, MarkerT> IO
-    for BaseEdge<ManifoldW<T>, JacobianW<T>, V, J, VTypes, MarkerT>
+impl<T, J, VTypes, const V: usize, const R: usize, const S: usize, Mode, Kind> IO
+    for BaseEdge<ManifoldW<T>, JacobianW<T>, V, J, VTypes, Mode, Kind>
 where
     VTypes: VertexTuple,
     T: LieTrait<ManifoldT = OMatrixf<f64, S, S>, JacobianT = OMatrixf<f64, R, R>> + Copy,
     ManifoldW<T>: Iter,
     T::TangentT: std::fmt::Display,
-    MarkerT: crate::edges::edge::JacobianMode,
+    Mode: crate::edges::edge::JacobianMode,
+    Kind: Copy + Send + Sync + 'static,
     J: Copy + JacobianTuple,
 {
     fn write(&self, _index: &usize) -> String {

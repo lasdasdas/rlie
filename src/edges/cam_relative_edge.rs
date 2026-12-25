@@ -11,7 +11,6 @@ use crate::vertices::vertex::CamVertex;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CamRelativeKind;
-pub type CamRelativeEdgeMarker = Analytic<CamRelativeKind>;
 
 pub type JTypes = (JacobianW<SE3>, JacobianW<SE3>);
 pub type VTypes = (CamVertex, CamVertex);
@@ -25,7 +24,7 @@ pub type VTypes = (CamVertex, CamVertex);
 /// camera vertex also carries the intrinsics the reprojection edges need, and
 /// a graph cannot mix the two vertex types in one edge.
 pub type CamRelativeSE3Edge =
-    BaseEdge<ManifoldW<SE3>, JacobianW<SE3>, 2, JTypes, VTypes, CamRelativeEdgeMarker>;
+    BaseEdge<ManifoldW<SE3>, JacobianW<SE3>, 2, JTypes, VTypes, Analytic, CamRelativeKind>;
 
 impl TypedEdge<VTypes> for CamRelativeSE3Edge {
     fn eval<S: LieScalar>(
