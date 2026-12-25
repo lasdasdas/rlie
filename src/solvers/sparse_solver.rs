@@ -3,7 +3,6 @@
 
 use std::collections::HashMap;
 
-extern crate nalgebra;
 use nalgebra as na;
 
 use faer::sparse::SymbolicSparseColMat;
@@ -598,8 +597,8 @@ impl FactorGraph for SparseSolver<'_> {
         self.base.update_delta(delta)
     }
 
-    fn get_residual_i(&self) -> na::DVector<f64> {
-        self.base.get_residual_i()
+    fn get_weighted_residual(&self) -> na::DVector<f64> {
+        self.base.get_weighted_residual()
     }
 
     fn get_residual(&self) -> na::DVector<f64> {

@@ -1,6 +1,5 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 #![allow(clippy::many_single_char_names)]
-extern crate nalgebra;
 use nalgebra as na;
 
 use crate::edges::edge::{Analytic, AnalyticJacobian, BaseEdge, TypedEdge, VertexTuple};
@@ -12,6 +11,8 @@ use crate::vertices::vertex::CamVertex;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CamRelativeKind;
 
+/// Tangent-residual info matrix (`OSIZE x OSIZE`).
+pub type InfoMat = <SE3 as crate::lie_types::lie::LieTrait>::JacobianT;
 pub type JTypes = (JacobianW<SE3>, JacobianW<SE3>);
 pub type VTypes = (CamVertex, CamVertex);
 
@@ -20,13 +21,13 @@ pub type VTypes = (CamVertex, CamVertex);
 /// Camera vertices store `T_cw`, so the relative pose from keyframe `i` into
 /// keyframe `j` is `T_j_i = xj * xi^-1`, and the residual is
 /// `log(z^-1 * xj * xi^-1)`. This is the `T_cw` counterpart of the `T_wc`
-/// between residual in [`crate::edges::binary_lie_between::BetweenSE3Edge`]; a
+/// between residual in [`crate::edges::binary_lie_between::BetweenSE3EdgeAnalytic`]; a
 /// camera vertex also carries the intrinsics the reprojection edges need, and
 /// a graph cannot mix the two vertex types in one edge.
-pub type CamRelativeSE3Edge =
+pub type CamRelativeSE3EdgeAnalytic =
     BaseEdge<ManifoldW<SE3>, JacobianW<SE3>, 2, JTypes, VTypes, Analytic, CamRelativeKind>;
 
-impl TypedEdge<VTypes> for CamRelativeSE3Edge {
+impl TypedEdge<VTypes> for CamRelativeSE3EdgeAnalytic {
     fn eval<S: LieScalar>(
         &self,
         (xi, xj): &(ManifoldW<SE3<S>>, ManifoldW<SE3<S>>),
@@ -40,7 +41,7 @@ impl TypedEdge<VTypes> for CamRelativeSE3Edge {
     }
 }
 
-impl AnalyticJacobian<VTypes> for CamRelativeSE3Edge {
+impl AnalyticJacobian<VTypes> for CamRelativeSE3EdgeAnalytic {
     fn compute_jacobians_typed(
         &mut self,
         (xi, xj): &(ManifoldW<SE3>, ManifoldW<SE3>),

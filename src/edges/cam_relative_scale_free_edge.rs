@@ -1,6 +1,5 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 #![allow(clippy::many_single_char_names)]
-extern crate nalgebra;
 use nalgebra as na;
 
 use crate::edges::edge::{Analytic, AnalyticJacobian, BaseEdge, TypedEdge, VertexTuple};
@@ -12,6 +11,8 @@ use crate::vertices::vertex::CamVertex;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CamRelativeScaleFreeKind;
 
+/// Tangent-residual info matrix (`OSIZE x OSIZE`).
+pub type InfoMat = <SE3 as crate::lie_types::lie::LieTrait>::JacobianT;
 pub type JTypes = (JacobianW<SE3>, JacobianW<SE3>);
 pub type VTypes = (CamVertex, CamVertex);
 
@@ -51,7 +52,7 @@ const MAGNITUDE_WEIGHT: f64 = 0.1;
 /// The translation block is rank two on purpose. Passing an isotropic
 /// information matrix is equivalent to the projected one, because the
 /// translation Jacobian rows already lie in the `P(d_z)` plane.
-pub type CamRelativeScaleFreeSE3Edge =
+pub type CamRelativeScaleFreeSE3EdgeAnalytic =
     BaseEdge<ManifoldW<SE3>, JacobianW<SE3>, 2, JTypes, VTypes, Analytic, CamRelativeScaleFreeKind>;
 
 fn translation_s<S: LieScalar>(pose: &ManifoldW<SE3<S>>) -> na::SVector<S, 3> {
@@ -67,7 +68,7 @@ fn project_perp<S: LieScalar>(d: &na::SVector<S, 3>, v: &na::SVector<S, 3>) -> n
     na::SVector::<S, 3>::new(v[0] - d[0] * dot, v[1] - d[1] * dot, v[2] - d[2] * dot)
 }
 
-impl TypedEdge<VTypes> for CamRelativeScaleFreeSE3Edge {
+impl TypedEdge<VTypes> for CamRelativeScaleFreeSE3EdgeAnalytic {
     fn eval<S: LieScalar>(
         &self,
         (xi, xj): &(ManifoldW<SE3<S>>, ManifoldW<SE3<S>>),
@@ -102,7 +103,7 @@ impl TypedEdge<VTypes> for CamRelativeScaleFreeSE3Edge {
     }
 }
 
-impl AnalyticJacobian<VTypes> for CamRelativeScaleFreeSE3Edge {
+impl AnalyticJacobian<VTypes> for CamRelativeScaleFreeSE3EdgeAnalytic {
     fn compute_jacobians_typed(
         &mut self,
         (xi, xj): &(ManifoldW<SE3>, ManifoldW<SE3>),
@@ -176,8 +177,8 @@ mod tests {
         CamVertex::new_with_storage(pose, true, CameraIntrinsics::default())
     }
 
-    fn edge(z: ManifoldW<SE3>) -> CamRelativeScaleFreeSE3Edge {
-        CamRelativeScaleFreeSE3Edge::new(
+    fn edge(z: ManifoldW<SE3>) -> CamRelativeScaleFreeSE3EdgeAnalytic {
+        CamRelativeScaleFreeSE3EdgeAnalytic::new(
             z,
             [0, 1],
             JacobianW::<SE3>::na_new(na::SMatrix::<f64, 6, 6>::identity()),

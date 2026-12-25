@@ -4,7 +4,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-extern crate nalgebra;
 use nalgebra as na;
 
 use crate::assert_no_nan;
@@ -522,7 +521,7 @@ impl FactorGraph for Graph {
         }
     }
 
-    fn get_residual_i(&self) -> na::DVector<f64> {
+    fn get_weighted_residual(&self) -> na::DVector<f64> {
         let edge_map = self.edge_map_ready();
         let edge_acc = edge_map.1;
         let mut ret = na::DVector::<f64>::zeros(edge_acc);
@@ -530,7 +529,7 @@ impl FactorGraph for Graph {
         for (key, edge) in &self.edges {
             let ii = edge.get_vertices();
             let vvec = self.query_vertices(&ii);
-            let residual = edge.get_residual_i(vvec.as_slice());
+            let residual = edge.get_weighted_residual(vvec.as_slice());
             assert_no_nan!(residual);
 
             let offset_edge = edge_map.0.get(key).unwrap();

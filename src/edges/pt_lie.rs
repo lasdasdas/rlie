@@ -1,5 +1,4 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
-extern crate nalgebra;
 use nalgebra as na;
 
 use crate::edges::edge::{
@@ -19,11 +18,11 @@ pub struct PointLieKind;
 pub type JTypes<T> = (ActJacobianManifoldW<T>, ActJacobianPointW<T>);
 pub type VTypes<T> = (LieVertex<T>, PointLieVertex<T>);
 
-pub type PointLieSE3Edge = PointLieEdge<SE3>;
-pub type PointLieSE2Edge = PointLieEdge<SE2>;
+pub type PointLieSE3EdgeAnalytic = PointLieEdgeAnalytic<SE3>;
+pub type PointLieSE2EdgeAnalytic = PointLieEdgeAnalytic<SE2>;
 
 /// Represents the constraint of a pose in N-space and a point in N-space
-pub type PointLieEdge<T> =
+pub type PointLieEdgeAnalytic<T> =
     BaseEdge<PointW<T>, ActJacobianPointW<T>, 2, JTypes<T>, VTypes<T>, Analytic, PointLieKind>;
 
 impl<T, Mode> TypedEdge<VTypes<T>>
@@ -42,7 +41,7 @@ where
     }
 }
 
-impl<T> AnalyticJacobian<VTypes<T>> for PointLieEdge<T>
+impl<T> AnalyticJacobian<VTypes<T>> for PointLieEdgeAnalytic<T>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64>,
 {
@@ -59,7 +58,7 @@ where
 /// Heterogeneous dual edge: pose vertex (right-perturbed, 6 DoF) plus point
 /// vertex (additively perturbed, 3 DoF), producing rectangular 3x6 and 3x3
 /// Jacobian blocks via the `Autodiff` impl.
-pub type PointLieSE3EdgeAdiff = BaseEdge<
+pub type PointLieSE3EdgeAutodiff = BaseEdge<
     PointW<SE3>,
     ActJacobianPointW<SE3>,
     2,
@@ -91,8 +90,8 @@ mod tests {
         let vs: [&dyn VertexTrait; 2] = [&v0, &v1];
 
         let info = ActJacobianPointW::<SE3>::identity();
-        let mut analytic = PointLieSE3Edge::new(offset, [0, 1], info);
-        let mut autodiff = PointLieSE3EdgeAdiff::new(offset, [0, 1], info);
+        let mut analytic = PointLieSE3EdgeAnalytic::new(offset, [0, 1], info);
+        let mut autodiff = PointLieSE3EdgeAutodiff::new(offset, [0, 1], info);
         analytic.compute_jacobians(&vs);
         autodiff.compute_jacobians(&vs);
 

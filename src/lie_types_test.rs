@@ -62,8 +62,8 @@ fn se3(v: [f64; 6]) -> ManifoldW<SE3> {
 
 compare_edge_impls!(
     se3_between_nontrivial,
-    analytic = crate::edges::binary_lie_between::BetweenSE3Edge,
-    dual = crate::edges::autodiff_between::BetweenSE3EdgeAdiff,
+    analytic = crate::edges::binary_lie_between::BetweenSE3EdgeAnalytic,
+    dual = crate::edges::autodiff_between::BetweenSE3EdgeAutodiff,
     info = JacobianW::<SE3>::identity(),
     measurement = se3([0.1, -0.2, 0.3, 0.02, 0.01, -0.03]),
     vertices = [
@@ -75,8 +75,8 @@ compare_edge_impls!(
 
 compare_edge_impls!(
     se3_between_identity,
-    analytic = crate::edges::binary_lie_between::BetweenSE3Edge,
-    dual = crate::edges::autodiff_between::BetweenSE3EdgeAdiff,
+    analytic = crate::edges::binary_lie_between::BetweenSE3EdgeAnalytic,
+    dual = crate::edges::autodiff_between::BetweenSE3EdgeAutodiff,
     info = JacobianW::<SE3>::identity(),
     measurement = ManifoldW::<SE3>::identity(),
     vertices = [
@@ -92,8 +92,8 @@ fn se3_pt(v: [f64; 3]) -> crate::lie_types::lie::PointW<SE3> {
 
 compare_edge_impls!(
     point_lie_heterogeneous,
-    analytic = crate::edges::pt_lie::PointLieSE3Edge,
-    dual = crate::edges::pt_lie::PointLieSE3EdgeAdiff,
+    analytic = crate::edges::pt_lie::PointLieSE3EdgeAnalytic,
+    dual = crate::edges::pt_lie::PointLieSE3EdgeAutodiff,
     info = crate::lie_types::lie::ActJacobianPointW::<SE3>::identity(),
     measurement = se3_pt([0.2, 0.1, -0.3]),
     vertices = [
@@ -105,9 +105,9 @@ compare_edge_impls!(
 
 compare_edge_impls!(
     point_cam_storage_heterogeneous,
-    analytic = crate::edges::cam_edge::PointCam3dEdge,
-    dual = crate::edges::cam_edge::PointCam3dEdgeAdiff,
-    info = crate::edges::cam_edge::CamInfo::na_new(na::Matrix2::identity()),
+    analytic = crate::edges::cam_edge::PointCam3dEdgeAnalytic,
+    dual = crate::edges::cam_edge::PointCam3dEdgeAutodiff,
+    info = na::Matrix2::identity(),
     measurement =
         crate::lie_types::lie::PointW::<crate::lie_types::se2::SE2>::from_iterator(&[220.0, 190.0]),
     vertices = [

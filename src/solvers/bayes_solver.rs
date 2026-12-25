@@ -6,7 +6,6 @@
 use std::collections::HashSet;
 use std::time::Instant;
 
-extern crate nalgebra;
 use nalgebra as na;
 
 use crate::edges::edge::EdgeTrait;
@@ -229,7 +228,7 @@ impl FactorGraph for BayesSolver {
         self.graph().residual()
     }
 
-    fn get_residual_i(&self) -> na::DVector<f64> {
+    fn get_weighted_residual(&self) -> na::DVector<f64> {
         self.graph().residual_i()
     }
 
@@ -320,7 +319,7 @@ impl FactorGraph for BayesSolver {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::edges::binary_lie_between::BinaryLieEdgeBetween;
+    use crate::edges::binary_lie_between::BetweenEdgeAnalytic;
     use crate::lie_types::lie::{JacobianW, ManifoldW, SqMatrixTrait, TangentW, ToDMatrix};
     use crate::lie_types::se2::SE2;
     use crate::vertices::vertex::LieVertex;
@@ -348,7 +347,7 @@ mod tests {
             let meas = TangentW::<SE2>::na_new([1.0 + 0.01, 0.0, 0.0]).eexp();
             let info = JacobianW::<SE2>::identity();
             edges.push(
-                Box::new(BinaryLieEdgeBetween::<SE2>::new(meas, [i - 1, i], info))
+                Box::new(BetweenEdgeAnalytic::<SE2>::new(meas, [i - 1, i], info))
                     as Box<dyn EdgeTrait>,
             );
         }
@@ -358,7 +357,7 @@ mod tests {
     fn loop_edge(n: usize) -> Box<dyn EdgeTrait> {
         let meas = TangentW::<SE2>::na_new([(n as f64) - 1.0 + 0.02, 0.0, 0.0]).eexp();
         let info = JacobianW::<SE2>::identity();
-        Box::new(BinaryLieEdgeBetween::<SE2>::new(meas, [0, n - 1], info))
+        Box::new(BetweenEdgeAnalytic::<SE2>::new(meas, [0, n - 1], info))
     }
 
     fn clone_verts(v: &[(usize, Box<dyn VertexTrait>)]) -> Vec<(usize, Box<dyn VertexTrait>)> {
@@ -516,7 +515,7 @@ mod tests {
             let rel = truths[i - 1].inverse() * truths[i];
             let meas = rel * noise_tangent(&mut rng, 0.02);
             new_edges.push(
-                Box::new(BinaryLieEdgeBetween::<SE2>::new(meas, [i - 1, i], info))
+                Box::new(BetweenEdgeAnalytic::<SE2>::new(meas, [i - 1, i], info))
                     as Box<dyn EdgeTrait>,
             );
 
@@ -524,7 +523,7 @@ mod tests {
                 let rel_l = truths[0].inverse() * truths[i];
                 let meas_l = rel_l * noise_tangent(&mut rng, 0.1);
                 new_edges.push(
-                    Box::new(BinaryLieEdgeBetween::<SE2>::new(meas_l, [0, i], info))
+                    Box::new(BetweenEdgeAnalytic::<SE2>::new(meas_l, [0, i], info))
                         as Box<dyn EdgeTrait>,
                 );
             }
@@ -596,7 +595,7 @@ mod tests {
         for i in 1..n {
             let init = truths[i] * noise_tangent(&mut rng, 0.05);
             let meas = (truths[i - 1].inverse() * truths[i]) * noise_tangent(&mut rng, 0.02);
-            let edge = Box::new(BinaryLieEdgeBetween::<SE2>::new(meas, [i - 1, i], info))
+            let edge = Box::new(BetweenEdgeAnalytic::<SE2>::new(meas, [i - 1, i], info))
                 as Box<dyn EdgeTrait>;
             fed_edges.push(edge.clone_as_box_edge());
             fed_vertices.push((i, Box::new(LieVertex::new(init, true))));
@@ -609,7 +608,7 @@ mod tests {
 
         let rel_l = truths[0].inverse() * truths[n - k];
         let meas_l = rel_l * noise_tangent(&mut rng, 0.1);
-        let loop_closure = Box::new(BinaryLieEdgeBetween::<SE2>::new(meas_l, [0, n - k], info))
+        let loop_closure = Box::new(BetweenEdgeAnalytic::<SE2>::new(meas_l, [0, n - k], info))
             as Box<dyn EdgeTrait>;
         fed_edges.push(loop_closure.clone_as_box_edge());
         FactorGraph::update(&mut incremental, vec![], vec![loop_closure]);
@@ -681,11 +680,11 @@ mod tests {
                     0.05 + noise,
                 ])
                 .eexp();
-                g.add_edge(BinaryLieEdgeBetween::<SE3>::new(meas, [i - 1, i], info));
+                g.add_edge(BetweenEdgeAnalytic::<SE3>::new(meas, [i - 1, i], info));
             }
             let m = (n - 1) as f64;
             let meas = TangentW::<SE3>::na_new([0.1, 0.0, 0.0, m, 0.0, 0.05 * m + noise]).eexp();
-            g.add_edge(BinaryLieEdgeBetween::<SE3>::new(meas, [0, n - 1], info));
+            g.add_edge(BetweenEdgeAnalytic::<SE3>::new(meas, [0, n - 1], info));
             g
         }
 

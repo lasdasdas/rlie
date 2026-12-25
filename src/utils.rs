@@ -4,6 +4,24 @@ use std::time::SystemTime;
 
 use std::any::Any;
 
+pub fn fatal(msg: impl std::fmt::Display) -> ! {
+    eprintln!("{msg}");
+    std::process::exit(1);
+}
+
+pub trait OrFatal<T> {
+    fn or_fatal(self, msg: impl std::fmt::Display) -> T;
+}
+
+impl<T> OrFatal<T> for Option<T> {
+    fn or_fatal(self, msg: impl std::fmt::Display) -> T {
+        match self {
+            Some(v) => v,
+            None => fatal(msg),
+        }
+    }
+}
+
 #[macro_export]
 macro_rules! py_create_interface {
     ($name: ident, $wrapper_type: ident, $type: ident) => {

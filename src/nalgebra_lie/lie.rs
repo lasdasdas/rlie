@@ -1,7 +1,5 @@
 #![allow(non_snake_case)]
 
-extern crate nalgebra;
-
 use nalgebra as na;
 
 pub type SSMatrix<T, const D: usize> = na::SMatrix<T, D, D>;

@@ -6,7 +6,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-extern crate nalgebra;
 use nalgebra as na;
 
 use crate::edges::edge::EdgeTrait;
@@ -232,7 +231,7 @@ impl TreeGraph for Graph {
         let vars = f.get_vertices();
         let vvec = self.query_vertices(&vars);
         let hessian = f.get_hessian();
-        let gradient = f.get_b_vec(vvec.as_slice());
+        let gradient = f.get_linear_term(vvec.as_slice());
 
         // Linear factors are parameterized over the whole separator, the
         // others stack one block per variable.
@@ -335,7 +334,7 @@ impl TreeGraph for Graph {
     }
 
     fn residual_i(&self) -> na::DVector<f64> {
-        FactorGraph::get_residual_i(self)
+        FactorGraph::get_weighted_residual(self)
     }
 
     fn next_vertex_id(&self) -> usize {

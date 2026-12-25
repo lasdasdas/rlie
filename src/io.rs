@@ -5,11 +5,10 @@ use std::io::{self, BufRead};
 use std::marker::PhantomData;
 use std::path::Path;
 
-extern crate nalgebra;
 use nalgebra as na;
 
 use crate::assert_no_nan;
-use crate::edges::binary_lie_between::{BetweenSE2Edge, BetweenSE3Edge};
+use crate::edges::binary_lie_between::{BetweenSE2EdgeAnalytic, BetweenSE3EdgeAnalytic};
 use crate::edges::cam_edge::*;
 use crate::edges::edge::{BaseEdge, JacobianTuple, VertexTuple};
 use crate::lie_types::lie::*;
@@ -54,11 +53,9 @@ where
 {
     #[rustfmt::skip]
     fn from_iterator(i: &[f64]) -> Self {
-        // dbg!(i.len());
 
         let d = na::DVector::<f64>::from_iterator(i.len() ,i.iter().cloned());
 
-        // dbg!(&d);
         PointW::<T>::from_dv(d)
     }
 }
@@ -114,13 +111,13 @@ pub fn parse_to_solver(path: String) -> Result<Graph, ParseError> {
             let (i, v) = CamVertex::read(line_str)?;
             s.add_vertex_i(i, v);
         } else if line_str.starts_with("EDGE_SE3:QUAT") {
-            let (_i, e) = BetweenSE3Edge::read(line_str)?;
+            let (_i, e) = BetweenSE3EdgeAnalytic::read(line_str)?;
             s.add_edge(*e);
         } else if line_str.starts_with("EDGE_SE2") {
-            let (_i, e) = BetweenSE2Edge::read(line_str)?;
+            let (_i, e) = BetweenSE2EdgeAnalytic::read(line_str)?;
             s.add_edge(*e);
         } else if line_str.starts_with("EDGE_PROJECT_P2MC") {
-            let (_i, e) = PointCam3dEdge::read(line_str)?;
+            let (_i, e) = PointCam3dEdgeAnalytic::read(line_str)?;
             s.add_edge(*e);
         } else {
             println!("In line:{} {}", count, line_str);
@@ -227,7 +224,6 @@ where
                 }
             }
         }
-        // dbg!(info);
         assert_no_nan!(info);
         Ok((
             1,
@@ -236,7 +232,7 @@ where
     }
 }
 
-impl IO for PointCam3dEdge {
+impl IO for PointCam3dEdgeAnalytic {
     fn write(&self, _index: &usize) -> String {
         unimplemented!();
         // Format: TAG VERTEX_IDS... MEAS_PARAMS... INFO_PARAMS...
@@ -295,7 +291,7 @@ impl IO for PointCam3dEdge {
         let info_size = 3;
         let mut info_f = (0..info_size).map(|_| c.next().unwrap().parse::<f64>().expect(_s));
 
-        let mut info = CamInfo::zeros().into_inner();
+        let mut info = CamInfo::zeros();
         for i in 0..2 {
             for j in i..2 {
                 let local = info_f.next().unwrap();
@@ -305,7 +301,6 @@ impl IO for PointCam3dEdge {
                 }
             }
         }
-        // dbg!(info);
         assert_no_nan!(info);
         Ok((
             1,

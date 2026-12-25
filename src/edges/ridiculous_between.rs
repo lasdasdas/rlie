@@ -1,6 +1,5 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 #![allow(clippy::many_single_char_names)]
-extern crate nalgebra;
 use nalgebra as na;
 
 use crate::edges::binary_lie_between::{JTypes, VTypes};
@@ -19,7 +18,10 @@ pub struct RidiculousBetweenKind;
 /// A Between edge whose residual is an invented nonlinearity of the relative
 /// pose error, with no hand-written Jacobian: it is computed with forward-mode
 /// dual numbers through the scalar-generic `SE3<Dual>` Lie implementation.
-pub type RidiculousBetweenSE3EdgeAdiff = BaseEdge<
+/// Tangent-residual info matrix (`OSIZE x OSIZE`).
+pub type InfoMat = <SE3 as crate::lie_types::lie::LieTrait>::JacobianT;
+
+pub type RidiculousBetweenSE3EdgeAutodiff = BaseEdge<
     ManifoldW<SE3>,
     JacobianW<SE3>,
     2,
@@ -45,7 +47,7 @@ fn ridiculous<S: LieScalar>(r: &OVectorf<S, 6>) -> OVectorf<S, 6> {
 
 /// One residual formula for the whole family: the f64 instantiation feeds the
 /// solver, the dual one gives the Jacobian.
-impl TypedEdge<(LieVertex<SE3>, LieVertex<SE3>)> for RidiculousBetweenSE3EdgeAdiff {
+impl TypedEdge<(LieVertex<SE3>, LieVertex<SE3>)> for RidiculousBetweenSE3EdgeAutodiff {
     fn eval<S: LieScalar>(
         &self,
         (xi, xj): &(ManifoldW<SE3<S>>, ManifoldW<SE3<S>>),
@@ -77,7 +79,8 @@ mod tests {
         let xi = tangent([0.5, 0.1, -0.2, 0.03, -0.02, 0.05]);
         let xj = tangent([0.2, -0.1, 0.4, -0.01, 0.04, 0.02]);
 
-        let mut edge = RidiculousBetweenSE3EdgeAdiff::new(z, [0, 1], JacobianW::<SE3>::identity());
+        let mut edge =
+            RidiculousBetweenSE3EdgeAutodiff::new(z, [0, 1], JacobianW::<SE3>::identity());
         let v0 = LieVertex::<SE3>::new(xi, true);
         let v1 = LieVertex::<SE3>::new(xj, true);
         edge.compute_jacobians(&[&v0, &v1]);
@@ -150,7 +153,11 @@ mod tests {
         }
         for i in 1..n {
             let meas = truths[i - 1].inverse() * truths[i];
-            graph.add_edge(RidiculousBetweenSE3EdgeAdiff::new(meas, [i - 1, i], info));
+            graph.add_edge(RidiculousBetweenSE3EdgeAutodiff::new(
+                meas,
+                [i - 1, i],
+                info,
+            ));
         }
 
         let chi_before = graph.get_chi2();
@@ -169,12 +176,12 @@ mod tests {
             result.stop_reason
         );
     }
-    /// A single graph with both analytic (`BetweenSE3Edge`) and dual-autodiff
-    /// (`RidiculousBetweenSE3EdgeAdiff`) factors: the solver is f64 throughout,
+    /// A single graph with both analytic (`BetweenSE3EdgeAnalytic`) and dual-autodiff
+    /// (`RidiculousBetweenSE3EdgeAutodiff`) factors: the solver is f64 throughout,
     /// each edge picks its own linearization strategy via ComputeJacobianTrait.
     #[test]
     fn mixed_analytic_and_autodiff_edges_solve() {
-        use crate::edges::binary_lie_between::BetweenSE3Edge;
+        use crate::edges::binary_lie_between::BetweenSE3EdgeAnalytic;
 
         let n = 7;
         let mut truth = ManifoldW::<SE3>::identity();
@@ -197,14 +204,18 @@ mod tests {
         for i in 1..n {
             let meas = truths[i - 1].inverse() * truths[i];
             if i % 2 == 0 {
-                graph.add_edge(BetweenSE3Edge::new(meas, [i - 1, i], info));
+                graph.add_edge(BetweenSE3EdgeAnalytic::new(meas, [i - 1, i], info));
             } else {
-                graph.add_edge(RidiculousBetweenSE3EdgeAdiff::new(meas, [i - 1, i], info));
+                graph.add_edge(RidiculousBetweenSE3EdgeAutodiff::new(
+                    meas,
+                    [i - 1, i],
+                    info,
+                ));
             }
         }
         let closure = truths[0].inverse() * truths[n - 1];
-        graph.add_edge(BetweenSE3Edge::new(closure, [0, n - 1], info));
-        graph.add_edge(RidiculousBetweenSE3EdgeAdiff::new(
+        graph.add_edge(BetweenSE3EdgeAnalytic::new(closure, [0, n - 1], info));
+        graph.add_edge(RidiculousBetweenSE3EdgeAutodiff::new(
             closure,
             [0, n - 1],
             info,

@@ -38,7 +38,7 @@ pub trait FactorGraph {
     fn get_edge_id(&self) -> usize;
     fn update_delta(&mut self, delta: &na::DVector<f64>);
     fn get_residual(&self) -> na::DVector<f64>;
-    fn get_residual_i(&self) -> na::DVector<f64>;
+    fn get_weighted_residual(&self) -> na::DVector<f64>;
     fn get_chi2(&self) -> f64;
     fn prune_graph_less_than(&mut self, max_vertex: usize);
     fn compute_all_jacobians(&mut self);

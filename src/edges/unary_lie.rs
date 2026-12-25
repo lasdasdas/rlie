@@ -1,6 +1,5 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
-extern crate nalgebra;
 use nalgebra as na;
 
 use crate::edges::edge::{Analytic, AnalyticJacobian, BaseEdge, TypedEdge, VertexTuple};
@@ -12,20 +11,22 @@ use crate::vertices::vertex::LieVertex;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct UnaryKind;
 
+/// Tangent-residual info matrix (`OSIZE x OSIZE`).
+pub type InfoMat<T> = <T as LieTrait>::JacobianT;
 pub type JTypes<T> = (JacobianW<T>,);
 pub type VTypes<T> = (LieVertex<T>,);
 
 /// Represents the constraint a pose in N-space against its global position
-pub type UnaryLieEdge<T> =
+pub type UnaryEdgeAnalytic<T> =
     BaseEdge<ManifoldW<T>, JacobianW<T>, 1, JTypes<T>, VTypes<T>, Analytic, UnaryKind>;
 
 /// SE3 unary edge constraint
-pub type UnarySE3Edge = UnaryLieEdge<SE3>;
+pub type UnarySE3EdgeAnalytic = UnaryEdgeAnalytic<SE3>;
 
 /// SE2 unary edge constraint
-pub type UnarySE2Edge = UnaryLieEdge<SE2>;
+pub type UnarySE2EdgeAnalytic = UnaryEdgeAnalytic<SE2>;
 
-impl<T> TypedEdge<VTypes<T>> for UnaryLieEdge<T>
+impl<T> TypedEdge<VTypes<T>> for UnaryEdgeAnalytic<T>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64>,
 {
@@ -39,7 +40,7 @@ where
     }
 }
 
-impl<T> AnalyticJacobian<VTypes<T>> for UnaryLieEdge<T>
+impl<T> AnalyticJacobian<VTypes<T>> for UnaryEdgeAnalytic<T>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64>,
 {

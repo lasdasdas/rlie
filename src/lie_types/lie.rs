@@ -143,15 +143,6 @@ pub mod lie_part {
 
     #[derive(Default, Clone, Copy)]
     pub struct TANGENT;
-
-    #[derive(Default, Clone, Copy)]
-    pub struct ACTJACOBIANCAM;
-
-    #[derive(Default, Clone, Copy)]
-    pub struct ACTJACOBIANCAMPOINT;
-
-    #[derive(Default, Clone, Copy)]
-    pub struct INFO;
 }
 
 #[repr(transparent)]

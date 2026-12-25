@@ -1,6 +1,5 @@
 use std::marker::PhantomData;
 
-extern crate nalgebra;
 use nalgebra as na;
 
 use crate::lie_types::lie::{

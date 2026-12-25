@@ -8,15 +8,15 @@ use crate::lie_types::se3::SE3;
 /// Relative pose edge whose Jacobians come from forward-mode automatic
 /// differentiation (dual numbers) instead of hand-written derivatives.
 ///
-/// The residual is the same as [`crate::edges::binary_lie_between::BetweenSE3Edge`]:
+/// The residual is the same as [`crate::edges::binary_lie_between::BetweenSE3EdgeAnalytic`]:
 /// `Log(z⁻¹ · xi⁻¹ · xj)`, with right perturbations `x ← x·exp(δ)`.
-pub type BetweenSE3EdgeAdiff =
+pub type BetweenSE3EdgeAutodiff =
     BaseEdge<ManifoldW<SE3>, JacobianW<SE3>, 2, JTypes<SE3>, VTypes<SE3>, Autodiff, BetweenKind>;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::edges::binary_lie_between::BetweenSE3Edge;
+    use crate::edges::binary_lie_between::BetweenSE3EdgeAnalytic;
     use crate::edges::edge::ComputeJacobianTrait;
     use crate::vertices::vertex::LieVertex;
     use nalgebra as na;
@@ -26,11 +26,12 @@ mod tests {
         let v0 = LieVertex::<SE3>::new(xi, true);
         let v1 = LieVertex::<SE3>::new(xj, true);
 
-        let mut analytic = BetweenSE3Edge::new(z, [0, 1], JacobianW::<SE3>::na_new(information));
+        let mut analytic =
+            BetweenSE3EdgeAnalytic::new(z, [0, 1], JacobianW::<SE3>::na_new(information));
         analytic.compute_jacobians(&[&v0, &v1]);
 
         let mut autodiff =
-            BetweenSE3EdgeAdiff::new(z, [0, 1], JacobianW::<SE3>::na_new(information));
+            BetweenSE3EdgeAutodiff::new(z, [0, 1], JacobianW::<SE3>::na_new(information));
         autodiff.compute_jacobians(&[&v0, &v1]);
 
         for i in 0..6 {

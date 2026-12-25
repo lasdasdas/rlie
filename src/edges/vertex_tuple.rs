@@ -1,8 +1,8 @@
-extern crate nalgebra;
 use nalgebra as na;
 
 use crate::lie_types::lie::VertexDataFamily;
 use crate::lie_types::scalar::{Dual, LieScalar};
+use crate::utils::OrFatal;
 use crate::vertices::vertex::{BaseVertex, VertexTrait};
 
 pub trait VertexSpec: VertexTrait + 'static {
@@ -65,17 +65,20 @@ macro_rules! impl_vertex_tuple {
 
             fn optim_size_at(idx: usize) -> usize {
                 match idx {
-                    $($idx => $V::OPTIM_SIZE,)+
-                    _ => panic!("vertex index {idx} out of range for {}-vertex edge", $len),
+                    $($idx => Some($V::OPTIM_SIZE),)+
+                    _ => None,
                 }
+                .or_fatal(format!("vertex index {idx} out of range for {}-vertex edge", $len))
             }
 
             fn downcast<'a>(v: &'a [&'a dyn $crate::vertices::vertex::VertexTrait]) -> Self::RefTuple<'a> {
-                assert_eq!(v.len(), $len);
+                if v.len() != $len {
+                    $crate::utils::fatal(format!("edge expected {} vertices, got {}", $len, v.len()));
+                }
                 ($(
-                    v[$idx].as_any().downcast_ref::<$V>().unwrap_or_else(|| {
-                        panic!("edge expected {}", std::any::type_name::<$V>())
-                    }),
+                    v[$idx].as_any().downcast_ref::<$V>().or_fatal(format!(
+                        "edge expected {}", std::any::type_name::<$V>()
+                    )),
                 )+)
             }
 
@@ -92,7 +95,7 @@ macro_rules! impl_vertex_tuple {
             fn perturb(data: &mut Self::DataTuple<$crate::lie_types::scalar::Dual>, vi: usize, k: usize) {
                 match vi {
                     $($idx => <$V::Data as $crate::lie_types::lie::VertexDataFamily>::perturb(k, &mut data.$idx),)+
-                    _ => panic!("vertex index {vi} out of range for {}-vertex edge", $len),
+                    _ => $crate::utils::fatal(format!("vertex index {vi} out of range for {}-vertex edge", $len)),
                 }
             }
         }

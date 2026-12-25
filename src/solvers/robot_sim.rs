@@ -8,7 +8,7 @@ use rand::Rng;
 use rand_distr::num_traits::Inv;
 use rand_distr::{Distribution, Normal};
 
-use crate::edges::binary_lie_between::BinaryLieEdgeBetween;
+use crate::edges::binary_lie_between::BetweenEdgeAnalytic;
 use crate::edges::pt_lie::*;
 use crate::edges::unary_lie::*;
 use crate::lie_types::lie::*;
@@ -165,9 +165,9 @@ where
     TangentW<LieType>: FromDMatrix,
     crate::vertices::vertex::LieVertex<LieType>: crate::edges::edge::VertexSpec,
     crate::vertices::vertex::PointLieVertex<LieType>: crate::edges::edge::VertexSpec,
-    BinaryLieEdgeBetween<LieType>: crate::edges::edge::EdgeTrait,
-    crate::edges::unary_lie::UnaryLieEdge<LieType>: crate::edges::edge::EdgeTrait,
-    crate::edges::pt_lie::PointLieEdge<LieType>: crate::edges::edge::EdgeTrait,
+    BetweenEdgeAnalytic<LieType>: crate::edges::edge::EdgeTrait,
+    crate::edges::unary_lie::UnaryEdgeAnalytic<LieType>: crate::edges::edge::EdgeTrait,
+    crate::edges::pt_lie::PointLieEdgeAnalytic<LieType>: crate::edges::edge::EdgeTrait,
 {
     fn new_trajectory(num_poses: usize) -> Self {
         // type LieVertex<U> = BaseVertex<ManifoldW<U>, U>;
@@ -196,7 +196,7 @@ where
 
             state_s *= x_meas;
             s.add_vertex(LieVertex::new(state_s, true));
-            let be = BinaryLieEdgeBetween::<LieType>::new(
+            let be = BetweenEdgeAnalytic::<LieType>::new(
                 x_meas,
                 [i - 1, i],
                 LieType::JacobianT::identity().into(),
@@ -265,7 +265,7 @@ where
             let measurement = relative_pose_true * noise_exp;
             let information = LieType::info(sigma_t, sigma_r);
 
-            let edge = BinaryLieEdgeBetween::new(measurement, [idx_a, idx_b], information);
+            let edge = BetweenEdgeAnalytic::new(measurement, [idx_a, idx_b], information);
 
             self.sc.s.add_edge(edge);
             inserted_lp_edges += 1;
@@ -296,7 +296,7 @@ where
             let measurement = true_pose * noise_exp;
 
             let information = LieType::info(sigma_t, sigma_r);
-            let edge = UnaryLieEdge::new(measurement, [idx], information);
+            let edge = UnaryEdgeAnalytic::new(measurement, [idx], information);
 
             self.sc.s.add_edge(edge);
         }
@@ -368,7 +368,7 @@ where
                 let pt_local_meas = pt_local + LieType::rand_pt(sigma_t, sigma_r);
                 let information = LieType::info_pt(sigma_t, sigma_r);
 
-                let be = PointLieEdge::<LieType>::new(
+                let be = PointLieEdgeAnalytic::<LieType>::new(
                     pt_local_meas,
                     [local_idx, vertex_id],
                     information,

@@ -1,6 +1,5 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
-extern crate nalgebra;
 use nalgebra as na;
 
 use crate::edges::edge::{
@@ -14,18 +13,20 @@ use crate::vertices::vertex::LieVertex;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BetweenKind;
 
+/// Tangent-residual info matrix (`OSIZE x OSIZE`).
+pub type InfoMat<T> = <T as LieTrait>::JacobianT;
 pub type JTypes<T> = (JacobianW<T>, JacobianW<T>);
 pub type VTypes<T> = (LieVertex<T>, LieVertex<T>);
 
 /// Represents Manifold-Manifold binary constraints.
-pub type BinaryLieEdgeBetween<T> =
+pub type BetweenEdgeAnalytic<T> =
     BaseEdge<ManifoldW<T>, JacobianW<T>, 2, JTypes<T>, VTypes<T>, Analytic, BetweenKind>;
 
 /// SE3-SE3 between edge constraint
-pub type BetweenSE3Edge = BinaryLieEdgeBetween<SE3>;
+pub type BetweenSE3EdgeAnalytic = BetweenEdgeAnalytic<SE3>;
 
 /// SE2-SE2 between edge constraint
-pub type BetweenSE2Edge = BinaryLieEdgeBetween<SE2>;
+pub type BetweenSE2EdgeAnalytic = BetweenEdgeAnalytic<SE2>;
 
 impl<T, Mode> TypedEdge<VTypes<T>>
     for BaseEdge<ManifoldW<T>, JacobianW<T>, 2, JTypes<T>, VTypes<T>, Mode, BetweenKind>
@@ -43,7 +44,7 @@ where
     }
 }
 
-impl<T> AnalyticJacobian<VTypes<T>> for BinaryLieEdgeBetween<T>
+impl<T> AnalyticJacobian<VTypes<T>> for BetweenEdgeAnalytic<T>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64>,
 {

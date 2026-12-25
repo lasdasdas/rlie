@@ -1,4 +1,3 @@
-extern crate nalgebra;
 use nalgebra as na;
 
 pub type OMatrixf<T, const M: usize, const N: usize> = na::OMatrix<T, na::Const<M>, na::Const<N>>;

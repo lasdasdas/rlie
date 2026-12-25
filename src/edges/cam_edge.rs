@@ -1,21 +1,19 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 #![allow(clippy::many_single_char_names)]
-extern crate nalgebra;
 use nalgebra as na;
 
 use crate::edges::edge::{
     Analytic, AnalyticJacobian, Autodiff, BaseEdge, JacobianMode, TypedEdge, VertexTuple,
 };
-use crate::lie_types::lie::{LieScalar, PointW, Wrapper, lie_part};
+use crate::lie_types::lie::{LieScalar, PointW};
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
 use crate::na::types::OMatrixf;
 use crate::vertices::vertex::{CamVertex, PointLieVertex, VertexTrait};
 
-pub type ActJacobianCamW = Wrapper<OMatrixf<f64, 2, 6>, SE3<f64>, lie_part::ACTJACOBIANCAM>;
-pub type ActJacobianCamPointW =
-    Wrapper<OMatrixf<f64, 2, 3>, SE3<f64>, lie_part::ACTJACOBIANCAMPOINT>;
-pub type CamInfo = Wrapper<OMatrixf<f64, 2, 2>, SE3<f64>, lie_part::INFO>;
+pub type ActJacobianCamW = OMatrixf<f64, 2, 6>;
+pub type ActJacobianCamPointW = OMatrixf<f64, 2, 3>;
+pub type CamInfo = OMatrixf<f64, 2, 2>;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PointCamKind;
@@ -29,13 +27,14 @@ pub type VTypes = (PointLieVertex<SE3>, CamVertex);
 /// The factor is inert while the point has no usable depth in the camera frame:
 /// residual and jacobian are both zero, so the observation is skipped instead
 /// of distorting the solution or the chi2. Use
-/// [`PointCam3dEdge::projects_point`] to reject such measurements up front.
-pub type PointCam3dEdge = BaseEdge<PointW<SE2>, CamInfo, 2, JTypes, VTypes, Analytic, PointCamKind>;
+/// [`PointCam3dEdgeAnalytic::projects_point`] to reject such measurements up front.
+pub type PointCam3dEdgeAnalytic =
+    BaseEdge<PointW<SE2>, CamInfo, 2, JTypes, VTypes, Analytic, PointCamKind>;
 
 /// Depth under which the projection is singular.
 const MIN_DEPTH: f64 = 1e-6;
 
-impl PointCam3dEdge {
+impl PointCam3dEdgeAnalytic {
     /// True when this edge currently constrains anything.
     pub fn projects_point(&self, v: &[&dyn VertexTrait]) -> bool {
         let (point, cam) = VTypes::downcast(v);
@@ -60,17 +59,17 @@ where
         }
 
         // Storage stays f64: intrinsics are constants lifted at the point of use.
-        let intr = storage.1;
+        let (_point_storage, intrinsics) = *storage;
         let inv_z = S::one() / p_cam.z;
-        let u = S::from_f64(intr.fx) * p_cam.x * inv_z + S::from_f64(intr.cx);
-        let v_img = S::from_f64(intr.fy) * p_cam.y * inv_z + S::from_f64(intr.cy);
+        let u = S::from_f64(intrinsics.fx) * p_cam.x * inv_z + S::from_f64(intrinsics.cx);
+        let v_img = S::from_f64(intrinsics.fy) * p_cam.y * inv_z + S::from_f64(intrinsics.cy);
 
         let meas = self.data.map_scalar(S::from_f64).into_inner();
         na::DVector::from_vec(vec![meas[0] - u, meas[1] - v_img])
     }
 }
 
-impl AnalyticJacobian<VTypes> for PointCam3dEdge {
+impl AnalyticJacobian<VTypes> for PointCam3dEdgeAnalytic {
     fn compute_jacobians_typed(
         &mut self,
         (point, cam): &(PointW<SE3>, crate::lie_types::lie::ManifoldW<SE3>),
@@ -79,21 +78,21 @@ impl AnalyticJacobian<VTypes> for PointCam3dEdge {
         let p_cam = (*cam * *point).into_inner();
         if p_cam.z <= MIN_DEPTH {
             // Nothing to constrain: a zero residual has a zero derivative.
-            self.jacobians.0.inner = na::Matrix2x3::zeros();
-            self.jacobians.1.inner = na::Matrix2x6::zeros();
-            self.inert = true;
+            self.jacobians.0 = na::Matrix2x3::zeros();
+            self.jacobians.1 = na::Matrix2x6::zeros();
+            self.set_inert(true);
             return;
         }
-        self.inert = false;
+        self.set_inert(false);
 
         let x = p_cam.x;
         let y = p_cam.y;
         let z = p_cam.z;
         let z2 = z * z;
 
-        let intr = storage.1;
-        let fx = intr.fx;
-        let fy = intr.fy;
+        let (_point_storage, intrinsics) = *storage;
+        let fx = intrinsics.fx;
+        let fy = intrinsics.fy;
 
         let mut j_proj_pcam = na::Matrix2x3::zeros();
         j_proj_pcam[(0, 0)] = fx / z;
@@ -103,17 +102,17 @@ impl AnalyticJacobian<VTypes> for PointCam3dEdge {
 
         let j_pcam_wrt_se3 = cam.point_jacobian_wrt_manifold(point).into_inner();
 
-        self.jacobians.1.inner = -(j_proj_pcam * j_pcam_wrt_se3);
+        self.jacobians.1 = -(j_proj_pcam * j_pcam_wrt_se3);
 
         let r = cam.get_rotation();
-        self.jacobians.0.inner = -(j_proj_pcam * r.into_inner());
+        self.jacobians.0 = -(j_proj_pcam * r.into_inner());
     }
 }
 
-/// Dual counterpart of [`PointCam3dEdge`]: the point and camera pose are
+/// Dual counterpart of [`PointCam3dEdgeAnalytic`]: the point and camera pose are
 /// lifted to `Dual`, while the camera intrinsics in `storage` stay f64 and are
 /// lifted to `S` as constants at the point of use.
-pub type PointCam3dEdgeAdiff =
+pub type PointCam3dEdgeAutodiff =
     BaseEdge<PointW<SE2>, CamInfo, 2, JTypes, VTypes, Autodiff, PointCamKind>;
 
 #[cfg(test)]
@@ -138,11 +137,11 @@ mod tests {
         (graph, cam, point)
     }
 
-    fn edge(point: usize, cam: usize) -> PointCam3dEdge {
-        PointCam3dEdge::new(
+    fn edge(point: usize, cam: usize) -> PointCam3dEdgeAnalytic {
+        PointCam3dEdgeAnalytic::new(
             PointW::<SE2>::from_iterator(&[100.0, 200.0]),
             [point, cam],
-            CamInfo::na_new(na::Matrix2::identity()),
+            na::Matrix2::identity(),
         )
     }
 
@@ -206,7 +205,7 @@ mod tests {
         let v_point =
             PointLieVertex::<SE3>::new(PointW::<SE3>::from_iterator(&[0.95, 2.05, 6.02]), true);
         let mut analytic = edge(point, cam);
-        let mut dual = PointCam3dEdgeAdiff::new(analytic.data, [point, cam], analytic.info);
+        let mut dual = PointCam3dEdgeAutodiff::new(analytic.data, [point, cam], analytic.info);
         let vs: [&dyn crate::vertices::vertex::VertexTrait; 2] = [&v_point, &v_cam];
         analytic.compute_jacobians(&vs);
         dual.compute_jacobians(&vs);

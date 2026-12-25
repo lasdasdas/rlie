@@ -3,14 +3,12 @@
 use std::any::Any;
 use std::marker::PhantomData;
 
-extern crate nalgebra;
 use nalgebra as na;
 
 use crate::lie_types::lie::{DMatrixViewF64Dyn, LieTrait, SqMatrixTrait, ToDMatrix, Wrapper};
 use crate::utils::CastAsAny;
 use crate::vertices::vertex::VertexTrait;
 
-use crate::assert_is_symetric_d;
 use crate::assert_non_zero;
 
 pub use crate::edges::jacobian_tuple::{JacobianEntry, JacobianTuple};
@@ -35,7 +33,7 @@ pub struct BaseEdge<
     /// Set by `compute_jacobians` when the measurement cannot be used at the
     /// current state (e.g. a point behind the camera): the jacobians are zero
     /// on purpose and the factor does not constrain anything.
-    pub inert: bool,
+    inert: bool,
     _pd1: PhantomData<(VTypes, Mode, Kind)>,
 }
 
@@ -58,6 +56,22 @@ impl<
             inert: false,
             _pd1: PhantomData,
         }
+    }
+
+    pub fn data(&self) -> &T {
+        &self.data
+    }
+
+    pub fn info_ref(&self) -> &I {
+        &self.info
+    }
+
+    pub fn jacobians(&self) -> &J {
+        &self.jacobians
+    }
+
+    pub fn set_inert(&mut self, inert: bool) {
+        self.inert = inert;
     }
 }
 
@@ -85,7 +99,7 @@ pub trait EdgeTraitBase: Any + CastAsAny {
     fn get_vertices(&self) -> Vec<usize>;
     fn get_vertices_size(&self) -> usize;
     fn get_residual_size(&self) -> usize;
-    fn get_info(&self) -> na::DMatrix<f64>;
+    fn get_info(&self) -> DMatrixViewF64Dyn<'_>;
     fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_>;
     fn get_hessian(&self) -> na::DMatrix<f64>;
 
@@ -123,11 +137,10 @@ where
             "every jacobian block is zero: compute_jacobians was never called"
         );
 
-        // Determine total dimension of all connected vertices
-        let mut dims = Vec::with_capacity(V);
-        let mut total_dim = 0;
+        let mut dims = [0usize; V];
+        let mut total_dim = 0usize;
         for i in 0..V {
-            let ji = self.get_jacobian(i); // cheap borrowed view
+            let ji = self.get_jacobian(i);
             debug_assert_eq!(
                 ji.nrows(),
                 info.nrows(),
@@ -135,29 +148,25 @@ where
                 ji.nrows(),
                 info.nrows(),
             );
-            dims.push(ji.ncols());
+            dims[i] = ji.ncols();
             total_dim += ji.ncols();
         }
 
-        // Omega * J_j does not depend on i: compute it once per vertex.
-        let omega_j: Vec<na::DMatrix<f64>> = (0..V).map(|j| &info * self.get_jacobian(j)).collect();
-
-        // Build the full Hessian matrix H = J^T * Omega * J
         let mut hessian = na::DMatrix::zeros(total_dim, total_dim);
-        let mut row_offset = 0;
-        for i in 0..V {
-            let ji = self.get_jacobian(i);
-            let row_dim = dims[i];
-            let mut col_offset = 0;
-            for j in 0..V {
-                let col_dim = dims[j];
-                let block = ji.transpose() * &omega_j[j];
+        let mut col_offset = 0usize;
+        for j in 0..V {
+            let col_dim = dims[j];
+            let omega_j = &info * self.get_jacobian(j);
+            let mut row_offset = 0usize;
+            for i in 0..V {
+                let row_dim = dims[i];
+                let ji = self.get_jacobian(i);
                 hessian
                     .view_mut((row_offset, col_offset), (row_dim, col_dim))
-                    .copy_from(&block);
-                col_offset += col_dim;
+                    .gemm(1.0, &ji.transpose(), &omega_j, 0.0);
+                row_offset += row_dim;
             }
-            row_offset += row_dim;
+            col_offset += col_dim;
         }
 
         hessian
@@ -173,8 +182,8 @@ where
     fn get_residual_size(&self) -> usize {
         Info::nrows()
     }
-    fn get_info(&self) -> na::DMatrix<f64> {
-        self.info.to_dm()
+    fn get_info(&self) -> DMatrixViewF64Dyn<'_> {
+        self.info.to_dmv()
     }
     fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
         self.jacobians.get_jacobian(idx)
@@ -198,14 +207,15 @@ pub trait EdgeEvaluateTrait: EdgeTraitBase + Send + Sync {
         None
     }
 
-    fn get_residual_i(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        assert_is_symetric_d!(&self.get_info());
-        self.get_info() * self.get_residual(v)
+    fn get_weighted_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
+        let info = self.get_info();
+        debug_assert!(crate::utils::is_symetric_d(&info.clone_owned()));
+        &info * self.get_residual(v)
     }
 
     #[allow(clippy::needless_range_loop)]
-    fn get_b_vec(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        let omega_r = self.get_residual_i(v);
+    fn get_linear_term(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
+        let weighted_residual = self.get_weighted_residual(v);
 
         let total_dof: usize = v.iter().map(|vertex| vertex.get_optim_size()).sum();
         let mut b = na::DVector::zeros(total_dof);
@@ -216,7 +226,7 @@ pub trait EdgeEvaluateTrait: EdgeTraitBase + Send + Sync {
             let dim_i = v[i].get_optim_size();
 
             let mut b_segment = b.rows_mut(offset, dim_i);
-            b_segment.gemv(-1.0, &jacobian_i.transpose(), &omega_r, 0.0);
+            b_segment.gemv(-1.0, &jacobian_i.transpose(), &weighted_residual, 0.0);
             offset += dim_i;
         }
         b

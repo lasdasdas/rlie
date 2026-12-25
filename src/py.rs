@@ -8,7 +8,6 @@ use pyo3::prelude::*;
 use pyo3::types::PyAny;
 use pyo3::types::PyList;
 
-extern crate nalgebra;
 use crate::edges::binary_lie_between::*;
 use crate::edges::edge::EdgeTrait;
 use crate::lie_types::lie::*;
@@ -300,8 +299,8 @@ fn rsophus(m: &Bound<'_, PyModule>) -> PyResult<()> {
     pyrophus_export_vertex!(m, SO3Vertex, SO3);
     pyrophus_export_vertex!(m, SE2Vertex, SE2);
 
-    pyrophus_export_edge!(m, BetweenSE3Edge, SE3);
-    pyrophus_export_edge!(m, BetweenSE2Edge, SE2);
+    pyrophus_export_edge!(m, BetweenSE3EdgeAnalytic, SE3);
+    pyrophus_export_edge!(m, BetweenSE2EdgeAnalytic, SE2);
 
     Ok(())
 }

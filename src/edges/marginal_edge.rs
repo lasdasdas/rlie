@@ -1,6 +1,5 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
-extern crate nalgebra;
 use nalgebra as na;
 use std::collections::HashMap;
 
@@ -81,7 +80,7 @@ impl EdgeEvaluateTrait for MarginalEdge {
         na::DVector::zeros(self.get_residual_size())
     }
 
-    fn get_b_vec(&self, _v: &[&dyn VertexTrait]) -> na::DVector<f64> {
+    fn get_linear_term(&self, _v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         self.b_marginal.clone()
     }
 }
@@ -100,8 +99,8 @@ impl EdgeTraitBase for MarginalEdge {
     }
 
     /// Identity: the information lives in `h_marginal`.
-    fn get_info(&self) -> na::DMatrix<f64> {
-        self.jac.clone()
+    fn get_info(&self) -> DMatrixViewF64Dyn<'_> {
+        self.jac.as_view()
     }
 
     /// Always the whole separator identity, not a per-vertex block.
