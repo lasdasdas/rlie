@@ -1,9 +1,9 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
-
 use crate::lie_types::lie::{
-    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, AutodiffMarker, CompositionProductEuclideanExtra,
-    CompositionTrait, JacobianW, LieTrait, ManifoldW, PointW, SqMatrixTrait, TangentW,
+    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, AutodiffMarker,
+    CompositionProductEuclideanExtra, CompositionTrait, JacobianW, LieTrait, ManifoldW, PointW,
+    SqMatrixTrait, TangentW,
 };
 use crate::lie_types::scalar::LieScalar;
 use crate::na::types::{OMatrixf, OVectorf};

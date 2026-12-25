@@ -6,11 +6,7 @@ use nalgebra as na;
 use crate::edges::edge::{
     AnalyticJacobian, AnalyticMarker, BaseEdge, ResidualKind, TypedEdge, VertexTuple,
 };
-use crate::lie_types::lie::{
-    ManifoldOf,
-
-    JacobianW, LieScalar, LieTrait, ManifoldW, SqMatrixTrait,
-};
+use crate::lie_types::lie::{JacobianW, LieScalar, LieTrait, ManifoldOf, ManifoldW, SqMatrixTrait};
 use crate::lie_types::scalar::Dual;
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
@@ -32,7 +28,7 @@ pub type BetweenSE3Edge = BinaryLieEdgeBetween<SE3>;
 pub type BetweenSE2Edge = BinaryLieEdgeBetween<SE2>;
 
 impl<T, const ID: usize> ResidualKind<VTypes<T>> for AnalyticMarker<ID> where
-    T: LieTrait<Of<f64> = T>
+    T: LieTrait<Of<f64> = T, Scalar = f64>
 {
 }
 
@@ -42,7 +38,7 @@ impl ResidualKind<VTypes<SE3>> for SE3<Dual> {}
 
 impl<T, M> TypedEdge<VTypes<T>> for BaseEdge<ManifoldW<T>, JacobianW<T>, 2, JTypes<T>, VTypes<T>, M>
 where
-    T: LieTrait<Of<f64> = T>,
+    T: LieTrait<Of<f64> = T, Scalar = f64>,
     M: ResidualKind<VTypes<T>>,
 {
     fn eval<S: LieScalar>(
@@ -50,14 +46,14 @@ where
         (xi, xj): &(ManifoldOf<T, S>, ManifoldOf<T, S>),
         _storage: &<VTypes<T> as VertexTuple>::StorageTuple<'_>,
     ) -> na::DVector<S> {
-        let z = self.data.map_scalar(|v| S::from_f64(v.to_f64()));
+        let z = self.data.map_scalar(S::from_f64);
         (z.inverse() * (xi.inverse() * *xj)).llog().to_opt_dvector()
     }
 }
 
 impl<T> AnalyticJacobian<VTypes<T>> for BinaryLieEdgeBetween<T>
 where
-    T: LieTrait<Of<f64> = T>,
+    T: LieTrait<Of<f64> = T, Scalar = f64>,
 {
     fn compute_jacobians_typed(
         &mut self,
@@ -78,7 +74,7 @@ where
 
 impl<T> crate::edges::edge::BoxCopyEdge for BinaryLieEdgeBetween<T>
 where
-    T: LieTrait<Of<f64> = T> + 'static,
+    T: LieTrait<Of<f64> = T, Scalar = f64> + 'static,
 {
     fn clone_as_box_edge(&self) -> Box<dyn crate::edges::edge::EdgeTrait> {
         Box::new(self.clone())

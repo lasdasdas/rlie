@@ -134,11 +134,11 @@ compare_edge_impls!(
 /// and the blanket `AutodiffMarker` `ComputeJacobianTrait`.
 mod external_lie_type {
     use crate::edges::edge::{BaseEdge, TypedEdge, VertexSpec, VertexTuple, dual_jacobian};
+    use crate::lie_types::lie::CompositionAdditive;
     use crate::lie_types::lie::{
         ActJacobianManifoldW, ActJacobianPointW, AlgebraW, AutodiffMarker, JacobianW, LieScalar,
         LieTrait, ManifoldW, PointW, SqMatrixTrait, TangentW,
     };
-    use crate::lie_types::lie::CompositionAdditive;
     use crate::na::types::{OMatrixf, OVectorf};
     use crate::vertices::vertex::{LieVertex, VertexTrait};
     use nalgebra as na;

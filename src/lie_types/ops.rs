@@ -5,7 +5,6 @@ use std::ops::Sub;
 
 use crate::lie_types::lie::{CompositionTrait, JacobianW, LieTrait, ManifoldW, PointW, Wrapper};
 
-
 /// Implements multiplication as composition for all manifold types,
 /// according to the spec of `CompositinT`.
 impl<T: LieTrait> std::ops::Mul<Self> for ManifoldW<T> {

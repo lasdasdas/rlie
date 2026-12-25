@@ -18,6 +18,7 @@ pub trait MatrixTrait {
     fn zeros() -> Self;
     fn nrows() -> usize;
     fn ncols() -> usize;
+    fn norm(&self) -> f64;
 }
 
 // Square matrix properties
@@ -86,13 +87,13 @@ pub trait VertexDataFamily {
 
 impl<T> VertexDataFamily for ManifoldW<T>
 where
-    T: LieTrait<Of<f64> = T>,
+    T: LieTrait<Of<f64> = T, Scalar = f64>,
 {
     type Of<S: LieScalar> = ManifoldW<T::Of<S>>;
     const OPTIM_SIZE: usize = T::OSIZE;
 
     fn lift<S: LieScalar>(x: ManifoldW<T>) -> ManifoldOf<T, S> {
-        x.map_scalar(|v| S::from_f64(v.to_f64()))
+        x.map_scalar(S::from_f64)
     }
 
     fn perturb(k: usize, x: &mut ManifoldOf<T, Dual>) {
@@ -102,13 +103,13 @@ where
 
 impl<T> VertexDataFamily for PointW<T>
 where
-    T: LieTrait<Of<f64> = T>,
+    T: LieTrait<Of<f64> = T, Scalar = f64>,
 {
     type Of<S: LieScalar> = PointW<T::Of<S>>;
     const OPTIM_SIZE: usize = T::PTOSIZE;
 
     fn lift<S: LieScalar>(x: PointW<T>) -> PointOf<T, S> {
-        x.map_scalar(|v| S::from_f64(v.to_f64()))
+        x.map_scalar(S::from_f64)
     }
 
     fn perturb(k: usize, x: &mut PointOf<T, Dual>) {
@@ -128,7 +129,6 @@ pub trait ToDVector<S> {
 /// dual-specific residual formulas can define their own marker implementing
 /// this trait.
 pub trait AutodiffMarker: Copy + Send + Sync + 'static {}
-
 
 pub mod lie_part {
     #[derive(Default, Clone, Copy)]
@@ -237,6 +237,9 @@ where
     fn ncols() -> usize {
         T::ncols()
     }
+    fn norm(&self) -> f64 {
+        self.inner.norm()
+    }
 }
 
 impl<T, LieGroup, LiePart> SqMatrixTrait for Wrapper<T, LieGroup, LiePart>
@@ -250,7 +253,6 @@ where
         Self::new(self.as_inner().inverse())
     }
 }
-
 
 // Force wrapper into another wrapper where the underlying type is the same.
 // For instance, a point3d (manifold se3) <-> point3d (manifoldSO3).
@@ -316,7 +318,7 @@ pub trait ScalarMatrix: LieTypeTrait + MatrixTrait + ToDMatrix + FromDMatrix {
         + core::ops::Neg<Output = Self::With<S2>>;
 
     fn map_scalar<S2: LieScalar, F: Fn(Self::Scalar) -> S2>(
-        self,
+        &self,
         f: F,
     ) -> <Self::Shape as ScalarMatrix>::With<S2>;
     fn as_scalar_slice(&self) -> &[Self::Scalar];
@@ -336,7 +338,7 @@ pub trait SqScalarMatrix: ScalarMatrix {
         + core::ops::MulAssign<Self::SqWith<S2>>;
 
     fn map_sq_scalar<S2: LieScalar, F: Fn(Self::Scalar) -> S2>(
-        self,
+        &self,
         f: F,
     ) -> <Self::SqShape as SqScalarMatrix>::SqWith<S2>;
 }
@@ -439,7 +441,6 @@ where
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self>;
 }
 
-
 /// Tangent seed: component `k` carries derivative one.
 #[must_use]
 pub fn seed_tangent<T: LieTrait>(k: usize) -> TangentOf<T, Dual> {
@@ -452,7 +453,6 @@ pub fn seed_point<T: LieTrait>(k: usize) -> PointOf<T, Dual> {
     PointW::new(<T::PointT as ScalarMatrix>::seed_dual(k))
 }
 
-
 // ------------------------- Free functions API.
 //
 // This is the core component of the user API. Functions are implemented as
@@ -461,8 +461,11 @@ pub fn seed_point<T: LieTrait>(k: usize) -> PointOf<T, Dual> {
 //
 impl<LieType: LieTrait> ManifoldW<LieType> {
     #[must_use]
-    pub fn map_scalar<S2: LieScalar>(self, f: impl Fn(LieType::Scalar) -> S2) -> ManifoldOf<LieType, S2> {
-        ManifoldW::new(self.into_inner().map_sq_scalar(f))
+    pub fn map_scalar<S2: LieScalar>(
+        &self,
+        f: impl Fn(LieType::Scalar) -> S2,
+    ) -> ManifoldOf<LieType, S2> {
+        ManifoldW::new(self.as_inner().map_sq_scalar(f))
     }
 
     pub fn log(&self) -> AlgebraW<LieType> {
@@ -505,7 +508,10 @@ impl<LieType: LieTrait> AlgebraW<LieType> {
 
 impl<LieType: LieTrait> TangentW<LieType> {
     #[must_use]
-    pub fn map_scalar<S2: LieScalar>(self, f: impl Fn(LieType::Scalar) -> S2) -> TangentOf<LieType, S2> {
+    pub fn map_scalar<S2: LieScalar>(
+        self,
+        f: impl Fn(LieType::Scalar) -> S2,
+    ) -> TangentOf<LieType, S2> {
         TangentW::new(self.into_inner().map_scalar(f))
     }
 
@@ -543,7 +549,10 @@ impl<LieType: LieTrait> TangentW<LieType> {
 
 impl<LieType: LieTrait> PointW<LieType> {
     #[must_use]
-    pub fn map_scalar<S2: LieScalar>(self, f: impl Fn(LieType::Scalar) -> S2) -> PointOf<LieType, S2> {
+    pub fn map_scalar<S2: LieScalar>(
+        self,
+        f: impl Fn(LieType::Scalar) -> S2,
+    ) -> PointOf<LieType, S2> {
         PointW::new(self.into_inner().map_scalar(f))
     }
 

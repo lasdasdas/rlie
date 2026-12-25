@@ -3,8 +3,8 @@
 use crate::lie_types::lie::{
     CompositionAdditive, CompositionProductEuclidean, CompositionProductEuclideanExtra,
     CompositionProductRotation, CompositionQuaternion, CompositionTrait, DMatrixViewF64Dyn,
-    FromDMatrix, LieTrait, ManifoldW, MatrixTrait, PointW, ScalarMatrix, SqMatrixTrait, SqScalarMatrix,
-    ToDMatrix, ToDVector, Wrapper,
+    FromDMatrix, LieTrait, ManifoldW, MatrixTrait, PointW, ScalarMatrix, SqMatrixTrait,
+    SqScalarMatrix, ToDMatrix, ToDVector, Wrapper,
 };
 use crate::lie_types::scalar::{Dual, LieScalar};
 use crate::na::types::{OMatrixf, OVectorf};
@@ -152,6 +152,9 @@ impl<S: LieScalar, const M: usize, const N: usize> MatrixTrait for OMatrixf<S, M
     fn ncols() -> usize {
         N
     }
+    fn norm(&self) -> f64 {
+        self.map_scalar(|x| x.to_f64()).norm()
+    }
 }
 /// Implementation for `CompositionTrait` for multiplicative (rotation) groups
 /// This is implemented for Points that are padded with a trailing 1.0 on the
@@ -186,7 +189,6 @@ where
         *self_ = pt.into();
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -258,7 +260,6 @@ where
     }
 }
 
-
 /// Implementation for `CompositionTrait` for additive groups
 impl<T: LieTrait> CompositionTrait<T> for CompositionAdditive
 where
@@ -314,7 +315,6 @@ where
     }
 }
 
-
 // Scalar-lift blanket impls (nalgebra backend).
 impl<S: LieScalar, const R: usize, const C: usize> ScalarMatrix for OMatrixf<S, R, C> {
     type Scalar = S;
@@ -322,7 +322,7 @@ impl<S: LieScalar, const R: usize, const C: usize> ScalarMatrix for OMatrixf<S, 
     type With<S2: LieScalar> = OMatrixf<S2, R, C>;
 
     fn map_scalar<S2: LieScalar, F: Fn(S) -> S2>(
-        self,
+        &self,
         f: F,
     ) -> <OMatrixf<f64, R, C> as ScalarMatrix>::With<S2> {
         self.map(f)
@@ -348,10 +348,9 @@ impl<S: LieScalar, const M: usize> SqScalarMatrix for OMatrixf<S, M, M> {
     type SqWith<S2: LieScalar> = OMatrixf<S2, M, M>;
 
     fn map_sq_scalar<S2: LieScalar, F: Fn(S) -> S2>(
-        self,
+        &self,
         f: F,
     ) -> <OMatrixf<f64, M, M> as SqScalarMatrix>::SqWith<S2> {
         self.map(f)
     }
 }
-

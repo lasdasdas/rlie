@@ -6,10 +6,8 @@ use crate::edges::edge::{
     AnalyticJacobian, AnalyticMarker, BaseEdge, ResidualKind, TypedEdge, VertexTuple,
 };
 use crate::lie_types::lie::{
-    ManifoldOf, PointOf,
-
-    ActJacobianManifoldW, ActJacobianPointW, LieScalar, LieTrait, ManifoldW, PointW, SqMatrixTrait,
-    
+    ActJacobianManifoldW, ActJacobianPointW, LieScalar, LieTrait, ManifoldOf, ManifoldW, PointOf,
+    PointW, SqMatrixTrait,
 };
 use crate::lie_types::scalar::Dual;
 use crate::lie_types::se2::SE2;
@@ -29,7 +27,7 @@ pub type PointLieEdge<T> =
     BaseEdge<PointW<T>, ActJacobianPointW<T>, 2, JTypes<T>, VTypes<T>, PointLieEdgeMarker>;
 
 impl<T, const ID: usize> ResidualKind<VTypes<T>> for AnalyticMarker<ID> where
-    T: LieTrait<Of<f64> = T>
+    T: LieTrait<Of<f64> = T, Scalar = f64>
 {
 }
 impl ResidualKind<VTypes<SE3>> for SE3<Dual> {}
@@ -38,7 +36,7 @@ impl ResidualKind<VTypes<SE2>> for SE2<Dual> {}
 impl<T, M> TypedEdge<VTypes<T>>
     for BaseEdge<PointW<T>, ActJacobianPointW<T>, 2, JTypes<T>, VTypes<T>, M>
 where
-    T: LieTrait<Of<f64> = T>,
+    T: LieTrait<Of<f64> = T, Scalar = f64>,
     M: ResidualKind<VTypes<T>>,
 {
     fn eval<S: LieScalar>(
@@ -46,14 +44,14 @@ where
         (pose, point): &(ManifoldOf<T, S>, PointOf<T, S>),
         _storage: &<VTypes<T> as VertexTuple>::StorageTuple<'_>,
     ) -> na::DVector<S> {
-        let offset = self.data.map_scalar(|v| S::from_f64(v.to_f64()));
+        let offset = self.data.map_scalar(S::from_f64);
         (*point - (*pose * offset)).to_opt_dvector()
     }
 }
 
 impl<T> AnalyticJacobian<VTypes<T>> for PointLieEdge<T>
 where
-    T: LieTrait<Of<f64> = T>,
+    T: LieTrait<Of<f64> = T, Scalar = f64>,
 {
     fn compute_jacobians_typed(
         &mut self,
@@ -67,7 +65,7 @@ where
 
 impl<T> crate::edges::edge::BoxCopyEdge for PointLieEdge<T>
 where
-    T: LieTrait<Of<f64> = T> + 'static,
+    T: LieTrait<Of<f64> = T, Scalar = f64> + 'static,
 {
     fn clone_as_box_edge(&self) -> Box<dyn crate::edges::edge::EdgeTrait> {
         Box::new(self.clone())

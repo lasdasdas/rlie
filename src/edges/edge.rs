@@ -7,8 +7,8 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use crate::lie_types::lie::{
-    AutodiffMarker, DMatrixViewF64Dyn, FromDMatrix, LieTrait, MatrixTrait, SqMatrixTrait, ToDMatrix,
-    VertexDataFamily, Wrapper,
+    AutodiffMarker, DMatrixViewF64Dyn, FromDMatrix, LieTrait, MatrixTrait, SqMatrixTrait,
+    ToDMatrix, VertexDataFamily, Wrapper,
 };
 use crate::lie_types::scalar::{Dual, LieScalar};
 use crate::utils::CastAsAny;

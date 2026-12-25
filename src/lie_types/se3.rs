@@ -2,9 +2,9 @@
 
 use crate::io::Iter;
 use crate::lie_types::lie::{
-    AutodiffMarker,
-    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, CompositionProductEuclideanExtra,
-    CompositionTrait, JacobianW, LieTrait, ManifoldW, PointW, TangentW,
+    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, AutodiffMarker,
+    CompositionProductEuclideanExtra, CompositionTrait, JacobianW, LieTrait, ManifoldW, PointW,
+    TangentW,
 };
 use crate::lie_types::scalar::LieScalar;
 use crate::lie_types::so3::SO3;
@@ -223,8 +223,7 @@ impl<S: LieScalar> LieTrait for SE3<S> {
         let xi = inpt.as_inner();
         let phi = OVectorf::<S, 3>::new(xi[3], xi[4], xi[5]);
         let mut m = OMatrixf::<S, 4, 4>::zeros();
-        m.fixed_view_mut::<3, 3>(0, 0)
-            .copy_from(&Self::skew3(phi));
+        m.fixed_view_mut::<3, 3>(0, 0).copy_from(&Self::skew3(phi));
         m[(0, 3)] = xi[0];
         m[(1, 3)] = xi[1];
         m[(2, 3)] = xi[2];

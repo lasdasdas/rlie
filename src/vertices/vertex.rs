@@ -4,7 +4,7 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use crate::lie_types::lie::{
-    FromDMatrix, LieTrait, ManifoldW, PointW, SqMatrixTrait, TangentW, ToDMatrix,
+    FromDMatrix, LieTrait, ManifoldW, MatrixTrait, PointW, SqMatrixTrait, TangentW,
 };
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
@@ -55,14 +55,35 @@ impl<T: Clone, Q, StorageT: Default, MarkerT: Clone> BaseVertex<T, Q, StorageT, 
     }
 }
 
-pub trait VertexTrait: CastAsAny + BoxCopyVertex + Send + Sync {
-    fn get_optim_size(&self) -> usize;
+impl<T, Q, StorageT, MarkerT> VertexMeta for BaseVertex<T, Q, StorageT, MarkerT>
+where
+    T: 'static,
+    Q: 'static,
+    StorageT: 'static,
+    MarkerT: Clone + 'static,
+{
+    fn is_optimizable(&self) -> bool {
+        self.optimizable
+    }
+    fn optimizable(&mut self, optimizable: bool) {
+        self.optimizable = optimizable;
+    }
+    fn is_same_type(&self, other: &dyn VertexTrait) -> bool {
+        other.as_any().downcast_ref::<Self>().is_some()
+    }
+}
+
+pub trait VertexMeta: CastAsAny {
     fn is_optimizable(&self) -> bool;
     fn optimizable(&mut self, optimizable: bool);
+    fn is_same_type(&self, other: &dyn VertexTrait) -> bool;
+}
+
+pub trait VertexTrait: VertexMeta + BoxCopyVertex + Send + Sync {
+    fn get_optim_size(&self) -> usize;
     fn delta_update(&mut self, d: &na::DVector<f64>);
     fn delta_update_c(&mut self);
-
-    fn is_same_type(&self, other: &dyn VertexTrait) -> bool;
+    fn delta_cache_c(&mut self, d: &na::DVector<f64>);
     fn cmp(&self, v: &dyn VertexTrait) -> f64;
 }
 
@@ -90,17 +111,10 @@ impl<const OSIZE: usize, MarkerT, StorageT> VertexTrait
     for BaseVertex<OVectorf<f64, OSIZE>, OVectorf<f64, OSIZE>, StorageT, MarkerT>
 where
     MarkerT: 'static + Clone + Send + Sync,
-    StorageT: 'static + Clone + Send + Sync,
     StorageT: 'static + Clone + Send + Sync + Default,
 {
     fn get_optim_size(&self) -> usize {
         OSIZE
-    }
-    fn optimizable(&mut self, optimizable: bool) {
-        self.optimizable = optimizable;
-    }
-    fn is_optimizable(&self) -> bool {
-        self.optimizable
     }
     fn delta_update(&mut self, d: &na::DVector<f64>) {
         self.data += d;
@@ -109,12 +123,12 @@ where
         let d = self.delta_cache.unwrap();
         self.data += d;
     }
-    fn is_same_type(&self, other: &dyn VertexTrait) -> bool {
-        other.as_any().downcast_ref::<Self>().is_some()
+    fn delta_cache_c(&mut self, d: &na::DVector<f64>) {
+        self.delta_cache = Some(OVectorf::<f64, OSIZE>::from_iterator(d.iter().copied()));
     }
     fn cmp(&self, v: &dyn VertexTrait) -> f64 {
         let v2 = v.as_any().downcast_ref::<Self>().unwrap();
-        (self.data - v2.data).to_dm().norm()
+        (self.data - v2.data).norm()
     }
 }
 
@@ -130,24 +144,18 @@ where
     fn get_optim_size(&self) -> usize {
         LieType::PTOSIZE
     }
-    fn optimizable(&mut self, optimizable: bool) {
-        self.optimizable = optimizable;
-    }
-    fn is_optimizable(&self) -> bool {
-        self.optimizable
-    }
     fn delta_update(&mut self, delta: &na::DVector<f64>) {
         self.data = self.data + PointW::<LieType>::from_dv(delta.clone());
     }
     fn delta_update_c(&mut self) {
         self.data = self.data + self.delta_cache.unwrap();
     }
-    fn is_same_type(&self, other: &dyn VertexTrait) -> bool {
-        other.as_any().downcast_ref::<Self>().is_some()
+    fn delta_cache_c(&mut self, d: &na::DVector<f64>) {
+        self.delta_cache = Some(PointW::<LieType>::from_dv(d.clone()));
     }
     fn cmp(&self, v: &dyn VertexTrait) -> f64 {
         let v2 = v.as_any().downcast_ref::<Self>().unwrap();
-        (self.data - v2.data).to_dm().norm()
+        (self.data - v2.data).norm()
     }
 }
 
@@ -164,27 +172,20 @@ where
     fn get_optim_size(&self) -> usize {
         LieType::OSIZE
     }
-    fn is_optimizable(&self) -> bool {
-        self.optimizable
-    }
-    fn optimizable(&mut self, optimizable: bool) {
-        self.optimizable = optimizable;
-    }
     fn delta_update(&mut self, delta: &na::DVector<f64>) {
         let t = TangentW::<LieType>::from_dv(delta.clone());
         self.data.delta_update(t);
     }
-
     fn delta_update_c(&mut self) {
         let t = self.delta_cache.unwrap();
         self.data.delta_update(t);
     }
-    fn is_same_type(&self, other: &dyn VertexTrait) -> bool {
-        other.as_any().downcast_ref::<Self>().is_some()
+    fn delta_cache_c(&mut self, d: &na::DVector<f64>) {
+        self.delta_cache = Some(TangentW::<LieType>::from_dv(d.clone()));
     }
     fn cmp(&self, v: &dyn VertexTrait) -> f64 {
         let v2 = v.as_any().downcast_ref::<Self>().unwrap();
-        (self.data * v2.data.inverse()).log().to_dm().norm()
+        (self.data * v2.data.inverse()).log().norm()
     }
 }
 
