@@ -107,7 +107,7 @@ where
 
 #[test]
 fn test_incremental_steps() {
-    let mut sim: RobotSimInc<SE2> = RobotSimInc::new();
+    let mut sim = RobotSimInc::<SE2>::new();
     let mut original_edges: Vec<Box<dyn EdgeTrait>> = Vec::new();
 
     for _ in 0..10 {

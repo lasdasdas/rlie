@@ -131,13 +131,15 @@ compare_edge_impls!(
 /// no changes to any hardcoded rsophus list. Implementing `LieTrait` (with its
 /// `Of<S>` GAT and scalar-mapping methods) automatically supplies
 /// `VertexDataFamily`, `VertexSpec`, `VertexTuple`, the blanket `EdgeEvaluateTrait`
-/// and the blanket `AutodiffMarker` `ComputeJacobianTrait`.
+/// and the `Autodiff<K>` `ComputeJacobianTrait`.
 mod external_lie_type {
-    use crate::edges::edge::{BaseEdge, TypedEdge, VertexSpec, VertexTuple, dual_jacobian};
+    use crate::edges::edge::{
+        Autodiff, BaseEdge, TypedEdge, VertexSpec, VertexTuple, dual_jacobian,
+    };
     use crate::lie_types::lie::CompositionAdditive;
     use crate::lie_types::lie::{
-        ActJacobianManifoldW, ActJacobianPointW, AlgebraW, AutodiffMarker, JacobianW, LieScalar,
-        LieTrait, ManifoldW, PointW, SqMatrixTrait, TangentW,
+        ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieScalar, LieTrait,
+        ManifoldW, PointW, SqMatrixTrait, TangentW,
     };
     use crate::na::types::{OMatrixf, OVectorf};
     use crate::vertices::vertex::{LieVertex, VertexTrait};
@@ -205,9 +207,8 @@ mod external_lie_type {
     // `VertexTuple` is blanket-implemented for 1..=4 tuples of any VertexSpec:
     fn assert_tuple<T: VertexTuple>() {}
 
-    #[derive(Clone, Copy)]
-    pub struct ExtAdiffMarker;
-    impl AutodiffMarker for ExtAdiffMarker {}
+    #[derive(Clone, Copy, Debug, Default)]
+    pub struct ExtKind;
 
     pub type ExtR1Edge = BaseEdge<
         ManifoldW<R1>,
@@ -215,7 +216,7 @@ mod external_lie_type {
         1,
         (JacobianW<R1>,),
         (LieVertex<R1>,),
-        ExtAdiffMarker,
+        Autodiff<ExtKind>,
     >;
 
     struct NonlinearR1Edge;

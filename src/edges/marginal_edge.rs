@@ -150,5 +150,3 @@ impl GaussianConditional {
         &self.g - (&self.gg * &sep_delta)
     }
 }
-
-crate::impl_box_copy_edge!(MarginalEdge);

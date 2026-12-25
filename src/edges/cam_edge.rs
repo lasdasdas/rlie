@@ -3,11 +3,8 @@
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::edges::edge::{
-    AnalyticJacobian, AnalyticMarker, BaseEdge, ResidualKind, TypedEdge, VertexTuple,
-};
+use crate::edges::edge::{Analytic, AnalyticJacobian, Autodiff, BaseEdge, TypedEdge, VertexTuple};
 use crate::lie_types::lie::{LieScalar, PointW, Wrapper, lie_part};
-use crate::lie_types::scalar::Dual;
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
 use crate::na::types::OMatrixf;
@@ -18,7 +15,9 @@ pub type ActJacobianCamPointW =
     Wrapper<OMatrixf<f64, 2, 3>, SE3<f64>, lie_part::ACTJACOBIANCAMPOINT>;
 pub type CamInfo = Wrapper<OMatrixf<f64, 2, 2>, SE3<f64>, lie_part::INFO>;
 
-pub type PointCamEdgeMarker = AnalyticMarker<3>;
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PointCamKind;
+pub type PointCamEdgeMarker = Analytic<PointCamKind>;
 
 pub type JTypes = (ActJacobianCamPointW, ActJacobianCamW);
 pub type VTypes = (PointLieVertex<SE3>, CamVertex);
@@ -44,12 +43,9 @@ impl PointCam3dEdge {
     }
 }
 
-impl ResidualKind<VTypes> for PointCamEdgeMarker {}
-impl ResidualKind<VTypes> for SE3<Dual> {}
-
 impl<M> TypedEdge<VTypes> for BaseEdge<PointW<SE2>, CamInfo, 2, JTypes, VTypes, M>
 where
-    M: ResidualKind<VTypes>,
+    M: crate::edges::edge::JacobianMode,
 {
     fn eval<S: LieScalar>(
         &self,
@@ -112,14 +108,11 @@ impl AnalyticJacobian<VTypes> for PointCam3dEdge {
     }
 }
 
-crate::impl_box_copy_edge!(PointCam3dEdge);
-
 /// Dual counterpart of [`PointCam3dEdge`]: the point and camera pose are
 /// lifted to `Dual`, while the camera intrinsics in `storage` stay f64 and are
 /// lifted to `S` as constants at the point of use.
-pub type PointCam3dEdgeAdiff = BaseEdge<PointW<SE2>, CamInfo, 2, JTypes, VTypes, SE3<Dual>>;
-
-crate::impl_box_copy_edge!(PointCam3dEdgeAdiff);
+pub type PointCam3dEdgeAdiff =
+    BaseEdge<PointW<SE2>, CamInfo, 2, JTypes, VTypes, Autodiff<PointCamKind>>;
 
 #[cfg(test)]
 mod tests {
@@ -175,7 +168,7 @@ mod tests {
             2,
             (ActJacobianCamPointW, ActJacobianCamW),
             VTypes,
-            SE3<Dual>,
+            Autodiff<PointCamKind>,
         >;
         let _ = std::any::TypeId::of::<DualEdge>();
 

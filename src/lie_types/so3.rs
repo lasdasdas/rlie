@@ -6,8 +6,8 @@ use core::f64;
 use nalgebra as na;
 
 use crate::lie_types::lie::{
-    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, AutodiffMarker, CompositionTrait, JacobianW,
-    LieTrait, ManifoldW, PointW, TangentW,
+    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, CompositionTrait, JacobianW, LieTrait,
+    ManifoldW, PointW, TangentW,
 };
 use crate::lie_types::scalar::LieScalar;
 use crate::na::types::{OMatrixf, OVectorf};
@@ -512,5 +512,3 @@ impl<S: LieScalar> CompositionTrait<SO3<S>> for CompositionSO3<S> {
         *self_ = Self::comp_pt(rhs, *self_);
     }
 }
-
-impl AutodiffMarker for SO3<crate::lie_types::scalar::Dual> {}

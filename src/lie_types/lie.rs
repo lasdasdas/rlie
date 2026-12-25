@@ -122,14 +122,6 @@ pub trait ToDVector<S> {
     fn to_dvector_s(&self) -> na::DVector<S>;
 }
 
-/// Marks the dual instantiation of a Lie group as an autodiff edge marker.
-///
-/// `SE3<Dual>`, `SE2<Dual>` and `SO3<Dual>` are zero-sized types that already
-/// encode the scalar, so they can serve directly as `BaseEdge`'s marker. Other
-/// dual-specific residual formulas can define their own marker implementing
-/// this trait.
-pub trait AutodiffMarker: Copy + Send + Sync + 'static {}
-
 pub mod lie_part {
     #[derive(Default, Clone, Copy)]
     pub struct ACTJACOBIANMANIFOLD;

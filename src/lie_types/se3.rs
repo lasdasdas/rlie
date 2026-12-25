@@ -2,9 +2,8 @@
 
 use crate::io::Iter;
 use crate::lie_types::lie::{
-    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, AutodiffMarker,
-    CompositionProductEuclideanExtra, CompositionTrait, JacobianW, LieTrait, ManifoldW, PointW,
-    TangentW,
+    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, CompositionProductEuclideanExtra,
+    CompositionTrait, JacobianW, LieTrait, ManifoldW, PointW, TangentW,
 };
 use crate::lie_types::scalar::LieScalar;
 use crate::lie_types::so3::SO3;
@@ -534,5 +533,3 @@ mod tests {
         assert!((ptr_us_inner[2] - ptr_na[2]).abs() < epsilon);
     }
 }
-
-impl AutodiffMarker for SE3<crate::lie_types::scalar::Dual> {}

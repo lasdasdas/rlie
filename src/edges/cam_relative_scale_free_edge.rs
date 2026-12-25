@@ -3,13 +3,15 @@
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::edges::edge::{AnalyticJacobian, AnalyticMarker, BaseEdge, TypedEdge, VertexTuple};
+use crate::edges::edge::{Analytic, AnalyticJacobian, BaseEdge, TypedEdge, VertexTuple};
 use crate::lie_types::lie::ToDVector;
 use crate::lie_types::lie::{JacobianW, LieScalar, ManifoldW, SqMatrixTrait};
 use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::CamVertex;
 
-pub type CamRelativeScaleFreeEdgeMarker = AnalyticMarker<5>;
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CamRelativeScaleFreeKind;
+pub type CamRelativeScaleFreeEdgeMarker = Analytic<CamRelativeScaleFreeKind>;
 
 pub type JTypes = (JacobianW<SE3>, JacobianW<SE3>);
 pub type VTypes = (CamVertex, CamVertex);
@@ -268,5 +270,3 @@ mod tests {
         }
     }
 }
-
-crate::impl_box_copy_edge!(CamRelativeScaleFreeSE3Edge);

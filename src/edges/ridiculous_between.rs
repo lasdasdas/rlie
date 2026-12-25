@@ -4,10 +4,8 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use crate::edges::binary_lie_between::{JTypes, VTypes};
-use crate::edges::edge::{BaseEdge, TypedEdge, VertexTuple};
-use crate::lie_types::lie::AutodiffMarker;
-use crate::lie_types::lie::ToDVector;
-use crate::lie_types::lie::{JacobianW, ManifoldW, SqMatrixTrait};
+use crate::edges::edge::{Autodiff, BaseEdge, TypedEdge, VertexTuple};
+use crate::lie_types::lie::{JacobianW, ManifoldW, SqMatrixTrait, ToDVector};
 use crate::lie_types::scalar::LieScalar;
 use crate::lie_types::se3::SE3;
 use crate::na::types::OVectorf;
@@ -15,9 +13,8 @@ use crate::vertices::vertex::LieVertex;
 #[cfg(test)]
 use crate::vertices::vertex::VertexTrait;
 
-#[derive(Clone, Copy)]
-pub struct RidiculousBetweenMarkerAdiff;
-impl AutodiffMarker for RidiculousBetweenMarkerAdiff {}
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RidiculousBetweenKind;
 
 /// A Between edge whose residual is an invented nonlinearity of the relative
 /// pose error, with no hand-written Jacobian: it is computed with forward-mode
@@ -28,7 +25,7 @@ pub type RidiculousBetweenSE3EdgeAdiff = BaseEdge<
     2,
     JTypes<SE3>,
     VTypes<SE3>,
-    RidiculousBetweenMarkerAdiff,
+    Autodiff<RidiculousBetweenKind>,
 >;
 
 /// The invented error function: each component is mixed with its neighbours
@@ -227,5 +224,3 @@ mod tests {
         );
     }
 }
-
-crate::impl_box_copy_edge!(RidiculousBetweenSE3EdgeAdiff);

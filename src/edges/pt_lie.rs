@@ -2,19 +2,18 @@
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::edges::edge::{
-    AnalyticJacobian, AnalyticMarker, BaseEdge, ResidualKind, TypedEdge, VertexTuple,
-};
+use crate::edges::edge::{Analytic, AnalyticJacobian, Autodiff, BaseEdge, TypedEdge, VertexTuple};
 use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, LieScalar, LieTrait, ManifoldOf, ManifoldW, PointOf,
     PointW, SqMatrixTrait,
 };
-use crate::lie_types::scalar::Dual;
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::{LieVertex, PointLieVertex};
 
-pub type PointLieEdgeMarker = AnalyticMarker<2>;
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PointLieKind;
+pub type PointLieEdgeMarker = Analytic<PointLieKind>;
 
 pub type JTypes<T> = (ActJacobianManifoldW<T>, ActJacobianPointW<T>);
 pub type VTypes<T> = (LieVertex<T>, PointLieVertex<T>);
@@ -26,18 +25,11 @@ pub type PointLieSE2Edge = PointLieEdge<SE2>;
 pub type PointLieEdge<T> =
     BaseEdge<PointW<T>, ActJacobianPointW<T>, 2, JTypes<T>, VTypes<T>, PointLieEdgeMarker>;
 
-impl<T, const ID: usize> ResidualKind<VTypes<T>> for AnalyticMarker<ID> where
-    T: LieTrait<Of<f64> = T, Scalar = f64>
-{
-}
-impl ResidualKind<VTypes<SE3>> for SE3<Dual> {}
-impl ResidualKind<VTypes<SE2>> for SE2<Dual> {}
-
 impl<T, M> TypedEdge<VTypes<T>>
     for BaseEdge<PointW<T>, ActJacobianPointW<T>, 2, JTypes<T>, VTypes<T>, M>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64>,
-    M: ResidualKind<VTypes<T>>,
+    M: crate::edges::edge::JacobianMode,
 {
     fn eval<S: LieScalar>(
         &self,
@@ -63,22 +55,17 @@ where
     }
 }
 
-impl<T> crate::edges::edge::BoxCopyEdge for PointLieEdge<T>
-where
-    T: LieTrait<Of<f64> = T, Scalar = f64> + 'static,
-{
-    fn clone_as_box_edge(&self) -> Box<dyn crate::edges::edge::EdgeTrait> {
-        Box::new(self.clone())
-    }
-}
-
 /// Heterogeneous dual edge: pose vertex (right-perturbed, 6 DoF) plus point
 /// vertex (additively perturbed, 3 DoF), producing rectangular 3x6 and 3x3
-/// Jacobian blocks via the blanket `AutodiffMarker` impl.
-pub type PointLieSE3EdgeAdiff =
-    BaseEdge<PointW<SE3>, ActJacobianPointW<SE3>, 2, JTypes<SE3>, VTypes<SE3>, SE3<Dual>>;
-
-crate::impl_box_copy_edge!(PointLieSE3EdgeAdiff);
+/// Jacobian blocks via the `Autodiff<K>` impl.
+pub type PointLieSE3EdgeAdiff = BaseEdge<
+    PointW<SE3>,
+    ActJacobianPointW<SE3>,
+    2,
+    JTypes<SE3>,
+    VTypes<SE3>,
+    Autodiff<PointLieKind>,
+>;
 
 #[cfg(test)]
 mod tests {

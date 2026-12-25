@@ -1,9 +1,8 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 #![allow(clippy::many_single_char_names)]
-use crate::edges::binary_lie_between::{JTypes, VTypes};
-use crate::edges::edge::BaseEdge;
+use crate::edges::binary_lie_between::{BetweenKind, JTypes, VTypes};
+use crate::edges::edge::{Autodiff, BaseEdge};
 use crate::lie_types::lie::{JacobianW, ManifoldW};
-use crate::lie_types::scalar::Dual;
 use crate::lie_types::se3::SE3;
 
 /// Relative pose edge whose Jacobians come from forward-mode automatic
@@ -12,7 +11,7 @@ use crate::lie_types::se3::SE3;
 /// The residual is the same as [`crate::edges::binary_lie_between::BetweenSE3Edge`]:
 /// `Log(z⁻¹ · xi⁻¹ · xj)`, with right perturbations `x ← x·exp(δ)`.
 pub type BetweenSE3EdgeAdiff =
-    BaseEdge<ManifoldW<SE3>, JacobianW<SE3>, 2, JTypes<SE3>, VTypes<SE3>, SE3<Dual>>;
+    BaseEdge<ManifoldW<SE3>, JacobianW<SE3>, 2, JTypes<SE3>, VTypes<SE3>, Autodiff<BetweenKind>>;
 
 #[cfg(test)]
 mod tests {
@@ -71,5 +70,3 @@ mod tests {
         );
     }
 }
-
-crate::impl_box_copy_edge!(BetweenSE3EdgeAdiff);

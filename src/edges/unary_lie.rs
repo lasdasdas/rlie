@@ -3,13 +3,15 @@
 extern crate nalgebra;
 use nalgebra as na;
 
-use crate::edges::edge::{AnalyticJacobian, AnalyticMarker, BaseEdge, TypedEdge, VertexTuple};
+use crate::edges::edge::{Analytic, AnalyticJacobian, BaseEdge, TypedEdge, VertexTuple};
 use crate::lie_types::lie::{JacobianW, LieScalar, LieTrait, ManifoldOf, ManifoldW, SqMatrixTrait};
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::LieVertex;
 
-pub type UnaryEdgeMarker = AnalyticMarker<1>;
+#[derive(Clone, Copy, Debug, Default)]
+pub struct UnaryKind;
+pub type UnaryEdgeMarker = Analytic<UnaryKind>;
 
 pub type JTypes<T> = (JacobianW<T>,);
 pub type VTypes<T> = (LieVertex<T>,);
@@ -49,14 +51,5 @@ where
     ) {
         let e = (self.data.inverse() * *xi).llog();
         self.jacobians.0 = e.right_jacobian_inv();
-    }
-}
-
-impl<T> crate::edges::edge::BoxCopyEdge for UnaryLieEdge<T>
-where
-    T: LieTrait<Of<f64> = T, Scalar = f64> + 'static,
-{
-    fn clone_as_box_edge(&self) -> Box<dyn crate::edges::edge::EdgeTrait> {
-        Box::new(self.clone())
     }
 }

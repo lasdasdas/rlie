@@ -9,10 +9,12 @@ pub mod edges {
     pub mod cam_relative_edge;
     pub mod cam_relative_scale_free_edge;
     pub mod edge;
+    pub mod jacobian_tuple;
     pub mod marginal_edge;
     pub mod pt_lie;
     pub mod ridiculous_between;
     pub mod unary_lie;
+    pub mod vertex_tuple;
 }
 
 pub mod vertices {

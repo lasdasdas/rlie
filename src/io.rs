@@ -190,7 +190,7 @@ where
     T: LieTrait<ManifoldT = OMatrixf<f64, S, S>, JacobianT = OMatrixf<f64, R, R>> + Copy,
     ManifoldW<T>: Iter,
     T::TangentT: std::fmt::Display,
-    MarkerT: Copy,
+    MarkerT: crate::edges::edge::JacobianMode,
     J: Copy + JacobianTuple,
 {
     fn write(&self, _index: &usize) -> String {
