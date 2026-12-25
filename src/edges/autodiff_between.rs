@@ -18,7 +18,7 @@ pub type BetweenSE3EdgeAdiff =
 mod tests {
     use super::*;
     use crate::edges::binary_lie_between::BetweenSE3Edge;
-    use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait};
+    use crate::edges::edge::ComputeJacobianTrait;
     use crate::vertices::vertex::LieVertex;
     use nalgebra as na;
 

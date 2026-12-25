@@ -67,10 +67,8 @@ where
         let u = S::from_f64(intr.fx) * p_cam.x * inv_z + S::from_f64(intr.cx);
         let v_img = S::from_f64(intr.fy) * p_cam.y * inv_z + S::from_f64(intr.cy);
 
-        na::DVector::from_vec(vec![
-            S::from_f64(self.data.as_inner()[0]) - u,
-            S::from_f64(self.data.as_inner()[1]) - v_img,
-        ])
+        let meas = self.data.map_scalar(S::from_f64).into_inner();
+        na::DVector::from_vec(vec![meas[0] - u, meas[1] - v_img])
     }
 }
 
@@ -129,7 +127,6 @@ mod tests {
     use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait};
     use crate::io::Iter;
     use crate::solvers::graph::Graph;
-    use crate::solvers::solver_traits::FactorGraph;
     use crate::vertices::vertex::CameraIntrinsics;
 
     fn setup() -> (Graph, usize, usize) {
@@ -171,7 +168,7 @@ mod tests {
     #[test]
     fn dual_camera_edge_matches_analytic() {
         use crate::edges::edge::EdgeTraitBase;
-        use crate::lie_types::lie::{FromDMatrix, TangentW};
+        use crate::lie_types::lie::TangentW;
         type DualEdge = BaseEdge<
             PointW<SE2>,
             CamInfo,

@@ -1,12 +1,10 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
-extern crate nalgebra;
 
 use crate::lie_types::lie::{
-    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, CompositionTrait, JacobianW, LieTrait,
-    ManifoldW, PointW, SqMatrixTrait, TangentW,
+    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, AutodiffMarker, CompositionProductEuclideanExtra,
+    CompositionTrait, JacobianW, LieTrait, ManifoldW, PointW, SqMatrixTrait, TangentW,
 };
-use crate::lie_types::ops::CompositionProductEuclideanExtra;
 use crate::lie_types::scalar::LieScalar;
 use crate::na::types::{OMatrixf, OVectorf};
 
@@ -68,8 +66,12 @@ impl CompositionProductEuclideanExtra<Self> for SE2<f64> {
 }
 impl ManifoldW<SE2<f64>> {
     #[must_use]
-    pub fn from_x(a: OMatrixf<f64, 3, 3>) -> Self {
-        a.into()
+    pub fn get_rotation(&self) -> ActJacobianPointW<SE2<f64>> {
+        SE2::<f64>::get_rotation(*self)
+    }
+    #[must_use]
+    pub fn get_translation(&self) -> PointW<SE2<f64>> {
+        SE2::<f64>::get_translation(*self)
     }
 }
 
@@ -356,3 +358,5 @@ mod test_se2 {
         dbg!(&ptfdm.as_inner());
     }
 }
+
+impl AutodiffMarker for SE2<crate::lie_types::scalar::Dual> {}

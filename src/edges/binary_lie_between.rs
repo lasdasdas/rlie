@@ -7,7 +7,9 @@ use crate::edges::edge::{
     AnalyticJacobian, AnalyticMarker, BaseEdge, ResidualKind, TypedEdge, VertexTuple,
 };
 use crate::lie_types::lie::{
-    JacobianW, LieScalar, LieTrait, ManifoldW, SqMatrixTrait, map_manifold_scalar,
+    ManifoldOf,
+
+    JacobianW, LieScalar, LieTrait, ManifoldW, SqMatrixTrait,
 };
 use crate::lie_types::scalar::Dual;
 use crate::lie_types::se2::SE2;
@@ -45,11 +47,11 @@ where
 {
     fn eval<S: LieScalar>(
         &self,
-        (xi, xj): &(ManifoldW<T::Of<S>>, ManifoldW<T::Of<S>>),
+        (xi, xj): &(ManifoldOf<T, S>, ManifoldOf<T, S>),
         _storage: &<VTypes<T> as VertexTuple>::StorageTuple<'_>,
     ) -> na::DVector<S> {
-        let z = map_manifold_scalar::<T, _, _, _>(self.data, S::from_f64);
-        (z.inverse() * (xi.inverse() * *xj)).llog().to_dvector()
+        let z = self.data.map_scalar(|v| S::from_f64(v.to_f64()));
+        (z.inverse() * (xi.inverse() * *xj)).llog().to_opt_dvector()
     }
 }
 

@@ -5,7 +5,7 @@ use nalgebra as na;
 
 use crate::edges::edge::{AnalyticJacobian, AnalyticMarker, BaseEdge, TypedEdge, VertexTuple};
 use crate::lie_types::lie::{JacobianW, LieScalar, ManifoldW, SqMatrixTrait};
-use crate::lie_types::ops_na::ToDVector;
+use crate::lie_types::lie::ToDVector;
 use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::CamVertex;
 
@@ -31,7 +31,7 @@ impl TypedEdge<VTypes> for CamRelativeSE3Edge {
         (xi, xj): &(ManifoldW<SE3<S>>, ManifoldW<SE3<S>>),
         _storage: &<VTypes as VertexTuple>::StorageTuple<'_>,
     ) -> na::DVector<S> {
-        let z = ManifoldW::<SE3<S>>::new(self.data.as_inner().map(S::from_f64));
+        let z = self.data.map_scalar(S::from_f64);
         (z.inverse() * (*xj * xi.inverse()))
             .llog()
             .as_inner()

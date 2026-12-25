@@ -5,7 +5,9 @@ use nalgebra as na;
 
 use crate::edges::edge::{AnalyticJacobian, AnalyticMarker, BaseEdge, TypedEdge, VertexTuple};
 use crate::lie_types::lie::{
-    JacobianW, LieScalar, LieTrait, ManifoldW, SqMatrixTrait, map_manifold_scalar,
+    ManifoldOf,
+
+    JacobianW, LieScalar, LieTrait, ManifoldW, SqMatrixTrait,
 };
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
@@ -32,11 +34,11 @@ where
 {
     fn eval<S: LieScalar>(
         &self,
-        (xi,): &(ManifoldW<T::Of<S>>,),
+        (xi,): &(ManifoldOf<T, S>,),
         _storage: &<VTypes<T> as VertexTuple>::StorageTuple<'_>,
     ) -> na::DVector<S> {
-        let z = map_manifold_scalar::<T, _, _, _>(self.data, S::from_f64);
-        (z.inverse() * *xi).llog().to_dvector()
+        let z = self.data.map_scalar(|v| S::from_f64(v.to_f64()));
+        (z.inverse() * *xi).llog().to_opt_dvector()
     }
 }
 

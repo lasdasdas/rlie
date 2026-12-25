@@ -22,7 +22,7 @@ pub mod vertices {
 pub mod lie_types {
     pub mod lie;
     pub mod ops;
-    pub mod ops_na;
+    pub mod lie_na;
     pub mod scalar;
     pub mod se2;
     pub mod se3;

@@ -1,0 +1,244 @@
+//! Parametric comparisons between analytic and dual-linearized edge
+//! implementations. Each invocation supplies the two edge types and the data
+//! (measurement, information, vertices) and checks residual + every Jacobian
+//! block against each other at identical vertex states.
+
+#![cfg(test)]
+
+use crate::io::Iter;
+use nalgebra as na;
+
+use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
+use crate::lie_types::lie::{JacobianW, ManifoldW, SqMatrixTrait, TangentW};
+use crate::lie_types::se3::SE3;
+use crate::vertices::vertex::{LieVertex, VertexTrait};
+
+/// Generate a test comparing an analytic edge against its dual-autodiff twin.
+macro_rules! compare_edge_impls {
+    (
+        $name:ident,
+        analytic = $analytic:ty,
+        dual = $dual:ty,
+        info = $info:expr,
+        measurement = $z:expr,
+        vertices = [$($v:expr),+ $(,)?],
+        tol = $tol:expr,
+    ) => {
+        #[test]
+        fn $name() {
+            // One set of concrete vertices, shared by both edges.
+            let verts: Vec<Box<dyn VertexTrait>> =
+                vec![$(Box::new($v) as Box<dyn VertexTrait>),+];
+            let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
+
+            let mut analytic = <$analytic>::new($z, core::array::from_fn(|i| i), $info);
+            let mut dual = <$dual>::new($z, core::array::from_fn(|i| i), $info);
+            <$analytic as ComputeJacobianTrait>::compute_jacobians(&mut analytic, &vrefs);
+            <$dual as ComputeJacobianTrait>::compute_jacobians(&mut dual, &vrefs);
+
+            let ra = <$analytic as EdgeEvaluateTrait>::get_residual(&analytic, &vrefs);
+            let rb = <$dual as EdgeEvaluateTrait>::get_residual(&dual, &vrefs);
+            assert!(
+                (&ra - &rb).abs().max() < $tol,
+                "residual mismatch: analytic {ra} vs dual {rb}"
+            );
+
+            for idx in 0..vrefs.len() {
+                let ja = <$analytic as EdgeTraitBase>::get_jacobian(&analytic, idx);
+                let jb = <$dual as EdgeTraitBase>::get_jacobian(&dual, idx);
+                assert_eq!(ja.shape(), jb.shape(), "block {idx} shape mismatch");
+                assert!(
+                    (&ja - &jb).abs().max() < $tol,
+                    "block {idx} mismatch: analytic\n{ja}\nvs dual\n{jb}"
+                );
+            }
+        }
+    };
+}
+
+fn se3(v: [f64; 6]) -> ManifoldW<SE3> {
+    TangentW::<SE3>::na_new(v).eexp()
+}
+
+compare_edge_impls!(
+    se3_between_nontrivial,
+    analytic = crate::edges::binary_lie_between::BetweenSE3Edge,
+    dual = crate::edges::autodiff_between::BetweenSE3EdgeAdiff,
+    info = JacobianW::<SE3>::identity(),
+    measurement = se3([0.1, -0.2, 0.3, 0.02, 0.01, -0.03]),
+    vertices = [
+        LieVertex::<SE3>::new(se3([0.5, 0.1, -0.2, 0.03, -0.02, 0.05]), true),
+        LieVertex::<SE3>::new(se3([0.2, -0.1, 0.4, -0.01, 0.04, 0.02]), true),
+    ],
+    tol = 1e-6,
+);
+
+compare_edge_impls!(
+    se3_between_identity,
+    analytic = crate::edges::binary_lie_between::BetweenSE3Edge,
+    dual = crate::edges::autodiff_between::BetweenSE3EdgeAdiff,
+    info = JacobianW::<SE3>::identity(),
+    measurement = ManifoldW::<SE3>::identity(),
+    vertices = [
+        LieVertex::<SE3>::new(ManifoldW::<SE3>::identity(), true),
+        LieVertex::<SE3>::new(ManifoldW::<SE3>::identity(), true),
+    ],
+    tol = 1e-6,
+);
+
+fn se3_pt(v: [f64; 3]) -> crate::lie_types::lie::PointW<SE3> {
+    crate::lie_types::lie::PointW::new(crate::na::types::OVectorf::<f64, 3>::new(v[0], v[1], v[2]))
+}
+
+compare_edge_impls!(
+    point_lie_heterogeneous,
+    analytic = crate::edges::pt_lie::PointLieSE3Edge,
+    dual = crate::edges::pt_lie::PointLieSE3EdgeAdiff,
+    info = crate::lie_types::lie::ActJacobianPointW::<SE3>::identity(),
+    measurement = se3_pt([0.2, 0.1, -0.3]),
+    vertices = [
+        LieVertex::<SE3>::new(se3([0.3, -0.2, 0.5, 0.1, -0.05, 0.07]), true),
+        crate::vertices::vertex::PointLieVertex::<SE3>::new(se3_pt([2.0, -1.5, 4.0]), true),
+    ],
+    tol = 1e-6,
+);
+
+compare_edge_impls!(
+    point_cam_storage_heterogeneous,
+    analytic = crate::edges::cam_edge::PointCam3dEdge,
+    dual = crate::edges::cam_edge::PointCam3dEdgeAdiff,
+    info = crate::edges::cam_edge::CamInfo::na_new(na::Matrix2::identity()),
+    measurement =
+        crate::lie_types::lie::PointW::<crate::lie_types::se2::SE2>::from_iterator(&[220.0, 190.0]),
+    vertices = [
+        crate::vertices::vertex::PointLieVertex::<SE3>::new(se3_pt([1.0, 2.0, 6.0]), true),
+        crate::vertices::vertex::CamVertex::new_with_storage(
+            se3([0.2, -0.1, 0.3, 0.05, -0.02, 0.03]),
+            true,
+            crate::vertices::vertex::CameraIntrinsics {
+                fx: 500.0,
+                fy: 520.0,
+                cx: 320.0,
+                cy: 240.0,
+                baseline: 0.1,
+            },
+        ),
+    ],
+    tol = 1e-5,
+);
+
+/// Proof of external extensibility: a completely new Lie group `R1<S>` with
+/// no changes to any hardcoded rsophus list. Implementing `LieTrait` (with its
+/// `Of<S>` GAT and scalar-mapping methods) automatically supplies
+/// `VertexDataFamily`, `VertexSpec`, `VertexTuple`, the blanket `EdgeEvaluateTrait`
+/// and the blanket `AutodiffMarker` `ComputeJacobianTrait`.
+mod external_lie_type {
+    use crate::edges::edge::{BaseEdge, TypedEdge, VertexSpec, VertexTuple, dual_jacobian};
+    use crate::lie_types::lie::{
+        ActJacobianManifoldW, ActJacobianPointW, AlgebraW, AutodiffMarker, JacobianW, LieScalar,
+        LieTrait, ManifoldW, PointW, SqMatrixTrait, TangentW,
+    };
+    use crate::lie_types::lie::CompositionAdditive;
+    use crate::na::types::{OMatrixf, OVectorf};
+    use crate::vertices::vertex::{LieVertex, VertexTrait};
+    use nalgebra as na;
+
+    #[derive(Clone, Copy, Debug, Default)]
+    pub struct R1<S: LieScalar = f64>(core::marker::PhantomData<fn() -> S>);
+
+    impl<S: LieScalar> LieTrait for R1<S> {
+        type Scalar = S;
+        type Of<S2: LieScalar> = R1<S2>;
+        type ActJacobianManifoldT = OMatrixf<S, 1, 1>;
+        type ActJacobianPointT = OMatrixf<S, 1, 1>;
+        type AlgebraT = OMatrixf<S, 1, 1>;
+        type JacobianT = OMatrixf<S, 1, 1>;
+        type ManifoldT = OMatrixf<S, 1, 1>;
+        type PointT = OVectorf<S, 1>;
+        type TangentT = OMatrixf<S, 1, 1>;
+        type CompositionT = CompositionAdditive;
+
+        const OSIZE: usize = 1;
+        const USIZE: usize = 1;
+        const PTSIZE: usize = 1;
+        const PTOSIZE: usize = 1;
+
+        fn log(a: &ManifoldW<Self>) -> AlgebraW<Self> {
+            AlgebraW::new(*a.as_inner())
+        }
+        fn exp(a: &AlgebraW<Self>) -> ManifoldW<Self> {
+            ManifoldW::new(*a.as_inner())
+        }
+        fn vee(a: &AlgebraW<Self>) -> TangentW<Self> {
+            TangentW::new(*a.as_inner())
+        }
+        fn hat(a: &TangentW<Self>) -> AlgebraW<Self> {
+            AlgebraW::new(*a.as_inner())
+        }
+        fn left_jacobian(_: &TangentW<Self>) -> JacobianW<Self> {
+            JacobianW::identity()
+        }
+        fn left_jacobian_inv(_: &TangentW<Self>) -> JacobianW<Self> {
+            JacobianW::identity()
+        }
+        fn right_jacobian_inv(_: &TangentW<Self>) -> JacobianW<Self> {
+            JacobianW::identity()
+        }
+        fn adjoint(_: &ManifoldW<Self>) -> JacobianW<Self> {
+            JacobianW::identity()
+        }
+        fn point_jacobian_wrt_manifold(
+            _: &ManifoldW<Self>,
+            _: &PointW<Self>,
+        ) -> ActJacobianManifoldW<Self> {
+            // The additive group's derivative w.r.t. the point is identity.
+            ActJacobianManifoldW::new(OMatrixf::<S, 1, 1>::identity())
+        }
+        fn point_jacobian_wrt_point(_: &ManifoldW<Self>) -> ActJacobianPointW<Self> {
+            ActJacobianPointW::new(OMatrixf::identity())
+        }
+    }
+
+    // Comes for free from the blanket impls in rsophus:
+    fn assert_data<T: crate::lie_types::lie::VertexDataFamily>() {}
+    fn assert_spec<T: VertexSpec>() {}
+    // `VertexTuple` is blanket-implemented for 1..=4 tuples of any VertexSpec:
+    fn assert_tuple<T: VertexTuple>() {}
+
+    #[derive(Clone, Copy)]
+    pub struct ExtAdiffMarker;
+    impl AutodiffMarker for ExtAdiffMarker {}
+
+    pub type ExtR1Edge = BaseEdge<
+        ManifoldW<R1>,
+        JacobianW<R1>,
+        1,
+        (JacobianW<R1>,),
+        (LieVertex<R1>,),
+        ExtAdiffMarker,
+    >;
+
+    struct NonlinearR1Edge;
+    impl TypedEdge<(LieVertex<R1>,)> for NonlinearR1Edge {
+        fn eval<S: LieScalar>(
+            &self,
+            (x,): &(ManifoldW<R1<S>>,),
+            _storage: &<(LieVertex<R1>,) as VertexTuple>::StorageTuple<'_>,
+        ) -> na::DVector<S> {
+            let v = x.as_inner()[(0, 0)];
+            na::DVector::from_vec(vec![v * v * v])
+        }
+    }
+
+    #[test]
+    fn external_lie_type_gets_autodiff_for_free() {
+        assert_data::<ManifoldW<R1>>();
+        assert_spec::<LieVertex<R1>>();
+        assert_tuple::<(LieVertex<R1>,)>();
+        let v = LieVertex::<R1>::new(ManifoldW::<R1>::new(OMatrixf::<f64, 1, 1>::new(2.0)), true);
+        let vs: [&dyn VertexTrait; 1] = [&v];
+        let refs = <(LieVertex<R1>,) as VertexTuple>::downcast(&vs);
+        let blocks = dual_jacobian::<NonlinearR1Edge, (LieVertex<R1>,), 1>(&NonlinearR1Edge, &refs);
+        assert!((blocks[0][(0, 0)] - 12.0).abs() < 1e-12); // d/dx x^3 at x=2
+    }
+}

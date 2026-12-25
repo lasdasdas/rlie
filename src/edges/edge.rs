@@ -7,7 +7,7 @@ extern crate nalgebra;
 use nalgebra as na;
 
 use crate::lie_types::lie::{
-    AutodiffMarker, DMatrixViewAny, FromDMatrix, LieTrait, MatrixTrait, SqMatrixTrait, ToDMatrix,
+    AutodiffMarker, DMatrixViewF64Dyn, FromDMatrix, LieTrait, MatrixTrait, SqMatrixTrait, ToDMatrix,
     VertexDataFamily, Wrapper,
 };
 use crate::lie_types::scalar::{Dual, LieScalar};
@@ -21,7 +21,7 @@ use crate::assert_non_zero;
 pub trait JacobianTuple {
     fn new_empty() -> Self;
     /// The `idx`-th jacobian block. Panics if `idx` is out of range.
-    fn get_jacobian(&self, idx: usize) -> DMatrixViewAny<'_>;
+    fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_>;
 
     /// Replace the `idx`-th jacobian block from an owned f64 matrix.
     fn set_jacobian(&mut self, idx: usize, block: &na::DMatrix<f64>);
@@ -30,14 +30,14 @@ pub trait JacobianTuple {
 /// A fixed-size f64 Jacobian block stored in an edge's jacobian tuple.
 pub trait JacobianEntry: ToDMatrix + FromDMatrix + MatrixTrait {
     /// Borrow the cached f64 block as a dynamic view (zero copy).
-    fn as_view(&self) -> DMatrixViewAny<'_>;
+    fn as_view(&self) -> DMatrixViewF64Dyn<'_>;
 }
 
 impl<T> JacobianEntry for T
 where
     T: ToDMatrix + FromDMatrix + MatrixTrait,
 {
-    fn as_view(&self) -> DMatrixViewAny<'_> {
+    fn as_view(&self) -> DMatrixViewF64Dyn<'_> {
         self.to_dmv()
     }
 }
@@ -50,7 +50,7 @@ where
     fn new_empty() -> Self {
         (T1::zeros(),)
     }
-    fn get_jacobian(&self, idx: usize) -> DMatrixViewAny<'_> {
+    fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
         match idx {
             0 => self.0.as_view(),
             _ => panic!("Called out of range in get_jacobian: {idx}, tuple has 1 block"),
@@ -72,7 +72,7 @@ where
     fn new_empty() -> Self {
         (T1::zeros(), T2::zeros())
     }
-    fn get_jacobian(&self, idx: usize) -> DMatrixViewAny<'_> {
+    fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
         match idx {
             0 => self.0.as_view(),
             1 => self.1.as_view(),
@@ -97,7 +97,7 @@ where
     fn new_empty() -> Self {
         (T1::zeros(), T2::zeros(), T3::zeros())
     }
-    fn get_jacobian(&self, idx: usize) -> DMatrixViewAny<'_> {
+    fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
         match idx {
             0 => self.0.as_view(),
             1 => self.1.as_view(),
@@ -125,7 +125,7 @@ where
     fn new_empty() -> Self {
         (T1::zeros(), T2::zeros(), T3::zeros(), T4::zeros())
     }
-    fn get_jacobian(&self, idx: usize) -> DMatrixViewAny<'_> {
+    fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
         match idx {
             0 => self.0.as_view(),
             1 => self.1.as_view(),
@@ -212,7 +212,7 @@ pub trait EdgeTraitBase: Any + CastAsAny {
     fn get_vertices_size(&self) -> usize;
     fn get_residual_size(&self) -> usize;
     fn get_info(&self) -> na::DMatrix<f64>;
-    fn get_jacobian(&self, idx: usize) -> DMatrixViewAny<'_>;
+    fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_>;
     fn get_hessian(&self) -> na::DMatrix<f64>;
 
     /// True if any jacobian block is non-zero, i.e. the edge was linearized.
@@ -304,7 +304,7 @@ where
     fn get_info(&self) -> na::DMatrix<f64> {
         self.info.to_dm()
     }
-    fn get_jacobian(&self, idx: usize) -> DMatrixViewAny<'_> {
+    fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
         self.jacobians.get_jacobian(idx)
     }
 

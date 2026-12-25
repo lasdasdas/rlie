@@ -1,18 +1,23 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
-extern crate nalgebra;
 use crate::io::Iter;
 use crate::lie_types::lie::{
-    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, CompositionTrait, JacobianW, LieTrait,
-    ManifoldW, PointW, TangentW,
+    AutodiffMarker,
+    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, CompositionProductEuclideanExtra,
+    CompositionTrait, JacobianW, LieTrait, ManifoldW, PointW, TangentW,
 };
-use crate::lie_types::ops::CompositionProductEuclideanExtra;
 use crate::lie_types::scalar::LieScalar;
 use crate::lie_types::so3::SO3;
 use crate::na::types::{OMatrixf, OVectorf};
 
 #[derive(Debug, Copy, Clone)]
 pub struct SE3<S: LieScalar = f64>(core::marker::PhantomData<fn() -> S>);
+
+impl<S: LieScalar> SE3<S> {
+    fn skew3(v: OVectorf<S, 3>) -> OMatrixf<S, 3, 3> {
+        TangentW::<SO3<S>>::new(v).hat().into_inner()
+    }
+}
 
 impl CompositionProductEuclideanExtra<Self> for SE3<f64> {
     fn get_rotation(rhs: ManifoldW<Self>) -> ActJacobianPointW<Self> {
@@ -86,8 +91,8 @@ impl<S: LieScalar> SE3<S> {
         let p = OVectorf::<S, 3>::new(inpt[0], inpt[1], inpt[2]);
         let theta = OVectorf::<S, 3>::new(inpt[3], inpt[4], inpt[5]);
 
-        let p_x = TangentW::<SO3<S>>::new(p).hat().into_inner();
-        let t_x = TangentW::<SO3<S>>::new(theta).hat().into_inner();
+        let p_x = Self::skew3(p);
+        let t_x = Self::skew3(theta);
         let t_x_2 = t_x * t_x;
         let t_p_t = t_x * p_x * t_x;
 
@@ -163,7 +168,7 @@ impl<S: LieScalar> LieTrait for SE3<S> {
         let phi2 = OVectorf::<S, 3>::new(xi[3], xi[4], xi[5]);
         let mut alg = OMatrixf::<S, 4, 4>::zeros();
         alg.fixed_view_mut::<3, 3>(0, 0)
-            .copy_from(&TangentW::<SO3<S>>::new(phi2).hat().into_inner());
+            .copy_from(&Self::skew3(phi2));
         alg[(0, 3)] = xi[0];
         alg[(1, 3)] = xi[1];
         alg[(2, 3)] = xi[2];
@@ -184,7 +189,7 @@ impl<S: LieScalar> LieTrait for SE3<S> {
         let phi = OVectorf::<S, 3>::from_fn(|i, _| xi[i + 3]);
         let theta = phi.dot(&phi).sqrt();
         let rotation = TangentW::<SO3<S>>::new(phi).eexp().into_inner();
-        let phi_hat = TangentW::<SO3<S>>::new(phi).hat().into_inner();
+        let phi_hat = Self::skew3(phi);
         let phi_hat2 = phi_hat * phi_hat;
         let jacobian = if theta < S::eps() {
             OMatrixf::<S, 3, 3>::identity()
@@ -219,7 +224,7 @@ impl<S: LieScalar> LieTrait for SE3<S> {
         let phi = OVectorf::<S, 3>::new(xi[3], xi[4], xi[5]);
         let mut m = OMatrixf::<S, 4, 4>::zeros();
         m.fixed_view_mut::<3, 3>(0, 0)
-            .copy_from(&TangentW::<SO3<S>>::new(phi).hat().into_inner());
+            .copy_from(&Self::skew3(phi));
         m[(0, 3)] = xi[0];
         m[(1, 3)] = xi[1];
         m[(2, 3)] = xi[2];
@@ -261,9 +266,7 @@ impl<S: LieScalar> LieTrait for SE3<S> {
         let m = a.as_inner();
         let r = m.fixed_view::<3, 3>(0, 0).into_owned();
         let t = m.fixed_view::<3, 1>(0, 3).into_owned();
-        let t_sk = TangentW::<SO3<S>>::new(OVectorf::<S, 3>::new(t[0], t[1], t[2]))
-            .hat()
-            .into_inner();
+        let t_sk = Self::skew3(OVectorf::<S, 3>::new(t[0], t[1], t[2]));
 
         let mut adj = OMatrixf::<S, 6, 6>::zeros();
         adj.fixed_view_mut::<3, 3>(0, 0).copy_from(&r);
@@ -277,7 +280,7 @@ impl<S: LieScalar> LieTrait for SE3<S> {
         pt: &PointW<Self>,
     ) -> ActJacobianManifoldW<Self> {
         let r = a.as_inner().fixed_view::<3, 3>(0, 0).into_owned();
-        let sk = TangentW::<SO3<S>>::new(*pt.as_inner()).hat().into_inner();
+        let sk = Self::skew3(*pt.as_inner());
 
         let mut ret = OMatrixf::<S, 3, 6>::zeros();
         ret.fixed_view_mut::<3, 3>(0, 0).copy_from(&r);
@@ -496,17 +499,12 @@ mod tests {
 
         // f64 -> Dual -> f64 keeps the value...
         let x = SE3::from_xyzrpy(0.3, -0.2, 0.1, 0.02, -0.01, 0.03);
-        let lifted =
-            crate::lie_types::lie::map_manifold_scalar::<SE3, f64, Dual, _>(x, Dual::from_f64);
-        let back =
-            crate::lie_types::lie::map_manifold_scalar::<SE3, Dual, f64, _>(lifted, |d: Dual| d.re);
+        let lifted = x.map_scalar(Dual::from_f64);
+        let back = lifted.map_scalar(|d: Dual| d.re);
         assert_matrices_approx_eq!(x.as_inner(), back.as_inner(), 1e-12);
 
         // ...and a seeded tangent extracts as the matching unit column.
-        let eps = crate::lie_types::lie::map_tangent_scalar::<SE3, Dual, f64, _>(
-            crate::lie_types::lie::seed_tangent::<SE3>(2),
-            |d: Dual| d.eps,
-        );
+        let eps = crate::lie_types::lie::seed_tangent::<SE3>(2).map_scalar(|d: Dual| d.eps);
         let mut expected = OVectorf::<f64, 6>::zeros();
         expected[2] = 1.0;
         assert_matrices_approx_eq!(eps.as_inner(), expected.as_view(), 1e-12);
@@ -537,3 +535,5 @@ mod tests {
         assert!((ptr_us_inner[2] - ptr_na[2]).abs() < epsilon);
     }
 }
+
+impl AutodiffMarker for SE3<crate::lie_types::scalar::Dual> {}

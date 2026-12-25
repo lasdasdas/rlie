@@ -5,10 +5,9 @@ use core::f64;
 
 use nalgebra as na;
 
-use crate::lie_types::lie::CompositionTrait;
 use crate::lie_types::lie::{
-    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieTrait, ManifoldW, PointW,
-    TangentW,
+    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, AutodiffMarker, CompositionTrait,
+    JacobianW, LieTrait, ManifoldW, PointW, TangentW,
 };
 use crate::lie_types::scalar::LieScalar;
 use crate::na::types::{OMatrixf, OVectorf};
@@ -107,34 +106,14 @@ impl<S: LieScalar> LieTrait for SO3<S> {
         } else {
             vee * (theta / (S::from_f64(2.0) * sin_theta))
         };
-        AlgebraW::<Self>::new(OMatrixf::<S, 3, 3>::new(
-            S::zero(),
-            -v[2],
-            v[1],
-            v[2],
-            S::zero(),
-            -v[0],
-            -v[1],
-            v[0],
-            S::zero(),
-        ))
+        Self::hat(&TangentW::<Self>::new(v))
     }
 
     fn exp(a: &AlgebraW<Self>) -> ManifoldW<Self> {
         let m = a.as_inner();
         let phi = OVectorf::<S, 3>::new(m[(2, 1)], m[(0, 2)], m[(1, 0)]);
         let theta = phi.dot(&phi).sqrt();
-        let phi_hat = OMatrixf::<S, 3, 3>::new(
-            S::zero(),
-            -phi[2],
-            phi[1],
-            phi[2],
-            S::zero(),
-            -phi[0],
-            -phi[1],
-            phi[0],
-            S::zero(),
-        );
+        let phi_hat = Self::hat(&TangentW::<Self>::new(phi)).into_inner();
         let phi_hat2 = phi_hat * phi_hat;
         let (a1, b1) = if theta < S::eps() {
             (S::one(), S::from_f64(0.5))
@@ -533,3 +512,5 @@ impl<S: LieScalar> CompositionTrait<SO3<S>> for CompositionSO3<S> {
         *self_ = Self::comp_pt(rhs, *self_);
     }
 }
+
+impl AutodiffMarker for SO3<crate::lie_types::scalar::Dual> {}

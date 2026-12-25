@@ -7,7 +7,7 @@ use crate::edges::binary_lie_between::{JTypes, VTypes};
 use crate::edges::edge::{BaseEdge, TypedEdge, VertexTuple};
 use crate::lie_types::lie::AutodiffMarker;
 use crate::lie_types::lie::{JacobianW, ManifoldW, SqMatrixTrait};
-use crate::lie_types::ops_na::ToDVector;
+use crate::lie_types::lie::ToDVector;
 use crate::lie_types::scalar::LieScalar;
 use crate::lie_types::se3::SE3;
 use crate::na::types::OVectorf;
@@ -53,7 +53,7 @@ impl TypedEdge<(LieVertex<SE3>, LieVertex<SE3>)> for RidiculousBetweenSE3EdgeAdi
         (xi, xj): &(ManifoldW<SE3<S>>, ManifoldW<SE3<S>>),
         _storage: &<(LieVertex<SE3>, LieVertex<SE3>) as VertexTuple>::StorageTuple<'_>,
     ) -> na::DVector<S> {
-        let z = ManifoldW::<SE3<S>>::new(self.data.as_inner().map(S::from_f64));
+        let z = self.data.map_scalar(S::from_f64);
         let error = (z.inverse() * (xi.inverse() * *xj)).llog();
         ridiculous(error.as_inner()).to_dvector_s()
     }
