@@ -1,10 +1,12 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 use crate::io::Iter;
+use crate::lie_types::composition::CompositionSE3;
 use crate::lie_types::lie::{
-    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, CompositionProductEuclideanExtra,
-    CompositionTrait, JacobianW, LieTrait, ManifoldW, PointW, TangentW,
+    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieTrait, ManifoldW, PointW,
+    TangentW,
 };
+use crate::lie_types::matrix::ScalarMatrix;
 use crate::lie_types::scalar::LieScalar;
 use crate::lie_types::so3::SO3;
 use crate::na::types::{OMatrixf, OVectorf};
@@ -18,28 +20,15 @@ impl<S: LieScalar> SE3<S> {
     }
 }
 
-impl CompositionProductEuclideanExtra<Self> for SE3<f64> {
-    fn get_rotation(rhs: ManifoldW<Self>) -> ActJacobianPointW<Self> {
-        rhs.into_inner()
-            .fixed_view::<3, 3>(0, 0)
-            .into_owned()
-            .into()
-    }
-    fn get_translation(rhs: ManifoldW<Self>) -> PointW<Self> {
-        rhs.into_inner()
-            .fixed_view::<3, 1>(0, 3)
-            .into_owned()
-            .into()
-    }
-}
-impl ManifoldW<SE3<f64>> {
+impl<S: LieScalar> ManifoldW<SE3<S>> {
     #[must_use]
-    pub fn get_rotation(&self) -> ActJacobianPointW<SE3<f64>> {
-        SE3::<f64>::get_rotation(*self)
+    pub fn get_rotation(&self) -> ActJacobianPointW<SE3<S>> {
+        self.as_inner().fixed_view::<3, 3>(0, 0).into_owned().into()
     }
+
     #[must_use]
-    pub fn get_translation(&self) -> PointW<SE3<f64>> {
-        SE3::<f64>::get_translation(*self)
+    pub fn get_translation(&self) -> PointW<SE3<S>> {
+        self.as_inner().fixed_view::<3, 1>(0, 3).into_owned().into()
     }
 }
 
@@ -143,7 +132,7 @@ impl<S: LieScalar> LieTrait for SE3<S> {
 
     type ODim = nalgebra::Const<6>;
     type UDim = nalgebra::Const<7>;
-    type PtDim = nalgebra::Const<4>;
+    type PtDim = nalgebra::Const<3>;
     type PtODim = nalgebra::Const<3>;
 
     type CompositionT = CompositionSE3<S>;
@@ -292,38 +281,16 @@ impl<S: LieScalar> LieTrait for SE3<S> {
     }
 }
 
+// Point storage metadata must match the actual nalgebra storage length.
+const _: () = assert!(
+    <SE3<f64> as LieTrait>::PTSIZE == <<SE3<f64> as LieTrait>::PointT as ScalarMatrix>::LEN
+);
+const _: () = assert!(<SE3<f64> as LieTrait>::PTOSIZE <= <SE3<f64> as LieTrait>::PTSIZE);
+
 impl SE3<f64> {
     #[must_use]
     pub fn from_xyzrpy(x: f64, y: f64, z: f64, roll: f64, pitch: f64, yaw: f64) -> ManifoldW<Self> {
         TangentW::<Self>::na_new([x, y, z, roll, pitch, yaw]).eexp()
-    }
-}
-
-/// Rigid composition for a scalar-parameterized `SE3`.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct CompositionSE3<S: LieScalar>(core::marker::PhantomData<S>);
-
-impl<S: LieScalar> CompositionTrait<SE3<S>> for CompositionSE3<S> {
-    fn comp(rhs: ManifoldW<SE3<S>>, lhs: ManifoldW<SE3<S>>) -> ManifoldW<SE3<S>> {
-        ManifoldW::new(rhs.into_inner() * lhs.into_inner())
-    }
-
-    fn comp_assign(self_: &mut ManifoldW<SE3<S>>, rhs: ManifoldW<SE3<S>>) {
-        self_.inner *= rhs.inner;
-    }
-
-    fn comp_pt(rhs: ManifoldW<SE3<S>>, lhs: PointW<SE3<S>>) -> PointW<SE3<S>> {
-        let m = rhs.inner;
-        let p = lhs.inner;
-        PointW::new(OVectorf::<S, 3>::new(
-            m[(0, 0)] * p[0] + m[(0, 1)] * p[1] + m[(0, 2)] * p[2] + m[(0, 3)],
-            m[(1, 0)] * p[0] + m[(1, 1)] * p[1] + m[(1, 2)] * p[2] + m[(1, 3)],
-            m[(2, 0)] * p[0] + m[(2, 1)] * p[1] + m[(2, 2)] * p[2] + m[(2, 3)],
-        ))
-    }
-
-    fn comp_pt_assign(self_: &mut PointW<SE3<S>>, rhs: ManifoldW<SE3<S>>) {
-        *self_ = Self::comp_pt(rhs, *self_);
     }
 }
 
@@ -336,7 +303,7 @@ mod tests {
 
     use super::*;
     use crate::assert_matrices_approx_eq;
-    use crate::lie_types::lie::SqMatrixTrait;
+    use crate::lie_types::matrix::SqMatrixTrait;
 
     const CMP_E: f64 = 1e-5;
     const CMP_HIGH: f64 = 1e-3;
@@ -399,7 +366,6 @@ mod tests {
         test_log_exp(z, 5, CMP_E);
     }
 
-    #[ignore = "incorrect_test"]
     #[test]
     fn test_around_pi() {
         let z: TangentW<SE3> = TangentW::na_new([1.0, 1.0, 1.0, f64::consts::PI, 0.0, 0.0]);
@@ -502,10 +468,10 @@ mod tests {
         assert_matrices_approx_eq!(x.as_inner(), back.as_inner(), 1e-12);
 
         // ...and a seeded tangent extracts as the matching unit column.
-        let eps = crate::lie_types::lie::seed_tangent::<SE3>(2).map_scalar(|d: Dual| d.eps);
+        let eps = TangentW::<SE3>::seed(2).map_scalar(|d: Dual| d.eps);
         let mut expected = OVectorf::<f64, 6>::zeros();
         expected[2] = 1.0;
-        assert_matrices_approx_eq!(eps.as_inner(), expected.as_view(), 1e-12);
+        assert_matrices_approx_eq!(eps.as_inner(), &expected, 1e-12);
     }
 
     #[test]

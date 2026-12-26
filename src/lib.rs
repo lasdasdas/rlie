@@ -22,13 +22,17 @@ pub mod vertices {
 }
 
 pub mod lie_types {
+    pub mod composition;
+    pub mod force_into;
     pub mod lie;
     pub mod lie_na;
+    pub mod matrix;
     pub mod ops;
     pub mod scalar;
     pub mod se2;
     pub mod se3;
     pub mod so3;
+    pub mod vertex_data;
 }
 
 pub mod na {

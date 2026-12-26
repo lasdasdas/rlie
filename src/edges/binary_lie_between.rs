@@ -5,7 +5,8 @@ use nalgebra as na;
 use crate::edges::edge::{
     Analytic, AnalyticJacobian, BaseEdge, JacobianMode, TypedEdge, VertexTuple,
 };
-use crate::lie_types::lie::{JacobianW, LieScalar, LieTrait, ManifoldOf, ManifoldW, SqMatrixTrait};
+use crate::lie_types::lie::{JacobianW, LieScalar, LieTrait, ManifoldOf, ManifoldW};
+use crate::lie_types::matrix::SqMatrixTrait;
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::LieVertex;
@@ -39,7 +40,7 @@ where
         (xi, xj): &(ManifoldOf<T, S>, ManifoldOf<T, S>),
         _storage: &<VertexTypes<T> as VertexTuple>::StorageTuple<'_>,
     ) -> na::DVector<S> {
-        let z = self.data.map_scalar(S::from_f64);
+        let z = (*self.data()).map_scalar(S::from_f64);
         (z.inverse() * (xi.inverse() * *xj)).llog().to_opt_dvector()
     }
 }
@@ -53,14 +54,15 @@ where
         (xi, xj): &(ManifoldW<T>, ManifoldW<T>),
         _storage: &<VertexTypes<T> as VertexTuple>::StorageTuple<'_>,
     ) {
-        let z = self.data;
+        let z = *self.data();
         let z_inv = z.inverse();
 
         // Right perturbation (x <- x * exp(dx)) of e = Log(z^-1 * xi^-1 * xj).
         let m = z_inv * (xi.inverse() * *xj);
         let err = m.llog();
         let jl_inv = err.left_jacobian_inv();
-        self.jacobians.0 = -(jl_inv * z_inv.adjoint());
-        self.jacobians.1 = jl_inv * m.adjoint();
+        let jacobians = self.jacobians_mut();
+        jacobians.0 = -(jl_inv * z_inv.adjoint());
+        jacobians.1 = jl_inv * m.adjoint();
     }
 }

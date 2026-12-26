@@ -222,12 +222,12 @@ impl Graph {
     }
 
     #[must_use]
-    pub fn get_vertex_id(&self) -> usize {
+    pub const fn get_vertex_id(&self) -> usize {
         self.vertex_id + 1
     }
 
     #[must_use]
-    pub fn get_edge_id(&self) -> usize {
+    pub const fn get_edge_id(&self) -> usize {
         self.edge_id + 1
     }
 

@@ -41,12 +41,12 @@ mod tests {
 
         for i in 0..6 {
             for j in 0..6 {
-                let a = analytic.jacobians.0.as_inner()[(i, j)];
-                let b = autodiff.jacobians.0.as_inner()[(i, j)];
+                let a = analytic.jacobians().0.as_inner()[(i, j)];
+                let b = autodiff.jacobians().0.as_inner()[(i, j)];
                 assert!((a - b).abs() < 1.0e-6, "vertex 0 [{i},{j}]: {a} vs {b}");
 
-                let a = analytic.jacobians.1.as_inner()[(i, j)];
-                let b = autodiff.jacobians.1.as_inner()[(i, j)];
+                let a = analytic.jacobians().1.as_inner()[(i, j)];
+                let b = autodiff.jacobians().1.as_inner()[(i, j)];
                 assert!((a - b).abs() < 1.0e-6, "vertex 1 [{i},{j}]: {a} vs {b}");
             }
         }

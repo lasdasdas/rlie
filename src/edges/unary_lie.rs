@@ -3,7 +3,8 @@
 use nalgebra as na;
 
 use crate::edges::edge::{Analytic, AnalyticJacobian, BaseEdge, TypedEdge, VertexTuple};
-use crate::lie_types::lie::{JacobianW, LieScalar, LieTrait, ManifoldOf, ManifoldW, SqMatrixTrait};
+use crate::lie_types::lie::{JacobianW, LieScalar, LieTrait, ManifoldOf, ManifoldW};
+use crate::lie_types::matrix::SqMatrixTrait;
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::LieVertex;
@@ -35,7 +36,7 @@ where
         (xi,): &(ManifoldOf<T, S>,),
         _storage: &<VertexTypes<T> as VertexTuple>::StorageTuple<'_>,
     ) -> na::DVector<S> {
-        let z = self.data.map_scalar(S::from_f64);
+        let z = (*self.data()).map_scalar(S::from_f64);
         (z.inverse() * *xi).llog().to_opt_dvector()
     }
 }
@@ -49,7 +50,8 @@ where
         (xi,): &(ManifoldW<T>,),
         _storage: &<VertexTypes<T> as VertexTuple>::StorageTuple<'_>,
     ) {
-        let e = (self.data.inverse() * *xi).llog();
-        self.jacobians.0 = e.right_jacobian_inv();
+        let data = *self.data();
+        let e = (data.inverse() * *xi).llog();
+        self.jacobians_mut().0 = e.right_jacobian_inv();
     }
 }

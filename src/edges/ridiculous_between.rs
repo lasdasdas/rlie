@@ -4,7 +4,8 @@ use nalgebra as na;
 
 use crate::edges::binary_lie_between::{JacobianTypes, VertexTypes};
 use crate::edges::edge::{Autodiff, BaseEdge, TypedEdge, VertexTuple};
-use crate::lie_types::lie::{ManifoldW, SqMatrixTrait, ToDVector};
+use crate::lie_types::lie::ManifoldW;
+use crate::lie_types::matrix::{SqMatrixTrait, ToDVector};
 use crate::lie_types::scalar::LieScalar;
 use crate::lie_types::se3::SE3;
 use crate::na::types::OVectorf;
@@ -15,12 +16,14 @@ use crate::vertices::vertex::VertexTrait;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RidiculousBetweenKind;
 
-/// A Between edge whose residual is an invented nonlinearity of the relative
-/// pose error, with no hand-written Jacobian: it is computed with forward-mode
-/// dual numbers through the scalar-generic `SE3<Dual>` Lie implementation.
 /// Tangent-residual info matrix (`OSIZE x OSIZE`).
 pub type InfoMat = <SE3 as crate::lie_types::lie::LieTrait>::JacobianT;
 
+/// A Between edge whose residual is an invented nonlinearity of the relative
+/// pose error, with no hand-written Jacobian.
+///
+/// Its Jacobians are computed with forward-mode dual numbers through the
+/// scalar-generic `SE3<Dual>` Lie implementation.
 pub type RidiculousBetweenSE3EdgeAutodiff = BaseEdge<
     ManifoldW<SE3>,
     InfoMat,
@@ -53,7 +56,7 @@ impl TypedEdge<(LieVertex<SE3>, LieVertex<SE3>)> for RidiculousBetweenSE3EdgeAut
         (xi, xj): &(ManifoldW<SE3<S>>, ManifoldW<SE3<S>>),
         _storage: &<(LieVertex<SE3>, LieVertex<SE3>) as VertexTuple>::StorageTuple<'_>,
     ) -> na::DVector<S> {
-        let z = self.data.map_scalar(S::from_f64);
+        let z = (*self.data()).map_scalar(S::from_f64);
         let error = (z.inverse() * (xi.inverse() * *xj)).llog();
         ridiculous(error.as_inner()).to_dvector_s()
     }
@@ -113,9 +116,9 @@ mod tests {
                 let fd = (rp - rm) / (2.0 * h);
 
                 let j = if which == 0 {
-                    edge.jacobians.0.as_inner()
+                    edge.jacobians().0.as_inner()
                 } else {
-                    edge.jacobians.1.as_inner()
+                    edge.jacobians().1.as_inner()
                 };
                 for row in 0..6 {
                     assert!(

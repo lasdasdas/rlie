@@ -8,6 +8,8 @@
 use core::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 use num_traits::{One, Zero};
 
+pub const LIE_EPS_F64: f64 = 1e-8;
+
 /// Scalar the Lie groups can be instantiated over.
 ///
 /// Only the handful of operations the generic Lie formulas use are required;
@@ -35,12 +37,8 @@ pub trait LieScalar:
     /// Lift an `f64` literal such as `0.5` or `π`.
     fn from_f64(value: f64) -> Self;
 
-    /// Back to `f64`, for the small-angle thresholds.
-    fn to_f64(self) -> f64;
-
-    /// True when both value and derivative vanish (for duals, `re == 0 &&
-    /// eps == 0`; checking only the real part would drop derivative lanes).
-    fn is_zero_scalar(self) -> bool;
+    /// True when a reciprocal exists (for `Dual`, its real part is nonzero).
+    fn is_invertible(self) -> bool;
 
     /// Borrow a slice as `f64` data plus the row stride (in `f64` elements)
     /// between consecutive entries of `values`.
@@ -55,10 +53,13 @@ pub trait LieScalar:
 
     /// Threshold under which angle-based formulas switch to their series.
     fn eps() -> Self {
-        Self::from_f64(1.0e-8)
+        Self::from_f64(LIE_EPS_F64)
     }
 
     /// Clamp to `[-1, 1]`, as `acos` arguments need.
+    ///
+    /// Values outside the interval are projected to the nearest constant
+    /// endpoint (derivative zero); exact boundary values are left unchanged.
     fn clamp_unit(self) -> Self {
         if self > Self::one() {
             Self::one()
@@ -74,11 +75,8 @@ impl LieScalar for f64 {
     fn from_f64(value: f64) -> Self {
         value
     }
-    fn to_f64(self) -> f64 {
-        self
-    }
-    fn is_zero_scalar(self) -> bool {
-        self == 0.0
+    fn is_invertible(self) -> bool {
+        self != 0.0
     }
     fn as_f64_strided(values: &[Self]) -> (&[f64], usize) {
         (values, 1)
@@ -143,6 +141,8 @@ impl core::fmt::Display for Dual {
 }
 
 impl PartialOrd for Dual {
+    /// Compare values (`re`) only. Ordering must not depend on the tangent
+    /// seed; derivative information is carried separately in `eps`.
     fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
         self.re.partial_cmp(&other.re)
     }
@@ -172,6 +172,10 @@ impl Mul for Dual {
 impl Div for Dual {
     type Output = Self;
     fn div(self, rhs: Self) -> Self {
+        assert!(
+            rhs.re != 0.0,
+            "Dual::div undefined when denominator real part is zero"
+        );
         Self::new(
             self.re / rhs.re,
             (self.eps * rhs.re - self.re * rhs.eps) / (rhs.re * rhs.re),
@@ -229,11 +233,8 @@ impl LieScalar for Dual {
     fn from_f64(value: f64) -> Self {
         Self::constant(value)
     }
-    fn to_f64(self) -> f64 {
-        self.re
-    }
-    fn is_zero_scalar(self) -> bool {
-        self.re == 0.0 && self.eps == 0.0
+    fn is_invertible(self) -> bool {
+        self.re != 0.0
     }
     fn as_f64_strided(values: &[Self]) -> (&[f64], usize) {
         // SAFETY: `Dual` is `#[repr(C)]` with two `f64` fields, so its layout is
@@ -250,22 +251,163 @@ impl LieScalar for Dual {
     fn cos(self) -> Self {
         Self::new(self.re.cos(), -self.eps * self.re.sin())
     }
+    /// Value clamp only: values outside `[-1, 1]` become constant endpoints;
+    /// exact boundary values retain their derivative.
+    fn clamp_unit(self) -> Self {
+        if self.re > 1.0 {
+            Self::constant(1.0)
+        } else if self.re < -1.0 {
+            Self::constant(-1.0)
+        } else {
+            self
+        }
+    }
     fn acos(self) -> Self {
+        assert!(
+            (-1.0..=1.0).contains(&self.re),
+            "Dual::acos undefined outside [-1, 1]"
+        );
+        if 1.0 - self.re * self.re == 0.0 {
+            assert!(
+                self.eps == 0.0,
+                "Dual::acos derivative undefined at |x| = 1"
+            );
+            return Self::constant(self.re.acos());
+        }
         let denom = (1.0 - self.re * self.re).sqrt();
         Self::new(self.re.acos(), -self.eps / denom)
     }
     fn atan2(self, x: Self) -> Self {
         let denom = x.re * x.re + self.re * self.re;
+        assert!(denom != 0.0, "Dual::atan2 derivative undefined at (0, 0)");
         Self::new(
             self.re.atan2(x.re),
             (x.re * self.eps - self.re * x.eps) / denom,
         )
     }
     fn sqrt(self) -> Self {
+        assert!(self.re >= 0.0, "Dual::sqrt undefined for negative values");
+        if self.re == 0.0 {
+            assert!(self.eps == 0.0, "Dual::sqrt derivative undefined at zero");
+            return Self::constant(0.0);
+        }
         let root = self.re.sqrt();
         Self::new(root, self.eps / (2.0 * root))
     }
     fn ln(self) -> Self {
+        assert!(self.re > 0.0, "Dual::ln undefined at <=0");
         Self::new(self.re.ln(), self.eps / self.re)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dual_sqrt_allows_constant_zero() {
+        let z = Dual::sqrt(Dual::constant(0.0));
+        assert_eq!(z, Dual::constant(0.0));
+
+        let x = Dual::sqrt(Dual::seed(4.0));
+        assert_eq!(x.re, 2.0);
+        assert_eq!(x.eps, 0.25);
+    }
+
+    #[test]
+    fn dual_acos_allows_constant_endpoints() {
+        assert_eq!(Dual::acos(Dual::constant(1.0)), Dual::constant(0.0));
+        assert!((Dual::acos(Dual::constant(-1.0)).re - core::f64::consts::PI).abs() < 1e-12);
+
+        // Interior value and derivative.
+        let x = Dual::acos(Dual::new(0.5, 1.0));
+        assert!((x.re - core::f64::consts::FRAC_PI_3).abs() < 1e-12);
+        assert!((x.eps + 2.0 / 3.0_f64.sqrt()).abs() < 1e-12);
+    }
+
+    #[test]
+    fn dual_ln_and_div_derivatives() {
+        let l = Dual::ln(Dual::seed(2.0));
+        assert_eq!(l.re, 2.0_f64.ln());
+        assert_eq!(l.eps, 0.5);
+
+        let q = Dual::seed(1.0) / Dual::new(2.0, 3.0);
+        assert_eq!(q.re, 0.5);
+        // (1*2 - 1*3) / 4 = -0.25
+        assert_eq!(q.eps, -0.25);
+    }
+
+    #[test]
+    fn dual_atan2_derivative() {
+        let a = Dual::new(1.0, 1.0).atan2(Dual::new(1.0, 0.0));
+        assert!((a.re - core::f64::consts::FRAC_PI_4).abs() < 1e-12);
+        assert_eq!(a.eps, 0.5);
+    }
+
+    #[test]
+    fn dual_clamp_unit_boundary_policy() {
+        let inside = Dual::new(1.0, 2.0);
+        assert_eq!(inside.clamp_unit(), Dual::new(1.0, 2.0));
+        assert_eq!(Dual::new(-1.0, 3.0).clamp_unit(), Dual::new(-1.0, 3.0));
+        assert_eq!(Dual::new(1.5, 2.0).clamp_unit(), Dual::constant(1.0));
+        assert_eq!(Dual::new(-1.5, 2.0).clamp_unit(), Dual::constant(-1.0));
+    }
+
+    #[test]
+    fn dual_ord_uses_value_only() {
+        assert!(Dual::new(1.0, -5.0) < Dual::new(2.0, 100.0));
+        assert_eq!(
+            Dual::new(1.0, 2.0).partial_cmp(&Dual::new(1.0, 3.0)),
+            Some(core::cmp::Ordering::Equal)
+        );
+    }
+
+    #[test]
+    fn dual_is_invertible_checks_real_part() {
+        assert!(!Dual::constant(0.0).is_invertible());
+        assert!(!Dual::seed(0.0).is_invertible());
+        assert!(Dual::new(1.0, 0.0).is_invertible());
+    }
+
+    #[test]
+    #[should_panic(expected = "Dual::sqrt derivative undefined at zero")]
+    fn dual_sqrt_seeded_zero_panics() {
+        let _ = Dual::sqrt(Dual::seed(0.0));
+    }
+
+    #[test]
+    #[should_panic(expected = "Dual::sqrt undefined for negative values")]
+    fn dual_sqrt_negative_panics() {
+        let _ = Dual::sqrt(Dual::constant(-1.0));
+    }
+
+    #[test]
+    #[should_panic(expected = "Dual::acos derivative undefined at |x| = 1")]
+    fn dual_acos_seeded_boundary_panics() {
+        let _ = Dual::acos(Dual::seed(-1.0));
+    }
+
+    #[test]
+    #[should_panic(expected = "Dual::acos undefined outside [-1, 1]")]
+    fn dual_acos_outside_domain_panics() {
+        let _ = Dual::acos(Dual::constant(1.5));
+    }
+
+    #[test]
+    #[should_panic(expected = "Dual::ln undefined")]
+    fn dual_ln_nonpositive_panics() {
+        let _ = Dual::ln(Dual::constant(0.0));
+    }
+
+    #[test]
+    #[should_panic(expected = "Dual::div undefined")]
+    fn dual_div_zero_panics() {
+        let _ = Dual::constant(1.0) / Dual::constant(0.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "Dual::atan2 derivative undefined at (0, 0)")]
+    fn dual_atan2_origin_panics() {
+        let _ = Dual::constant(0.0).atan2(Dual::constant(0.0));
     }
 }

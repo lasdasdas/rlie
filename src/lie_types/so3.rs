@@ -5,10 +5,12 @@ use core::f64;
 
 use nalgebra as na;
 
+use crate::lie_types::composition::CompositionSO3;
 use crate::lie_types::lie::{
-    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, CompositionTrait, JacobianW, LieTrait,
-    ManifoldW, PointW, TangentW,
+    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieTrait, ManifoldW, PointW,
+    TangentW,
 };
+use crate::lie_types::matrix::ScalarMatrix;
 use crate::lie_types::scalar::LieScalar;
 use crate::na::types::{OMatrixf, OVectorf};
 
@@ -88,15 +90,18 @@ impl<S: LieScalar> LieTrait for SO3<S> {
         let m = a.as_inner();
         let trace = m[(0, 0)] + m[(1, 1)] + m[(2, 2)];
         let cos_theta = (S::from_f64(0.5) * (trace - S::one())).clamp_unit();
-        let sin_theta = (S::one() - cos_theta * cos_theta).sqrt();
-        let theta = cos_theta.acos();
 
         let w = m - m.transpose();
         let vee = OVectorf::<S, 3>::new(w[(2, 1)], w[(0, 2)], w[(1, 0)]);
 
-        let v = if theta < S::eps() {
+        let v = if cos_theta > S::one() - S::eps() {
+            // Near identity: log(R) = vee / 2 + O(theta^3). Avoid acos' and
+            // sqrt's singular derivatives at cos_theta == 1.
             vee * S::from_f64(0.5)
-        } else if (theta - S::from_f64(core::f64::consts::PI)).to_f64().abs() < S::eps().to_f64() {
+        } else if cos_theta < -S::one() + S::from_f64(1.0e-12) {
+            // Near pi: trace/asin lose the axis sign and magnitude resolution,
+            // so recover n n^T from the symmetric part and pick the canonical
+            // positive leading component of the axis.
             let m_div = (m + m.transpose() + OMatrixf::<S, 3, 3>::identity() * (S::one() - trace))
                 / (S::from_f64(3.0) - trace);
             let (axis, _) = m_div.diagonal().argmax();
@@ -104,6 +109,8 @@ impl<S: LieScalar> LieTrait for SO3<S> {
             let norm = column.dot(&column).sqrt();
             (column / norm) * S::from_f64(core::f64::consts::PI)
         } else {
+            let sin_theta = (S::one() - cos_theta * cos_theta).sqrt();
+            let theta = cos_theta.acos();
             vee * (theta / (S::from_f64(2.0) * sin_theta))
         };
         Self::hat(&TangentW::<Self>::new(v))
@@ -199,6 +206,12 @@ impl<S: LieScalar> LieTrait for SO3<S> {
     }
 }
 
+// `SO3` point storage carries a trailing homogeneous padding entry.
+const _: () = assert!(
+    <SO3<f64> as LieTrait>::PTSIZE == <<SO3<f64> as LieTrait>::PointT as ScalarMatrix>::LEN
+);
+const _: () = assert!(<SO3<f64> as LieTrait>::PTOSIZE <= <SO3<f64> as LieTrait>::PTSIZE);
+
 #[cfg(test)]
 mod tests {
 
@@ -206,7 +219,7 @@ mod tests {
     use core::f64;
 
     use super::*;
-    use crate::{assert_matrices_approx_eq, lie_types::lie::SqMatrixTrait, na::types::OVectorf};
+    use crate::{assert_matrices_approx_eq, lie_types::matrix::SqMatrixTrait, na::types::OVectorf};
     use nalgebra as na;
 
     pub trait Standard {
@@ -288,28 +301,39 @@ mod tests {
     // Variants of log exp round trip at PI
     #[test]
     fn log_exp_at_pi_0() {
-        test_log_exp(axis_angle([1.0, 1.0, 1.0], 0.0 + EPS_HALF), CMP_E);
+        test_log_exp(
+            axis_angle([1.0, 1.0, 1.0], std::f64::consts::PI + EPS_HALF),
+            CMP_E,
+        );
     }
 
     #[test]
     fn log_exp_at_pi_1() {
-        test_log_exp(axis_angle([1.0, 1.0, 1.0], 0.0 + EPS_DOUBLE), CMP_E);
+        test_log_exp(
+            axis_angle([1.0, 1.0, 1.0], std::f64::consts::PI + EPS_DOUBLE),
+            CMP_E,
+        );
     }
 
     #[test]
     fn log_exp_at_pi_2() {
-        test_log_exp(axis_angle([1.0, 1.0, 1.0], 0.0 - EPS_HALF), CMP_E);
+        test_log_exp(
+            axis_angle([1.0, 1.0, 1.0], std::f64::consts::PI - EPS_HALF),
+            CMP_E,
+        );
     }
 
     #[test]
     fn log_exp_at_pi_3() {
-        test_log_exp(axis_angle([1.0, 1.0, 1.0], 0.0 - EPS_DOUBLE), CMP_E);
+        test_log_exp(
+            axis_angle([1.0, 1.0, 1.0], std::f64::consts::PI - EPS_DOUBLE),
+            CMP_E,
+        );
     }
 
     // TODO check continuity
 
     // Test for single axis
-    #[ignore = "it fails"]
     #[test]
     fn log_exp_axis_0() {
         test_log_exp(
@@ -480,35 +504,5 @@ mod tests {
         // let R_view: &ManifoldW<SO3> = (&R_underlying).into();
 
         // assert_matrices_approx_eq!(R_above.as_inner(), R_pi.as_inner(), CMP_E);
-    }
-}
-
-/// Rotation composition for a scalar-parameterized `SO3`.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct CompositionSO3<S: LieScalar>(core::marker::PhantomData<S>);
-
-impl<S: LieScalar> CompositionTrait<SO3<S>> for CompositionSO3<S> {
-    fn comp(rhs: ManifoldW<SO3<S>>, lhs: ManifoldW<SO3<S>>) -> ManifoldW<SO3<S>> {
-        ManifoldW::new(rhs.into_inner() * lhs.into_inner())
-    }
-
-    fn comp_assign(self_: &mut ManifoldW<SO3<S>>, rhs: ManifoldW<SO3<S>>) {
-        self_.inner *= rhs.inner;
-    }
-
-    fn comp_pt(rhs: ManifoldW<SO3<S>>, lhs: PointW<SO3<S>>) -> PointW<SO3<S>> {
-        // Rotate the 3-vector, leave the padding entry alone.
-        let m = rhs.inner;
-        let p = lhs.inner;
-        PointW::new(OVectorf::<S, 4>::new(
-            m[(0, 0)] * p[0] + m[(0, 1)] * p[1] + m[(0, 2)] * p[2],
-            m[(1, 0)] * p[0] + m[(1, 1)] * p[1] + m[(1, 2)] * p[2],
-            m[(2, 0)] * p[0] + m[(2, 1)] * p[1] + m[(2, 2)] * p[2],
-            p[3],
-        ))
-    }
-
-    fn comp_pt_assign(self_: &mut PointW<SO3<S>>, rhs: ManifoldW<SO3<S>>) {
-        *self_ = Self::comp_pt(rhs, *self_);
     }
 }

@@ -36,6 +36,7 @@ where
 
 /// A tuple of vertex types that an edge connects to.
 pub trait VertexTuple: 'static + Send + Sync {
+    const LEN: usize;
     type RefTuple<'a>;
     type DataTuple<S: LieScalar>;
     type StorageTuple<'a>;
@@ -48,10 +49,16 @@ pub trait VertexTuple: 'static + Send + Sync {
     fn perturb(data: &mut Self::DataTuple<Dual>, vi: usize, k: usize);
 }
 
+/// Compile-time marker tying a tuple type's arity to an edge's `V` const.
+pub trait VertexArity<const V: usize> {}
+
 #[macro_export]
 macro_rules! impl_vertex_tuple {
     ($($idx:tt : $V:ident),+ ; $len:expr) => {
+        impl<$($V),+> $crate::edges::vertex_tuple::VertexArity<$len> for ($($V,)+) {}
+
         impl<$($V: $crate::edges::vertex_tuple::VertexSpec),+> $crate::edges::vertex_tuple::VertexTuple for ($($V,)+) {
+            const LEN: usize = $len;
             type RefTuple<'a> = ($(&'a $V,)+);
             type DataTuple<S: $crate::lie_types::scalar::LieScalar> = ($(<$V::Data as $crate::lie_types::lie::VertexDataFamily>::Of<S>,)+);
             type StorageTuple<'a> = ($(&'a $V::Storage,)+);
@@ -136,17 +143,17 @@ where
 {
     let mut blocks: [na::DMatrix<f64>; V] = core::array::from_fn(|_| na::DMatrix::zeros(0, 0));
     let storage = VertexTypes::storage(refs);
-    for vi in 0..V {
+    for (vi, block) in blocks.iter_mut().enumerate() {
         let dim = VertexTypes::optim_size_at(vi);
         for k in 0..dim {
             let mut data = VertexTypes::lift_data::<Dual>(refs);
             VertexTypes::perturb(&mut data, vi, k);
             let r = edge.eval::<Dual>(&data, &storage);
-            if blocks[vi].is_empty() {
-                blocks[vi] = na::DMatrix::zeros(r.len(), dim);
+            if block.is_empty() {
+                *block = na::DMatrix::zeros(r.len(), dim);
             }
             let eps = r.map(|d: Dual| d.eps);
-            blocks[vi].column_mut(k).copy_from(&eps);
+            block.column_mut(k).copy_from(&eps);
         }
     }
     blocks

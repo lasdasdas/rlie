@@ -9,7 +9,8 @@ use crate::io::Iter;
 use nalgebra as na;
 
 use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
-use crate::lie_types::lie::{ManifoldW, SqMatrixTrait, TangentW};
+use crate::lie_types::lie::{ManifoldW, TangentW};
+use crate::lie_types::matrix::SqMatrixTrait;
 use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::{LieVertex, VertexTrait};
 
@@ -136,11 +137,12 @@ mod external_lie_type {
     use crate::edges::edge::{
         Autodiff, BaseEdge, TypedEdge, VertexSpec, VertexTuple, dual_jacobian,
     };
-    use crate::lie_types::lie::CompositionAdditive;
+    use crate::lie_types::composition::CompositionAdditive;
     use crate::lie_types::lie::{
         ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieScalar, LieTrait,
-        ManifoldW, PointW, SqMatrixTrait, TangentW,
+        ManifoldW, PointW, TangentW,
     };
+    use crate::lie_types::matrix::SqMatrixTrait;
     use crate::na::types::{OMatrixf, OVectorf};
     use crate::vertices::vertex::{LieVertex, VertexTrait};
     use nalgebra as na;

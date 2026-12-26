@@ -266,6 +266,22 @@ pub fn is_symetric_d(m: &na::DMatrix<f64>) -> bool {
     (m - m.transpose()).norm() < 1e-4
 }
 
+/// Symmetry check for a borrowed dynamic view without cloning it.
+#[inline(always)]
+pub fn is_symetric_dmv(m: &crate::lie_types::matrix::DMatrixViewF64Dyn<'_>) -> bool {
+    if m.nrows() != m.ncols() {
+        return false;
+    }
+    for r in 0..m.nrows() {
+        for c in (r + 1)..m.ncols() {
+            if (m[(r, c)] - m[(c, r)]).abs() >= 1e-4 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 #[inline(always)]
 pub fn c3to4(v: &OMatrixf<f64, 3, 1>) -> OMatrixf<f64, 4, 1> {
     let mut r = OMatrixf::<f64, 4, 1>::zeros();

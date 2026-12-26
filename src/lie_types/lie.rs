@@ -1,4 +1,5 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
+#![allow(clippy::type_repetition_in_bounds)]
 
 use core::fmt;
 use std::convert::From;
@@ -6,121 +7,11 @@ use std::marker::PhantomData;
 
 use nalgebra as na;
 
+use crate::lie_types::composition::CompositionTrait;
+use crate::lie_types::matrix::{ScalarMatrix, SqMatrixTrait, SqScalarMatrix};
 use crate::lie_types::scalar::Dual;
 pub use crate::lie_types::scalar::LieScalar;
-
-// Prelude: Matrix properties that we will need
-//
-
-// Square matrix properties
-// M: Matrix type itself
-pub trait MatrixTrait {
-    fn zeros() -> Self;
-    fn nrows() -> usize;
-    fn ncols() -> usize;
-    fn norm(&self) -> f64;
-}
-
-// Square matrix properties
-// M: Matrix type itself
-pub trait SqMatrixTrait: MatrixTrait {
-    fn identity() -> Self;
-    #[must_use]
-    fn inverse(&self) -> Self;
-}
-
-/// Borrowed dynamic `f64` view with arbitrary (runtime) strides, so dual
-/// buffers can be viewed zero-copy through their real parts.
-pub type DMatrixViewF64Dyn<'a> = na::DMatrixView<'a, f64, na::Dyn, na::Dyn>;
-
-pub trait ToDMatrix {
-    /// Map-units conversion, defined for every scalar.
-    fn to_dm(&self) -> na::DMatrix<f64>;
-
-    /// Borrowed `f64` view over the underlying scalar buffer: contiguous for
-    /// `f64`, strided over the real parts for `Dual`.
-    fn to_dmv(&self) -> DMatrixViewF64Dyn<'_>;
-
-    fn to_dv(&self) -> na::DVector<f64> {
-        self.to_dm().column(0).into()
-    }
-}
-
-pub trait FromDMatrix: Sized {
-    fn from_dm(dmatrix: na::DMatrix<f64>) -> Self;
-    fn from_dv(vector: na::DVector<f64>) -> Self;
-}
-
-/// Composition trait defines the interactions on a Lie Group over itself,
-/// e.g. Manifold = Manifold $/cdot$ Manifold, and the group action w.r.t. a point.
-/// e.g. Point = Manifold * Point
-pub trait CompositionTrait<T: LieTrait>: Sized {
-    fn comp(rhs: ManifoldW<T>, lhs: ManifoldW<T>) -> ManifoldW<T>;
-    fn comp_assign(self_: &mut ManifoldW<T>, rhs: ManifoldW<T>);
-    fn comp_pt(rhs: ManifoldW<T>, lhs: PointW<T>) -> PointW<T>;
-    fn comp_pt_assign(self_: &mut PointW<T>, rhs: ManifoldW<T>);
-}
-
-pub trait CompositionProductEuclideanExtra<T: LieTrait> {
-    fn get_rotation(rhs: ManifoldW<T>) -> ActJacobianPointW<T>;
-    fn get_translation(rhs: ManifoldW<T>) -> PointW<T>;
-}
-
-pub struct CompositionProductEuclidean;
-pub struct CompositionAdditive;
-pub struct CompositionProductRotation;
-pub struct CompositionQuaternion;
-
-/// The optimizable data of a vertex, lifted and perturbed over any scalar.
-///
-/// This deliberately excludes vertex *storage* (e.g. camera intrinsics):
-/// storage is f64 metadata, borrowed as-is by the residual and never lifted.
-pub trait VertexDataFamily {
-    type Of<S: LieScalar>: Copy;
-    const OPTIM_SIZE: usize;
-
-    fn lift<S: LieScalar>(x: Self::Of<f64>) -> Self::Of<S>;
-
-    /// Right-perturb component `k` with a seeded dual.
-    fn perturb(k: usize, x: &mut Self::Of<Dual>);
-}
-
-impl<T> VertexDataFamily for ManifoldW<T>
-where
-    T: LieTrait<Of<f64> = T, Scalar = f64>,
-{
-    type Of<S: LieScalar> = ManifoldW<T::Of<S>>;
-    const OPTIM_SIZE: usize = T::OSIZE;
-
-    fn lift<S: LieScalar>(x: ManifoldW<T>) -> ManifoldOf<T, S> {
-        x.map_scalar(S::from_f64)
-    }
-
-    fn perturb(k: usize, x: &mut ManifoldOf<T, Dual>) {
-        *x = *x * seed_tangent::<T>(k).eexp();
-    }
-}
-
-impl<T> VertexDataFamily for PointW<T>
-where
-    T: LieTrait<Of<f64> = T, Scalar = f64>,
-{
-    type Of<S: LieScalar> = PointW<T::Of<S>>;
-    const OPTIM_SIZE: usize = T::PTOSIZE;
-
-    fn lift<S: LieScalar>(x: PointW<T>) -> PointOf<T, S> {
-        x.map_scalar(S::from_f64)
-    }
-
-    fn perturb(k: usize, x: &mut PointOf<T, Dual>) {
-        *x = *x + seed_point::<T>(k);
-    }
-}
-
-/// Copy a fixed-size vector into a dynamic vector.
-pub trait ToDVector<S> {
-    fn to_dvector_s(&self) -> na::DVector<S>;
-}
+pub use crate::lie_types::vertex_data::VertexDataFamily;
 
 pub mod lie_part {
     #[derive(Default, Clone, Copy)]
@@ -181,7 +72,7 @@ impl<T, LieGroup, LiePart> Wrapper<T, LieGroup, LiePart> {
 }
 
 // The scalar defaults to f64, so `ManifoldW<SE3>` is the production type and
-// `ManifoldW<SE3, DualScalar<6>>` is the differentiable one.
+// `ManifoldW<SE3<Dual>>` is the differentiable one.
 pub type ActJacobianManifoldW<T> =
     Wrapper<<T as LieTrait>::ActJacobianManifoldT, T, lie_part::ACTJACOBIANMANIFOLD>;
 pub type ActJacobianPointW<T> =
@@ -207,124 +98,7 @@ impl<LieGroup: LieTrait, T, LiePart> From<T> for Wrapper<T, LieGroup, LiePart> {
     }
 }
 
-impl<T, LieGroup, LiePart> MatrixTrait for Wrapper<T, LieGroup, LiePart>
-where
-    T: MatrixTrait,
-{
-    fn zeros() -> Self {
-        Self::new(T::zeros())
-    }
-    fn nrows() -> usize {
-        T::nrows()
-    }
-    fn ncols() -> usize {
-        T::ncols()
-    }
-    fn norm(&self) -> f64 {
-        self.inner.norm()
-    }
-}
-
-impl<T, LieGroup, LiePart> SqMatrixTrait for Wrapper<T, LieGroup, LiePart>
-where
-    T: SqMatrixTrait,
-{
-    fn identity() -> Self {
-        Self::new(T::identity())
-    }
-    fn inverse(&self) -> Self {
-        Self::new(self.as_inner().inverse())
-    }
-}
-
-// Force wrapper into another wrapper where the underlying type is the same.
-// For instance, a point3d (manifold se3) <-> point3d (manifoldSO3).
-pub trait ForceInto<T>: Sized {
-    fn finto(self) -> T;
-}
-
-impl<M1: LieTrait, M2: LieTrait, T, LiePart1, LiePart2> ForceInto<Wrapper<T, M1, LiePart1>>
-    for Wrapper<T, M2, LiePart2>
-{
-    fn finto(self) -> Wrapper<T, M1, LiePart1> {
-        self.inner.into()
-    }
-}
-
-impl<M1: LieTrait, M2: LieTrait, T, LiePart1, LiePart2> ForceInto<Wrapper<T, M1, LiePart1>>
-    for &Wrapper<T, M2, LiePart2>
-where
-    T: Copy,
-{
-    fn finto(self) -> Wrapper<T, M1, LiePart1> {
-        Wrapper::new(self.inner)
-    }
-}
-
-//The underlying type is shared (by reference).
-pub trait ForceIntoRef<'a, T>: Sized {
-    fn finto(self) -> &'a T;
-}
-
-impl<'a, M1: LieTrait, M2: LieTrait, T, LiePart1, LiePart2>
-    ForceIntoRef<'a, Wrapper<T, M1, LiePart1>> for &'a Wrapper<T, M2, LiePart2>
-{
-    fn finto(self) -> &'a Wrapper<T, M1, LiePart1> {
-        #[allow(clippy::ref_as_ptr)]
-        // Both Wrappers are of different type, but they are a transparent repr
-        // of the same underlying type, so the conversion, despite using unsafe,
-        // is ok.
-        unsafe {
-            &*(self as *const Wrapper<T, M2, LiePart2>).cast::<Wrapper<T, M1, LiePart1>>()
-        }
-    }
-}
-
-/// Common non-math bounds shared by Lie-group storage and wrapper types.
-pub trait LieTypeTrait: Copy + fmt::Debug + fmt::Display + 'static + Send + Sync {}
-
-impl<T> LieTypeTrait for T where T: Copy + fmt::Debug + fmt::Display + 'static + Send + Sync {}
-
-/// Fixed-size matrix storage whose scalar can be changed without changing shape.
-///
-/// One blanket implementation covers every nalgebra `OMatrixf` (including
-/// `OVectorf`, which is a single-column `OMatrixf`), so all scalar-lifting,
-/// seeding, and vector extraction is shared across Lie groups.
-pub trait ScalarMatrix: LieTypeTrait + MatrixTrait + ToDMatrix + FromDMatrix {
-    type Scalar: LieScalar;
-    /// Canonical `f64` storage of the same shape. Routing lifted types through
-    /// `Shape` avoids nested GAT projections (`With<S1>::With<S2>`).
-    type Shape: ScalarMatrix<Scalar = f64, Shape = Self::Shape>;
-    type With<S2: LieScalar>: ScalarMatrix<Scalar = S2, Shape = Self::Shape>
-        + core::ops::Add<Output = Self::With<S2>>
-        + core::ops::Sub<Output = Self::With<S2>>
-        + core::ops::Neg<Output = Self::With<S2>>;
-
-    fn map_scalar<S2: LieScalar, F: Fn(Self::Scalar) -> S2>(
-        &self,
-        f: F,
-    ) -> <Self::Shape as ScalarMatrix>::With<S2>;
-    fn as_scalar_slice(&self) -> &[Self::Scalar];
-
-    /// Column-major linear index `k` gets derivative one; all other entries have
-    /// zero derivative. Since `k` only ranges over the optimizable prefix, any
-    /// trailing homogeneous padding stays untouched when added to a lifted point.
-    fn seed_dual(k: usize) -> <Self::Shape as ScalarMatrix>::With<Dual>;
-}
-
-/// Square [`ScalarMatrix`] storage, lifted with square-matrix operations intact.
-pub trait SqScalarMatrix: ScalarMatrix {
-    type SqShape: SqScalarMatrix<Scalar = f64, SqShape = Self::SqShape>;
-    type SqWith<S2: LieScalar>: SqScalarMatrix<Scalar = S2, SqShape = Self::SqShape>
-        + SqMatrixTrait
-        + core::ops::Mul<Self::SqWith<S2>, Output = Self::SqWith<S2>>
-        + core::ops::MulAssign<Self::SqWith<S2>>;
-
-    fn map_sq_scalar<S2: LieScalar, F: Fn(Self::Scalar) -> S2>(
-        &self,
-        f: F,
-    ) -> <Self::SqShape as SqScalarMatrix>::SqWith<S2>;
-}
+pub use crate::lie_types::force_into::{ForceInto, ForceIntoRef};
 
 // LieTrait defines the fundamental types of a LieGroup.
 // Types are meant to be defined as the unerlying types,
@@ -392,13 +166,15 @@ where
 
     type CompositionT: CompositionTrait<Self>;
 
-    const EPS: f64 = 1e-8;
+    /// Shared default small-angle threshold; `LieScalar::eps()` derives from
+    /// the same `LIE_EPS_F64` constant so the f64 and scalar paths cannot drift.
+    const EPS: f64 = crate::lie_types::scalar::LIE_EPS_F64;
 
     /// Optimization/tangent dimension marker.
     type ODim: na::DimName;
     /// Underlying parameterization dimension marker.
     type UDim: na::DimName;
-    /// Ambient point dimension marker.
+    /// Point storage dimension marker.
     type PtDim: na::DimName;
     /// Optimizable point dimension marker.
     type PtODim: na::DimName;
@@ -409,7 +185,7 @@ where
     /// quaternion uses 4 parameters but only 3 optimization parameters.
     const USIZE: usize = <Self::UDim as na::DimName>::DIM;
 
-    /// Ambient point storage size.
+    /// Point storage size (matches `PointT` scalar count).
     const PTSIZE: usize = <Self::PtDim as na::DimName>::DIM;
     /// Optimizable point dimension (may differ from `PTSIZE`, e.g. homogeneous
     /// points carry a trailing padding entry).
@@ -431,18 +207,6 @@ where
     fn left_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self>;
     fn right_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self>;
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self>;
-}
-
-/// Tangent seed: component `k` carries derivative one.
-#[must_use]
-pub fn seed_tangent<T: LieTrait>(k: usize) -> TangentOf<T, Dual> {
-    TangentW::new(<T::TangentT as ScalarMatrix>::seed_dual(k))
-}
-
-/// Additive point seed: component `k` carries derivative one, padding zero.
-#[must_use]
-pub fn seed_point<T: LieTrait>(k: usize) -> PointOf<T, Dual> {
-    PointW::new(<T::PointT as ScalarMatrix>::seed_dual(k))
 }
 
 // ------------------------- Free functions API.
@@ -499,6 +263,12 @@ impl<LieType: LieTrait> AlgebraW<LieType> {
 }
 
 impl<LieType: LieTrait> TangentW<LieType> {
+    /// Tangent seed: component `k` carries derivative one.
+    #[must_use]
+    pub fn seed(k: usize) -> TangentOf<LieType, Dual> {
+        TangentW::new(<LieType::TangentT as ScalarMatrix>::seed_dual(k))
+    }
+
     #[must_use]
     pub fn map_scalar<S2: LieScalar>(
         self,
@@ -540,6 +310,12 @@ impl<LieType: LieTrait> TangentW<LieType> {
 }
 
 impl<LieType: LieTrait> PointW<LieType> {
+    /// Additive point seed: component `k` carries derivative one, padding zero.
+    #[must_use]
+    pub fn seed(k: usize) -> PointOf<LieType, Dual> {
+        PointW::new(<LieType::PointT as ScalarMatrix>::seed_dual(k))
+    }
+
     #[must_use]
     pub fn map_scalar<S2: LieScalar>(
         self,

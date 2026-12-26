@@ -173,8 +173,7 @@ impl SparseWorkspace {
             // Symmetric adjacency of the lower-triangular pattern, in CSR.
             let mut degrees = vec![0_i32; dim];
             for j in 0..dim {
-                for k in col_ptrs[j]..col_ptrs[j + 1] {
-                    let i = row_indices[k];
+                for &i in &row_indices[col_ptrs[j]..col_ptrs[j + 1]] {
                     if i != j {
                         degrees[i] += 1;
                         degrees[j] += 1;
@@ -188,8 +187,7 @@ impl SparseWorkspace {
             let mut adjncy = vec![0_i32; xadj[dim] as usize];
             let mut cursor = xadj.clone();
             for j in 0..dim {
-                for k in col_ptrs[j]..col_ptrs[j + 1] {
-                    let i = row_indices[k];
+                for &i in &row_indices[col_ptrs[j]..col_ptrs[j + 1]] {
                     if i != j {
                         adjncy[cursor[i] as usize] = j as i32;
                         cursor[i] += 1;

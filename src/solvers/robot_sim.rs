@@ -12,6 +12,7 @@ use crate::edges::binary_lie_between::BetweenEdgeAnalytic;
 use crate::edges::pt_lie::*;
 use crate::edges::unary_lie::*;
 use crate::lie_types::lie::*;
+use crate::lie_types::matrix::*;
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
 use crate::lie_types::so3::SO3;
@@ -134,8 +135,7 @@ impl RandTangentProvider<SO3> for SO3 {
     fn info(_sigma_t: f64, sigma_r: f64) -> <Self as LieTrait>::JacobianT {
         let diagonal_elements =
             OVectorf::<f64, 3>::new(sigma_r.inv(), sigma_r.inv(), sigma_r.inv());
-        let diagonal_matrix = OMatrixf::<f64, 3, 3>::from_diagonal(&diagonal_elements);
-        diagonal_matrix.into()
+        OMatrixf::<f64, 3, 3>::from_diagonal(&diagonal_elements)
     }
     fn info_pt(sigma_t: f64, _sigma_r: f64) -> ActJacobianPointW<Self> {
         let diagonal_elements =
@@ -198,7 +198,7 @@ where
             let be = BetweenEdgeAnalytic::<LieType>::new(
                 x_meas,
                 [i - 1, i],
-                LieType::JacobianT::identity().into(),
+                LieType::JacobianT::identity(),
             );
             s.add_edge(be);
         }

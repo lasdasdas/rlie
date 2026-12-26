@@ -276,7 +276,7 @@ impl SparseSolver<'_> {
 
         self.base.edges.iter_mut().for_each(|(_key, edge)| {
             assert!(
-                !edge.as_any().downcast_ref::<MarginalEdge>().is_some(),
+                edge.as_any().downcast_ref::<MarginalEdge>().is_none(),
                 "edge {_key} is a marginalized separator factor: it only carries \
                  linear information and cannot be assembled like a normal factor. \
                  Solve the graph with BayesSolver instead"
@@ -325,7 +325,7 @@ impl SparseSolver<'_> {
                     .gemm(1.0, &j_at_i.transpose(), &info, 0.0);
                 let jt_view = jt_info.view((0, 0), (n_i, m));
 
-                let r = &jt_view * &residual;
+                let r = jt_view * &residual;
 
                 let offset_i = vertex_map.get(&ii[i]).unwrap();
                 let mut grad_view = sparse_ws.neg_grad.view_mut((*offset_i, 0), (r.nrows(), 1));

@@ -7,7 +7,8 @@ use rand::Rng;
 
 use crate::edges::binary_lie_between::BetweenEdgeAnalytic;
 use crate::edges::edge::EdgeTrait;
-use crate::lie_types::lie::{FromDMatrix, LieTrait, ManifoldW, SqMatrixTrait, TangentW};
+use crate::lie_types::lie::{LieTrait, ManifoldW, TangentW};
+use crate::lie_types::matrix::{FromDMatrix, SqMatrixTrait};
 use crate::lie_types::se2::SE2;
 #[cfg(test)]
 use crate::solvers::bayes_solver::BayesSolver;

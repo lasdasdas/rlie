@@ -6,8 +6,9 @@ use crate::edges::edge::{
 };
 use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, LieScalar, LieTrait, ManifoldOf, ManifoldW, PointOf,
-    PointW, SqMatrixTrait,
+    PointW,
 };
+use crate::lie_types::matrix::SqMatrixTrait;
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::{LieVertex, PointLieVertex};
@@ -51,7 +52,7 @@ where
         (pose, point): &(ManifoldOf<T, S>, PointOf<T, S>),
         _storage: &<VertexTypes<T> as VertexTuple>::StorageTuple<'_>,
     ) -> na::DVector<S> {
-        let offset = self.data.map_scalar(S::from_f64);
+        let offset = (*self.data()).map_scalar(S::from_f64);
         (*point - (*pose * offset)).to_opt_dvector()
     }
 }
@@ -65,14 +66,20 @@ where
         (pose, _point): &(ManifoldW<T>, PointW<T>),
         _storage: &<VertexTypes<T> as VertexTuple>::StorageTuple<'_>,
     ) {
-        self.jacobians.0 = -pose.point_jacobian_wrt_manifold(&self.data);
-        self.jacobians.1 = T::ActJacobianPointT::identity().into();
+        let data = *self.data();
+        let jacobian_0 = -pose.point_jacobian_wrt_manifold(&data);
+        let jacobian_1 = T::ActJacobianPointT::identity().into();
+        let jacobians = self.jacobians_mut();
+        jacobians.0 = jacobian_0;
+        jacobians.1 = jacobian_1;
     }
 }
 
-/// Heterogeneous dual edge: pose vertex (right-perturbed, 6 DoF) plus point
-/// vertex (additively perturbed, 3 DoF), producing rectangular 3x6 and 3x3
-/// Jacobian blocks via the `Autodiff` impl.
+/// Heterogeneous dual edge for a right-perturbed pose and an additive point.
+///
+/// The pose vertex is right-perturbed (6 degrees of freedom) and the point
+/// vertex is additively perturbed (3 degrees of freedom), producing
+/// rectangular 3x6 and 3x3 Jacobian blocks via the `Autodiff` impl.
 pub type PointLieSE3EdgeAutodiff = BaseEdge<
     PointW<SE3>,
     ActJacobianPointW<SE3>,

@@ -1,21 +1,18 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
-use crate::lie_types::lie::{
-    CompositionAdditive, CompositionProductEuclidean, CompositionProductEuclideanExtra,
-    CompositionProductRotation, CompositionQuaternion, CompositionTrait, DMatrixViewF64Dyn,
-    FromDMatrix, LieTrait, ManifoldW, MatrixTrait, PointW, ScalarMatrix, SqMatrixTrait,
-    SqScalarMatrix, ToDMatrix, ToDVector, Wrapper,
+use crate::lie_types::lie::{LieTrait, Wrapper};
+use crate::lie_types::matrix::{
+    DMatrixViewF64Dyn, FromDMatrix, MatrixTrait, ScalarMatrix, SqMatrixTrait, SqScalarMatrix,
+    ToDMatrix, ToDVector,
 };
 use crate::lie_types::scalar::{Dual, LieScalar};
-use crate::na::types::{OMatrixf, OVectorf};
+use crate::na::types::OMatrixf;
 
 use nalgebra as na;
-struct DimensionGuardRotation<const M: usize, const Q: usize>;
-impl<const M: usize, const Q: usize> DimensionGuardRotation<M, Q> {
-    const CHECK: () = assert!(
-        Q == M + 1,
-        "CompositionProductRotation is designed for Points padded with a 1 at the end e.g [x0, x1, x2, 1]. Your dimensions do not match"
-    );
+
+/// Partial-pivot magnitude using scalar ordering (`Dual` orders by real part).
+fn abs_scalar<S: LieScalar>(x: S) -> S {
+    if x < S::zero() { -x } else { x }
 }
 
 impl<LieGroup, LiePart, const MZ: usize, const NZ: usize>
@@ -76,7 +73,7 @@ impl<S: LieScalar, const N: usize> ToDVector<S> for na::SVector<S, N> {
 
 impl<S: LieScalar, const N: usize, const M: usize> ToDMatrix for OMatrixf<S, N, M> {
     fn to_dm(&self) -> na::DMatrix<f64> {
-        na::DMatrix::<f64>::from_iterator(N, M, self.iter().map(|x| x.to_f64()))
+        self.to_dmv().into_owned()
     }
 
     fn to_dmv(&self) -> DMatrixViewF64Dyn<'_> {
@@ -91,29 +88,27 @@ impl<S: LieScalar, const M: usize> SqMatrixTrait for OMatrixf<S, M, M> {
         Self::identity()
     }
 
-    /// Gauss-Jordan with partial pivoting: it only uses field operations, so
-    /// it works for f64 and for dual scalars alike.
+    /// Gauss-Jordan inverse. Panics on singular input.
     fn inverse(&self) -> Self {
         let mut a = *self;
         let mut inv = Self::identity();
         for col in 0..M {
             let mut pivot = col;
+            // Pivot choice uses scalar ordering only (for Dual, the real-part
+            // magnitude); the selected row keeps its derivative entries.
             for row in (col + 1)..M {
-                if a[(row, col)].to_f64().abs() > a[(pivot, col)].to_f64().abs() {
+                if abs_scalar(a[(row, col)]) > abs_scalar(a[(pivot, col)]) {
                     pivot = row;
                 }
             }
-            if a[(pivot, col)].to_f64().abs() < f64::EPSILON {
-                continue; // singular column: leave it, the factor handles it
-            }
+            assert!(
+                a[(pivot, col)].is_invertible(),
+                "singular matrix in SqMatrixTrait::inverse (column {col})"
+            );
             if pivot != col {
                 for k in 0..M {
-                    let (x, y) = (a[(col, k)], a[(pivot, k)]);
-                    a[(col, k)] = y;
-                    a[(pivot, k)] = x;
-                    let (x, y) = (inv[(col, k)], inv[(pivot, k)]);
-                    inv[(col, k)] = y;
-                    inv[(pivot, k)] = x;
+                    a.swap((col, k), (pivot, k));
+                    inv.swap((col, k), (pivot, k));
                 }
             }
             let d = a[(col, col)];
@@ -126,7 +121,7 @@ impl<S: LieScalar, const M: usize> SqMatrixTrait for OMatrixf<S, M, M> {
                     continue;
                 }
                 let f = a[(row, col)];
-                if f.is_zero_scalar() {
+                if f.is_zero() {
                     continue;
                 }
                 for k in 0..M {
@@ -152,44 +147,11 @@ impl<S: LieScalar, const M: usize, const N: usize> MatrixTrait for OMatrixf<S, M
     fn ncols() -> usize {
         N
     }
-    fn norm(&self) -> f64 {
-        self.map_scalar(|x| x.to_f64()).norm()
+    fn norm_f64(&self) -> f64 {
+        self.to_dmv().norm()
     }
 }
-/// Implementation for `CompositionTrait` for multiplicative (rotation) groups
-/// This is implemented for Points that are padded with a trailing 1.0 on the
-/// last position
-impl<T, const M: usize, const Q: usize> CompositionTrait<T> for CompositionProductRotation
-where
-    T: LieTrait<ManifoldT = OMatrixf<f64, M, M>, PointT = OVectorf<f64, Q>>,
-{
-    fn comp(rhs: ManifoldW<T>, lhs: ManifoldW<T>) -> ManifoldW<T> {
-        ManifoldW::<T>::new(rhs.inner * lhs.inner)
-    }
-    fn comp_assign(self_: &mut ManifoldW<T>, rhs: ManifoldW<T>) {
-        self_.inner *= rhs.inner;
-    }
-    fn comp_pt(rhs: ManifoldW<T>, lhs: PointW<T>) -> PointW<T> {
-        #[allow(clippy::let_unit_value)]
-        let () = DimensionGuardRotation::<M, Q>::CHECK;
-        let mut pt = T::PointT::zeros();
-        pt.fixed_view_mut::<M, 1>(0, 0)
-            .copy_from(&(rhs.inner * lhs.inner.fixed_view::<M, 1>(0, 0)));
-        //M is the last index on a 0 indexed Q = M + 1 array
-        pt[(M, 0)] = 1.0;
-        pt.into()
-    }
-    fn comp_pt_assign(self_: &mut PointW<T>, rhs: ManifoldW<T>) {
-        #[allow(clippy::let_unit_value)]
-        let () = DimensionGuardRotation::<M, Q>::CHECK;
-        let mut pt = T::PointT::zeros();
-        pt.fixed_view_mut::<M, 1>(0, 0)
-            .copy_from(&(rhs.inner * self_.inner.fixed_view::<M, 1>(0, 0)));
-        pt[(M, 0)] = 1.0;
-        *self_ = pt.into();
-    }
-}
-
+/// Blanket implementation for any na\:\:\SMatrix over a Lie scalar.
 #[cfg(test)]
 mod tests {
 
@@ -237,87 +199,61 @@ mod tests {
         assert_eq!(view.strides(), (1, 2));
         assert_eq!(view, real.to_dm());
     }
-}
 
-impl<T> CompositionTrait<T> for CompositionQuaternion
-where
-    T: LieTrait<ManifoldT = na::UnitQuaternion<f64>, PointT = na::Vector3<f64>>,
-{
-    fn comp(rhs: ManifoldW<T>, lhs: ManifoldW<T>) -> ManifoldW<T> {
-        ManifoldW::new(rhs.inner * lhs.inner)
+    #[test]
+    #[should_panic(expected = "singular matrix in SqMatrixTrait::inverse")]
+    fn inverse_rejects_singular_f64_matrix() {
+        let _ = na::SMatrix::<f64, 2, 2>::new(1.0, 2.0, 2.0, 4.0).inverse();
     }
 
-    fn comp_assign(self_: &mut ManifoldW<T>, rhs: ManifoldW<T>) {
-        self_.inner *= rhs.inner;
+    #[test]
+    #[should_panic(expected = "singular matrix in SqMatrixTrait::inverse")]
+    fn inverse_rejects_singular_dual_matrix() {
+        let m = na::SMatrix::<Dual, 2, 2>::from_fn(|r, c| {
+            Dual::new([1.0, 2.0, 2.0, 4.0][r + 2 * c], 0.25 * (r + c) as f64)
+        });
+        let _ = m.inverse();
     }
 
-    fn comp_pt(rhs: ManifoldW<T>, lhs: PointW<T>) -> PointW<T> {
-        PointW::new(rhs.inner * lhs.inner)
+    #[test]
+    fn inverse_is_generic_over_dual_with_derivatives() {
+        // 3x3 matrix requiring a pivot swap, with non-trivial tangent lanes.
+        let re = [[0.0, 2.0, 1.0], [1.0, 2.0, 0.0], [0.0, 1.0, 2.0]];
+        let eps = [[0.3, 0.2, 0.1], [0.5, -0.4, 0.25], [-0.15, 0.35, 0.45]];
+        let m = na::SMatrix::<Dual, 3, 3>::from_fn(|r, c| Dual::new(re[r][c], eps[r][c]));
+        let inv = m.inverse();
+        let product = m * inv;
+        let identity = na::SMatrix::<Dual, 3, 3>::identity();
+        for r in 0..3 {
+            for c in 0..3 {
+                assert!(
+                    (product[(r, c)].re - identity[(r, c)].re).abs() < 1e-12,
+                    "value {r},{c}: {}",
+                    product[(r, c)]
+                );
+                assert!(
+                    (product[(r, c)].eps - identity[(r, c)].eps).abs() < 1e-12,
+                    "derivative {r},{c}: {}",
+                    product[(r, c)]
+                );
+            }
+        }
     }
 
-    fn comp_pt_assign(self_: &mut PointW<T>, rhs: ManifoldW<T>) {
-        self_.inner = rhs.inner * self_.inner;
-    }
-}
-
-/// Implementation for `CompositionTrait` for additive groups
-impl<T: LieTrait> CompositionTrait<T> for CompositionAdditive
-where
-    T::ManifoldT: std::ops::Add<T::ManifoldT, Output = T::ManifoldT>
-        + std::ops::AddAssign<T::ManifoldT>
-        + std::ops::Add<T::PointT, Output = T::PointT>,
-    T::PointT: std::ops::AddAssign<T::ManifoldT> + From<T::ManifoldT>,
-{
-    fn comp(rhs: ManifoldW<T>, lhs: ManifoldW<T>) -> ManifoldW<T> {
-        ManifoldW::<T>::new(rhs.inner + lhs.inner)
-    }
-    fn comp_assign(self_: &mut ManifoldW<T>, rhs: ManifoldW<T>) {
-        self_.inner += rhs.inner;
-    }
-    fn comp_pt(rhs: ManifoldW<T>, lhs: PointW<T>) -> PointW<T> {
-        PointW::<T>::new(rhs.inner + lhs.inner)
-    }
-    fn comp_pt_assign(self_: &mut PointW<T>, rhs: ManifoldW<T>) {
-        self_.inner += rhs.inner;
-    }
-}
-
-/// Implementation for `CompositionTraitEuclidean` for multiplicative Euclidean groups
-impl<T> CompositionTrait<T> for CompositionProductEuclidean
-where
-    T::ManifoldT:
-        std::ops::Mul<T::ManifoldT, Output = T::ManifoldT> + std::ops::MulAssign<T::ManifoldT>,
-    T::ActJacobianPointT: std::ops::Mul<T::PointT, Output = T::PointT>,
-    T::PointT: std::ops::Add<T::PointT, Output = T::PointT>
-        + std::ops::AddAssign<T::PointT>
-        + std::fmt::Debug,
-    T: LieTrait + CompositionProductEuclideanExtra<T> + std::fmt::Debug,
-{
-    fn comp(rhs: ManifoldW<T>, lhs: ManifoldW<T>) -> ManifoldW<T> {
-        ManifoldW::<T>::new(rhs.inner * lhs.inner)
-    }
-
-    fn comp_assign(self_: &mut ManifoldW<T>, rhs: ManifoldW<T>) {
-        self_.inner *= rhs.inner;
-    }
-
-    //TODO this is garbage
-    fn comp_pt(rhs: ManifoldW<T>, lhs: PointW<T>) -> PointW<T> {
-        let r = T::get_rotation(rhs);
-        let t: PointW<T> = T::get_translation(rhs);
-        ((*r.as_inner() * *lhs.as_inner()) + t.into_inner()).into()
-    }
-
-    fn comp_pt_assign(self_: &mut PointW<T>, rhs: ManifoldW<T>) {
-        let r = T::get_rotation(rhs);
-        let t: PointW<T> = T::get_translation(rhs);
-        *self_ = ((*r.as_inner() * *self_.as_inner()) + t.into_inner()).into();
+    #[test]
+    fn norm_f64_uses_real_parts_without_mapping_copy() {
+        let m = na::SMatrix::<Dual, 2, 2>::from_fn(|r, c| {
+            Dual::new((r + 2 * c) as f64 + 1.0, 100.0 * (r + c) as f64)
+        });
+        let expected = na::SMatrix::<f64, 2, 2>::from_fn(|r, c| (r + 2 * c) as f64 + 1.0).norm();
+        assert!((m.norm_f64() - expected).abs() < 1e-12);
     }
 }
 
 // Scalar-lift blanket impls (nalgebra backend).
 impl<S: LieScalar, const R: usize, const C: usize> ScalarMatrix for OMatrixf<S, R, C> {
     type Scalar = S;
+    const LEN: usize = R * C;
     type Shape = OMatrixf<f64, R, C>;
     type With<S2: LieScalar> = OMatrixf<S2, R, C>;
 

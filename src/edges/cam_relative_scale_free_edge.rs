@@ -2,11 +2,12 @@
 #![allow(clippy::many_single_char_names)]
 use nalgebra as na;
 
-use crate::edges::edge::{Analytic, AnalyticJacobian, BaseEdge, TypedEdge, VertexTuple};
-use crate::lie_types::lie::ToDVector;
-use crate::lie_types::lie::{JacobianW, LieScalar, ManifoldW, SqMatrixTrait};
+use crate::edges::edge::{
+    Analytic, AnalyticJacobian, Autodiff, BaseEdge, JacobianMode, TypedEdge, VertexTuple,
+};
+use crate::lie_types::lie::{JacobianW, LieScalar, ManifoldW};
+use crate::lie_types::matrix::{SqMatrixTrait, ToDVector};
 use crate::lie_types::se3::SE3;
-use crate::utils::OrFatal;
 use crate::vertices::vertex::CamVertex;
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -21,6 +22,11 @@ pub type VertexTypes = (CamVertex, CamVertex);
 /// enough not to fight the map's scale, large enough to keep the pose chain
 /// from collapsing.
 const MAGNITUDE_WEIGHT: f64 = 0.1;
+
+/// Translation norm below which the direction is not defined; both the
+/// measurement and the current relative pose fall back to the full
+/// log-relative error. This is a deliberate non-differentiable fallback.
+const MIN_TRANSLATION_NORM: f64 = 1.0e-9;
 
 /// Relative pose constraint between two camera vertices that keeps the full
 /// rotation and the translation *direction*, but not its magnitude.
@@ -50,9 +56,14 @@ const MAGNITUDE_WEIGHT: f64 = 0.1;
 /// it is invariant to a uniform rescaling of the measurement and the poses
 /// (the gauge), but it anchors the *relative* scale between them.
 ///
-/// The translation block is rank two on purpose. Passing an isotropic
-/// information matrix is equivalent to the projected one, because the
-/// translation Jacobian rows already lie in the `P(d_z)` plane.
+/// The translation Jacobian has a direction component in `P(d_z)` and a weak
+/// magnitude component along `d_z`; isotropic information is not equivalent to a
+/// projected one.
+///
+/// If either translation norm falls below [`MIN_TRANSLATION_NORM`], the
+/// direction is undefined: the residual falls back to the full relative
+/// `Log(m)` error and the Jacobian to its derivative. That switch is explicit
+/// and intentionally non-differentiable at the threshold.
 pub type CamRelativeScaleFreeSE3EdgeAnalytic = BaseEdge<
     ManifoldW<SE3>,
     InfoMat,
@@ -60,6 +71,17 @@ pub type CamRelativeScaleFreeSE3EdgeAnalytic = BaseEdge<
     JacobianTypes,
     VertexTypes,
     Analytic,
+    CamRelativeScaleFreeKind,
+>;
+
+/// Dual-autodiff counterpart of [`CamRelativeScaleFreeSE3EdgeAnalytic`].
+pub type CamRelativeScaleFreeSE3EdgeAutodiff = BaseEdge<
+    ManifoldW<SE3>,
+    InfoMat,
+    2,
+    JacobianTypes,
+    VertexTypes,
+    Autodiff,
     CamRelativeScaleFreeKind,
 >;
 
@@ -76,13 +98,25 @@ fn project_perp<S: LieScalar>(d: &na::SVector<S, 3>, v: &na::SVector<S, 3>) -> n
     na::SVector::<S, 3>::new(v[0] - d[0] * dot, v[1] - d[1] * dot, v[2] - d[2] * dot)
 }
 
-impl TypedEdge<VertexTypes> for CamRelativeScaleFreeSE3EdgeAnalytic {
+impl<Mode> TypedEdge<VertexTypes>
+    for BaseEdge<
+        ManifoldW<SE3>,
+        InfoMat,
+        2,
+        JacobianTypes,
+        VertexTypes,
+        Mode,
+        CamRelativeScaleFreeKind,
+    >
+where
+    Mode: JacobianMode,
+{
     fn eval<S: LieScalar>(
         &self,
         (xi, xj): &(ManifoldW<SE3<S>>, ManifoldW<SE3<S>>),
         _storage: &<VertexTypes as VertexTuple>::StorageTuple<'_>,
     ) -> na::DVector<S> {
-        let z = self.data.map_scalar(S::from_f64);
+        let z = (*self.data()).map_scalar(S::from_f64);
         let m = z.inverse() * (*xj * xi.inverse());
         let error = m.llog();
 
@@ -93,7 +127,8 @@ impl TypedEdge<VertexTypes> for CamRelativeScaleFreeSE3EdgeAnalytic {
 
         // No usable direction (a measurement or estimate without baseline):
         // fall back to the full relative error rather than divide by zero.
-        if nm.to_f64() < 1.0e-9 || nz.to_f64() < 1.0e-9 {
+        let min_norm = S::from_f64(MIN_TRANSLATION_NORM);
+        if nm < min_norm || nz < min_norm {
             return error.as_inner().to_dvector_s();
         }
 
@@ -117,11 +152,12 @@ impl AnalyticJacobian<VertexTypes> for CamRelativeScaleFreeSE3EdgeAnalytic {
         (xi, xj): &(ManifoldW<SE3>, ManifoldW<SE3>),
         _storage: &<VertexTypes as VertexTuple>::StorageTuple<'_>,
     ) {
-        let z = self.data;
+        let z = *self.data();
         let m = z.inverse() * (*xj * xi.inverse());
         let error = m.llog();
         let translation = |pose: &ManifoldW<SE3>| translation_s(pose);
-        let degenerate = norm_s(&translation(&m)) < 1.0e-9 || norm_s(&translation(&z)) < 1.0e-9;
+        let degenerate = norm_s(&translation(&m)) < MIN_TRANSLATION_NORM
+            || norm_s(&translation(&z)) < MIN_TRANSLATION_NORM;
 
         // Right perturbation (x <- x * exp(dx)) of m = z^-1 * xj * xi^-1:
         // both perturbations act on the right of m through exp(+-Ad_xi dx).
@@ -130,8 +166,9 @@ impl AnalyticJacobian<VertexTypes> for CamRelativeScaleFreeSE3EdgeAnalytic {
 
         if degenerate {
             let jac = error.right_jacobian_inv().as_inner() * ad_xi;
-            self.jacobians.0 = JacobianW::<SE3>::na_new(-jac);
-            self.jacobians.1 = JacobianW::<SE3>::na_new(jac);
+            let jacobians = self.jacobians_mut();
+            jacobians.0 = JacobianW::<SE3>::na_new(-jac);
+            jacobians.1 = JacobianW::<SE3>::na_new(jac);
             return;
         }
 
@@ -169,16 +206,18 @@ impl AnalyticJacobian<VertexTypes> for CamRelativeScaleFreeSE3EdgeAnalytic {
         magnitude_view += magnitude_block;
 
         let jac = jac * ad_xi;
-        self.jacobians.0 = JacobianW::<SE3>::na_new(-jac);
-        self.jacobians.1 = JacobianW::<SE3>::na_new(jac);
+        let jacobians = self.jacobians_mut();
+        jacobians.0 = JacobianW::<SE3>::na_new(-jac);
+        jacobians.1 = JacobianW::<SE3>::na_new(jac);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait};
+    use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
     use crate::lie_types::lie::TangentW;
+    use crate::utils::OrFatal;
     use crate::vertices::vertex::CameraIntrinsics;
 
     fn camera(pose: ManifoldW<SE3>) -> CamVertex {
@@ -246,8 +285,8 @@ mod tests {
         let mut e = edge(z);
         e.compute_jacobians(&[&v0, &v1]);
         let analytic = [
-            e.jacobians.0.as_inner().clone_owned(),
-            e.jacobians.1.as_inner().clone_owned(),
+            e.jacobians().0.as_inner().clone_owned(),
+            e.jacobians().1.as_inner().clone_owned(),
         ];
 
         let eps = 1.0e-6;
@@ -278,5 +317,175 @@ mod tests {
                 analytic[slot]
             );
         }
+    }
+
+    fn truth_pair() -> (ManifoldW<SE3>, ManifoldW<SE3>, ManifoldW<SE3>) {
+        let xi = SE3::from_xyzrpy(0.3, -0.2, 0.1, 0.02, -0.01, 0.03);
+        let xj = SE3::from_xyzrpy(1.1, 0.4, -0.3, 0.05, 0.02, -0.04);
+        let xi_inv = xi
+            .as_inner()
+            .try_inverse()
+            .or_fatal("cam relative scale-free: inverse failed");
+        (xi, xj, xj * ManifoldW::<SE3>::na_new(xi_inv))
+    }
+
+    /// When either translation norm is below the threshold the residual is
+    /// the full log error and its Jacobian must match finite differences.
+    #[test]
+    fn degenerate_branch_jacobian_matches_finite_difference() {
+        let (xi, xj, _truth) = truth_pair();
+        let z = ManifoldW::<SE3>::identity();
+        let (v0, v1) = (camera(xi), camera(xj));
+        let mut e = edge(z);
+        e.compute_jacobians(&[&v0, &v1]);
+        let analytic = [
+            e.jacobians().0.as_inner().clone_owned(),
+            e.jacobians().1.as_inner().clone_owned(),
+        ];
+
+        let eps = 1.0e-6;
+        for (slot, base) in [(0usize, xi), (1usize, xj)] {
+            let mut numeric = na::SMatrix::<f64, 6, 6>::zeros();
+            for k in 0..6 {
+                let mut delta = na::SVector::<f64, 6>::zeros();
+                delta[k] = eps;
+                let plus = base * TangentW::<SE3>::na_new(delta).eexp();
+                let minus = base * TangentW::<SE3>::na_new(-delta).eexp();
+                let (vp, vm) = (camera(plus), camera(minus));
+                let rp = if slot == 0 {
+                    edge(z).get_residual(&[&vp, &v1])
+                } else {
+                    edge(z).get_residual(&[&v0, &vp])
+                };
+                let rm = if slot == 0 {
+                    edge(z).get_residual(&[&vm, &v1])
+                } else {
+                    edge(z).get_residual(&[&v0, &vm])
+                };
+                numeric.set_column(k, &((rp - rm) / (2.0 * eps)));
+            }
+            let error = (numeric - analytic[slot]).norm();
+            assert!(
+                error < 1.0e-4,
+                "vertex {slot}: numeric\n{numeric}\nvs analytic\n{}",
+                analytic[slot]
+            );
+        }
+    }
+
+    /// The dual autodiff twin must agree with the hand-written Jacobians.
+    #[test]
+    fn autodiff_matches_analytic_jacobians() {
+        let (xi, xj, truth) = truth_pair();
+        let z = truth * SE3::from_xyzrpy(0.2, -0.1, 0.05, 0.01, 0.02, -0.01);
+        let (v0, v1) = (camera(xi), camera(xj));
+        let vs: [&dyn crate::vertices::vertex::VertexTrait; 2] = [&v0, &v1];
+
+        let mut analytic = edge(z);
+        analytic.compute_jacobians(&vs);
+        let mut autodiff = CamRelativeScaleFreeSE3EdgeAutodiff::new(
+            z,
+            [0, 1],
+            na::SMatrix::<f64, 6, 6>::identity(),
+        );
+        autodiff.compute_jacobians(&vs);
+        assert!((analytic.get_residual(&vs) - autodiff.get_residual(&vs)).norm() < 1e-7);
+        for idx in 0..2 {
+            let a = analytic.get_jacobian(idx);
+            let b = autodiff.get_jacobian(idx);
+            assert!(
+                (&a - &b).abs().max() < 1e-4,
+                "block {idx}: analytic\n{a}\nvs dual\n{b}"
+            );
+        }
+
+        // Also exercise the degenerate-branch dual path.
+        let z_zero = ManifoldW::<SE3>::identity();
+        let mut analytic = edge(z_zero);
+        let mut autodiff = CamRelativeScaleFreeSE3EdgeAutodiff::new(
+            z_zero,
+            [0, 1],
+            na::SMatrix::<f64, 6, 6>::identity(),
+        );
+        analytic.compute_jacobians(&vs);
+        autodiff.compute_jacobians(&vs);
+        assert!((analytic.get_residual(&vs) - autodiff.get_residual(&vs)).norm() < 1e-7);
+        for idx in 0..2 {
+            let a = analytic.get_jacobian(idx);
+            let b = autodiff.get_jacobian(idx);
+            assert!(
+                (&a - &b).abs().max() < 1e-4,
+                "degenerate block {idx}: analytic\n{a}\nvs dual\n{b}"
+            );
+        }
+    }
+
+    /// Just below the degenerate threshold the fallback is selected; just
+    /// above it the direction formula is used. Both must stay finite.
+    #[test]
+    fn translation_norm_boundary_is_finite() {
+        let (xi, xj, _truth) = truth_pair();
+        let (v0, v1) = (camera(xi), camera(xj));
+        let below = MIN_TRANSLATION_NORM * 0.5;
+        let z_below = with_translation_norm(below);
+        let mut e_below = edge(z_below);
+        e_below.compute_jacobians(&[&v0, &v1]);
+        assert!(
+            e_below
+                .get_residual(&[&v0, &v1])
+                .iter()
+                .all(|x| x.is_finite())
+        );
+        assert!(
+            e_below
+                .jacobians()
+                .0
+                .as_inner()
+                .iter()
+                .all(|x| x.is_finite())
+        );
+        assert!(
+            e_below
+                .jacobians()
+                .1
+                .as_inner()
+                .iter()
+                .all(|x| x.is_finite())
+        );
+
+        // Construct measurements at and just above the threshold, with a unit
+        // estimate, so d_z and n are well-defined. The comparison is strict
+        // `<`, so the exact threshold already takes the direction formula.
+        for z_above in [
+            with_translation_norm(MIN_TRANSLATION_NORM),
+            with_translation_norm(MIN_TRANSLATION_NORM * 1.5),
+        ] {
+            let mut e_above = edge(z_above);
+            e_above.compute_jacobians(&[&v0, &v1]);
+            let r = e_above.get_residual(&[&v0, &v1]);
+            assert!(r.iter().all(|x| x.is_finite()), "residual: {r:?}");
+            assert!(
+                e_above
+                    .jacobians()
+                    .0
+                    .as_inner()
+                    .iter()
+                    .all(|x| x.is_finite())
+            );
+            assert!(
+                e_above
+                    .jacobians()
+                    .1
+                    .as_inner()
+                    .iter()
+                    .all(|x| x.is_finite())
+            );
+        }
+    }
+
+    fn with_translation_norm(norm: f64) -> ManifoldW<SE3> {
+        let mut m = ManifoldW::<SE3>::identity().into_inner();
+        m[(0, 3)] = norm;
+        ManifoldW::<SE3>::na_new(m)
     }
 }

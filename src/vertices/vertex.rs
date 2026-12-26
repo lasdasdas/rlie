@@ -2,9 +2,8 @@ use std::marker::PhantomData;
 
 use nalgebra as na;
 
-use crate::lie_types::lie::{
-    FromDMatrix, LieTrait, ManifoldW, MatrixTrait, PointW, SqMatrixTrait, TangentW,
-};
+use crate::lie_types::lie::{LieTrait, ManifoldW, PointW, TangentW};
+use crate::lie_types::matrix::{FromDMatrix, MatrixTrait, SqMatrixTrait};
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
 use crate::lie_types::so3::SO3;
@@ -132,7 +131,7 @@ where
             .as_any()
             .downcast_ref::<Self>()
             .or_fatal("vertex type mismatch in cmp");
-        (self.data - v2.data).norm()
+        (self.data - v2.data).norm_f64()
     }
 }
 
@@ -165,7 +164,7 @@ where
             .as_any()
             .downcast_ref::<Self>()
             .or_fatal("vertex type mismatch in delta_cache_c");
-        (self.data - v2.data).norm()
+        (self.data - v2.data).norm_f64()
     }
 }
 
@@ -200,7 +199,7 @@ where
             .as_any()
             .downcast_ref::<Self>()
             .or_fatal("vertex type mismatch in delta_update_c");
-        (self.data * v2.data.inverse()).log().norm()
+        (self.data * v2.data.inverse()).log().norm_f64()
     }
 }
 

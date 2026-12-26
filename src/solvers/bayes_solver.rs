@@ -320,7 +320,8 @@ impl FactorGraph for BayesSolver {
 mod tests {
     use super::*;
     use crate::edges::binary_lie_between::BetweenEdgeAnalytic;
-    use crate::lie_types::lie::{ManifoldW, SqMatrixTrait, TangentW, ToDMatrix};
+    use crate::lie_types::lie::{ManifoldW, TangentW};
+    use crate::lie_types::matrix::{SqMatrixTrait, ToDMatrix};
     use crate::lie_types::se2::SE2;
     use crate::vertices::vertex::LieVertex;
     use rand::rngs::StdRng;

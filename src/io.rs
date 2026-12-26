@@ -10,8 +10,9 @@ use nalgebra as na;
 use crate::assert_no_nan;
 use crate::edges::binary_lie_between::{BetweenSE2EdgeAnalytic, BetweenSE3EdgeAnalytic};
 use crate::edges::cam_edge::*;
-use crate::edges::edge::{BaseEdge, JacobianTuple, VertexTuple};
+use crate::edges::edge::{BaseEdge, JacobianArity, JacobianTuple, VertexArity, VertexTuple};
 use crate::lie_types::lie::*;
+use crate::lie_types::matrix::*;
 use crate::lie_types::se2::SE2;
 use crate::utils::OrFatal;
 
@@ -184,13 +185,13 @@ where
 impl<T, J, VertexTypes, const V: usize, const R: usize, const S: usize, Mode, Kind> IO
     for BaseEdge<ManifoldW<T>, <T as LieTrait>::JacobianT, V, J, VertexTypes, Mode, Kind>
 where
-    VertexTypes: VertexTuple,
+    VertexTypes: VertexTuple + VertexArity<V>,
     T: LieTrait<ManifoldT = OMatrixf<f64, S, S>, JacobianT = OMatrixf<f64, R, R>> + Copy,
     ManifoldW<T>: Iter,
     T::TangentT: std::fmt::Display,
     Mode: crate::edges::edge::JacobianMode,
     Kind: Copy + Send + Sync + 'static,
-    J: Copy + JacobianTuple,
+    J: Copy + JacobianTuple + JacobianArity<V>,
 {
     fn write(&self, _index: &usize) -> String {
         unimplemented!();
@@ -241,10 +242,7 @@ where
             }
         }
         assert_no_nan!(info);
-        (
-            1,
-            Box::<Self>::new(Self::new(liemeas, vertices, info.into())),
-        )
+        (1, Box::<Self>::new(Self::new(liemeas, vertices, info)))
     }
 }
 
@@ -333,10 +331,7 @@ impl IO for PointCam3dEdgeAnalytic {
             }
         }
         assert_no_nan!(info);
-        (
-            1,
-            Box::<Self>::new(Self::new(liemeas, vertices, info.into())),
-        )
+        (1, Box::<Self>::new(Self::new(liemeas, vertices, info)))
     }
 }
 

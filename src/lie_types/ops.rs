@@ -3,10 +3,10 @@
 use std::ops::Add;
 use std::ops::Sub;
 
-use crate::lie_types::lie::{CompositionTrait, JacobianW, LieTrait, ManifoldW, PointW, Wrapper};
+use crate::lie_types::composition::CompositionTrait;
+use crate::lie_types::lie::{JacobianW, LieTrait, ManifoldW, PointW, Wrapper};
 
-/// Implements multiplication as composition for all manifold types,
-/// according to the spec of `CompositinT`.
+/// Manifold composition (`self * rhs`).
 impl<T: LieTrait> std::ops::Mul<Self> for ManifoldW<T> {
     type Output = Self;
     fn mul(self, rhs: Self) -> Self {
@@ -43,12 +43,7 @@ impl<T: LieTrait> std::ops::MulAssign<ManifoldW<T>> for PointW<T> {
     }
 }
 
-// Composition strategy markers are defined in `lie.rs`.
-
-//
-// NON composition operations. These operations are not use related
-// to composition and are implemented clobally for all types. Negation, jacobian
-// multiplication and so on.
+// Non-composition operations, implemented for all wrapper types.
 
 impl<U, M, LiePart> std::ops::Neg for Wrapper<U, M, LiePart>
 where

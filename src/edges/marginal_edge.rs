@@ -4,7 +4,7 @@ use nalgebra as na;
 use std::collections::HashMap;
 
 use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
-use crate::lie_types::lie::DMatrixViewF64Dyn;
+use crate::lie_types::matrix::DMatrixViewF64Dyn;
 use crate::vertices::vertex::VertexTrait;
 
 /// Bayes-tree separator factor: the elimination result `H_marginal * dx =
