@@ -22,7 +22,7 @@ pub struct BaseEdge<
     I,
     const V: usize,
     J: Copy + JacobianTuple,
-    VTypes: VertexTuple,
+    VertexTypes: VertexTuple,
     Mode: JacobianMode,
     Kind: Copy + Send + Sync + 'static,
 > {
@@ -30,11 +30,9 @@ pub struct BaseEdge<
     pub info: I,
     pub vertices: [usize; V],
     pub jacobians: J,
-    /// Set by `compute_jacobians` when the measurement cannot be used at the
-    /// current state (e.g. a point behind the camera): the jacobians are zero
-    /// on purpose and the factor does not constrain anything.
-    inert: bool,
-    _pd1: PhantomData<(VTypes, Mode, Kind)>,
+    /// Set after `compute_jacobians` has run (even if blocks are intentionally zero).
+    linearized: Option<()>,
+    _pd1: PhantomData<(VertexTypes, Mode, Kind)>,
 }
 
 impl<
@@ -44,8 +42,8 @@ impl<
     Mode: JacobianMode,
     Kind: Copy + Send + Sync + 'static,
     J: Copy + JacobianTuple,
-    VTypes: VertexTuple,
-> BaseEdge<T, I, V, J, VTypes, Mode, Kind>
+    VertexTypes: VertexTuple,
+> BaseEdge<T, I, V, J, VertexTypes, Mode, Kind>
 {
     pub fn new(d: T, v: [usize; V], info: I) -> Self {
         Self {
@@ -53,7 +51,7 @@ impl<
             info,
             vertices: v,
             jacobians: <J as JacobianTuple>::new_empty(),
-            inert: false,
+            linearized: None,
             _pd1: PhantomData,
         }
     }
@@ -70,8 +68,8 @@ impl<
         &self.jacobians
     }
 
-    pub fn set_inert(&mut self, inert: bool) {
-        self.inert = inert;
+    pub fn is_linearized(&self) -> bool {
+        self.linearized.is_some()
     }
 }
 
@@ -103,23 +101,14 @@ pub trait EdgeTraitBase: Any + CastAsAny {
     fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_>;
     fn get_hessian(&self) -> na::DMatrix<f64>;
 
-    /// True if any jacobian block is non-zero, i.e. the edge was linearized.
-    /// Blocks may be legitimately zero (e.g. a point behind the camera).
-    fn has_jacobians(&self) -> bool {
-        (0..self.get_vertices_size()).any(|i| self.get_jacobian(i).iter().any(|x| *x != 0.0))
-    }
-
-    /// True if the measurement cannot be used at the current state, in which
-    /// case the zero jacobians are deliberate and the factor is skipped.
-    fn is_inert(&self) -> bool {
-        false
-    }
+    /// True if `compute_jacobians` has run.
+    fn is_linearized(&self) -> bool;
 }
 
-impl<T, LieType, Info, J, LiePart, const V: usize, VTypes, Mode, Kind> EdgeTraitBase
-    for BaseEdge<Wrapper<T, LieType, LiePart>, Info, V, J, VTypes, Mode, Kind>
+impl<T, LieType, Info, J, LiePart, const V: usize, VertexTypes, Mode, Kind> EdgeTraitBase
+    for BaseEdge<Wrapper<T, LieType, LiePart>, Info, V, J, VertexTypes, Mode, Kind>
 where
-    VTypes: VertexTuple,
+    VertexTypes: VertexTuple,
     LieType: LieTrait + Copy + 'static,
     T: 'static,
     J: Copy + 'static + JacobianTuple,
@@ -133,8 +122,8 @@ where
         let info = self.get_info();
         assert_non_zero!(info);
         debug_assert!(
-            self.has_jacobians() || self.is_inert(),
-            "every jacobian block is zero: compute_jacobians was never called"
+            self.linearized.is_some(),
+            "edge was not linearized: compute_jacobians was never called"
         );
 
         let mut dims = [0usize; V];
@@ -189,8 +178,8 @@ where
         self.jacobians.get_jacobian(idx)
     }
 
-    fn is_inert(&self) -> bool {
-        self.inert
+    fn is_linearized(&self) -> bool {
+        self.linearized.is_some()
     }
 }
 
@@ -257,62 +246,64 @@ impl JacobianMode for Analytic {}
 pub struct Autodiff;
 impl JacobianMode for Autodiff {}
 
-impl<T, I, J, VTypes, Mode, Kind, const V: usize> EdgeEvaluateTrait
-    for BaseEdge<T, I, V, J, VTypes, Mode, Kind>
+impl<T, I, J, VertexTypes, Mode, Kind, const V: usize> EdgeEvaluateTrait
+    for BaseEdge<T, I, V, J, VertexTypes, Mode, Kind>
 where
     T: Send + Sync + 'static,
     I: Send + Sync + 'static,
     J: Copy + Send + Sync + 'static + JacobianTuple,
-    VTypes: VertexTuple,
+    VertexTypes: VertexTuple,
     Mode: JacobianMode,
     Kind: Copy + Send + Sync + 'static,
-    Self: EdgeTraitBase + TypedEdge<VTypes>,
+    Self: EdgeTraitBase + TypedEdge<VertexTypes>,
 {
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        let refs = VTypes::downcast(v);
-        let data = VTypes::lift_data::<f64>(&refs);
-        let storage = VTypes::storage(&refs);
+        let refs = VertexTypes::downcast(v);
+        let data = VertexTypes::lift_data::<f64>(&refs);
+        let storage = VertexTypes::storage(&refs);
         self.eval::<f64>(&data, &storage)
     }
 
     fn vertex_type_id(&self, idx: usize) -> Option<std::any::TypeId> {
-        VTypes::type_id_at(idx)
+        VertexTypes::type_id_at(idx)
     }
 }
 
-impl<T, I, J, VTypes, Kind, const V: usize> ComputeJacobianTrait
-    for BaseEdge<T, I, V, J, VTypes, Analytic, Kind>
+impl<T, I, J, VertexTypes, Kind, const V: usize> ComputeJacobianTrait
+    for BaseEdge<T, I, V, J, VertexTypes, Analytic, Kind>
 where
     Kind: Copy + Send + Sync + 'static,
     T: Send + Sync + 'static,
     I: Send + Sync + 'static,
     J: Copy + Send + Sync + 'static + JacobianTuple,
-    VTypes: VertexTuple,
-    Self: EdgeTraitBase + AnalyticJacobian<VTypes>,
+    VertexTypes: VertexTuple,
+    Self: EdgeTraitBase + AnalyticJacobian<VertexTypes>,
 {
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
-        let refs = VTypes::downcast(v);
-        let data = VTypes::lift_data::<f64>(&refs);
-        let storage = VTypes::storage(&refs);
+        let refs = VertexTypes::downcast(v);
+        let data = VertexTypes::lift_data::<f64>(&refs);
+        let storage = VertexTypes::storage(&refs);
         self.compute_jacobians_typed(&data, &storage);
+        self.linearized = Some(());
     }
 }
 
-impl<T, I, J, VTypes, Kind, const V: usize> ComputeJacobianTrait
-    for BaseEdge<T, I, V, J, VTypes, Autodiff, Kind>
+impl<T, I, J, VertexTypes, Kind, const V: usize> ComputeJacobianTrait
+    for BaseEdge<T, I, V, J, VertexTypes, Autodiff, Kind>
 where
     Kind: Copy + Send + Sync + 'static,
     T: Send + Sync + 'static,
     I: Send + Sync + 'static,
     J: Copy + Send + Sync + 'static + JacobianTuple,
-    VTypes: VertexTuple,
-    Self: EdgeTraitBase + TypedEdge<VTypes>,
+    VertexTypes: VertexTuple,
+    Self: EdgeTraitBase + TypedEdge<VertexTypes>,
 {
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
-        let refs = VTypes::downcast(v);
-        let blocks = dual_jacobian::<Self, VTypes, V>(self, &refs);
+        let refs = VertexTypes::downcast(v);
+        let blocks = dual_jacobian::<Self, VertexTypes, V>(self, &refs);
         for (i, block) in blocks.iter().enumerate() {
             self.jacobians.set_jacobian(i, block);
         }
+        self.linearized = Some(());
     }
 }

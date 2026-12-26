@@ -2,9 +2,9 @@
 #![allow(clippy::many_single_char_names)]
 use nalgebra as na;
 
-use crate::edges::binary_lie_between::{JTypes, VTypes};
+use crate::edges::binary_lie_between::{JacobianTypes, VertexTypes};
 use crate::edges::edge::{Autodiff, BaseEdge, TypedEdge, VertexTuple};
-use crate::lie_types::lie::{JacobianW, ManifoldW, SqMatrixTrait, ToDVector};
+use crate::lie_types::lie::{ManifoldW, SqMatrixTrait, ToDVector};
 use crate::lie_types::scalar::LieScalar;
 use crate::lie_types::se3::SE3;
 use crate::na::types::OVectorf;
@@ -23,10 +23,10 @@ pub type InfoMat = <SE3 as crate::lie_types::lie::LieTrait>::JacobianT;
 
 pub type RidiculousBetweenSE3EdgeAutodiff = BaseEdge<
     ManifoldW<SE3>,
-    JacobianW<SE3>,
+    InfoMat,
     2,
-    JTypes<SE3>,
-    VTypes<SE3>,
+    JacobianTypes<SE3>,
+    VertexTypes<SE3>,
     Autodiff,
     RidiculousBetweenKind,
 >;
@@ -80,7 +80,7 @@ mod tests {
         let xj = tangent([0.2, -0.1, 0.4, -0.01, 0.04, 0.02]);
 
         let mut edge =
-            RidiculousBetweenSE3EdgeAutodiff::new(z, [0, 1], JacobianW::<SE3>::identity());
+            RidiculousBetweenSE3EdgeAutodiff::new(z, [0, 1], na::SMatrix::<f64, 6, 6>::identity());
         let v0 = LieVertex::<SE3>::new(xi, true);
         let v1 = LieVertex::<SE3>::new(xj, true);
         edge.compute_jacobians(&[&v0, &v1]);
@@ -142,7 +142,7 @@ mod tests {
             truths.push(truth);
         }
 
-        let info = JacobianW::<SE3>::identity();
+        let info = na::SMatrix::<f64, 6, 6>::identity();
         let mut graph = Graph::default();
 
         // Gauge pose fixed, the rest start from a perturbed guess.
@@ -191,7 +191,7 @@ mod tests {
             truths.push(truth);
         }
 
-        let info = JacobianW::<SE3>::identity();
+        let info = na::SMatrix::<f64, 6, 6>::identity();
         let mut graph = Graph::default();
         graph.add_vertex_i(0, Box::new(LieVertex::<SE3>::new(truths[0], false)));
         for i in 1..n {

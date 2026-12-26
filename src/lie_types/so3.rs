@@ -79,10 +79,10 @@ impl<S: LieScalar> LieTrait for SO3<S> {
     type ActJacobianPointT = OMatrixf<S, 3, 3>;
     type CompositionT = CompositionSO3<S>;
 
-    const OSIZE: usize = 3;
-    const USIZE: usize = 3;
-    const PTSIZE: usize = 4;
-    const PTOSIZE: usize = 3;
+    type ODim = nalgebra::Const<3>;
+    type UDim = nalgebra::Const<3>;
+    type PtDim = nalgebra::Const<4>;
+    type PtODim = nalgebra::Const<3>;
 
     fn log(a: &ManifoldW<Self>) -> AlgebraW<Self> {
         let m = a.as_inner();

@@ -87,10 +87,10 @@ impl<S: LieScalar> LieTrait for SE2<S> {
     type TangentT = OMatrixf<S, 3, 1>;
 
     type CompositionT = CompositionSE2<S>;
-    const OSIZE: usize = 3;
-    const USIZE: usize = 3;
-    const PTSIZE: usize = 3;
-    const PTOSIZE: usize = 2;
+    type ODim = nalgebra::Const<3>;
+    type UDim = nalgebra::Const<3>;
+    type PtDim = nalgebra::Const<3>;
+    type PtODim = nalgebra::Const<2>;
 
     fn log(inpt: &ManifoldW<Self>) -> AlgebraW<Self> {
         let m = inpt.as_inner();

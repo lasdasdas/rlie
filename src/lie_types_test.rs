@@ -9,7 +9,7 @@ use crate::io::Iter;
 use nalgebra as na;
 
 use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
-use crate::lie_types::lie::{JacobianW, ManifoldW, SqMatrixTrait, TangentW};
+use crate::lie_types::lie::{ManifoldW, SqMatrixTrait, TangentW};
 use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::{LieVertex, VertexTrait};
 
@@ -64,7 +64,7 @@ compare_edge_impls!(
     se3_between_nontrivial,
     analytic = crate::edges::binary_lie_between::BetweenSE3EdgeAnalytic,
     dual = crate::edges::autodiff_between::BetweenSE3EdgeAutodiff,
-    info = JacobianW::<SE3>::identity(),
+    info = na::SMatrix::<f64, 6, 6>::identity(),
     measurement = se3([0.1, -0.2, 0.3, 0.02, 0.01, -0.03]),
     vertices = [
         LieVertex::<SE3>::new(se3([0.5, 0.1, -0.2, 0.03, -0.02, 0.05]), true),
@@ -77,7 +77,7 @@ compare_edge_impls!(
     se3_between_identity,
     analytic = crate::edges::binary_lie_between::BetweenSE3EdgeAnalytic,
     dual = crate::edges::autodiff_between::BetweenSE3EdgeAutodiff,
-    info = JacobianW::<SE3>::identity(),
+    info = na::SMatrix::<f64, 6, 6>::identity(),
     measurement = ManifoldW::<SE3>::identity(),
     vertices = [
         LieVertex::<SE3>::new(ManifoldW::<SE3>::identity(), true),
@@ -160,10 +160,10 @@ mod external_lie_type {
         type TangentT = OMatrixf<S, 1, 1>;
         type CompositionT = CompositionAdditive;
 
-        const OSIZE: usize = 1;
-        const USIZE: usize = 1;
-        const PTSIZE: usize = 1;
-        const PTOSIZE: usize = 1;
+        type ODim = nalgebra::Const<1>;
+        type UDim = nalgebra::Const<1>;
+        type PtDim = nalgebra::Const<1>;
+        type PtODim = nalgebra::Const<1>;
 
         fn log(a: &ManifoldW<Self>) -> AlgebraW<Self> {
             AlgebraW::new(*a.as_inner())

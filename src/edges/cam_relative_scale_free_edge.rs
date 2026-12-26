@@ -6,6 +6,7 @@ use crate::edges::edge::{Analytic, AnalyticJacobian, BaseEdge, TypedEdge, Vertex
 use crate::lie_types::lie::ToDVector;
 use crate::lie_types::lie::{JacobianW, LieScalar, ManifoldW, SqMatrixTrait};
 use crate::lie_types::se3::SE3;
+use crate::utils::OrFatal;
 use crate::vertices::vertex::CamVertex;
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -13,8 +14,8 @@ pub struct CamRelativeScaleFreeKind;
 
 /// Tangent-residual info matrix (`OSIZE x OSIZE`).
 pub type InfoMat = <SE3 as crate::lie_types::lie::LieTrait>::JacobianT;
-pub type JTypes = (JacobianW<SE3>, JacobianW<SE3>);
-pub type VTypes = (CamVertex, CamVertex);
+pub type JacobianTypes = (JacobianW<SE3>, JacobianW<SE3>);
+pub type VertexTypes = (CamVertex, CamVertex);
 
 /// Weight of the log-magnitude term relative to the direction error. Small
 /// enough not to fight the map's scale, large enough to keep the pose chain
@@ -52,8 +53,15 @@ const MAGNITUDE_WEIGHT: f64 = 0.1;
 /// The translation block is rank two on purpose. Passing an isotropic
 /// information matrix is equivalent to the projected one, because the
 /// translation Jacobian rows already lie in the `P(d_z)` plane.
-pub type CamRelativeScaleFreeSE3EdgeAnalytic =
-    BaseEdge<ManifoldW<SE3>, JacobianW<SE3>, 2, JTypes, VTypes, Analytic, CamRelativeScaleFreeKind>;
+pub type CamRelativeScaleFreeSE3EdgeAnalytic = BaseEdge<
+    ManifoldW<SE3>,
+    InfoMat,
+    2,
+    JacobianTypes,
+    VertexTypes,
+    Analytic,
+    CamRelativeScaleFreeKind,
+>;
 
 fn translation_s<S: LieScalar>(pose: &ManifoldW<SE3<S>>) -> na::SVector<S, 3> {
     pose.as_inner().fixed_view::<3, 1>(0, 3).into_owned()
@@ -68,11 +76,11 @@ fn project_perp<S: LieScalar>(d: &na::SVector<S, 3>, v: &na::SVector<S, 3>) -> n
     na::SVector::<S, 3>::new(v[0] - d[0] * dot, v[1] - d[1] * dot, v[2] - d[2] * dot)
 }
 
-impl TypedEdge<VTypes> for CamRelativeScaleFreeSE3EdgeAnalytic {
+impl TypedEdge<VertexTypes> for CamRelativeScaleFreeSE3EdgeAnalytic {
     fn eval<S: LieScalar>(
         &self,
         (xi, xj): &(ManifoldW<SE3<S>>, ManifoldW<SE3<S>>),
-        _storage: &<VTypes as VertexTuple>::StorageTuple<'_>,
+        _storage: &<VertexTypes as VertexTuple>::StorageTuple<'_>,
     ) -> na::DVector<S> {
         let z = self.data.map_scalar(S::from_f64);
         let m = z.inverse() * (*xj * xi.inverse());
@@ -103,11 +111,11 @@ impl TypedEdge<VTypes> for CamRelativeScaleFreeSE3EdgeAnalytic {
     }
 }
 
-impl AnalyticJacobian<VTypes> for CamRelativeScaleFreeSE3EdgeAnalytic {
+impl AnalyticJacobian<VertexTypes> for CamRelativeScaleFreeSE3EdgeAnalytic {
     fn compute_jacobians_typed(
         &mut self,
         (xi, xj): &(ManifoldW<SE3>, ManifoldW<SE3>),
-        _storage: &<VTypes as VertexTuple>::StorageTuple<'_>,
+        _storage: &<VertexTypes as VertexTuple>::StorageTuple<'_>,
     ) {
         let z = self.data;
         let m = z.inverse() * (*xj * xi.inverse());
@@ -178,11 +186,7 @@ mod tests {
     }
 
     fn edge(z: ManifoldW<SE3>) -> CamRelativeScaleFreeSE3EdgeAnalytic {
-        CamRelativeScaleFreeSE3EdgeAnalytic::new(
-            z,
-            [0, 1],
-            JacobianW::<SE3>::na_new(na::SMatrix::<f64, 6, 6>::identity()),
-        )
+        CamRelativeScaleFreeSE3EdgeAnalytic::new(z, [0, 1], na::SMatrix::<f64, 6, 6>::identity())
     }
 
     fn with_scaled_translation(pose: ManifoldW<SE3>, scale: f64) -> ManifoldW<SE3> {
@@ -199,7 +203,10 @@ mod tests {
     fn residual_is_scale_invariant() {
         let xi = SE3::from_xyzrpy(0.3, -0.2, 0.1, 0.02, -0.01, 0.03);
         let xj = SE3::from_xyzrpy(1.1, 0.4, -0.3, 0.05, 0.02, -0.04);
-        let xi_inv = xi.as_inner().try_inverse().expect("inverse");
+        let xi_inv = xi
+            .as_inner()
+            .try_inverse()
+            .or_fatal("cam relative scale-free: inverse failed");
         let z = xj * ManifoldW::<SE3>::na_new(xi_inv);
 
         let (v0, v1) = (camera(xi), camera(xj));
@@ -228,7 +235,10 @@ mod tests {
         let xj = SE3::from_xyzrpy(1.1, 0.4, -0.3, 0.05, 0.02, -0.04);
         // A measurement that is close to, but not exactly, the relative pose:
         // the residual is non-zero, which is where the jacobians matter.
-        let xi_inv = xi.as_inner().try_inverse().expect("inverse");
+        let xi_inv = xi
+            .as_inner()
+            .try_inverse()
+            .or_fatal("cam relative scale-free: inverse failed");
         let truth = xj * ManifoldW::<SE3>::na_new(xi_inv);
         let z = truth * SE3::from_xyzrpy(0.2, -0.1, 0.05, 0.01, 0.02, -0.01);
 

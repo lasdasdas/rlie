@@ -13,8 +13,8 @@ pub struct CamRelativeKind;
 
 /// Tangent-residual info matrix (`OSIZE x OSIZE`).
 pub type InfoMat = <SE3 as crate::lie_types::lie::LieTrait>::JacobianT;
-pub type JTypes = (JacobianW<SE3>, JacobianW<SE3>);
-pub type VTypes = (CamVertex, CamVertex);
+pub type JacobianTypes = (JacobianW<SE3>, JacobianW<SE3>);
+pub type VertexTypes = (CamVertex, CamVertex);
 
 /// Relative pose constraint between two camera vertices.
 ///
@@ -25,13 +25,13 @@ pub type VTypes = (CamVertex, CamVertex);
 /// camera vertex also carries the intrinsics the reprojection edges need, and
 /// a graph cannot mix the two vertex types in one edge.
 pub type CamRelativeSE3EdgeAnalytic =
-    BaseEdge<ManifoldW<SE3>, JacobianW<SE3>, 2, JTypes, VTypes, Analytic, CamRelativeKind>;
+    BaseEdge<ManifoldW<SE3>, InfoMat, 2, JacobianTypes, VertexTypes, Analytic, CamRelativeKind>;
 
-impl TypedEdge<VTypes> for CamRelativeSE3EdgeAnalytic {
+impl TypedEdge<VertexTypes> for CamRelativeSE3EdgeAnalytic {
     fn eval<S: LieScalar>(
         &self,
         (xi, xj): &(ManifoldW<SE3<S>>, ManifoldW<SE3<S>>),
-        _storage: &<VTypes as VertexTuple>::StorageTuple<'_>,
+        _storage: &<VertexTypes as VertexTuple>::StorageTuple<'_>,
     ) -> na::DVector<S> {
         let z = self.data.map_scalar(S::from_f64);
         (z.inverse() * (*xj * xi.inverse()))
@@ -41,11 +41,11 @@ impl TypedEdge<VTypes> for CamRelativeSE3EdgeAnalytic {
     }
 }
 
-impl AnalyticJacobian<VTypes> for CamRelativeSE3EdgeAnalytic {
+impl AnalyticJacobian<VertexTypes> for CamRelativeSE3EdgeAnalytic {
     fn compute_jacobians_typed(
         &mut self,
         (xi, xj): &(ManifoldW<SE3>, ManifoldW<SE3>),
-        _storage: &<VTypes as VertexTuple>::StorageTuple<'_>,
+        _storage: &<VertexTypes as VertexTuple>::StorageTuple<'_>,
     ) {
         // Right perturbation (x <- x * exp(dx)) of e = Log(z^-1 * xj * xi^-1):
         // both perturbations act on the left of the relative transform through

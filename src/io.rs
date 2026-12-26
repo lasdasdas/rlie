@@ -13,20 +13,12 @@ use crate::edges::cam_edge::*;
 use crate::edges::edge::{BaseEdge, JacobianTuple, VertexTuple};
 use crate::lie_types::lie::*;
 use crate::lie_types::se2::SE2;
+use crate::utils::OrFatal;
 
 use crate::lie_types::se3::SE3;
 use crate::na::types::*;
 use crate::solvers::graph::Graph;
 use crate::vertices::vertex::*;
-
-#[derive(Debug, PartialEq)]
-pub enum ParseError {
-    InvalidFormat,
-    InvalidId(std::num::ParseIntError),
-    InvalidFloat(std::num::ParseFloatError),
-    IncorrectNumberOfFields,
-    IncorrectFileParse,
-}
 
 pub trait Iter {
     // fn into_iterator(self) -> impl Iterator<Item = f64>;
@@ -70,60 +62,51 @@ where
 
 pub trait IO {
     fn write(&self, index: &usize) -> String;
-    fn read(s: &str) -> Result<(usize, Box<Self>), ParseError>;
+    fn read(s: &str) -> (usize, Box<Self>);
 }
 
-pub fn parse_to_solver(path: String) -> Result<Graph, ParseError> {
+pub fn parse_to_solver(path: String) -> Graph {
     let mut s = Graph::default();
-    let lines = match read_lines(path) {
-        Ok(lines) => lines,
-        Err(_e) => return Err(ParseError::IncorrectFileParse),
-    };
+    let lines = read_lines(path).or_fatal("io: failed to read file");
 
     let mut count = 0;
 
-    for line in lines.into_iter() {
+    for line in lines {
         count += 1;
 
         if count % 1000 == 0 {
             println!("{count}");
         }
-        let line_v = match line {
-            Ok(line_v) => line_v,
-            Err(_e) => {
-                println!("Failed at line: {count}");
-                return Err(ParseError::IncorrectFileParse);
-            }
-        };
-
-        let line_str = line_v.as_str();
+        let line_str = line.or_fatal(format!("io: failed reading line {count}"));
 
         if line_str.starts_with("VERTEX_SE3:QUAT") {
-            let (i, v) = SE3Vertex::read(line_str)?;
+            let (i, v) = SE3Vertex::read(&line_str);
             s.add_vertex_i(i, v);
         } else if line_str.starts_with("VERTEX_SE2") {
-            let (i, v) = SE2Vertex::read(line_str)?;
+            let (i, v) = SE2Vertex::read(&line_str);
             s.add_vertex_i(i, v);
         } else if line_str.starts_with("VERTEX_XYZ") {
-            let (i, v) = SE3PtVertex::read(line_str)?;
+            let (i, v) = SE3PtVertex::read(&line_str);
             s.add_vertex_i(i, v);
         } else if line_str.starts_with("VERTEX_CAM") {
-            let (i, v) = CamVertex::read(line_str)?;
+            let (i, v) = CamVertex::read(&line_str);
             s.add_vertex_i(i, v);
         } else if line_str.starts_with("EDGE_SE3:QUAT") {
-            let (_i, e) = BetweenSE3EdgeAnalytic::read(line_str)?;
+            let (_i, e) = BetweenSE3EdgeAnalytic::read(&line_str);
             s.add_edge(*e);
         } else if line_str.starts_with("EDGE_SE2") {
-            let (_i, e) = BetweenSE2EdgeAnalytic::read(line_str)?;
+            let (_i, e) = BetweenSE2EdgeAnalytic::read(&line_str);
             s.add_edge(*e);
-        } else if line_str.starts_with("EDGE_PROJECT_P2MC") {
-            let (_i, e) = PointCam3dEdgeAnalytic::read(line_str)?;
+        } else if line_str.starts_with("EDGE_PROJECT_P2MC")
+            || line_str.starts_with("EDGE_PROJECT_XYZ2UVU:RECTIFIED")
+        {
+            let (_i, e) = PointCam3dEdgeAnalytic::read(&line_str);
             s.add_edge(*e);
         } else {
             println!("In line:{} {}", count, line_str);
         }
     }
-    Ok(s)
+    s
 }
 
 impl<T, M, MarkerT> IO for BaseVertex<ManifoldW<T>, M, PhantomData<NoneT>, MarkerT>
@@ -136,20 +119,29 @@ where
         unimplemented!();
     }
 
-    fn read(_s: &str) -> Result<(usize, Box<Self>), ParseError> {
+    fn read(_s: &str) -> (usize, Box<Self>) {
         let mut c = _s.split(" ").filter(|s| !s.is_empty());
-        let _tag = c.next().unwrap().to_string();
+        let _tag = c.next().or_fatal("io: missing tag").to_string();
 
-        let id = c.next().unwrap().parse::<usize>().unwrap();
+        let id = c
+            .next()
+            .or_fatal("io: missing id")
+            .parse::<usize>()
+            .or_fatal("io: bad id");
 
         let floats: Vec<f64> = (0..<T as LieTrait>::USIZE)
-            .map(|_i| c.next().unwrap().parse::<f64>().unwrap())
+            .map(|_i| {
+                c.next()
+                    .or_fatal("io: missing value")
+                    .parse::<f64>()
+                    .or_fatal("io: bad float")
+            })
             .collect();
 
-        Ok((
+        (
             id,
             Box::<Self>::new(Self::new(ManifoldW::<T>::from_iterator(&floats), true)),
-        ))
+        )
     }
 }
 
@@ -163,27 +155,36 @@ where
         unimplemented!();
     }
 
-    fn read(_s: &str) -> Result<(usize, Box<Self>), ParseError> {
+    fn read(_s: &str) -> (usize, Box<Self>) {
         let mut c = _s.split(" ").filter(|s| !s.is_empty());
-        let _tag = c.next().unwrap().to_string();
+        let _tag = c.next().or_fatal("io: missing tag").to_string();
 
-        let id = c.next().unwrap().parse::<usize>().unwrap();
+        let id = c
+            .next()
+            .or_fatal("io: missing id")
+            .parse::<usize>()
+            .or_fatal("io: bad id");
 
         let floats: Vec<f64> = (0..<T as LieTrait>::PTOSIZE)
-            .map(|_i| c.next().unwrap().parse::<f64>().unwrap())
+            .map(|_i| {
+                c.next()
+                    .or_fatal("io: missing value")
+                    .parse::<f64>()
+                    .or_fatal("io: bad float")
+            })
             .collect();
 
-        Ok((
+        (
             id,
             Box::<Self>::new(Self::new(PointW::<T>::from_iterator(&floats), true)),
-        ))
+        )
     }
 }
 
-impl<T, J, VTypes, const V: usize, const R: usize, const S: usize, Mode, Kind> IO
-    for BaseEdge<ManifoldW<T>, JacobianW<T>, V, J, VTypes, Mode, Kind>
+impl<T, J, VertexTypes, const V: usize, const R: usize, const S: usize, Mode, Kind> IO
+    for BaseEdge<ManifoldW<T>, <T as LieTrait>::JacobianT, V, J, VertexTypes, Mode, Kind>
 where
-    VTypes: VertexTuple,
+    VertexTypes: VertexTuple,
     T: LieTrait<ManifoldT = OMatrixf<f64, S, S>, JacobianT = OMatrixf<f64, R, R>> + Copy,
     ManifoldW<T>: Iter,
     T::TangentT: std::fmt::Display,
@@ -195,29 +196,44 @@ where
         unimplemented!();
     }
 
-    fn read(_s: &str) -> Result<(usize, Box<Self>), ParseError> {
+    fn read(_s: &str) -> (usize, Box<Self>) {
         let mut c = _s.split(" ").filter(|s| !s.is_empty());
-        let _tag = c.next().unwrap().to_string();
+        let _tag = c.next().or_fatal("io: missing tag").to_string();
 
         let vertices: [usize; V] = (0..V)
-            .map(|_| c.next().unwrap().parse::<usize>().unwrap())
+            .map(|_| {
+                c.next()
+                    .or_fatal("io: missing vertex id")
+                    .parse::<usize>()
+                    .or_fatal("io: bad vertex id")
+            })
             .collect::<Vec<usize>>()
             .try_into()
-            .unwrap();
+            .unwrap_or_else(|_| crate::utils::fatal("io: wrong vertex count"));
 
         let meas_f: Vec<f64> = (0..T::USIZE)
-            .map(|_| c.next().unwrap().parse::<f64>().unwrap())
+            .map(|_| {
+                c.next()
+                    .or_fatal("io: missing value")
+                    .parse::<f64>()
+                    .or_fatal("io: bad float")
+            })
             .collect();
 
         let liemeas = ManifoldW::<T>::from_iterator(&meas_f);
 
         let info_size = (T::OSIZE * (T::OSIZE + 1)) / 2;
-        let mut info_f = (0..info_size).map(|_| c.next().unwrap().parse::<f64>().expect(_s));
+        let mut info_f = (0..info_size).map(|_| {
+            c.next()
+                .or_fatal("io: missing info value")
+                .parse::<f64>()
+                .or_fatal("io: bad info value")
+        });
 
         let mut info = T::JacobianT::zeros();
         for i in 0..T::OSIZE {
             for j in i..T::OSIZE {
-                let local = info_f.next().unwrap();
+                let local = info_f.next().or_fatal("io: missing info value");
                 info[(i, j)] = local;
                 if i != j {
                     info[(j, i)] = local;
@@ -225,10 +241,10 @@ where
             }
         }
         assert_no_nan!(info);
-        Ok((
+        (
             1,
             Box::<Self>::new(Self::new(liemeas, vertices, info.into())),
-        ))
+        )
     }
 }
 
@@ -272,29 +288,44 @@ impl IO for PointCam3dEdgeAnalytic {
         // )
     }
 
-    fn read(_s: &str) -> Result<(usize, Box<Self>), ParseError> {
+    fn read(_s: &str) -> (usize, Box<Self>) {
         let mut c = _s.split(" ").filter(|s| !s.is_empty());
-        let _tag = c.next().unwrap().to_string();
+        let _tag = c.next().or_fatal("io: missing tag").to_string();
 
         let vertices: [usize; 2] = (0..2)
-            .map(|_| c.next().unwrap().parse::<usize>().unwrap())
+            .map(|_| {
+                c.next()
+                    .or_fatal("io: missing vertex id")
+                    .parse::<usize>()
+                    .or_fatal("io: bad vertex id")
+            })
             .collect::<Vec<usize>>()
             .try_into()
-            .unwrap();
+            .unwrap_or_else(|_| crate::utils::fatal("io: wrong vertex count"));
 
         let meas_f: Vec<f64> = (0..2)
-            .map(|_| c.next().unwrap().parse::<f64>().unwrap())
+            .map(|_| {
+                c.next()
+                    .or_fatal("io: missing value")
+                    .parse::<f64>()
+                    .or_fatal("io: bad float")
+            })
             .collect();
 
         let liemeas = PointW::<SE2>::from_iterator(&meas_f);
 
         let info_size = 3;
-        let mut info_f = (0..info_size).map(|_| c.next().unwrap().parse::<f64>().expect(_s));
+        let mut info_f = (0..info_size).map(|_| {
+            c.next()
+                .or_fatal("io: missing info value")
+                .parse::<f64>()
+                .or_fatal("io: bad info value")
+        });
 
         let mut info = CamInfo::zeros();
         for i in 0..2 {
             for j in i..2 {
-                let local = info_f.next().unwrap();
+                let local = info_f.next().or_fatal("io: missing info value");
                 info[(i, j)] = local;
                 if i != j {
                     info[(j, i)] = local;
@@ -302,10 +333,10 @@ impl IO for PointCam3dEdgeAnalytic {
             }
         }
         assert_no_nan!(info);
-        Ok((
+        (
             1,
             Box::<Self>::new(Self::new(liemeas, vertices, info.into())),
-        ))
+        )
     }
 }
 
@@ -314,53 +345,53 @@ impl IO for CamVertex {
         unimplemented!();
     }
 
-    fn read(s: &str) -> Result<(usize, Box<Self>), ParseError> {
+    fn read(s: &str) -> (usize, Box<Self>) {
         let mut c = s.split_whitespace();
 
-        c.next().ok_or(ParseError::InvalidFormat)?;
+        c.next().or_fatal("io: missing tag");
 
         let id = c
             .next()
-            .ok_or(ParseError::InvalidFormat)?
+            .or_fatal("io: missing id")
             .parse::<usize>()
-            .map_err(ParseError::InvalidId)?;
+            .or_fatal("io: bad id");
 
         let mut data_floats = Vec::with_capacity(7);
         for _ in 0..7 {
             let val = c
                 .next()
-                .ok_or(ParseError::IncorrectNumberOfFields)?
+                .or_fatal("io: missing field")
                 .parse::<f64>()
-                .map_err(ParseError::InvalidFloat)?;
+                .or_fatal("io: bad value");
             data_floats.push(val);
         }
 
         // 4. Parse Camera Intrinsics
         let fx = c
             .next()
-            .ok_or(ParseError::IncorrectNumberOfFields)?
+            .or_fatal("io: missing field")
             .parse::<f64>()
-            .map_err(ParseError::InvalidFloat)?;
+            .or_fatal("io: bad value");
         let fy = c
             .next()
-            .ok_or(ParseError::IncorrectNumberOfFields)?
+            .or_fatal("io: missing field")
             .parse::<f64>()
-            .map_err(ParseError::InvalidFloat)?;
+            .or_fatal("io: bad value");
         let cx = c
             .next()
-            .ok_or(ParseError::IncorrectNumberOfFields)?
+            .or_fatal("io: missing field")
             .parse::<f64>()
-            .map_err(ParseError::InvalidFloat)?;
+            .or_fatal("io: bad value");
         let cy = c
             .next()
-            .ok_or(ParseError::IncorrectNumberOfFields)?
+            .or_fatal("io: missing field")
             .parse::<f64>()
-            .map_err(ParseError::InvalidFloat)?;
+            .or_fatal("io: bad value");
         let baseline = c
             .next()
-            .ok_or(ParseError::IncorrectNumberOfFields)?
+            .or_fatal("io: missing field")
             .parse::<f64>()
-            .map_err(ParseError::InvalidFloat)?;
+            .or_fatal("io: bad value");
 
         let intrinsics = CameraIntrinsics {
             fx,
@@ -374,6 +405,6 @@ impl IO for CamVertex {
 
         let vertex = CamVertex::new_with_storage(manifold_data, false, intrinsics);
 
-        Ok((id, Box::new(vertex)))
+        (id, Box::new(vertex))
     }
 }

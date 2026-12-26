@@ -10,7 +10,7 @@ use crate::lie_types::se3::SE3;
 use crate::lie_types::so3::SO3;
 use crate::na::types::OVectorf;
 
-use crate::utils::CastAsAny;
+use crate::utils::{CastAsAny, OrFatal};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NoneT;
@@ -119,14 +119,19 @@ where
         self.data += d;
     }
     fn delta_update_c(&mut self) {
-        let d = self.delta_cache.unwrap();
+        let d = self
+            .delta_cache
+            .or_fatal("delta_cache missing: call delta_update_c before update");
         self.data += d;
     }
     fn delta_cache_c(&mut self, d: &na::DVector<f64>) {
         self.delta_cache = Some(OVectorf::<f64, OSIZE>::from_iterator(d.iter().copied()));
     }
     fn cmp(&self, v: &dyn VertexTrait) -> f64 {
-        let v2 = v.as_any().downcast_ref::<Self>().unwrap();
+        let v2 = v
+            .as_any()
+            .downcast_ref::<Self>()
+            .or_fatal("vertex type mismatch in cmp");
         (self.data - v2.data).norm()
     }
 }
@@ -147,13 +152,19 @@ where
         self.data = self.data + PointW::<LieType>::from_dv(delta.clone());
     }
     fn delta_update_c(&mut self) {
-        self.data = self.data + self.delta_cache.unwrap();
+        self.data = self.data
+            + self
+                .delta_cache
+                .or_fatal("delta_cache missing: call delta_update_c before update");
     }
     fn delta_cache_c(&mut self, d: &na::DVector<f64>) {
         self.delta_cache = Some(PointW::<LieType>::from_dv(d.clone()));
     }
     fn cmp(&self, v: &dyn VertexTrait) -> f64 {
-        let v2 = v.as_any().downcast_ref::<Self>().unwrap();
+        let v2 = v
+            .as_any()
+            .downcast_ref::<Self>()
+            .or_fatal("vertex type mismatch in delta_cache_c");
         (self.data - v2.data).norm()
     }
 }
@@ -176,14 +187,19 @@ where
         self.data.delta_update(t);
     }
     fn delta_update_c(&mut self) {
-        let t = self.delta_cache.unwrap();
+        let t = self
+            .delta_cache
+            .or_fatal("delta_cache missing: call delta_update_c before update");
         self.data.delta_update(t);
     }
     fn delta_cache_c(&mut self, d: &na::DVector<f64>) {
         self.delta_cache = Some(TangentW::<LieType>::from_dv(d.clone()));
     }
     fn cmp(&self, v: &dyn VertexTrait) -> f64 {
-        let v2 = v.as_any().downcast_ref::<Self>().unwrap();
+        let v2 = v
+            .as_any()
+            .downcast_ref::<Self>()
+            .or_fatal("vertex type mismatch in delta_update_c");
         (self.data * v2.data.inverse()).log().norm()
     }
 }

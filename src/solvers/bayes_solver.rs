@@ -320,7 +320,7 @@ impl FactorGraph for BayesSolver {
 mod tests {
     use super::*;
     use crate::edges::binary_lie_between::BetweenEdgeAnalytic;
-    use crate::lie_types::lie::{JacobianW, ManifoldW, SqMatrixTrait, TangentW, ToDMatrix};
+    use crate::lie_types::lie::{ManifoldW, SqMatrixTrait, TangentW, ToDMatrix};
     use crate::lie_types::se2::SE2;
     use crate::vertices::vertex::LieVertex;
     use rand::rngs::StdRng;
@@ -345,7 +345,7 @@ mod tests {
         let mut edges = Vec::new();
         for i in 1..n {
             let meas = TangentW::<SE2>::na_new([1.0 + 0.01, 0.0, 0.0]).eexp();
-            let info = JacobianW::<SE2>::identity();
+            let info = na::SMatrix::<f64, 3, 3>::identity();
             edges.push(
                 Box::new(BetweenEdgeAnalytic::<SE2>::new(meas, [i - 1, i], info))
                     as Box<dyn EdgeTrait>,
@@ -356,7 +356,7 @@ mod tests {
 
     fn loop_edge(n: usize) -> Box<dyn EdgeTrait> {
         let meas = TangentW::<SE2>::na_new([(n as f64) - 1.0 + 0.02, 0.0, 0.0]).eexp();
-        let info = JacobianW::<SE2>::identity();
+        let info = na::SMatrix::<f64, 3, 3>::identity();
         Box::new(BetweenEdgeAnalytic::<SE2>::new(meas, [0, n - 1], info))
     }
 
@@ -493,7 +493,7 @@ mod tests {
             truths.push(truth);
         }
 
-        let info = JacobianW::<SE2>::identity();
+        let info = na::SMatrix::<f64, 3, 3>::identity();
         let mut incremental = BayesSolver::new_with_threshold(Graph::default(), threshold);
 
         // Everything fed to the incremental solver, recorded so the batch solve
@@ -582,7 +582,7 @@ mod tests {
             truth *= TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp();
             truths.push(truth);
         }
-        let info = JacobianW::<SE2>::identity();
+        let info = na::SMatrix::<f64, 3, 3>::identity();
 
         let mut incremental = BayesSolver::new_with_threshold(Graph::default(), threshold);
         let mut fed_vertices: Vec<(usize, Box<dyn VertexTrait>)> = Vec::new();
@@ -669,7 +669,7 @@ mod tests {
             for v in verts {
                 g.add_vertex_i(v.0, v.1);
             }
-            let info = JacobianW::<SE3>::identity();
+            let info = na::SMatrix::<f64, 6, 6>::identity();
             for i in 1..n {
                 let meas = TangentW::<SE3>::na_new([
                     0.1 + noise,

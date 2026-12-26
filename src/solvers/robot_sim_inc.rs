@@ -7,7 +7,7 @@ use rand::Rng;
 
 use crate::edges::binary_lie_between::BetweenEdgeAnalytic;
 use crate::edges::edge::EdgeTrait;
-use crate::lie_types::lie::{FromDMatrix, JacobianW, LieTrait, ManifoldW, SqMatrixTrait, TangentW};
+use crate::lie_types::lie::{FromDMatrix, LieTrait, ManifoldW, SqMatrixTrait, TangentW};
 use crate::lie_types::se2::SE2;
 #[cfg(test)]
 use crate::solvers::bayes_solver::BayesSolver;
@@ -91,7 +91,7 @@ where
             .borrow_mut()
             .add_vertex_i(new_id, Box::new(vertex.clone()));
         let x_meas = x_true * LieType::rand_tangent_0(1e-10, 1e-10).eexp();
-        let info: JacobianW<LieType> = LieType::JacobianT::identity().into();
+        let info = <LieType as LieTrait>::JacobianT::identity();
         let edge = BetweenEdgeAnalytic::<LieType>::new(x_meas, [self.prev_id, new_id], info);
         let edge_id = self.graph.borrow_mut().get_edge_id();
         self.graph

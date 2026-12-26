@@ -1,8 +1,8 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 #![allow(clippy::many_single_char_names)]
-use crate::edges::binary_lie_between::{BetweenKind, JTypes, VTypes};
+use crate::edges::binary_lie_between::{BetweenKind, JacobianTypes, VertexTypes};
 use crate::edges::edge::{Autodiff, BaseEdge};
-use crate::lie_types::lie::{JacobianW, ManifoldW};
+use crate::lie_types::lie::ManifoldW;
 use crate::lie_types::se3::SE3;
 
 /// Relative pose edge whose Jacobians come from forward-mode automatic
@@ -10,8 +10,15 @@ use crate::lie_types::se3::SE3;
 ///
 /// The residual is the same as [`crate::edges::binary_lie_between::BetweenSE3EdgeAnalytic`]:
 /// `Log(z⁻¹ · xi⁻¹ · xj)`, with right perturbations `x ← x·exp(δ)`.
-pub type BetweenSE3EdgeAutodiff =
-    BaseEdge<ManifoldW<SE3>, JacobianW<SE3>, 2, JTypes<SE3>, VTypes<SE3>, Autodiff, BetweenKind>;
+pub type BetweenSE3EdgeAutodiff = BaseEdge<
+    ManifoldW<SE3>,
+    crate::edges::binary_lie_between::InfoMat<SE3>,
+    2,
+    JacobianTypes<SE3>,
+    VertexTypes<SE3>,
+    Autodiff,
+    BetweenKind,
+>;
 
 #[cfg(test)]
 mod tests {
@@ -26,12 +33,10 @@ mod tests {
         let v0 = LieVertex::<SE3>::new(xi, true);
         let v1 = LieVertex::<SE3>::new(xj, true);
 
-        let mut analytic =
-            BetweenSE3EdgeAnalytic::new(z, [0, 1], JacobianW::<SE3>::na_new(information));
+        let mut analytic = BetweenSE3EdgeAnalytic::new(z, [0, 1], information);
         analytic.compute_jacobians(&[&v0, &v1]);
 
-        let mut autodiff =
-            BetweenSE3EdgeAutodiff::new(z, [0, 1], JacobianW::<SE3>::na_new(information));
+        let mut autodiff = BetweenSE3EdgeAutodiff::new(z, [0, 1], information);
         autodiff.compute_jacobians(&[&v0, &v1]);
 
         for i in 0..6 {

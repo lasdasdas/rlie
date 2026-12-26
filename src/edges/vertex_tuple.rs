@@ -108,39 +108,39 @@ impl_vertex_tuple!(0: V0, 1: V1, 2: V2 ; 3);
 impl_vertex_tuple!(0: V0, 1: V1, 2: V2, 3: V3 ; 4);
 
 /// A residual formula written once over any scalar of the edge's vertex types.
-pub trait TypedEdge<VTypes: VertexTuple> {
+pub trait TypedEdge<VertexTypes: VertexTuple> {
     fn eval<S: LieScalar>(
         &self,
-        data: &VTypes::DataTuple<S>,
-        storage: &VTypes::StorageTuple<'_>,
+        data: &VertexTypes::DataTuple<S>,
+        storage: &VertexTypes::StorageTuple<'_>,
     ) -> na::DVector<S>;
 }
 
 /// Hand-written f64 Jacobian linearization for analytic edges.
-pub trait AnalyticJacobian<VTypes: VertexTuple> {
+pub trait AnalyticJacobian<VertexTypes: VertexTuple> {
     fn compute_jacobians_typed(
         &mut self,
-        data: &VTypes::DataTuple<f64>,
-        storage: &VTypes::StorageTuple<'_>,
+        data: &VertexTypes::DataTuple<f64>,
+        storage: &VertexTypes::StorageTuple<'_>,
     );
 }
 
 /// Generic Jacobian blocks by forward-mode dual numbers.
-pub fn dual_jacobian<E, VTypes, const V: usize>(
+pub fn dual_jacobian<E, VertexTypes, const V: usize>(
     edge: &E,
-    refs: &VTypes::RefTuple<'_>,
+    refs: &VertexTypes::RefTuple<'_>,
 ) -> [na::DMatrix<f64>; V]
 where
-    VTypes: VertexTuple,
-    E: TypedEdge<VTypes>,
+    VertexTypes: VertexTuple,
+    E: TypedEdge<VertexTypes>,
 {
     let mut blocks: [na::DMatrix<f64>; V] = core::array::from_fn(|_| na::DMatrix::zeros(0, 0));
-    let storage = VTypes::storage(refs);
+    let storage = VertexTypes::storage(refs);
     for vi in 0..V {
-        let dim = VTypes::optim_size_at(vi);
+        let dim = VertexTypes::optim_size_at(vi);
         for k in 0..dim {
-            let mut data = VTypes::lift_data::<Dual>(refs);
-            VTypes::perturb(&mut data, vi, k);
+            let mut data = VertexTypes::lift_data::<Dual>(refs);
+            VertexTypes::perturb(&mut data, vi, k);
             let r = edge.eval::<Dual>(&data, &storage);
             if blocks[vi].is_empty() {
                 blocks[vi] = na::DMatrix::zeros(r.len(), dim);

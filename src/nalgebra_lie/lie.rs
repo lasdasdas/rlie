@@ -1,5 +1,6 @@
 #![allow(non_snake_case)]
 
+use crate::utils::OrFatal;
 use nalgebra as na;
 
 pub type SSMatrix<T, const D: usize> = na::SMatrix<T, D, D>;
@@ -44,8 +45,8 @@ pub fn generic_schur<T: na::ComplexField + Copy, const D: usize>(
 pub fn matrixsqroot_pd<const D: usize, T: na::ComplexField + Copy>(
     Ac: na::SMatrix<T, D, D>,
 ) -> na::SMatrix<T, D, D> {
-    let chol =
-        na::Cholesky::new(Ac).expect("Matrix must be positive definite for Cholesky decomposition");
+    let chol = na::Cholesky::new(Ac)
+        .or_fatal("matrix must be positive definite for Cholesky decomposition");
     let l = chol.l();
     l.transpose()
 }
@@ -198,7 +199,7 @@ pub fn rmfun<const D: usize>(
         acc + A.scale(alpha_shifted)
             * (na::SMatrix::<na::Complex<f64>, D, D>::identity() + A.scale(beta_shifted))
                 .try_inverse()
-                .unwrap() // Potentially unsafe, but we should always have an inverse
+                .or_fatal("logpade inverse failed")
     })
 }
 pub fn generic_log<const D: usize>(A: &na::SMatrix<f64, D, D>) -> na::SMatrix<f64, D, D> {

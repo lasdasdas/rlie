@@ -115,6 +115,10 @@ impl EdgeTraitBase for MarginalEdge {
     fn get_residual_size(&self) -> usize {
         self.h_marginal.nrows()
     }
+
+    fn is_linearized(&self) -> bool {
+        true
+    }
 }
 
 /// Conditional of one eliminated variable: `dx = g - gg * dx_separator`,

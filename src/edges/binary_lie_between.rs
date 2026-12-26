@@ -15,12 +15,12 @@ pub struct BetweenKind;
 
 /// Tangent-residual info matrix (`OSIZE x OSIZE`).
 pub type InfoMat<T> = <T as LieTrait>::JacobianT;
-pub type JTypes<T> = (JacobianW<T>, JacobianW<T>);
-pub type VTypes<T> = (LieVertex<T>, LieVertex<T>);
+pub type JacobianTypes<T> = (JacobianW<T>, JacobianW<T>);
+pub type VertexTypes<T> = (LieVertex<T>, LieVertex<T>);
 
 /// Represents Manifold-Manifold binary constraints.
 pub type BetweenEdgeAnalytic<T> =
-    BaseEdge<ManifoldW<T>, JacobianW<T>, 2, JTypes<T>, VTypes<T>, Analytic, BetweenKind>;
+    BaseEdge<ManifoldW<T>, InfoMat<T>, 2, JacobianTypes<T>, VertexTypes<T>, Analytic, BetweenKind>;
 
 /// SE3-SE3 between edge constraint
 pub type BetweenSE3EdgeAnalytic = BetweenEdgeAnalytic<SE3>;
@@ -28,8 +28,8 @@ pub type BetweenSE3EdgeAnalytic = BetweenEdgeAnalytic<SE3>;
 /// SE2-SE2 between edge constraint
 pub type BetweenSE2EdgeAnalytic = BetweenEdgeAnalytic<SE2>;
 
-impl<T, Mode> TypedEdge<VTypes<T>>
-    for BaseEdge<ManifoldW<T>, JacobianW<T>, 2, JTypes<T>, VTypes<T>, Mode, BetweenKind>
+impl<T, Mode> TypedEdge<VertexTypes<T>>
+    for BaseEdge<ManifoldW<T>, InfoMat<T>, 2, JacobianTypes<T>, VertexTypes<T>, Mode, BetweenKind>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64>,
     Mode: JacobianMode,
@@ -37,21 +37,21 @@ where
     fn eval<S: LieScalar>(
         &self,
         (xi, xj): &(ManifoldOf<T, S>, ManifoldOf<T, S>),
-        _storage: &<VTypes<T> as VertexTuple>::StorageTuple<'_>,
+        _storage: &<VertexTypes<T> as VertexTuple>::StorageTuple<'_>,
     ) -> na::DVector<S> {
         let z = self.data.map_scalar(S::from_f64);
         (z.inverse() * (xi.inverse() * *xj)).llog().to_opt_dvector()
     }
 }
 
-impl<T> AnalyticJacobian<VTypes<T>> for BetweenEdgeAnalytic<T>
+impl<T> AnalyticJacobian<VertexTypes<T>> for BetweenEdgeAnalytic<T>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64>,
 {
     fn compute_jacobians_typed(
         &mut self,
         (xi, xj): &(ManifoldW<T>, ManifoldW<T>),
-        _storage: &<VTypes<T> as VertexTuple>::StorageTuple<'_>,
+        _storage: &<VertexTypes<T> as VertexTuple>::StorageTuple<'_>,
     ) {
         let z = self.data;
         let z_inv = z.inverse();

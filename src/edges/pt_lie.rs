@@ -15,18 +15,33 @@ use crate::vertices::vertex::{LieVertex, PointLieVertex};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PointLieKind;
 
-pub type JTypes<T> = (ActJacobianManifoldW<T>, ActJacobianPointW<T>);
-pub type VTypes<T> = (LieVertex<T>, PointLieVertex<T>);
+pub type JacobianTypes<T> = (ActJacobianManifoldW<T>, ActJacobianPointW<T>);
+pub type VertexTypes<T> = (LieVertex<T>, PointLieVertex<T>);
 
 pub type PointLieSE3EdgeAnalytic = PointLieEdgeAnalytic<SE3>;
 pub type PointLieSE2EdgeAnalytic = PointLieEdgeAnalytic<SE2>;
 
 /// Represents the constraint of a pose in N-space and a point in N-space
-pub type PointLieEdgeAnalytic<T> =
-    BaseEdge<PointW<T>, ActJacobianPointW<T>, 2, JTypes<T>, VTypes<T>, Analytic, PointLieKind>;
+pub type PointLieEdgeAnalytic<T> = BaseEdge<
+    PointW<T>,
+    ActJacobianPointW<T>,
+    2,
+    JacobianTypes<T>,
+    VertexTypes<T>,
+    Analytic,
+    PointLieKind,
+>;
 
-impl<T, Mode> TypedEdge<VTypes<T>>
-    for BaseEdge<PointW<T>, ActJacobianPointW<T>, 2, JTypes<T>, VTypes<T>, Mode, PointLieKind>
+impl<T, Mode> TypedEdge<VertexTypes<T>>
+    for BaseEdge<
+        PointW<T>,
+        ActJacobianPointW<T>,
+        2,
+        JacobianTypes<T>,
+        VertexTypes<T>,
+        Mode,
+        PointLieKind,
+    >
 where
     T: LieTrait<Of<f64> = T, Scalar = f64>,
     Mode: JacobianMode,
@@ -34,21 +49,21 @@ where
     fn eval<S: LieScalar>(
         &self,
         (pose, point): &(ManifoldOf<T, S>, PointOf<T, S>),
-        _storage: &<VTypes<T> as VertexTuple>::StorageTuple<'_>,
+        _storage: &<VertexTypes<T> as VertexTuple>::StorageTuple<'_>,
     ) -> na::DVector<S> {
         let offset = self.data.map_scalar(S::from_f64);
         (*point - (*pose * offset)).to_opt_dvector()
     }
 }
 
-impl<T> AnalyticJacobian<VTypes<T>> for PointLieEdgeAnalytic<T>
+impl<T> AnalyticJacobian<VertexTypes<T>> for PointLieEdgeAnalytic<T>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64>,
 {
     fn compute_jacobians_typed(
         &mut self,
         (pose, _point): &(ManifoldW<T>, PointW<T>),
-        _storage: &<VTypes<T> as VertexTuple>::StorageTuple<'_>,
+        _storage: &<VertexTypes<T> as VertexTuple>::StorageTuple<'_>,
     ) {
         self.jacobians.0 = -pose.point_jacobian_wrt_manifold(&self.data);
         self.jacobians.1 = T::ActJacobianPointT::identity().into();
@@ -62,8 +77,8 @@ pub type PointLieSE3EdgeAutodiff = BaseEdge<
     PointW<SE3>,
     ActJacobianPointW<SE3>,
     2,
-    JTypes<SE3>,
-    VTypes<SE3>,
+    JacobianTypes<SE3>,
+    VertexTypes<SE3>,
     Autodiff,
     PointLieKind,
 >;

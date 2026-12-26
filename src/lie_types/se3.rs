@@ -141,10 +141,10 @@ impl<S: LieScalar> LieTrait for SE3<S> {
     type PointT = OVectorf<S, 3>;
     type TangentT = OMatrixf<S, 6, 1>;
 
-    const OSIZE: usize = 6; // Optimization parameters
-    const USIZE: usize = 7; // Underlying representation size (parsing)
-    const PTSIZE: usize = 4; // Optimization parameters
-    const PTOSIZE: usize = 3; // Underlying representation size (parsing)
+    type ODim = nalgebra::Const<6>;
+    type UDim = nalgebra::Const<7>;
+    type PtDim = nalgebra::Const<4>;
+    type PtODim = nalgebra::Const<3>;
 
     type CompositionT = CompositionSE3<S>;
 

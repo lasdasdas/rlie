@@ -394,17 +394,26 @@ where
 
     const EPS: f64 = 1e-8;
 
+    /// Optimization/tangent dimension marker.
+    type ODim: na::DimName;
+    /// Underlying parameterization dimension marker.
+    type UDim: na::DimName;
+    /// Ambient point dimension marker.
+    type PtDim: na::DimName;
+    /// Optimizable point dimension marker.
+    type PtODim: na::DimName;
+
     /// Optimization/tangent dimension (degrees of freedom), e.g. SO(3) = 3.
-    const OSIZE: usize;
+    const OSIZE: usize = <Self::ODim as na::DimName>::DIM;
     /// Underlying parameterization size used for parsing/storage, e.g. a unit
     /// quaternion uses 4 parameters but only 3 optimization parameters.
-    const USIZE: usize;
+    const USIZE: usize = <Self::UDim as na::DimName>::DIM;
 
     /// Ambient point storage size.
-    const PTSIZE: usize;
+    const PTSIZE: usize = <Self::PtDim as na::DimName>::DIM;
     /// Optimizable point dimension (may differ from `PTSIZE`, e.g. homogeneous
     /// points carry a trailing padding entry).
-    const PTOSIZE: usize;
+    const PTOSIZE: usize = <Self::PtODim as na::DimName>::DIM;
 
     fn log(a: &ManifoldW<Self>) -> AlgebraW<Self>;
     fn exp(a: &AlgebraW<Self>) -> ManifoldW<Self>;

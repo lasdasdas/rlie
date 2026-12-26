@@ -17,6 +17,7 @@ use crate::lie_types::se3::SE3;
 use crate::lie_types::so3::SO3;
 use crate::na::types::*;
 use crate::solvers::graph::Graph;
+use crate::utils::OrFatal;
 use crate::vertices::vertex::{LieVertex, PointLieVertex};
 
 pub trait RandTangentProvider<T: LieTrait> {
@@ -25,14 +26,14 @@ pub trait RandTangentProvider<T: LieTrait> {
     }
     fn rand_tangent(mean_t: f64, mean_r: f64, sigma_t: f64, sigma_r: f64) -> TangentW<T>;
     fn rand_pt(mean_t: f64, sigma_t: f64) -> PointW<T>;
-    fn info(mean_t: f64, sigma_t: f64) -> JacobianW<T>;
+    fn info(mean_t: f64, sigma_t: f64) -> <T as LieTrait>::JacobianT;
     fn info_pt(mean_t: f64, sigma_t: f64) -> ActJacobianPointW<T>;
 }
 impl RandTangentProvider<SE3> for SE3 {
     fn rand_tangent(mean_t: f64, mean_r: f64, sigma_t: f64, sigma_r: f64) -> TangentW<Self> {
         let mut rng = rand::rng();
-        let normal_t = Normal::new(mean_t, sigma_t).unwrap();
-        let normal_r = Normal::new(mean_r, sigma_r).unwrap();
+        let normal_t = Normal::new(mean_t, sigma_t).or_fatal("invalid normal params");
+        let normal_r = Normal::new(mean_r, sigma_r).or_fatal("invalid normal params");
 
         OMatrixf::<f64, 6, 1>::new(
             normal_t.sample(&mut rng),
@@ -46,7 +47,7 @@ impl RandTangentProvider<SE3> for SE3 {
     }
     fn rand_pt(mean_t: f64, sigma_t: f64) -> PointW<Self> {
         let mut rng = rand::rng();
-        let normal_t = Normal::new(mean_t, sigma_t).unwrap();
+        let normal_t = Normal::new(mean_t, sigma_t).or_fatal("invalid normal params");
 
         OMatrixf::<f64, 3, 1>::new(
             normal_t.sample(&mut rng),
@@ -56,7 +57,7 @@ impl RandTangentProvider<SE3> for SE3 {
         .into()
     }
 
-    fn info(sigma_t: f64, sigma_r: f64) -> JacobianW<Self> {
+    fn info(sigma_t: f64, sigma_r: f64) -> <Self as LieTrait>::JacobianT {
         let diagonal_elements = OVectorf::<f64, 6>::new(
             sigma_t.inv(),
             sigma_t.inv(),
@@ -65,8 +66,7 @@ impl RandTangentProvider<SE3> for SE3 {
             sigma_r.inv(),
             sigma_r.inv(),
         );
-        let diagonal_matrix = OMatrixf::<f64, 6, 6>::from_diagonal(&diagonal_elements);
-        diagonal_matrix.into()
+        OMatrixf::<f64, 6, 6>::from_diagonal(&diagonal_elements)
     }
     fn info_pt(sigma_t: f64, _sigma_r: f64) -> ActJacobianPointW<Self> {
         let diagonal_elements =
@@ -79,8 +79,8 @@ impl RandTangentProvider<SE3> for SE3 {
 impl RandTangentProvider<SE2> for SE2 {
     fn rand_tangent(mean_t: f64, mean_r: f64, sigma_t: f64, sigma_r: f64) -> TangentW<Self> {
         let mut rng = rand::rng();
-        let normal_t = Normal::new(mean_t, sigma_t).unwrap();
-        let normal_r = Normal::new(mean_r, sigma_r).unwrap();
+        let normal_t = Normal::new(mean_t, sigma_t).or_fatal("invalid normal params");
+        let normal_r = Normal::new(mean_r, sigma_r).or_fatal("invalid normal params");
 
         OMatrixf::<f64, 3, 1>::new(
             normal_t.sample(&mut rng),
@@ -91,15 +91,14 @@ impl RandTangentProvider<SE2> for SE2 {
     }
     fn rand_pt(mean_t: f64, sigma_t: f64) -> PointW<Self> {
         let mut rng = rand::rng();
-        let normal_t = Normal::new(mean_t, sigma_t).unwrap();
+        let normal_t = Normal::new(mean_t, sigma_t).or_fatal("invalid normal params");
 
         OMatrixf::<f64, 2, 1>::new(normal_t.sample(&mut rng), normal_t.sample(&mut rng)).into()
     }
-    fn info(sigma_t: f64, sigma_r: f64) -> JacobianW<Self> {
+    fn info(sigma_t: f64, sigma_r: f64) -> <Self as LieTrait>::JacobianT {
         let diagonal_elements =
             OVectorf::<f64, 3>::new(sigma_t.inv(), sigma_t.inv(), sigma_r.inv());
-        let diagonal_matrix = OMatrixf::<f64, 3, 3>::from_diagonal(&diagonal_elements);
-        diagonal_matrix.into()
+        OMatrixf::<f64, 3, 3>::from_diagonal(&diagonal_elements)
     }
     fn info_pt(sigma_t: f64, _sigma_r: f64) -> ActJacobianPointW<Self> {
         let diagonal_elements = OVectorf::<f64, 2>::new(sigma_t.inv(), sigma_t.inv());
@@ -111,7 +110,7 @@ impl RandTangentProvider<SE2> for SE2 {
 impl RandTangentProvider<SO3> for SO3 {
     fn rand_tangent(_mean_t: f64, mean_r: f64, _sigma_t: f64, sigma_r: f64) -> TangentW<Self> {
         let mut rng = rand::rng();
-        let normal_r = Normal::new(mean_r, sigma_r).unwrap();
+        let normal_r = Normal::new(mean_r, sigma_r).or_fatal("invalid normal params");
 
         OMatrixf::<f64, 3, 1>::new(
             normal_r.sample(&mut rng),
@@ -122,7 +121,7 @@ impl RandTangentProvider<SO3> for SO3 {
     }
     fn rand_pt(mean_t: f64, sigma_t: f64) -> PointW<Self> {
         let mut rng = rand::rng();
-        let normal_t = Normal::new(mean_t, sigma_t).unwrap();
+        let normal_t = Normal::new(mean_t, sigma_t).or_fatal("invalid normal params");
 
         OMatrixf::<f64, 4, 1>::new(
             normal_t.sample(&mut rng),
@@ -132,7 +131,7 @@ impl RandTangentProvider<SO3> for SO3 {
         )
         .into()
     }
-    fn info(_sigma_t: f64, sigma_r: f64) -> JacobianW<Self> {
+    fn info(_sigma_t: f64, sigma_r: f64) -> <Self as LieTrait>::JacobianT {
         let diagonal_elements =
             OVectorf::<f64, 3>::new(sigma_r.inv(), sigma_r.inv(), sigma_r.inv());
         let diagonal_matrix = OMatrixf::<f64, 3, 3>::from_diagonal(&diagonal_elements);
