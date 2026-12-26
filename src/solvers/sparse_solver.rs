@@ -9,13 +9,73 @@ use faer::sparse::SymbolicSparseColMat;
 
 use crate::edges::edge::EdgeTrait;
 use crate::edges::marginal_edge::MarginalEdge;
-use crate::solvers::graph::Graph;
+use crate::solvers::graph::{Graph, GraphError};
 use crate::solvers::solver_traits::{
     FactorGraph, GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason, chi2_decrease_below,
 };
 use crate::solvers::sparse_workspace::{Ordering, SparseWorkspace};
 use crate::utils::SillyTimer;
 use crate::vertices::vertex::VertexTrait;
+
+/// Error raised while validating or building a [`SparseSolver`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SparseSolverError {
+    /// Graph structure is invalid (missing/mistyped/duplicate/arity mismatch).
+    Graph(GraphError),
+    /// `SparseSolver` can only assemble ordinary factors, not separator
+    /// factors that carry linearized marginal information.
+    MarginalEdge { edge: usize },
+    /// An edge references a vertex that has no entry in the graph vertex map.
+    MissingVertexMap {
+        edge: usize,
+        slot: usize,
+        vertex: usize,
+    },
+    /// A Jacobian block does not fit in the graph's vertex layout.
+    Topology {
+        edge: usize,
+        slot: usize,
+        vertex: usize,
+        offset: usize,
+        dof: usize,
+        vertex_acc: usize,
+    },
+}
+
+impl std::fmt::Display for SparseSolverError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Graph(err) => write!(f, "invalid graph: {err}"),
+            Self::MarginalEdge { edge } => write!(
+                f,
+                "edge {edge} is a marginalized separator factor: solve the graph with BayesSolver instead"
+            ),
+            Self::MissingVertexMap { edge, slot, vertex } => write!(
+                f,
+                "edge {edge} vertex slot {slot} references vertex {vertex}, which is missing from the vertex map"
+            ),
+            Self::Topology {
+                edge,
+                slot,
+                vertex,
+                offset,
+                dof,
+                vertex_acc,
+            } => write!(
+                f,
+                "edge {edge} vertex slot {slot} (id {vertex}) has offset {offset} and dof {dof}, which exceeds graph vertex layout size {vertex_acc}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for SparseSolverError {}
+
+impl From<GraphError> for SparseSolverError {
+    fn from(value: GraphError) -> Self {
+        Self::Graph(value)
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 struct Interval {
@@ -54,6 +114,87 @@ impl<'a> SparseSolver<'a> {
             jacobian_ws: JacobianWorkspace::default(),
             ordering,
         }
+    }
+
+    /// Fallible constructor that validates graph structure and rejects
+    /// marginalized separator factors.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SparseSolverError`] if the graph is structurally invalid or
+    /// contains a [`MarginalEdge`], which this solver cannot assemble.
+    pub fn try_new(base: &'a mut Graph) -> Result<Self, SparseSolverError> {
+        Self::try_with_ordering(base, Ordering::Metis)
+    }
+
+    /// Fallible 2-D constructor (`AMD` ordering).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SparseSolverError`] if graph validation fails.
+    pub fn try_new_2d(base: &'a mut Graph) -> Result<Self, SparseSolverError> {
+        Self::try_with_ordering(base, Ordering::Amd)
+    }
+
+    /// Fallible 3-D constructor (`METIS` ordering).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SparseSolverError`] if graph validation fails.
+    pub fn try_new_3d(base: &'a mut Graph) -> Result<Self, SparseSolverError> {
+        Self::try_with_ordering(base, Ordering::Metis)
+    }
+
+    /// Fallible constructor with explicit ordering.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SparseSolverError`] if graph validation fails.
+    pub fn try_with_ordering(
+        base: &'a mut Graph,
+        ordering: Ordering,
+    ) -> Result<Self, SparseSolverError> {
+        Self::validate_graph(base)?;
+        Ok(Self::with_ordering(base, ordering))
+    }
+
+    fn validate_graph(base: &Graph) -> Result<(), SparseSolverError> {
+        base.validate()?;
+        for (&edge_id, edge) in &base.edges {
+            if edge.as_any().downcast_ref::<MarginalEdge>().is_some() {
+                return Err(SparseSolverError::MarginalEdge { edge: edge_id });
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_topology(&self) -> Result<(), SparseSolverError> {
+        let (vertex_map, vertex_acc) = &self.base.vertex_map;
+        let cols = *vertex_acc;
+        for (&edge_id, edge) in &self.base.edges {
+            let ii = edge.get_vertices();
+            for (slot, &v_id) in ii.iter().enumerate() {
+                let Some(&offset) = vertex_map.get(&v_id) else {
+                    return Err(SparseSolverError::MissingVertexMap {
+                        edge: edge_id,
+                        slot,
+                        vertex: v_id,
+                    });
+                };
+                let dof = edge.get_jacobian(slot).ncols();
+                if offset + dof > cols {
+                    return Err(SparseSolverError::Topology {
+                        edge: edge_id,
+                        slot,
+                        vertex: v_id,
+                        offset,
+                        dof,
+                        vertex_acc: cols,
+                    });
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -207,8 +348,21 @@ impl SparseSolver<'_> {
     }
 
     pub fn build_ws(&mut self) {
+        self.try_build_ws()
+            .unwrap_or_else(|err| crate::utils::fatal(format!("build_ws: {err}")));
+    }
+
+    /// Validates graph topology and builds the sparse workspace.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SparseSolverError`] if an edge references a missing vertex map
+    /// entry or a Jacobian block does not fit the graph layout.
+    pub fn try_build_ws(&mut self) -> Result<(), SparseSolverError> {
+        self.validate_topology()?;
         let sym = self.create_symbolic();
         self.sparse_ws = Some(SparseWorkspace::new_with_ordering(sym, self.ordering));
+        Ok(())
     }
 
     fn fill_jacobian_ws(&mut self) {
@@ -272,23 +426,49 @@ impl SparseSolver<'_> {
     }
 
     pub fn compute_all_jacobians(&mut self) {
-        let vertices = &self.base.vertices;
+        self.try_compute_all_jacobians()
+            .unwrap_or_else(|err| crate::utils::fatal(format!("compute_all_jacobians: {err}")));
+    }
 
-        self.base.edges.iter_mut().for_each(|(_key, edge)| {
-            assert!(
-                edge.as_any().downcast_ref::<MarginalEdge>().is_none(),
-                "edge {_key} is a marginalized separator factor: it only carries \
-                 linear information and cannot be assembled like a normal factor. \
-                 Solve the graph with BayesSolver instead"
-            );
+    /// Computes Jacobians for all ordinary edges, rejecting marginalized
+    /// separator factors.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SparseSolverError::MarginalEdge`] when a [`MarginalEdge`] is
+    /// present, or [`SparseSolverError::Graph`] when an edge references a
+    /// missing vertex.
+    pub fn try_compute_all_jacobians(&mut self) -> Result<(), SparseSolverError> {
+        let vertices = &self.base.vertices;
+        let mut edge_ids: Vec<usize> = self.base.edges.keys().copied().collect();
+        edge_ids.sort_unstable();
+        for key in edge_ids {
+            let edge = self
+                .base
+                .edges
+                .get_mut(&key)
+                .unwrap_or_else(|| crate::utils::fatal("edge id disappeared"));
+            if edge.as_any().downcast_ref::<MarginalEdge>().is_some() {
+                return Err(SparseSolverError::MarginalEdge { edge: key });
+            }
             let ii = edge.get_vertices();
+            for (slot, v_id) in ii.iter().enumerate() {
+                if !vertices.contains_key(v_id) {
+                    return Err(SparseSolverError::Graph(GraphError::MissingVertex {
+                        edge: key,
+                        slot,
+                        vertex: *v_id,
+                    }));
+                }
+            }
             let vvec = Graph::query_vertices_static(vertices, &ii);
             edge.compute_jacobians(&vvec);
             assert!(
                 edge.is_linearized(),
-                "edge {_key} was not linearized after compute_jacobians"
+                "edge {key} was not linearized after compute_jacobians"
             );
-        });
+        }
+        Ok(())
     }
 
     pub fn linearize(&mut self) {
@@ -651,4 +831,54 @@ pub struct JacobianWorkspace {
 #[derive(Default, Debug, Clone)]
 struct JacobianElement {
     data_j_v: Vec<(bool, Vec<usize>)>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
+    use crate::edges::marginal_edge::MarginalEdge;
+    use crate::lie_types::lie::{LieTrait, ManifoldW, TangentW};
+    use crate::lie_types::matrix::SqMatrixTrait;
+    use crate::lie_types::se2::SE2;
+    use crate::vertices::vertex::SE2Vertex;
+
+    #[test]
+    fn try_new_rejects_missing_vertex() {
+        let mut g = Graph::default();
+        let edge = BetweenSE2EdgeAnalytic::new(
+            TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(),
+            [0, 1],
+            <SE2 as LieTrait>::JacobianT::identity(),
+        );
+        g.edges.insert(0, Box::new(edge));
+        let err = match SparseSolver::try_new(&mut g) {
+            Ok(_) => panic!("expected missing-vertex error"),
+            Err(err) => err,
+        };
+        match err {
+            SparseSolverError::Graph(GraphError::MissingVertex { edge: 0, .. }) => {}
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn try_new_rejects_marginal_edge() {
+        let mut g = Graph::default();
+        let v0 = g.add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), true));
+        g.edges.insert(
+            1,
+            Box::new(MarginalEdge::new(
+                vec![v0],
+                na::DMatrix::identity(3, 3),
+                na::DVector::zeros(3),
+            )),
+        );
+        g.refresh_edge_map();
+        let err = match SparseSolver::try_new(&mut g) {
+            Ok(_) => panic!("expected marginal-edge error"),
+            Err(err) => err,
+        };
+        assert_eq!(err, SparseSolverError::MarginalEdge { edge: 1 });
+    }
 }

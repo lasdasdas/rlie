@@ -145,6 +145,11 @@ macro_rules! assert_is_symetric_d {
 
 pub trait CastAsAny {
     fn as_any(&self) -> &dyn Any;
+
+    /// Concrete type name for diagnostics.
+    fn type_name(&self) -> &'static str {
+        std::any::type_name::<Self>()
+    }
 }
 impl<T: 'static> CastAsAny for T {
     fn as_any(&self) -> &dyn Any {

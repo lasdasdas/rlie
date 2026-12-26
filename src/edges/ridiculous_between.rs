@@ -54,7 +54,7 @@ impl TypedEdge<(LieVertex<SE3>, LieVertex<SE3>)> for RidiculousBetweenSE3EdgeAut
     fn eval<S: LieScalar>(
         &self,
         (xi, xj): &(ManifoldW<SE3<S>>, ManifoldW<SE3<S>>),
-        _storage: &<(LieVertex<SE3>, LieVertex<SE3>) as VertexTuple>::StorageTuple<'_>,
+        _refs: &<(LieVertex<SE3>, LieVertex<SE3>) as VertexTuple>::RefTuple<'_>,
     ) -> na::DVector<S> {
         let z = (*self.data()).map_scalar(S::from_f64);
         let error = (z.inverse() * (xi.inverse() * *xj)).llog();

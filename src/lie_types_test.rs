@@ -227,7 +227,7 @@ mod external_lie_type {
         fn eval<S: LieScalar>(
             &self,
             (x,): &(ManifoldW<R1<S>>,),
-            _storage: &<(LieVertex<R1>,) as VertexTuple>::StorageTuple<'_>,
+            _refs: &<(LieVertex<R1>,) as VertexTuple>::RefTuple<'_>,
         ) -> na::DVector<S> {
             let v = x.as_inner()[(0, 0)];
             na::DVector::from_vec(vec![v * v * v])

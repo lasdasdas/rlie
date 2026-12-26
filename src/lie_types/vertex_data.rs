@@ -1,0 +1,55 @@
+//! Scalar-liftable vertex data families.
+//!
+//! A vertex's optimizable data can be lifted from `f64` to any [`LieScalar`]
+//! and perturbed component-by-component for forward-mode differentiation.
+//! Vertex *storage* (e.g. camera intrinsics) is deliberately excluded: it is
+//! `f64` metadata borrowed as-is by residual evaluation and never lifted.
+
+use crate::lie_types::lie::{LieTrait, ManifoldOf, ManifoldW, PointOf, PointW, TangentW};
+use crate::lie_types::scalar::{Dual, LieScalar};
+
+/// The optimizable data of a vertex, lifted and perturbed over any scalar.
+///
+/// This deliberately excludes vertex *storage* (e.g. camera intrinsics):
+/// storage is f64 metadata, borrowed as-is by the residual and never lifted.
+pub trait VertexDataFamily {
+    type Of<S: LieScalar>: Copy;
+    const OPTIM_SIZE: usize;
+
+    fn lift<S: LieScalar>(x: Self::Of<f64>) -> Self::Of<S>;
+
+    /// Right-perturb component `k` with a seeded dual.
+    fn perturb(k: usize, x: &mut Self::Of<Dual>);
+}
+
+impl<T> VertexDataFamily for ManifoldW<T>
+where
+    T: LieTrait<Of<f64> = T, Scalar = f64>,
+{
+    type Of<S: LieScalar> = ManifoldW<T::Of<S>>;
+    const OPTIM_SIZE: usize = T::OSIZE;
+
+    fn lift<S: LieScalar>(x: ManifoldW<T>) -> ManifoldOf<T, S> {
+        x.map_scalar(S::from_f64)
+    }
+
+    fn perturb(k: usize, x: &mut ManifoldOf<T, Dual>) {
+        *x *= TangentW::<T>::seed(k).eexp();
+    }
+}
+
+impl<T> VertexDataFamily for PointW<T>
+where
+    T: LieTrait<Of<f64> = T, Scalar = f64>,
+{
+    type Of<S: LieScalar> = PointW<T::Of<S>>;
+    const OPTIM_SIZE: usize = T::PTOSIZE;
+
+    fn lift<S: LieScalar>(x: PointW<T>) -> PointOf<T, S> {
+        x.map_scalar(S::from_f64)
+    }
+
+    fn perturb(k: usize, x: &mut PointOf<T, Dual>) {
+        *x = *x + PointW::<T>::seed(k);
+    }
+}

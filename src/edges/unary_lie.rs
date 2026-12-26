@@ -34,7 +34,7 @@ where
     fn eval<S: LieScalar>(
         &self,
         (xi,): &(ManifoldOf<T, S>,),
-        _storage: &<VertexTypes<T> as VertexTuple>::StorageTuple<'_>,
+        _refs: &<VertexTypes<T> as VertexTuple>::RefTuple<'_>,
     ) -> na::DVector<S> {
         let z = (*self.data()).map_scalar(S::from_f64);
         (z.inverse() * *xi).llog().to_opt_dvector()
@@ -48,7 +48,7 @@ where
     fn compute_jacobians_typed(
         &mut self,
         (xi,): &(ManifoldW<T>,),
-        _storage: &<VertexTypes<T> as VertexTuple>::StorageTuple<'_>,
+        _refs: &<VertexTypes<T> as VertexTuple>::RefTuple<'_>,
     ) {
         let data = *self.data();
         let e = (data.inverse() * *xi).llog();

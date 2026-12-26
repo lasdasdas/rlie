@@ -14,6 +14,49 @@ pub use crate::edges::vertex_tuple::{
     AnalyticJacobian, TypedEdge, VertexArity, VertexSpec, VertexTuple, dual_jacobian,
 };
 
+/// Structural validation failure raised while constructing a [`BaseEdge`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EdgeError {
+    NonSquareInformation {
+        rows: usize,
+        cols: usize,
+    },
+    JacobianTupleArity {
+        expected: usize,
+        actual: usize,
+    },
+    JacobianRowMismatch {
+        slot: usize,
+        rows: usize,
+        expected: usize,
+    },
+}
+
+impl std::fmt::Display for EdgeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NonSquareInformation { rows, cols } => write!(
+                f,
+                "edge information matrix must be square, got {rows}x{cols}"
+            ),
+            Self::JacobianTupleArity { expected, actual } => write!(
+                f,
+                "jacobian tuple arity must match edge vertex count: expected {expected}, got {actual}"
+            ),
+            Self::JacobianRowMismatch {
+                slot,
+                rows,
+                expected,
+            } => write!(
+                f,
+                "jacobian block {slot} has {rows} rows, expected residual size {expected}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for EdgeError {}
+
 #[derive(Clone)]
 pub struct BaseEdge<
     T,
@@ -45,7 +88,14 @@ impl<
 where
     I: ToDMatrix + SqMatrixTrait,
 {
-    pub fn new(d: T, v: [usize; V], info: I) -> Self {
+    /// Fallible equivalent of [`Self::new`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EdgeError`] when the information matrix is not square, the
+    /// Jacobian tuple arity disagrees with `V`, or a cached Jacobian block's
+    /// row count disagrees with the residual dimension.
+    pub fn try_new(d: T, v: [usize; V], info: I) -> Result<Self, EdgeError> {
         let edge = Self {
             data: d,
             info,
@@ -54,32 +104,45 @@ where
             linearized: None,
             _pd1: PhantomData,
         };
-        Self::validate_state(&edge.info, &edge.jacobians);
-        edge
+        Self::validate_state(&edge.info, &edge.jacobians)?;
+        Ok(edge)
     }
 
-    fn validate_state(info: &I, jacobians: &J) {
+    /// Construct an edge, panicking on invalid shapes.
+    ///
+    /// # Panics
+    ///
+    /// Panics with the [`EdgeError`] message if [`Self::try_new`] fails.
+    pub fn new(d: T, v: [usize; V], info: I) -> Self {
+        Self::try_new(d, v, info)
+            .unwrap_or_else(|err| crate::utils::fatal(format!("invalid edge: {err}")))
+    }
+
+    fn validate_state(info: &I, jacobians: &J) -> Result<(), EdgeError> {
         let info_view = info.to_dmv();
-        assert_eq!(
-            info_view.nrows(),
-            info_view.ncols(),
-            "edge information matrix must be square"
-        );
-        assert_eq!(
-            <J as JacobianTuple>::LEN,
-            V,
-            "jacobian tuple arity must match edge vertex count"
-        );
+        if info_view.nrows() != info_view.ncols() {
+            return Err(EdgeError::NonSquareInformation {
+                rows: info_view.nrows(),
+                cols: info_view.ncols(),
+            });
+        }
+        if <J as JacobianTuple>::LEN != V {
+            return Err(EdgeError::JacobianTupleArity {
+                expected: V,
+                actual: <J as JacobianTuple>::LEN,
+            });
+        }
         for idx in 0..V {
             let block = jacobians.get_jacobian(idx);
-            assert_eq!(
-                block.nrows(),
-                info_view.nrows(),
-                "jacobian block {idx} has {} rows, expected residual size {}",
-                block.nrows(),
-                info_view.nrows(),
-            );
+            if block.nrows() != info_view.nrows() {
+                return Err(EdgeError::JacobianRowMismatch {
+                    slot: idx,
+                    rows: block.nrows(),
+                    expected: info_view.nrows(),
+                });
+            }
         }
+        Ok(())
     }
 
     pub const fn data(&self) -> &T {
@@ -151,7 +214,8 @@ where
     /// Replace all Jacobian blocks after validating their shapes against the
     /// information matrix, and invalidate the linearization.
     pub fn set_jacobians(&mut self, jacobians: J) {
-        Self::validate_state(&self.info, &jacobians);
+        Self::validate_state(&self.info, &jacobians)
+            .unwrap_or_else(|err| crate::utils::fatal(format!("set_jacobians: {err}")));
         self.jacobians = jacobians;
         self.invalidate();
     }
@@ -214,7 +278,32 @@ pub trait EdgeTraitBase: Any + CastAsAny {
     fn get_vertices(&self) -> Vec<usize>;
     fn get_vertices_size(&self) -> usize;
     fn get_residual_size(&self) -> usize;
+
+    /// Information matrix as a borrowed view.
+    ///
+    /// The dynamic view is the common currency at the object-safe edge
+    /// boundary: concrete [`BaseEdge`] storage stays fixed-size, while a
+    /// `dyn EdgeTrait` must return one concrete view type for heterogeneous
+    /// edges. `DMatrixViewF64Dyn` is zero-copy and accepted directly by
+    /// nalgebra operations, so the solver pays only runtime shape metadata,
+    /// not an allocation or conversion to an owned `DMatrix`.
     fn get_info(&self) -> DMatrixViewF64Dyn<'_>;
+
+    /// Jacobian block for the vertex at position `idx` in
+    /// [`Self::get_vertices`].
+    ///
+    /// `idx` is a position in the edge's vertex tuple, not a global vertex id.
+    /// Blocks follow `get_vertices()` order and have one row per residual
+    /// component ([`Self::get_residual_size`]) and one column per
+    /// optimization coordinate of that vertex. An out-of-range index panics.
+    ///
+    /// Like [`Self::get_info`], this returns a borrowed dynamic view across
+    /// the object-safe edge boundary; fixed-size storage remains in the
+    /// edge's concrete Jacobian tuple.
+    ///
+    /// TODO: replace panicking positional access with typed per-vertex handles
+    /// or fallible access so callers cannot mismatch an index, vertex list,
+    /// and Jacobian block.
     fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_>;
     fn get_hessian(&self) -> na::DMatrix<f64>;
 
@@ -313,12 +402,27 @@ where
 /// Residual evaluation: implemented by every edge, independent of how its
 /// Jacobians are obtained.
 pub trait EdgeEvaluateTrait: EdgeTraitBase + Send + Sync {
+    /// Evaluate the residual for the edge's vertices.
+    ///
+    /// `v` must contain exactly [`EdgeTraitBase::get_vertices_size`] vertices
+    /// in [`EdgeTraitBase::get_vertices`] order, and every reference must have
+    /// the concrete vertex type expected by the edge's `VertexTypes` tuple.
+    /// The vertex tuple downcast panics on a length, order, or type mismatch;
+    /// this slice contract is shared by residual evaluation, Jacobian
+    /// computation, and [`Self::get_linear_term`].
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64>;
 
     /// Type of the vertex this edge expects at position `idx`, when it knows
-    /// it. The graph asserts it on insertion, so a swapped vertex id fails
-    /// there instead of deep inside a solve.
+    /// it. The graph validates this on fallible insertion, so a wrong type
+    /// fails there instead of deep inside a solve.
     fn vertex_type_id(&self, idx: usize) -> Option<std::any::TypeId> {
+        let _ = idx;
+        None
+    }
+
+    /// Human-readable type name corresponding to
+    /// [`Self::vertex_type_id`], used in insertion diagnostics.
+    fn vertex_type_name(&self, idx: usize) -> Option<&'static str> {
         let _ = idx;
         None
     }
@@ -332,6 +436,30 @@ pub trait EdgeEvaluateTrait: EdgeTraitBase + Send + Sync {
         info * self.get_residual(v)
     }
 
+    /// Return `-J(v)^T * info * residual(v)`, ordered by vertex slice position.
+    ///
+    /// # Vertex slice contract
+    ///
+    /// `v` must be built from [`EdgeTraitBase::get_vertices`] in the **same
+    /// order** and with **exactly** the edge's vertex count, and each element
+    /// must be the concrete vertex type expected at that position. This method
+    /// first obtains `weighted_residual` through
+    /// [`Self::get_weighted_residual`] -> [`Self::get_residual`] (which
+    /// downcasts `v` through `VertexTypes`), then iterates `i in 0..v.len()`,
+    /// calling `self.get_jacobian(i)` and using `v[i].get_optim_size()` for
+    /// that segment.
+    ///
+    /// The implementation currently only checks the length with a debug-build
+    /// `debug_assert_eq!`. Release builds do not validate length, order, or
+    /// concrete types: a shorter slice can panic inside `get_residual`'s
+    /// downcast, an extra element can panic in `get_jacobian`, and a
+    /// same-length reordered slice can silently misassign Jacobian blocks to
+    /// vertex offsets.
+    ///
+    /// TODO: derive ordering and offsets from the edge's own vertex tuple and
+    /// validate the slice length/order/types once during graph insertion (or
+    /// return a `Result` / accept typed vertex handles), so mismatched slices
+    /// cannot reach this method.
     #[allow(clippy::needless_range_loop)]
     fn get_linear_term(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         debug_assert_eq!(
@@ -360,6 +488,16 @@ pub trait EdgeEvaluateTrait: EdgeTraitBase + Send + Sync {
 /// Jacobian linearization: analytic for f64 edges, blanket autodiff for dual
 /// edges.
 pub trait ComputeJacobianTrait: EdgeTraitBase + Send + Sync {
+    /// Recompute and store the edge's Jacobian blocks at the states in `v`.
+    ///
+    /// `v` must satisfy the same contract as
+    /// [`EdgeEvaluateTrait::get_residual`]: exact length, order matching
+    /// [`EdgeTraitBase::get_vertices`], and expected concrete vertex types.
+    /// Violations panic in the vertex tuple downcast. After success,
+    /// [`EdgeTraitBase::is_linearized`] must be true.
+    ///
+    /// TODO: expose mismatches through a fallible graph/edge API instead of
+    /// panicking during downcast.
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]);
 }
 
@@ -395,12 +533,15 @@ where
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         let refs = VertexTypes::downcast(v);
         let data = VertexTypes::lift_data::<f64>(&refs);
-        let storage = VertexTypes::storage(&refs);
-        self.eval::<f64>(&data, &storage)
+        self.eval::<f64>(&data, &refs)
     }
 
     fn vertex_type_id(&self, idx: usize) -> Option<std::any::TypeId> {
         VertexTypes::type_id_at(idx)
+    }
+
+    fn vertex_type_name(&self, idx: usize) -> Option<&'static str> {
+        VertexTypes::type_name_at(idx)
     }
 }
 
@@ -417,8 +558,7 @@ where
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
         let refs = VertexTypes::downcast(v);
         let data = VertexTypes::lift_data::<f64>(&refs);
-        let storage = VertexTypes::storage(&refs);
-        self.compute_jacobians_typed(&data, &storage);
+        self.compute_jacobians_typed(&data, &refs);
         self.linearized = Some(());
     }
 }

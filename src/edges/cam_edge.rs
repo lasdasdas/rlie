@@ -157,7 +157,7 @@ where
     fn eval<S: LieScalar>(
         &self,
         (point, cam): &(PointW<SE3<S>>, crate::lie_types::lie::ManifoldW<SE3<S>>),
-        storage: &<VertexTypes as VertexTuple>::StorageTuple<'_>,
+        refs: &<VertexTypes as VertexTuple>::RefTuple<'_>,
     ) -> na::DVector<S> {
         let p_cam = point_in_camera(cam, point);
         // Compare as the scalar itself (never narrowing through f64) so dual
@@ -167,7 +167,8 @@ where
         }
 
         // Storage stays f64: intrinsics are constants lifted at the point of use.
-        let (_point_storage, intrinsics) = *storage;
+        let (_point, cam_v) = *refs;
+        let intrinsics = &cam_v.storage;
         let inv_z = S::one() / p_cam.z;
         let u = S::from_f64(intrinsics.fx) * p_cam.x * inv_z + S::from_f64(intrinsics.cx);
         let v_img = S::from_f64(intrinsics.fy) * p_cam.y * inv_z + S::from_f64(intrinsics.cy);
@@ -185,7 +186,7 @@ where
     fn compute_jacobians_typed(
         &mut self,
         (point, cam): &(PointW<SE3>, crate::lie_types::lie::ManifoldW<SE3>),
-        storage: &<VertexTypes as VertexTuple>::StorageTuple<'_>,
+        refs: &<VertexTypes as VertexTuple>::RefTuple<'_>,
     ) {
         let p_cam = point_in_camera(cam, point);
         if !depth_is_valid_with(p_cam.z, Kind::MIN_DEPTH) {
@@ -201,7 +202,8 @@ where
         let z = p_cam.z;
         let z2 = z * z;
 
-        let (_point_storage, intrinsics) = *storage;
+        let (_point_v, cam_v) = *refs;
+        let intrinsics = &cam_v.storage;
         let fx = intrinsics.fx;
         let fy = intrinsics.fy;
 
@@ -265,7 +267,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "is not the expected type")]
+    #[should_panic(expected = "has type")]
     fn swapped_vertex_order_is_rejected() {
         let (mut graph, cam, point) = setup();
         graph.add_edge(edge(cam, point));
@@ -434,7 +436,6 @@ mod tests {
         let point = point_at([0.0, 0.0, 1.5]);
         let refs: [&dyn crate::vertices::vertex::VertexTrait; 2] = [&point, &cam];
         let typed = <VertexTypes as VertexTuple>::downcast(&refs);
-        let storage = VertexTypes::storage(&typed);
         let mut data = VertexTypes::lift_data::<Dual>(&typed);
         VertexTypes::perturb(&mut data, 0, 0);
         let edge = PointCam3dEdgeAnalytic::new(
@@ -442,7 +443,7 @@ mod tests {
             [0, 1],
             na::Matrix2::identity(),
         );
-        let residual = edge.eval::<Dual>(&data, &storage);
+        let residual = edge.eval::<Dual>(&data, &typed);
         assert!((residual[0].re + 220.0).abs() < 1e-9);
         assert!((residual[1].re + 40.0).abs() < 1e-9);
         assert!((residual[0].eps - (-100.0 / 1.5)).abs() < 1e-9);
@@ -453,10 +454,9 @@ mod tests {
         let below = point_at([0.0, 0.0, MIN_DEPTH * 0.5]);
         let refs: [&dyn crate::vertices::vertex::VertexTrait; 2] = [&below, &cam];
         let typed = <VertexTypes as VertexTuple>::downcast(&refs);
-        let storage = VertexTypes::storage(&typed);
         let mut data = VertexTypes::lift_data::<Dual>(&typed);
         VertexTypes::perturb(&mut data, 0, 0);
-        let residual = edge.eval::<Dual>(&data, &storage);
+        let residual = edge.eval::<Dual>(&data, &typed);
         assert!(residual.iter().all(|d| d.re == 0.0 && d.eps == 0.0));
     }
 }

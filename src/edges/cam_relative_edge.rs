@@ -31,7 +31,7 @@ impl TypedEdge<VertexTypes> for CamRelativeSE3EdgeAnalytic {
     fn eval<S: LieScalar>(
         &self,
         (xi, xj): &(ManifoldW<SE3<S>>, ManifoldW<SE3<S>>),
-        _storage: &<VertexTypes as VertexTuple>::StorageTuple<'_>,
+        _refs: &<VertexTypes as VertexTuple>::RefTuple<'_>,
     ) -> na::DVector<S> {
         let z = (*self.data()).map_scalar(S::from_f64);
         (z.inverse() * (*xj * xi.inverse()))
@@ -45,7 +45,7 @@ impl AnalyticJacobian<VertexTypes> for CamRelativeSE3EdgeAnalytic {
     fn compute_jacobians_typed(
         &mut self,
         (xi, xj): &(ManifoldW<SE3>, ManifoldW<SE3>),
-        _storage: &<VertexTypes as VertexTuple>::StorageTuple<'_>,
+        _refs: &<VertexTypes as VertexTuple>::RefTuple<'_>,
     ) {
         // Right perturbation (x <- x * exp(dx)) of e = Log(z^-1 * xj * xi^-1):
         // both perturbations act on the left of the relative transform through

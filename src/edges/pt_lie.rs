@@ -19,10 +19,24 @@ pub struct PointLieKind;
 pub type JacobianTypes<T> = (ActJacobianManifoldW<T>, ActJacobianPointW<T>);
 pub type VertexTypes<T> = (LieVertex<T>, PointLieVertex<T>);
 
+/// Lie groups that provide the point-action Jacobians required by
+/// [`PointLieEdgeAnalytic`].
+///
+/// This is intentionally narrower than [`LieTrait`]: `SO3` point projection
+/// has no analytic manifold Jacobian in this crate, so `SO3` is rejected at
+/// compile time instead of panicking at linearization.
+pub trait PointLieAnalyticSupported: LieTrait<Of<f64> = Self, Scalar = f64> {}
+impl PointLieAnalyticSupported for SE2 {}
+impl PointLieAnalyticSupported for SE3 {}
+
 pub type PointLieSE3EdgeAnalytic = PointLieEdgeAnalytic<SE3>;
 pub type PointLieSE2EdgeAnalytic = PointLieEdgeAnalytic<SE2>;
 
-/// Represents the constraint of a pose in N-space and a point in N-space
+/// Analytic pose-point edge for Lie groups with point-action Jacobians.
+///
+/// For groups without those Jacobians (notably `SO3`), use
+/// [`PointLieEdgeAutodiff`] instead; the missing [`PointLieAnalyticSupported`]
+/// impl makes this edge fail to compile for unsupported groups.
 pub type PointLieEdgeAnalytic<T> = BaseEdge<
     PointW<T>,
     ActJacobianPointW<T>,
@@ -30,6 +44,21 @@ pub type PointLieEdgeAnalytic<T> = BaseEdge<
     JacobianTypes<T>,
     VertexTypes<T>,
     Analytic,
+    PointLieKind,
+>;
+
+/// Generic autodiff pose-point edge.
+///
+/// This is the fallback when a group lacks analytic point Jacobians. It uses
+/// the same residual as [`PointLieEdgeAnalytic`] but differentiates it with
+/// dual numbers.
+pub type PointLieEdgeAutodiff<T> = BaseEdge<
+    PointW<T>,
+    ActJacobianPointW<T>,
+    2,
+    JacobianTypes<T>,
+    VertexTypes<T>,
+    Autodiff,
     PointLieKind,
 >;
 
@@ -50,7 +79,7 @@ where
     fn eval<S: LieScalar>(
         &self,
         (pose, point): &(ManifoldOf<T, S>, PointOf<T, S>),
-        _storage: &<VertexTypes<T> as VertexTuple>::StorageTuple<'_>,
+        _refs: &<VertexTypes<T> as VertexTuple>::RefTuple<'_>,
     ) -> na::DVector<S> {
         let offset = (*self.data()).map_scalar(S::from_f64);
         (*point - (*pose * offset)).to_opt_dvector()
@@ -59,12 +88,12 @@ where
 
 impl<T> AnalyticJacobian<VertexTypes<T>> for PointLieEdgeAnalytic<T>
 where
-    T: LieTrait<Of<f64> = T, Scalar = f64>,
+    T: PointLieAnalyticSupported,
 {
     fn compute_jacobians_typed(
         &mut self,
         (pose, _point): &(ManifoldW<T>, PointW<T>),
-        _storage: &<VertexTypes<T> as VertexTuple>::StorageTuple<'_>,
+        _refs: &<VertexTypes<T> as VertexTuple>::RefTuple<'_>,
     ) {
         let data = *self.data();
         let jacobian_0 = -pose.point_jacobian_wrt_manifold(&data);
@@ -76,19 +105,9 @@ where
 }
 
 /// Heterogeneous dual edge for a right-perturbed pose and an additive point.
-///
-/// The pose vertex is right-perturbed (6 degrees of freedom) and the point
-/// vertex is additively perturbed (3 degrees of freedom), producing
-/// rectangular 3x6 and 3x3 Jacobian blocks via the `Autodiff` impl.
-pub type PointLieSE3EdgeAutodiff = BaseEdge<
-    PointW<SE3>,
-    ActJacobianPointW<SE3>,
-    2,
-    JacobianTypes<SE3>,
-    VertexTypes<SE3>,
-    Autodiff,
-    PointLieKind,
->;
+pub type PointLieSE3EdgeAutodiff = PointLieEdgeAutodiff<SE3>;
+/// Heterogeneous dual edge for a right-perturbed SE2 pose and additive point.
+pub type PointLieSE2EdgeAutodiff = PointLieEdgeAutodiff<SE2>;
 
 #[cfg(test)]
 mod tests {
@@ -129,5 +148,33 @@ mod tests {
         assert_eq!(a1.shape(), (3, 3));
         assert!((&a0 - &b0).abs().max() < 1e-6, "pose block: {a0} vs {b0}");
         assert!((&a1 - &b1).abs().max() < 1e-6, "point block: {a1} vs {b1}");
+    }
+
+    /// `SO3` lacks analytic point Jacobians, but the generic autodiff edge
+    /// must still compile and linearize the residual.
+    #[test]
+    fn so3_point_edge_autodiff_compiles_and_runs() {
+        use crate::lie_types::so3::SO3;
+        let pose = TangentW::<SO3>::na_new([0.1, -0.2, 0.05]).eexp();
+        let point = PointW::<SO3>::new(OVectorf::<f64, 4>::new(1.0, 2.0, 3.0, 1.0));
+        let offset = PointW::<SO3>::new(OVectorf::<f64, 4>::new(0.2, -0.1, 0.4, 1.0));
+
+        let v0 = LieVertex::<SO3>::new(pose, true);
+        let v1 = PointLieVertex::<SO3>::new(point, true);
+        let vs: [&dyn VertexTrait; 2] = [&v0, &v1];
+
+        let info = <SO3 as LieTrait>::ActJacobianPointT::identity().into();
+        let mut autodiff = PointLieEdgeAutodiff::<SO3>::new(offset, [0, 1], info);
+        autodiff.compute_jacobians(&vs);
+
+        let r = autodiff.get_residual(&vs);
+        let j_pose = autodiff.get_jacobian(0);
+        let j_point = autodiff.get_jacobian(1);
+        assert_eq!(r.len(), 3);
+        assert_eq!(j_pose.shape(), (3, 3));
+        assert_eq!(j_point.shape(), (3, 3));
+        assert!(r.iter().all(|v| v.is_finite()));
+        assert!(j_pose.iter().all(|v| v.is_finite()));
+        assert!(j_point.iter().all(|v| v.is_finite()));
     }
 }

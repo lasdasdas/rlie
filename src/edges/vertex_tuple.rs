@@ -39,13 +39,12 @@ pub trait VertexTuple: 'static + Send + Sync {
     const LEN: usize;
     type RefTuple<'a>;
     type DataTuple<S: LieScalar>;
-    type StorageTuple<'a>;
 
     fn type_id_at(idx: usize) -> Option<std::any::TypeId>;
+    fn type_name_at(idx: usize) -> Option<&'static str>;
     fn optim_size_at(idx: usize) -> usize;
     fn downcast<'a>(v: &'a [&'a dyn VertexTrait]) -> Self::RefTuple<'a>;
     fn lift_data<S: LieScalar>(refs: &Self::RefTuple<'_>) -> Self::DataTuple<S>;
-    fn storage<'a>(refs: &Self::RefTuple<'a>) -> Self::StorageTuple<'a>;
     fn perturb(data: &mut Self::DataTuple<Dual>, vi: usize, k: usize);
 }
 
@@ -61,11 +60,17 @@ macro_rules! impl_vertex_tuple {
             const LEN: usize = $len;
             type RefTuple<'a> = ($(&'a $V,)+);
             type DataTuple<S: $crate::lie_types::scalar::LieScalar> = ($(<$V::Data as $crate::lie_types::lie::VertexDataFamily>::Of<S>,)+);
-            type StorageTuple<'a> = ($(&'a $V::Storage,)+);
 
             fn type_id_at(idx: usize) -> Option<std::any::TypeId> {
                 match idx {
                     $($idx => Some(std::any::TypeId::of::<$V>()),)+
+                    _ => None,
+                }
+            }
+
+            fn type_name_at(idx: usize) -> Option<&'static str> {
+                match idx {
+                    $($idx => Some(std::any::type_name::<$V>()),)+
                     _ => None,
                 }
             }
@@ -83,9 +88,9 @@ macro_rules! impl_vertex_tuple {
                     $crate::utils::fatal(format!("edge expected {} vertices, got {}", $len, v.len()));
                 }
                 ($(
-                    v[$idx].as_any().downcast_ref::<$V>().or_fatal(format!(
-                        "edge expected {}", std::any::type_name::<$V>()
-                    )),
+                    $crate::utils::try_downcast_vertex::<$V>(v[$idx].as_any()).unwrap_or_else(|err| {
+                        $crate::utils::fatal(format!("edge vertex {}: {err}", $idx))
+                    }),
                 )+)
             }
 
@@ -93,10 +98,6 @@ macro_rules! impl_vertex_tuple {
                 ($(
                     <$V::Data as $crate::lie_types::lie::VertexDataFamily>::lift::<S>(refs.$idx.data()),
                 )+)
-            }
-
-            fn storage<'a>(refs: &Self::RefTuple<'a>) -> Self::StorageTuple<'a> {
-                ($(refs.$idx.storage(),)+)
             }
 
             fn perturb(data: &mut Self::DataTuple<$crate::lie_types::scalar::Dual>, vi: usize, k: usize) {
@@ -119,7 +120,7 @@ pub trait TypedEdge<VertexTypes: VertexTuple> {
     fn eval<S: LieScalar>(
         &self,
         data: &VertexTypes::DataTuple<S>,
-        storage: &VertexTypes::StorageTuple<'_>,
+        refs: &VertexTypes::RefTuple<'_>,
     ) -> na::DVector<S>;
 }
 
@@ -128,7 +129,7 @@ pub trait AnalyticJacobian<VertexTypes: VertexTuple> {
     fn compute_jacobians_typed(
         &mut self,
         data: &VertexTypes::DataTuple<f64>,
-        storage: &VertexTypes::StorageTuple<'_>,
+        refs: &VertexTypes::RefTuple<'_>,
     );
 }
 
@@ -142,18 +143,24 @@ where
     E: TypedEdge<VertexTypes>,
 {
     let mut blocks: [na::DMatrix<f64>; V] = core::array::from_fn(|_| na::DMatrix::zeros(0, 0));
-    let storage = VertexTypes::storage(refs);
+    let base_data = VertexTypes::lift_data::<f64>(refs);
+    let residual_len = edge.eval::<f64>(&base_data, refs).len();
     for (vi, block) in blocks.iter_mut().enumerate() {
         let dim = VertexTypes::optim_size_at(vi);
+        *block = na::DMatrix::zeros(residual_len, dim);
         for k in 0..dim {
             let mut data = VertexTypes::lift_data::<Dual>(refs);
             VertexTypes::perturb(&mut data, vi, k);
-            let r = edge.eval::<Dual>(&data, &storage);
-            if block.is_empty() {
-                *block = na::DMatrix::zeros(r.len(), dim);
+            let r = edge.eval::<Dual>(&data, refs);
+            assert_eq!(
+                r.len(),
+                residual_len,
+                "dual residual length changed for vertex {vi}, perturbation {k}: expected {residual_len}, got {}",
+                r.len()
+            );
+            for row in 0..residual_len {
+                block[(row, k)] = r[row].eps;
             }
-            let eps = r.map(|d: Dual| d.eps);
-            block.column_mut(k).copy_from(&eps);
         }
     }
     blocks

@@ -114,7 +114,7 @@ where
     fn eval<S: LieScalar>(
         &self,
         (xi, xj): &(ManifoldW<SE3<S>>, ManifoldW<SE3<S>>),
-        _storage: &<VertexTypes as VertexTuple>::StorageTuple<'_>,
+        _refs: &<VertexTypes as VertexTuple>::RefTuple<'_>,
     ) -> na::DVector<S> {
         let z = (*self.data()).map_scalar(S::from_f64);
         let m = z.inverse() * (*xj * xi.inverse());
@@ -150,7 +150,7 @@ impl AnalyticJacobian<VertexTypes> for CamRelativeScaleFreeSE3EdgeAnalytic {
     fn compute_jacobians_typed(
         &mut self,
         (xi, xj): &(ManifoldW<SE3>, ManifoldW<SE3>),
-        _storage: &<VertexTypes as VertexTuple>::StorageTuple<'_>,
+        _refs: &<VertexTypes as VertexTuple>::RefTuple<'_>,
     ) {
         let z = *self.data();
         let m = z.inverse() * (*xj * xi.inverse());

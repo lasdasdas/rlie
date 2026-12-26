@@ -12,11 +12,34 @@ use crate::edges::edge::EdgeTrait;
 use crate::solvers::bayes_tree::{
     BayesTree, SharedGraph, TreeGraph, accumulate_deltas, apply_deltas,
 };
-use crate::solvers::graph::Graph;
+use crate::solvers::graph::{Graph, GraphError};
 use crate::solvers::solver_traits::{
     FactorGraph, GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason, chi2_decrease_below,
 };
 use crate::vertices::vertex::VertexTrait;
+
+/// Error raised while constructing or validating a [`BayesSolver`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BayesSolverError {
+    /// Graph structure is invalid.
+    Graph(GraphError),
+}
+
+impl std::fmt::Display for BayesSolverError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Graph(err) => write!(f, "invalid graph: {err}"),
+        }
+    }
+}
+
+impl std::error::Error for BayesSolverError {}
+
+impl From<GraphError> for BayesSolverError {
+    fn from(value: GraphError) -> Self {
+        Self::Graph(value)
+    }
+}
 
 pub struct BayesSolver {
     tree: BayesTree,
@@ -25,24 +48,63 @@ pub struct BayesSolver {
 impl BayesSolver {
     #[must_use]
     pub fn new(graph: Graph) -> Self {
-        Self {
+        Self::try_new(graph)
+            .unwrap_or_else(|err| crate::utils::fatal(format!("BayesSolver::new: {err}")))
+    }
+
+    /// Fallible constructor that validates graph structure before building the
+    /// solver.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BayesSolverError`] when the graph contains missing/mistyped
+    /// vertex references.
+    pub fn try_new(graph: Graph) -> Result<Self, BayesSolverError> {
+        graph.validate()?;
+        Ok(Self {
             tree: BayesTree::new(Box::new(graph)),
-        }
+        })
     }
 
     #[must_use]
     pub fn new_with_threshold(graph: Graph, threshold: f64) -> Self {
-        Self {
+        Self::try_new_with_threshold(graph, threshold).unwrap_or_else(|err| {
+            crate::utils::fatal(format!("BayesSolver::new_with_threshold: {err}"))
+        })
+    }
+
+    /// Fallible constructor with a relinearization threshold.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BayesSolverError`] when graph validation fails.
+    pub fn try_new_with_threshold(graph: Graph, threshold: f64) -> Result<Self, BayesSolverError> {
+        graph.validate()?;
+        Ok(Self {
             tree: BayesTree::with_threshold(Box::new(graph), threshold),
-        }
+        })
     }
 
     /// Shares one graph with other owners (a simulation, a viewer).
     #[must_use]
     pub fn new_shared(graph: std::rc::Rc<std::cell::RefCell<Graph>>) -> Self {
-        Self {
+        Self::try_new_shared(graph)
+            .unwrap_or_else(|err| crate::utils::fatal(format!("BayesSolver::new_shared: {err}")))
+    }
+
+    /// Fallible shared-graph constructor.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BayesSolverError`] when the shared graph is structurally
+    /// invalid.
+    pub fn try_new_shared(
+        graph: std::rc::Rc<std::cell::RefCell<Graph>>,
+    ) -> Result<Self, BayesSolverError> {
+        graph.borrow().validate()?;
+        Ok(Self {
             tree: BayesTree::new(Box::new(SharedGraph::new(graph))),
-        }
+        })
     }
 
     /// Shares one graph, with a relinearization threshold.
@@ -51,9 +113,25 @@ impl BayesSolver {
         graph: std::rc::Rc<std::cell::RefCell<Graph>>,
         threshold: f64,
     ) -> Self {
-        Self {
+        Self::try_new_shared_with_threshold(graph, threshold).unwrap_or_else(|err| {
+            crate::utils::fatal(format!("BayesSolver::new_shared_with_threshold: {err}"))
+        })
+    }
+
+    /// Fallible shared-graph constructor with a relinearization threshold.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BayesSolverError`] when the shared graph is structurally
+    /// invalid.
+    pub fn try_new_shared_with_threshold(
+        graph: std::rc::Rc<std::cell::RefCell<Graph>>,
+        threshold: f64,
+    ) -> Result<Self, BayesSolverError> {
+        graph.borrow().validate()?;
+        Ok(Self {
             tree: BayesTree::with_threshold(Box::new(SharedGraph::new(graph)), threshold),
-        }
+        })
     }
 
     pub fn graph(&self) -> &dyn TreeGraph {
