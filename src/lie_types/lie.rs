@@ -271,10 +271,10 @@ impl<LieType: LieTrait> TangentW<LieType> {
 
     #[must_use]
     pub fn map_scalar<S2: LieScalar>(
-        self,
+        &self,
         f: impl Fn(LieType::Scalar) -> S2,
     ) -> TangentOf<LieType, S2> {
-        TangentW::new(self.into_inner().map_scalar(f))
+        TangentW::new(self.as_inner().map_scalar(f))
     }
 
     pub fn eexp(&self) -> ManifoldW<LieType> {
@@ -318,10 +318,10 @@ impl<LieType: LieTrait> PointW<LieType> {
 
     #[must_use]
     pub fn map_scalar<S2: LieScalar>(
-        self,
+        &self,
         f: impl Fn(LieType::Scalar) -> S2,
     ) -> PointOf<LieType, S2> {
-        PointW::new(self.into_inner().map_scalar(f))
+        PointW::new(self.as_inner().map_scalar(f))
     }
 
     /// Optimizable point coordinates as a dynamic vector.
