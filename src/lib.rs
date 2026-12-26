@@ -2,8 +2,9 @@ pub mod nalgebra_lie;
 
 pub mod utils;
 
+pub mod prelude;
+
 pub mod edges {
-    pub mod autodiff_between;
     pub mod binary_lie_between;
     pub mod cam_edge;
     pub mod cam_relative_edge;
@@ -16,6 +17,8 @@ pub mod edges {
     pub mod unary_lie;
     pub mod vertex_tuple;
 }
+
+pub mod kernels;
 
 pub mod vertices {
     pub mod vertex;
@@ -46,6 +49,7 @@ pub mod solvers {
     pub mod bayes_solver;
     pub mod bayes_tree;
     pub mod graph;
+    pub mod noise;
     pub mod robot_sim;
     pub mod robot_sim_inc;
     pub mod solver_traits;

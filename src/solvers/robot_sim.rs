@@ -6,7 +6,6 @@ use std::marker::PhantomData;
 
 use rand::Rng;
 use rand_distr::num_traits::Inv;
-use rand_distr::{Distribution, Normal};
 
 use crate::edges::binary_lie_between::BetweenEdgeAnalytic;
 use crate::edges::pt_lie::*;
@@ -18,7 +17,7 @@ use crate::lie_types::se3::SE3;
 use crate::lie_types::so3::SO3;
 use crate::na::types::*;
 use crate::solvers::graph::Graph;
-use crate::utils::OrFatal;
+use crate::solvers::noise::sample_normal;
 use crate::vertices::vertex::{LieVertex, PointLieVertex};
 
 pub trait RandTangentProvider<T: LieTrait> {
@@ -32,28 +31,21 @@ pub trait RandTangentProvider<T: LieTrait> {
 }
 impl RandTangentProvider<SE3> for SE3 {
     fn rand_tangent(mean_t: f64, mean_r: f64, sigma_t: f64, sigma_r: f64) -> TangentW<Self> {
-        let mut rng = rand::rng();
-        let normal_t = Normal::new(mean_t, sigma_t).or_fatal("invalid normal params");
-        let normal_r = Normal::new(mean_r, sigma_r).or_fatal("invalid normal params");
-
         OMatrixf::<f64, 6, 1>::new(
-            normal_t.sample(&mut rng),
-            normal_t.sample(&mut rng),
-            normal_t.sample(&mut rng),
-            normal_r.sample(&mut rng),
-            normal_r.sample(&mut rng),
-            normal_r.sample(&mut rng),
+            sample_normal(mean_t, sigma_t),
+            sample_normal(mean_t, sigma_t),
+            sample_normal(mean_t, sigma_t),
+            sample_normal(mean_r, sigma_r),
+            sample_normal(mean_r, sigma_r),
+            sample_normal(mean_r, sigma_r),
         )
         .into()
     }
     fn rand_pt(mean_t: f64, sigma_t: f64) -> PointW<Self> {
-        let mut rng = rand::rng();
-        let normal_t = Normal::new(mean_t, sigma_t).or_fatal("invalid normal params");
-
         OMatrixf::<f64, 3, 1>::new(
-            normal_t.sample(&mut rng),
-            normal_t.sample(&mut rng),
-            normal_t.sample(&mut rng),
+            sample_normal(mean_t, sigma_t),
+            sample_normal(mean_t, sigma_t),
+            sample_normal(mean_t, sigma_t),
         )
         .into()
     }
@@ -79,22 +71,19 @@ impl RandTangentProvider<SE3> for SE3 {
 
 impl RandTangentProvider<SE2> for SE2 {
     fn rand_tangent(mean_t: f64, mean_r: f64, sigma_t: f64, sigma_r: f64) -> TangentW<Self> {
-        let mut rng = rand::rng();
-        let normal_t = Normal::new(mean_t, sigma_t).or_fatal("invalid normal params");
-        let normal_r = Normal::new(mean_r, sigma_r).or_fatal("invalid normal params");
-
         OMatrixf::<f64, 3, 1>::new(
-            normal_t.sample(&mut rng),
-            normal_t.sample(&mut rng),
-            normal_r.sample(&mut rng),
+            sample_normal(mean_t, sigma_t),
+            sample_normal(mean_t, sigma_t),
+            sample_normal(mean_r, sigma_r),
         )
         .into()
     }
     fn rand_pt(mean_t: f64, sigma_t: f64) -> PointW<Self> {
-        let mut rng = rand::rng();
-        let normal_t = Normal::new(mean_t, sigma_t).or_fatal("invalid normal params");
-
-        OMatrixf::<f64, 2, 1>::new(normal_t.sample(&mut rng), normal_t.sample(&mut rng)).into()
+        OMatrixf::<f64, 2, 1>::new(
+            sample_normal(mean_t, sigma_t),
+            sample_normal(mean_t, sigma_t),
+        )
+        .into()
     }
     fn info(sigma_t: f64, sigma_r: f64) -> <Self as LieTrait>::JacobianT {
         let diagonal_elements =
@@ -110,24 +99,18 @@ impl RandTangentProvider<SE2> for SE2 {
 
 impl RandTangentProvider<SO3> for SO3 {
     fn rand_tangent(_mean_t: f64, mean_r: f64, _sigma_t: f64, sigma_r: f64) -> TangentW<Self> {
-        let mut rng = rand::rng();
-        let normal_r = Normal::new(mean_r, sigma_r).or_fatal("invalid normal params");
-
         OMatrixf::<f64, 3, 1>::new(
-            normal_r.sample(&mut rng),
-            normal_r.sample(&mut rng),
-            normal_r.sample(&mut rng),
+            sample_normal(mean_r, sigma_r),
+            sample_normal(mean_r, sigma_r),
+            sample_normal(mean_r, sigma_r),
         )
         .into()
     }
     fn rand_pt(mean_t: f64, sigma_t: f64) -> PointW<Self> {
-        let mut rng = rand::rng();
-        let normal_t = Normal::new(mean_t, sigma_t).or_fatal("invalid normal params");
-
         OMatrixf::<f64, 4, 1>::new(
-            normal_t.sample(&mut rng),
-            normal_t.sample(&mut rng),
-            normal_t.sample(&mut rng),
+            sample_normal(mean_t, sigma_t),
+            sample_normal(mean_t, sigma_t),
+            sample_normal(mean_t, sigma_t),
             1.0,
         )
         .into()

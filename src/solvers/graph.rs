@@ -449,19 +449,6 @@ impl Graph {
             .unwrap_or_default()
     }
 
-    pub fn prune_graph_less_than(&mut self, max_vertex: usize) {
-        self.vertices.retain(|&key, _value| key < max_vertex);
-        self.edges.retain(|&_key, value| {
-            let ii = value.get_vertices();
-            ii[1] < max_vertex
-        });
-
-        self.edges.retain(|&key, _value| key < max_vertex);
-        self.recompute_ids();
-        self.compute_adjacency();
-        self.edge_map_dirty.set(true);
-    }
-
     #[must_use]
     pub fn find_edges_connected_to(&self, v_id: usize) -> Vec<usize> {
         self.edges
@@ -666,9 +653,7 @@ impl FactorGraph for Graph {
                     if let Some(f) = self.edges.get(&af) {
                         let f_ids = f.get_vertices();
                         let fv = self.query_vertices(&f_ids);
-                        let r = f.get_residual(fv.as_slice());
-                        let i = f.get_info();
-                        marg_acc += (r.transpose() * i * r)[(0, 0)];
+                        marg_acc += 2.0 * f.get_chi2(fv.as_slice());
                     }
                 }
                 acc += marg_acc;
@@ -679,9 +664,7 @@ impl FactorGraph for Graph {
             }
             let ii = edge.get_vertices();
             let vvec = self.query_vertices(&ii);
-            let r = edge.get_residual(vvec.as_slice());
-            let i = edge.get_info();
-            acc += (r.transpose() * i * r)[(0, 0)];
+            acc += 2.0 * edge.get_chi2(vvec.as_slice());
         }
         acc / 2.0
     }
@@ -762,10 +745,6 @@ impl FactorGraph for Graph {
             v += residual;
         }
         ret
-    }
-
-    fn prune_graph_less_than(&mut self, max_vertex: usize) {
-        Self::prune_graph_less_than(self, max_vertex);
     }
 
     fn compute_all_jacobians(&mut self) {

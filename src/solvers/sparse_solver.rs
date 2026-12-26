@@ -785,10 +785,6 @@ impl FactorGraph for SparseSolver<'_> {
         self.base.get_residual()
     }
 
-    fn prune_graph_less_than(&mut self, max_vertex: usize) {
-        self.base.prune_graph_less_than(max_vertex);
-    }
-
     fn compute_all_jacobians(&mut self) {
         Self::compute_all_jacobians(self)
     }

@@ -5,6 +5,7 @@ use std::marker::PhantomData;
 
 use nalgebra as na;
 
+use crate::kernels::Kernel;
 use crate::lie_types::matrix::{DMatrixViewF64Dyn, SqMatrixTrait, ToDMatrix};
 use crate::utils::CastAsAny;
 use crate::vertices::vertex::VertexTrait;
@@ -73,6 +74,7 @@ pub struct BaseEdge<
     jacobians: J,
     /// Set after `compute_jacobians` has run (even if blocks are intentionally zero).
     linearized: Option<()>,
+    kernel: Option<Box<dyn Kernel>>,
     _pd1: PhantomData<(VertexTypes, Mode, Kind)>,
 }
 
@@ -96,12 +98,22 @@ where
     /// Jacobian tuple arity disagrees with `V`, or a cached Jacobian block's
     /// row count disagrees with the residual dimension.
     pub fn try_new(d: T, v: [usize; V], info: I) -> Result<Self, EdgeError> {
+        Self::try_new_with_kernel(d, v, info, None)
+    }
+
+    pub fn try_new_with_kernel(
+        d: T,
+        v: [usize; V],
+        info: I,
+        kernel: Option<Box<dyn Kernel>>,
+    ) -> Result<Self, EdgeError> {
         let edge = Self {
             data: d,
             info,
             vertices: v,
             jacobians: <J as JacobianTuple>::new_empty(),
             linearized: None,
+            kernel,
             _pd1: PhantomData,
         };
         Self::validate_state(&edge.info, &edge.jacobians)?;
@@ -115,6 +127,11 @@ where
     /// Panics with the [`EdgeError`] message if [`Self::try_new`] fails.
     pub fn new(d: T, v: [usize; V], info: I) -> Self {
         Self::try_new(d, v, info)
+            .unwrap_or_else(|err| crate::utils::fatal(format!("invalid edge: {err}")))
+    }
+
+    pub fn new_with_kernel(d: T, v: [usize; V], info: I, kernel: Option<Box<dyn Kernel>>) -> Self {
+        Self::try_new_with_kernel(d, v, info, kernel)
             .unwrap_or_else(|err| crate::utils::fatal(format!("invalid edge: {err}")))
     }
 
@@ -159,6 +176,18 @@ where
 
     pub const fn vertices(&self) -> &[usize; V] {
         &self.vertices
+    }
+
+    pub fn kernel(&self) -> Option<&dyn Kernel> {
+        self.kernel.as_deref()
+    }
+
+    pub fn set_kernel(&mut self, kernel: Option<Box<dyn Kernel>>) {
+        self.kernel = kernel;
+    }
+
+    pub fn robust_weight(&self, chi2: f64) -> f64 {
+        self.kernel.as_ref().map_or(1.0, |k| k.weight(chi2))
     }
 
     pub const fn is_linearized(&self) -> bool {
@@ -402,6 +431,17 @@ where
 /// Residual evaluation: implemented by every edge, independent of how its
 /// Jacobians are obtained.
 pub trait EdgeEvaluateTrait: EdgeTraitBase + Send + Sync {
+    fn robust_weight(&self, _chi2: f64) -> f64 {
+        1.0
+    }
+
+    fn get_chi2(&self, v: &[&dyn VertexTrait]) -> f64 {
+        let info = self.get_info();
+        let r = self.get_residual(v);
+        let chi2 = (r.transpose() * &info * &r)[(0, 0)];
+        0.5 * chi2
+    }
+
     /// Evaluate the residual for the edge's vertices.
     ///
     /// `v` must contain exactly [`EdgeTraitBase::get_vertices_size`] vertices
@@ -433,7 +473,10 @@ pub trait EdgeEvaluateTrait: EdgeTraitBase + Send + Sync {
             crate::utils::is_symetric_dmv(&info),
             "edge information matrix must be symmetric"
         );
-        info * self.get_residual(v)
+        let r = self.get_residual(v);
+        let chi2 = (r.transpose() * &info * &r)[(0, 0)];
+        let w = self.robust_weight(chi2);
+        info * (r * w)
     }
 
     /// Return `-J(v)^T * info * residual(v)`, ordered by vertex slice position.
@@ -523,7 +566,7 @@ impl<T, I, J, VertexTypes, Mode, Kind, const V: usize> EdgeEvaluateTrait
     for BaseEdge<T, I, V, J, VertexTypes, Mode, Kind>
 where
     T: Send + Sync + 'static,
-    I: Send + Sync + 'static,
+    I: Send + Sync + 'static + ToDMatrix + SqMatrixTrait,
     J: Copy + Send + Sync + 'static + JacobianTuple + JacobianArity<V>,
     VertexTypes: VertexTuple + VertexArity<V>,
     Mode: JacobianMode,
@@ -542,6 +585,10 @@ where
 
     fn vertex_type_name(&self, idx: usize) -> Option<&'static str> {
         VertexTypes::type_name_at(idx)
+    }
+
+    fn robust_weight(&self, chi2: f64) -> f64 {
+        BaseEdge::robust_weight(self, chi2)
     }
 }
 

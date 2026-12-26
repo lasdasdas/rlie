@@ -64,7 +64,7 @@ fn se3(v: [f64; 6]) -> ManifoldW<SE3> {
 compare_edge_impls!(
     se3_between_nontrivial,
     analytic = crate::edges::binary_lie_between::BetweenSE3EdgeAnalytic,
-    dual = crate::edges::autodiff_between::BetweenSE3EdgeAutodiff,
+    dual = crate::edges::binary_lie_between::BetweenSE3EdgeAutodiff,
     info = na::SMatrix::<f64, 6, 6>::identity(),
     measurement = se3([0.1, -0.2, 0.3, 0.02, 0.01, -0.03]),
     vertices = [
@@ -77,7 +77,7 @@ compare_edge_impls!(
 compare_edge_impls!(
     se3_between_identity,
     analytic = crate::edges::binary_lie_between::BetweenSE3EdgeAnalytic,
-    dual = crate::edges::autodiff_between::BetweenSE3EdgeAutodiff,
+    dual = crate::edges::binary_lie_between::BetweenSE3EdgeAutodiff,
     info = na::SMatrix::<f64, 6, 6>::identity(),
     measurement = ManifoldW::<SE3>::identity(),
     vertices = [

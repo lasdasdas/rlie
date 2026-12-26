@@ -314,10 +314,6 @@ impl FactorGraph for BayesSolver {
         self.graph().chi2()
     }
 
-    fn prune_graph_less_than(&mut self, max_vertex: usize) {
-        self.graph_mut().prune_less_than(max_vertex);
-    }
-
     fn compute_all_jacobians(&mut self) {
         self.graph_mut().compute_all_jacobians();
     }

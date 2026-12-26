@@ -10,14 +10,14 @@ pub use crate::edges::edge::{
     Analytic, AnalyticJacobian, Autodiff, BaseEdge, EdgeError, EdgeEvaluateTrait, EdgeTrait,
     EdgeTraitBase, JacobianMode, TypedEdge,
 };
+pub use crate::edges::jacobian_tuple::{JacobianEntry, JacobianTuple};
 pub use crate::edges::marginal_edge::{GaussianConditional, MarginalEdge};
 pub use crate::edges::pt_lie::{
     PointLieEdgeAnalytic, PointLieEdgeAutodiff, PointLieSE2EdgeAnalytic, PointLieSE2EdgeAutodiff,
     PointLieSE3EdgeAnalytic, PointLieSE3EdgeAutodiff,
 };
 pub use crate::edges::unary_lie::{UnarySE2EdgeAnalytic, UnarySE3EdgeAnalytic};
-pub use crate::edges::vertex_tuple::{dual_jacobian, VertexArity, VertexTuple};
-pub use crate::edges::jacobian_tuple::{JacobianEntry, JacobianTuple};
+pub use crate::edges::vertex_tuple::{VertexArity, VertexTuple, dual_jacobian};
 
 pub use crate::kernels::{Kernel, huber::Huber, l2::L2};
 
@@ -32,7 +32,9 @@ pub use crate::lie_types::vertex_data::VertexDataFamily;
 
 pub use crate::solvers::bayes_solver::{BayesSolver, BayesSolverError};
 pub use crate::solvers::graph::{Graph, GraphError};
-pub use crate::solvers::solver_traits::{FactorGraph, GN, GNOpts, LM, LMOpts, SolveResult, SolverAlgTrait, SolverTraits, StopReason};
+pub use crate::solvers::solver_traits::{
+    FactorGraph, GN, GNOpts, LM, LMOpts, SolveResult, SolverAlgTrait, SolverTraits, StopReason,
+};
 pub use crate::solvers::sparse_solver::{SparseSolver, SparseSolverError};
 
 pub use crate::vertices::vertex::{

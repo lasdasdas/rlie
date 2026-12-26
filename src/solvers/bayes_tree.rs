@@ -67,8 +67,6 @@ pub trait TreeGraph {
     fn has_vertex(&self, id: usize) -> bool;
     /// Recomputes the cached vertex/edge maps.
     fn refresh_maps(&mut self);
-    /// Drops variables and factors below `max_id`.
-    fn prune_less_than(&mut self, max_id: usize);
     /// An independent copy, used as scratch space by batch solves.
     fn snapshot(&self) -> Box<dyn TreeGraph>;
 
@@ -207,10 +205,6 @@ impl TreeGraph for Graph {
     fn refresh_maps(&mut self) {
         self.compute_vertex_map();
         self.compute_edge_map();
-    }
-
-    fn prune_less_than(&mut self, max_id: usize) {
-        FactorGraph::prune_graph_less_than(self, max_id);
     }
 
     /// An independent copy, used as scratch space by batch solves.
@@ -439,9 +433,6 @@ impl TreeGraph for SharedGraph {
     }
     fn refresh_maps(&mut self) {
         TreeGraph::refresh_maps(&mut *self.inner.borrow_mut());
-    }
-    fn prune_less_than(&mut self, max_id: usize) {
-        TreeGraph::prune_less_than(&mut *self.inner.borrow_mut(), max_id);
     }
     fn snapshot(&self) -> Box<dyn TreeGraph> {
         Box::new(self.inner.borrow().clone())
