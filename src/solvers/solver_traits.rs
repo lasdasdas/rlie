@@ -1,10 +1,5 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
-use nalgebra as na;
-
-use crate::edges::edge::EdgeTrait;
-use crate::vertices::vertex::VertexTrait;
-
 /// Describes the reason for stopping on the Graph optimizers
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StopReason {
@@ -26,26 +21,6 @@ pub struct SolveResult {
 /// graph solver
 pub trait SolverAlgTrait {
     type Opts: Default;
-}
-
-pub trait FactorGraph {
-    fn get_edges_by_vertex(&self, vertex_id: usize) -> Vec<usize>;
-    fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize;
-    fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> usize;
-    fn add_vertex_i(&mut self, i: usize, in_: Box<dyn VertexTrait>) -> usize;
-    fn add_edge_i(&mut self, i: usize, in_: Box<dyn EdgeTrait>) -> usize;
-    fn get_vertex_id(&self) -> usize;
-    fn get_edge_id(&self) -> usize;
-    fn update_delta(&mut self, delta: &na::DVector<f64>);
-    fn get_residual(&self) -> na::DVector<f64>;
-    fn get_weighted_residual(&self) -> na::DVector<f64>;
-    fn get_chi2(&self) -> f64;
-    fn compute_all_jacobians(&mut self);
-    fn update(
-        &mut self,
-        new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
-        new_factors: Vec<Box<dyn EdgeTrait>>,
-    ) -> SolveResult;
 }
 
 pub trait SolverTraits<SolverType: SolverAlgTrait> {

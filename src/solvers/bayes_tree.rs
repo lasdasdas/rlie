@@ -11,7 +11,6 @@ use nalgebra as na;
 use crate::edges::edge::EdgeTrait;
 use crate::edges::marginal_edge::{GaussianConditional, MarginalEdge};
 use crate::solvers::graph::Graph;
-use crate::solvers::solver_traits::FactorGraph;
 use crate::vertices::vertex::VertexTrait;
 
 /// Linear contributions of one factor, assembled over its own variables.
@@ -267,7 +266,7 @@ impl TreeGraph for Graph {
     }
 
     fn compute_all_jacobians(&mut self) {
-        FactorGraph::compute_all_jacobians(self);
+        self.compute_all_jacobians();
     }
 
     fn elimination_order(&mut self) -> Vec<usize> {
@@ -316,19 +315,19 @@ impl TreeGraph for Graph {
     }
 
     fn chi2(&self) -> f64 {
-        Self::get_chi2(self)
+        self.get_chi2()
     }
 
     fn residual_norm(&self) -> f64 {
-        Self::get_residual(self).norm()
+        self.get_residual().norm()
     }
 
     fn residual(&self) -> na::DVector<f64> {
-        FactorGraph::get_residual(self)
+        self.get_residual()
     }
 
     fn residual_i(&self) -> na::DVector<f64> {
-        FactorGraph::get_weighted_residual(self)
+        self.get_weighted_residual()
     }
 
     fn next_vertex_id(&self) -> usize {
@@ -340,7 +339,7 @@ impl TreeGraph for Graph {
     }
 
     fn update_delta_flat(&mut self, delta: &na::DVector<f64>) {
-        FactorGraph::update_delta(self, delta);
+        self.update_delta(delta);
     }
 
     fn as_any(&self) -> &dyn std::any::Any {

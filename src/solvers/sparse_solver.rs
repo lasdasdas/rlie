@@ -11,7 +11,7 @@ use crate::edges::edge::EdgeTrait;
 use crate::edges::marginal_edge::MarginalEdge;
 use crate::solvers::graph::{Graph, GraphError};
 use crate::solvers::solver_traits::{
-    FactorGraph, GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason, chi2_decrease_below,
+    GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason, chi2_decrease_below,
 };
 use crate::solvers::sparse_workspace::{Ordering, SparseWorkspace};
 use crate::utils::SillyTimer;
@@ -169,7 +169,8 @@ impl<'a> SparseSolver<'a> {
     }
 
     fn validate_topology(&self) -> Result<(), SparseSolverError> {
-        let (vertex_map, vertex_acc) = &self.base.vertex_map;
+        let vertex_map_guard = self.base.vertex_map();
+        let (vertex_map, vertex_acc) = &*vertex_map_guard;
         let cols = *vertex_acc;
         for (&edge_id, edge) in &self.base.edges {
             let ii = edge.get_vertices();
@@ -205,7 +206,8 @@ impl SparseSolver<'_> {
 
     fn create_symbolic(&self) -> SymbolicSparseColMat<usize> {
         let mut t = SillyTimer::new("create_symbolic");
-        let (vertex_map, vertex_acc) = &self.base.vertex_map;
+        let vertex_map_guard = self.base.vertex_map();
+        let (vertex_map, vertex_acc) = &*vertex_map_guard;
         let cols = *vertex_acc;
         let rows = *vertex_acc;
         for (edge_key, edge) in &self.base.edges {
@@ -372,7 +374,8 @@ impl SparseSolver<'_> {
     fn new_jacobian_ws(&self) -> JacobianWorkspace {
         let mut jws = JacobianWorkspace::default();
 
-        let (vertex_map, _vertex_acc) = &self.base.vertex_map;
+        let vertex_map_guard = self.base.vertex_map();
+        let (vertex_map, _vertex_acc) = &*vertex_map_guard;
 
         for (key, edge) in &self.base.edges {
             let ii = edge.get_vertices();
@@ -473,7 +476,8 @@ impl SparseSolver<'_> {
 
     pub fn linearize(&mut self) {
         self.compute_all_jacobians();
-        let (vertex_map, _vertex_acc) = &self.base.vertex_map;
+        let vertex_map_guard = self.base.vertex_map();
+        let (vertex_map, _vertex_acc) = &*vertex_map_guard;
 
         // Scratch for the two per-block products, sized from the largest block
         // in this graph and allocated once: the inner loop only writes views.
@@ -605,7 +609,8 @@ impl SolverTraits<GN> for SparseSolver<'_> {
             }
 
             {
-                let (vertex_map, _) = &self.base.vertex_map;
+                let vertex_map_guard = self.base.vertex_map();
+                let (vertex_map, _) = &*vertex_map_guard;
                 let sparse_ws = self.sparse_ws.as_mut().unwrap();
                 for (id, vertex) in &self.base.vertices {
                     if vertex.is_optimizable() {
@@ -744,56 +749,52 @@ impl SolverTraits<LM> for SparseSolver<'_> {
     }
 }
 
-impl FactorGraph for SparseSolver<'_> {
-    fn get_chi2(&self) -> f64 {
+impl SparseSolver<'_> {
+    pub fn get_chi2(&self) -> f64 {
         self.base.get_chi2()
     }
 
-    fn add_vertex_i(&mut self, i: usize, in_: Box<dyn VertexTrait>) -> usize {
+    pub fn add_vertex_i(&mut self, i: usize, in_: Box<dyn VertexTrait>) -> usize {
         self.base.add_vertex_i(i, in_)
     }
 
-    fn add_edge_i(&mut self, i: usize, in_: Box<dyn EdgeTrait>) -> usize {
+    pub fn add_edge_i(&mut self, i: usize, in_: Box<dyn EdgeTrait>) -> usize {
         self.base.add_edge_i(i, in_)
     }
 
-    fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize {
+    pub fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize {
         self.base.add_vertex(in_)
     }
 
-    fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> usize {
+    pub fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> usize {
         self.base.add_edge(in_)
     }
 
-    fn get_vertex_id(&self) -> usize {
+    pub fn get_vertex_id(&self) -> usize {
         self.base.get_vertex_id()
     }
 
-    fn get_edge_id(&self) -> usize {
+    pub fn get_edge_id(&self) -> usize {
         self.base.get_edge_id()
     }
 
-    fn update_delta(&mut self, delta: &na::DVector<f64>) {
-        self.base.update_delta(delta)
+    pub fn update_delta(&mut self, delta: &na::DVector<f64>) {
+        self.base.update_delta(delta);
     }
 
-    fn get_weighted_residual(&self) -> na::DVector<f64> {
+    pub fn get_weighted_residual(&self) -> na::DVector<f64> {
         self.base.get_weighted_residual()
     }
 
-    fn get_residual(&self) -> na::DVector<f64> {
+    pub fn get_residual(&self) -> na::DVector<f64> {
         self.base.get_residual()
     }
 
-    fn compute_all_jacobians(&mut self) {
-        Self::compute_all_jacobians(self)
-    }
-
-    fn get_edges_by_vertex(&self, vertex_id: usize) -> Vec<usize> {
+    pub fn get_edges_by_vertex(&self, vertex_id: usize) -> Vec<usize> {
         self.base.get_edges_by_vertex(vertex_id)
     }
 
-    fn update(
+    pub fn update(
         &mut self,
         new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
         new_factors: Vec<Box<dyn EdgeTrait>>,

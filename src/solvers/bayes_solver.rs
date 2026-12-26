@@ -14,7 +14,7 @@ use crate::solvers::bayes_tree::{
 };
 use crate::solvers::graph::{Graph, GraphError};
 use crate::solvers::solver_traits::{
-    FactorGraph, GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason, chi2_decrease_below,
+    GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason, chi2_decrease_below,
 };
 use crate::vertices::vertex::VertexTrait;
 
@@ -264,61 +264,61 @@ impl BayesSolver {
     }
 }
 
-impl FactorGraph for BayesSolver {
-    fn get_edges_by_vertex(&self, vertex_id: usize) -> Vec<usize> {
+impl BayesSolver {
+    pub fn get_edges_by_vertex(&self, vertex_id: usize) -> Vec<usize> {
         self.graph().factor_ids_touching(vertex_id)
     }
 
-    fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize {
+    pub fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize {
         let id = self.graph().var_ids().into_iter().max().unwrap_or(0) + 1;
         self.graph_mut().add_vertex(id, Box::new(in_));
         id
     }
 
-    fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> usize {
+    pub fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> usize {
         self.graph_mut().add_factor(Box::new(in_))
     }
 
-    fn add_vertex_i(&mut self, i: usize, in_: Box<dyn VertexTrait>) -> usize {
+    pub fn add_vertex_i(&mut self, i: usize, in_: Box<dyn VertexTrait>) -> usize {
         self.graph_mut().add_vertex(i, in_);
         i
     }
 
-    fn add_edge_i(&mut self, i: usize, in_: Box<dyn EdgeTrait>) -> usize {
+    pub fn add_edge_i(&mut self, i: usize, in_: Box<dyn EdgeTrait>) -> usize {
         // Explicit ids are honoured by wrapping them through the graph.
         self.graph_mut().add_factor(in_);
         i
     }
 
-    fn get_vertex_id(&self) -> usize {
+    pub fn get_vertex_id(&self) -> usize {
         self.graph().next_vertex_id()
     }
 
-    fn get_edge_id(&self) -> usize {
+    pub fn get_edge_id(&self) -> usize {
         self.graph().next_factor_id()
     }
 
-    fn update_delta(&mut self, delta: &na::DVector<f64>) {
+    pub fn update_delta(&mut self, delta: &na::DVector<f64>) {
         self.graph_mut().update_delta_flat(delta);
     }
 
-    fn get_residual(&self) -> na::DVector<f64> {
+    pub fn get_residual(&self) -> na::DVector<f64> {
         self.graph().residual()
     }
 
-    fn get_weighted_residual(&self) -> na::DVector<f64> {
+    pub fn get_weighted_residual(&self) -> na::DVector<f64> {
         self.graph().residual_i()
     }
 
-    fn get_chi2(&self) -> f64 {
+    pub fn get_chi2(&self) -> f64 {
         self.graph().chi2()
     }
 
-    fn compute_all_jacobians(&mut self) {
+    pub fn compute_all_jacobians(&mut self) {
         self.graph_mut().compute_all_jacobians();
     }
 
-    fn update(
+    pub fn update(
         &mut self,
         new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
         new_factors: Vec<Box<dyn EdgeTrait>>,
@@ -463,10 +463,10 @@ mod tests {
         let odo = odometry_edges(n);
 
         let mut inc = BayesSolver::new(Graph::default());
-        let r_inc = FactorGraph::update(&mut inc, clone_verts(&verts), clone_edges(&odo));
+        let r_inc = inc.update(clone_verts(&verts), clone_edges(&odo));
 
         let mut batch = BayesSolver::new(Graph::default());
-        FactorGraph::update(&mut batch, clone_verts(&verts), clone_edges(&odo));
+        batch.update(clone_verts(&verts), clone_edges(&odo));
         let r_batch = <BayesSolver as SolverTraits<LM>>::solve(&mut batch, batch_opts());
 
         assert!(
@@ -477,11 +477,11 @@ mod tests {
         );
 
         let lc = loop_edge(n);
-        let r_inc2 = FactorGraph::update(&mut inc, vec![], vec![lc.clone_as_box_edge()]);
+        let r_inc2 = inc.update(vec![], vec![lc.clone_as_box_edge()]);
 
         let mut odo3 = clone_edges(&odo);
         odo3.push(lc);
-        FactorGraph::update(&mut batch, clone_verts(&verts), odo3);
+        batch.update(clone_verts(&verts), odo3);
         let r_batch2 = <BayesSolver as SolverTraits<LM>>::solve(&mut batch, batch_opts());
 
         assert!(
@@ -497,10 +497,10 @@ mod tests {
         let odo = odometry_edges(n);
 
         let mut inc = BayesSolver::new_with_threshold(Graph::default(), threshold);
-        let r_inc = FactorGraph::update(&mut inc, clone_verts(&verts), clone_edges(&odo));
+        let r_inc = inc.update(clone_verts(&verts), clone_edges(&odo));
 
         let mut batch = BayesSolver::new(Graph::default());
-        FactorGraph::update(&mut batch, clone_verts(&verts), clone_edges(&odo));
+        batch.update(clone_verts(&verts), clone_edges(&odo));
         let r_batch = <BayesSolver as SolverTraits<LM>>::solve(&mut batch, batch_opts());
 
         println!("inc chi {} batch chi {}", r_inc.chi, r_batch.chi);
@@ -512,11 +512,11 @@ mod tests {
         );
 
         let lc = loop_edge(n);
-        let r_inc2 = FactorGraph::update(&mut inc, vec![], vec![lc.clone_as_box_edge()]);
+        let r_inc2 = inc.update(vec![], vec![lc.clone_as_box_edge()]);
 
         let mut odo3 = clone_edges(&odo);
         odo3.push(lc);
-        FactorGraph::update(&mut batch, clone_verts(&verts), odo3);
+        batch.update(clone_verts(&verts), odo3);
         let r_batch2 = <BayesSolver as SolverTraits<LM>>::solve(&mut batch, batch_opts());
 
         let near_exact = threshold <= 1e-6;
@@ -578,7 +578,7 @@ mod tests {
 
         let gauge = LieVertex::new(truths[0], false);
         fed_vertices.push((0, Box::new(gauge.clone())));
-        FactorGraph::update(&mut incremental, vec![(0, Box::new(gauge))], vec![]);
+        incremental.update(vec![(0, Box::new(gauge))], vec![]);
 
         for i in 1..n {
             let mut new_verts: Vec<(usize, Box<dyn VertexTrait>)> = Vec::new();
@@ -605,7 +605,7 @@ mod tests {
 
             fed_vertices.extend(new_verts.iter().map(|(i, v)| (*i, v.clone_as_box())));
             fed_edges.extend(new_edges.iter().map(|e| e.clone_as_box_edge()));
-            FactorGraph::update(&mut incremental, new_verts, new_edges);
+            incremental.update(new_verts, new_edges);
         }
 
         let inc_chi = incremental.graph().chi2();
@@ -665,7 +665,7 @@ mod tests {
 
         let gauge = LieVertex::new(truths[0], false);
         fed_vertices.push((0, Box::new(gauge.clone())));
-        FactorGraph::update(&mut incremental, vec![(0, Box::new(gauge))], vec![]);
+        incremental.update(vec![(0, Box::new(gauge))], vec![]);
 
         for i in 1..n {
             let init = truths[i] * noise_tangent(&mut rng, 0.05);
@@ -674,8 +674,7 @@ mod tests {
                 as Box<dyn EdgeTrait>;
             fed_edges.push(edge.clone_as_box_edge());
             fed_vertices.push((i, Box::new(LieVertex::new(init, true))));
-            FactorGraph::update(
-                &mut incremental,
+            incremental.update(
                 vec![(i, Box::new(LieVertex::new(truths[i], true)))],
                 vec![edge],
             );
@@ -686,7 +685,7 @@ mod tests {
         let loop_closure = Box::new(BetweenEdgeAnalytic::<SE2>::new(meas_l, [0, n - k], info))
             as Box<dyn EdgeTrait>;
         fed_edges.push(loop_closure.clone_as_box_edge());
-        FactorGraph::update(&mut incremental, vec![], vec![loop_closure]);
+        incremental.update(vec![], vec![loop_closure]);
 
         let inc_chi = incremental.graph().chi2();
 
@@ -780,7 +779,7 @@ mod tests {
             // reference dense GN step
             let lambda = 1e-6;
             let mut g = g0.clone();
-            FactorGraph::compute_all_jacobians(&mut g);
+            g.compute_all_jacobians();
             let ids: Vec<usize> = (1..n).collect();
             let total: usize = ids.iter().map(|_| 6).sum();
             let mut h = na::DMatrix::zeros(total, total);

@@ -68,7 +68,7 @@ mod tests {
     use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait};
     use crate::lie_types::lie::TangentW;
     use crate::solvers::graph::Graph;
-    use crate::solvers::solver_traits::{FactorGraph, LM, SolverTraits};
+    use crate::solvers::solver_traits::{LM, SolverTraits};
     use crate::solvers::sparse_solver::SparseSolver;
 
     fn tangent(v: [f64; 6]) -> ManifoldW<SE3> {

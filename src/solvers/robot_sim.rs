@@ -369,7 +369,7 @@ mod test_io {
 
     use super::*;
     use crate::solvers::bayes_solver::BayesSolver;
-    use crate::solvers::solver_traits::{FactorGraph, GN, GNOpts, LM, SolverTraits};
+    use crate::solvers::solver_traits::{GN, GNOpts, LM, SolverTraits};
     use crate::solvers::sparse_solver::SparseSolver;
     #[test]
     fn robot_se3() {
@@ -587,8 +587,7 @@ mod test_io {
                 );
             }
 
-            FactorGraph::update(
-                &mut bayes_solver,
+            bayes_solver.update(
                 above_vertices,
                 above_edges.into_iter().map(|(_, e)| e).collect(),
             );

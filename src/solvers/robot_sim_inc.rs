@@ -15,7 +15,7 @@ use crate::solvers::bayes_solver::BayesSolver;
 use crate::solvers::graph::Graph;
 use crate::solvers::robot_sim::RandTangentProvider;
 #[cfg(test)]
-use crate::solvers::solver_traits::{FactorGraph, GN, GNOpts, LM, SolverTraits};
+use crate::solvers::solver_traits::{GN, GNOpts, LM, SolverTraits};
 #[cfg(test)]
 use crate::solvers::sparse_solver::SparseSolver;
 use crate::vertices::vertex::{LieVertex, VertexTrait};
@@ -117,7 +117,7 @@ fn test_incremental_steps() {
         let edges: Vec<_> = result.new_edges.into_iter().map(|(_, e)| e).collect();
         original_edges.extend(edges.iter().map(|e| e.clone_as_box_edge()));
         let mut bayes_solver = BayesSolver::new_shared(sim.graph());
-        FactorGraph::update(&mut bayes_solver, vertices, edges);
+        bayes_solver.update(vertices, edges);
     }
 
     let mut bayes = BayesSolver::new_shared(sim.graph());
