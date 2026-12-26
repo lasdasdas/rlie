@@ -45,11 +45,11 @@ where
     T: ToDMatrix,
 {
     fn to_dm(&self) -> na::DMatrix<f64> {
-        self.inner.to_dm()
+        self.as_inner().to_dm()
     }
 
     fn to_dmv(&self) -> DMatrixViewF64Dyn<'_> {
-        self.inner.to_dmv()
+        self.as_inner().to_dmv()
     }
 }
 

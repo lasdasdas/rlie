@@ -324,16 +324,16 @@ mod tests {
 
     fn test_log_exp(t: TangentW<SE3>, index: usize, tol: f64) {
         let mut tplus_before_eps = t;
-        tplus_before_eps.inner[index] += EPS_HALF;
+        tplus_before_eps.as_inner_mut()[index] += EPS_HALF;
 
         let mut tplus_after_eps = t;
-        tplus_after_eps.inner[index] += EPS_DOUBLE;
+        tplus_after_eps.as_inner_mut()[index] += EPS_DOUBLE;
 
         let mut tminus_before_eps = t;
-        tminus_before_eps.inner[index] -= EPS_HALF;
+        tminus_before_eps.as_inner_mut()[index] -= EPS_HALF;
 
         let mut tminus_after_eps = t;
-        tminus_after_eps.inner[index] -= EPS_DOUBLE;
+        tminus_after_eps.as_inner_mut()[index] -= EPS_DOUBLE;
 
         let t_center = t;
 

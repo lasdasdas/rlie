@@ -39,7 +39,7 @@ pub mod lie_part {
 #[repr(transparent)]
 #[derive(Default, PartialEq, Eq, Clone, Copy)]
 pub struct Wrapper<T, LieGroup, LiePart> {
-    pub inner: T,
+    inner: T,
     _pd1: PhantomData<(LieGroup, LiePart)>,
 }
 
@@ -49,7 +49,7 @@ where
 {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Wrapper")
-            .field("inner", &self.inner)
+            .field("inner", self.as_inner())
             // .field("LiePart", &LieWrapComponent::name(LiePart))
             .finish()
     }
@@ -68,6 +68,16 @@ impl<T, LieGroup, LiePart> Wrapper<T, LieGroup, LiePart> {
 
     pub const fn as_inner(&self) -> &T {
         &self.inner
+    }
+
+    /// Mutable access to the underlying storage.
+    ///
+    /// Mutating through this accessor may transiently break Lie-group
+    /// invariants (for example rotation orthogonality, homogeneous padding, or
+    /// finite entries). Callers must restore a valid state before using group
+    /// operations on the wrapper.
+    pub const fn as_inner_mut(&mut self) -> &mut T {
+        &mut self.inner
     }
 }
 
