@@ -302,10 +302,27 @@ impl<LieType: LieTrait> TangentW<LieType> {
     }
 
     /// Optimizable tangent coordinates as a dynamic vector.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the storage slice is shorter than [`LieTrait::OSIZE`]. The
+    /// declared storage length is checked at compile time; this guards a
+    /// malformed storage implementation whose slice disagrees with `LEN`.
     #[must_use]
     pub fn to_opt_dvector(&self) -> na::DVector<<LieType::TangentT as ScalarMatrix>::Scalar> {
+        const {
+            assert!(
+                <LieType::TangentT as ScalarMatrix>::LEN >= LieType::OSIZE,
+                "LieTrait contract violated: TangentT storage is shorter than OSIZE"
+            );
+        }
         let n = LieType::OSIZE;
-        na::DVector::from_iterator(n, self.as_inner().as_scalar_slice()[..n].iter().copied())
+        let values = self
+            .as_inner()
+            .as_scalar_slice()
+            .get(..n)
+            .expect("LieTrait contract violated: tangent storage slice is shorter than OSIZE");
+        na::DVector::from_iterator(n, values.iter().copied())
     }
 }
 
@@ -325,9 +342,26 @@ impl<LieType: LieTrait> PointW<LieType> {
     }
 
     /// Optimizable point coordinates as a dynamic vector.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the storage slice is shorter than [`LieTrait::PTOSIZE`]. The
+    /// declared storage length is checked at compile time; this guards a
+    /// malformed storage implementation whose slice disagrees with `LEN`.
     #[must_use]
     pub fn to_opt_dvector(&self) -> na::DVector<<LieType::PointT as ScalarMatrix>::Scalar> {
+        const {
+            assert!(
+                <LieType::PointT as ScalarMatrix>::LEN >= LieType::PTOSIZE,
+                "LieTrait contract violated: PointT storage is shorter than PTOSIZE"
+            );
+        }
         let n = LieType::PTOSIZE;
-        na::DVector::from_iterator(n, self.as_inner().as_scalar_slice()[..n].iter().copied())
+        let values = self
+            .as_inner()
+            .as_scalar_slice()
+            .get(..n)
+            .expect("LieTrait contract violated: point storage slice is shorter than PTOSIZE");
+        na::DVector::from_iterator(n, values.iter().copied())
     }
 }

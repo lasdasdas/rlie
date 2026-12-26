@@ -206,11 +206,14 @@ impl<S: LieScalar> LieTrait for SO3<S> {
     }
 }
 
-// `SO3` point storage carries a trailing homogeneous padding entry.
+// Storage metadata must match the actual nalgebra storage lengths.
 const _: () = assert!(
     <SO3<f64> as LieTrait>::PTSIZE == <<SO3<f64> as LieTrait>::PointT as ScalarMatrix>::LEN
 );
 const _: () = assert!(<SO3<f64> as LieTrait>::PTOSIZE <= <SO3<f64> as LieTrait>::PTSIZE);
+const _: () = assert!(
+    <SO3<f64> as LieTrait>::OSIZE <= <<SO3<f64> as LieTrait>::TangentT as ScalarMatrix>::LEN
+);
 
 #[cfg(test)]
 mod tests {

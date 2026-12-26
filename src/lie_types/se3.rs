@@ -281,11 +281,14 @@ impl<S: LieScalar> LieTrait for SE3<S> {
     }
 }
 
-// Point storage metadata must match the actual nalgebra storage length.
+// Storage metadata must match the actual nalgebra storage lengths.
 const _: () = assert!(
     <SE3<f64> as LieTrait>::PTSIZE == <<SE3<f64> as LieTrait>::PointT as ScalarMatrix>::LEN
 );
 const _: () = assert!(<SE3<f64> as LieTrait>::PTOSIZE <= <SE3<f64> as LieTrait>::PTSIZE);
+const _: () = assert!(
+    <SE3<f64> as LieTrait>::OSIZE <= <<SE3<f64> as LieTrait>::TangentT as ScalarMatrix>::LEN
+);
 
 impl SE3<f64> {
     #[must_use]
