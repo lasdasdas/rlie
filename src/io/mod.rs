@@ -171,48 +171,44 @@ pub fn try_parse_to_solver(path: impl AsRef<Path>) -> Result<Graph, IoParseError
                 line: count,
                 message,
             })?;
-            s.try_add_vertex_i(i, v)
-                .map_err(|source| IoParseError::Graph {
-                    path: path_str.clone(),
-                    line: count,
-                    source,
-                })
+            s.add_vertex_i(i, v).map_err(|source| IoParseError::Graph {
+                path: path_str.clone(),
+                line: count,
+                source,
+            })
         } else if line_str.starts_with("VERTEX_SE2") {
             let (i, v) = SE2Vertex::read(&line_str).map_err(|message| IoParseError::Parse {
                 path: path_str.clone(),
                 line: count,
                 message,
             })?;
-            s.try_add_vertex_i(i, v)
-                .map_err(|source| IoParseError::Graph {
-                    path: path_str.clone(),
-                    line: count,
-                    source,
-                })
+            s.add_vertex_i(i, v).map_err(|source| IoParseError::Graph {
+                path: path_str.clone(),
+                line: count,
+                source,
+            })
         } else if line_str.starts_with("VERTEX_XYZ") {
             let (i, v) = SE3PtVertex::read(&line_str).map_err(|message| IoParseError::Parse {
                 path: path_str.clone(),
                 line: count,
                 message,
             })?;
-            s.try_add_vertex_i(i, v)
-                .map_err(|source| IoParseError::Graph {
-                    path: path_str.clone(),
-                    line: count,
-                    source,
-                })
+            s.add_vertex_i(i, v).map_err(|source| IoParseError::Graph {
+                path: path_str.clone(),
+                line: count,
+                source,
+            })
         } else if line_str.starts_with("VERTEX_CAM") {
             let (i, v) = CamVertex::read(&line_str).map_err(|message| IoParseError::Parse {
                 path: path_str.clone(),
                 line: count,
                 message,
             })?;
-            s.try_add_vertex_i(i, v)
-                .map_err(|source| IoParseError::Graph {
-                    path: path_str.clone(),
-                    line: count,
-                    source,
-                })
+            s.add_vertex_i(i, v).map_err(|source| IoParseError::Graph {
+                path: path_str.clone(),
+                line: count,
+                source,
+            })
         } else if line_str.starts_with("EDGE_SE3:QUAT") {
             let (_i, e) =
                 BetweenSE3EdgeAnalytic::read(&line_str).map_err(|message| IoParseError::Parse {
@@ -220,7 +216,7 @@ pub fn try_parse_to_solver(path: impl AsRef<Path>) -> Result<Graph, IoParseError
                     line: count,
                     message,
                 })?;
-            s.try_add_edge(*e).map_err(|source| IoParseError::Graph {
+            s.add_edge(*e).map_err(|source| IoParseError::Graph {
                 path: path_str.clone(),
                 line: count,
                 source,
@@ -232,7 +228,7 @@ pub fn try_parse_to_solver(path: impl AsRef<Path>) -> Result<Graph, IoParseError
                     line: count,
                     message,
                 })?;
-            s.try_add_edge(*e).map_err(|source| IoParseError::Graph {
+            s.add_edge(*e).map_err(|source| IoParseError::Graph {
                 path: path_str.clone(),
                 line: count,
                 source,
@@ -246,7 +242,7 @@ pub fn try_parse_to_solver(path: impl AsRef<Path>) -> Result<Graph, IoParseError
                     line: count,
                     message,
                 })?;
-            s.try_add_edge(*e).map_err(|source| IoParseError::Graph {
+            s.add_edge(*e).map_err(|source| IoParseError::Graph {
                 path: path_str.clone(),
                 line: count,
                 source,

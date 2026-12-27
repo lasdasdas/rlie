@@ -188,23 +188,19 @@ impl TreeGraph for Graph {
 
     fn add_factor(&mut self, factor: Box<dyn EdgeTrait>) -> usize {
         let id = self.get_edge_id();
-        self.add_edge_i(id, factor);
+        self.add_edge_i(id, factor).unwrap();
         id
     }
 
     fn add_vertex(&mut self, id: usize, v: Box<dyn VertexTrait>) {
-        self.add_vertex_i(id, v);
-        self.compute_vertex_map();
+        self.add_vertex_i(id, v).unwrap();
     }
 
     fn has_vertex(&self, id: usize) -> bool {
         self.vertices.contains_key(&id)
     }
 
-    fn refresh_maps(&mut self) {
-        self.compute_vertex_map();
-        self.compute_edge_map();
-    }
+    fn refresh_maps(&mut self) {}
 
     /// An independent copy, used as scratch space by batch solves.
     fn snapshot(&self) -> Box<dyn TreeGraph> {
@@ -215,7 +211,6 @@ impl TreeGraph for Graph {
         let mut copy = self.clone();
         copy.edges
             .retain(|_, e| e.as_any().downcast_ref::<MarginalEdge>().is_none());
-        copy.refresh_edge_map();
         Box::new(copy)
     }
 
@@ -303,12 +298,12 @@ impl TreeGraph for Graph {
         }
         for v in &vertices {
             if let Some(vertex) = self.vertices.get(v) {
-                sub.add_vertex_i(*v, vertex.clone_as_box());
+                sub.add_vertex_i(*v, vertex.clone_as_box()).unwrap();
             }
         }
         for fid in ids {
             if let Some(e) = self.edges.get(&fid) {
-                sub.add_edge_i(fid, e.clone_as_box_edge());
+                sub.add_edge_i(fid, e.clone_as_box_edge()).unwrap();
             }
         }
         Box::new(sub)
@@ -475,7 +470,7 @@ impl TreeGraph for SharedGraph {
 }
 
 #[derive(Clone, Default)]
-pub struct Clique {
+struct Clique {
     pub target: usize,
     pub parent: Option<usize>,
     pub children: Vec<usize>,
@@ -813,7 +808,7 @@ impl BayesTree {
     ///
     /// # Panics
     /// If `top` is not a clique of this tree.
-    pub fn reeliminate_subtree(&mut self, top: usize, lambda: f64) {
+    fn reeliminate_subtree(&mut self, top: usize, lambda: f64) {
         let affected_targets = self.subtree_targets(top);
         let top_m_id = self.cliques[&top]
             .parent
@@ -932,7 +927,7 @@ impl BayesTree {
 
     /// Eliminates `curr_id` from `g`, returning its separator factor and its
     /// conditional. `g` is mutated: every factor touching `curr_id` is removed.
-    pub fn eliminate_one(
+    fn eliminate_one(
         g: &mut dyn TreeGraph,
         curr_id: usize,
         lambda: f64,

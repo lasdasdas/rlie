@@ -69,7 +69,8 @@ where
         let x0 = ManifoldW::<LieType>::identity();
         graph
             .borrow_mut()
-            .add_vertex_i(0, Box::new(LieVertex::new(x0, false)));
+            .add_vertex_i(0, Box::new(LieVertex::new(x0, false)))
+            .unwrap();
         RobotSimInc {
             graph,
             state: x0,
@@ -90,14 +91,16 @@ where
         let vertex = LieVertex::new(self.state, true);
         self.graph
             .borrow_mut()
-            .add_vertex_i(new_id, Box::new(vertex.clone()));
+            .add_vertex_i(new_id, Box::new(vertex.clone()))
+            .unwrap();
         let x_meas = x_true * LieType::rand_tangent_0(1e-10, 1e-10).eexp();
         let info = <LieType as LieTrait>::JacobianT::identity();
         let edge = BetweenEdgeAnalytic::<LieType>::new(x_meas, [self.prev_id, new_id], info);
         let edge_id = self.graph.borrow_mut().get_edge_id();
         self.graph
             .borrow_mut()
-            .add_edge_i(edge_id, Box::new(edge.clone()));
+            .add_edge_i(edge_id, Box::new(edge.clone()))
+            .unwrap();
         self.prev_id = new_id;
         StepResult {
             new_vertices: vec![(new_id, Box::new(vertex))],
@@ -137,10 +140,12 @@ fn test_incremental_steps() {
     // marginalized separator factors, which only BayesSolver can assemble.
     let mut graph_for_sparse = Graph::default();
     for (id, v) in sim.graph().borrow().vertices.iter() {
-        graph_for_sparse.add_vertex_i(*id, v.clone());
+        graph_for_sparse.add_vertex_i(*id, v.clone()).unwrap();
     }
     for (i, e) in original_edges.iter().enumerate() {
-        graph_for_sparse.add_edge_i(i, e.clone_as_box_edge());
+        graph_for_sparse
+            .add_edge_i(i, e.clone_as_box_edge())
+            .unwrap();
     }
     let gauge_min = *sim.graph().borrow().vertices.keys().min().unwrap();
     graph_for_sparse

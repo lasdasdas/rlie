@@ -162,8 +162,8 @@ where
         let mut state_s = x0;
         // Base reference
         let mut state_sbr = x0;
-        let start = s.add_vertex(LieVertex::new(x0, false)) + 1;
-        sbr.add_vertex(LieVertex::new(x0, false));
+        let start = s.add_vertex(LieVertex::new(x0, false)).unwrap() + 1;
+        sbr.add_vertex(LieVertex::new(x0, false)).unwrap();
         for i in start..(num_poses + start) {
             //Produce a random step in the robot.
             //x_meas will be the true pose of the robot.
@@ -171,19 +171,19 @@ where
             //we update state_sbr
             let x_true = LieType::rand_tangent_0(1.4, 1e-1).eexp();
             state_sbr *= x_true;
-            sbr.add_vertex(LieVertex::new(state_sbr, true));
+            sbr.add_vertex(LieVertex::new(state_sbr, true)).unwrap();
 
             //We add noise to the noised measurement
             let x_meas = x_true * LieType::rand_tangent_0(1e-10, 1e-10).eexp();
 
             state_s *= x_meas;
-            s.add_vertex(LieVertex::new(state_s, true));
+            s.add_vertex(LieVertex::new(state_s, true)).unwrap();
             let be = BetweenEdgeAnalytic::<LieType>::new(
                 x_meas,
                 [i - 1, i],
                 LieType::JacobianT::identity(),
             );
-            s.add_edge(be);
+            s.add_edge(be).unwrap();
         }
 
         SolverFactory {
@@ -249,7 +249,7 @@ where
 
             let edge = BetweenEdgeAnalytic::new(measurement, [idx_a, idx_b], information);
 
-            self.sc.s.add_edge(edge);
+            self.sc.s.add_edge(edge).unwrap();
             inserted_lp_edges += 1;
         }
     }
@@ -280,7 +280,7 @@ where
             let information = LieType::info(sigma_t, sigma_r);
             let edge = UnaryEdgeAnalytic::new(measurement, [idx], information);
 
-            self.sc.s.add_edge(edge);
+            self.sc.s.add_edge(edge).unwrap();
         }
     }
     fn get_pose_vertices(&self) -> Vec<usize> {
@@ -332,12 +332,16 @@ where
             let pt_global_meas = pt_global + LieType::rand_pt(sigma_t, sigma_r);
 
             // Insert ground truth to solver base reference
-            self.sc.sbr.add_vertex(PointLieVertex::new(pt_global, true));
+            self.sc
+                .sbr
+                .add_vertex(PointLieVertex::new(pt_global, true))
+                .unwrap();
             // Insert simulated value in solver
             let vertex_id = self
                 .sc
                 .s
-                .add_vertex(PointLieVertex::new(pt_global_meas, true));
+                .add_vertex(PointLieVertex::new(pt_global_meas, true))
+                .unwrap();
 
             #[allow(clippy::needless_range_loop)] // I am not doing iterator magic for this
             for j in rand_i.saturating_sub(5)..(rand_i + 5).min(pose_vertices.len()) {
@@ -356,7 +360,7 @@ where
                     information,
                 );
 
-                self.sc.s.add_edge(be);
+                self.sc.s.add_edge(be).unwrap();
             }
         }
     }
@@ -565,10 +569,10 @@ mod test_io {
 
             let mut graph_first_half = Graph::default();
             for (id, v) in &below_vertices {
-                graph_first_half.add_vertex_i(*id, v.clone());
+                graph_first_half.add_vertex_i(*id, v.clone()).unwrap();
             }
             for (id, e) in &below_edges {
-                graph_first_half.add_edge_i(*id, e.clone());
+                graph_first_half.add_edge_i(*id, e.clone()).unwrap();
             }
             graph_first_half
                 .vertices
@@ -604,10 +608,10 @@ mod test_io {
                 if id == &gauge_vertex {
                     new_v.optimizable(false);
                 }
-                graph_rebuilt.add_vertex_i(*id, new_v);
+                graph_rebuilt.add_vertex_i(*id, new_v).unwrap();
             }
             for (id, e) in &graph_split.edges {
-                graph_rebuilt.add_edge_i(*id, e.clone());
+                graph_rebuilt.add_edge_i(*id, e.clone()).unwrap();
             }
 
             bayes_solver.set_graph(graph_rebuilt);

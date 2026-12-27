@@ -240,15 +240,19 @@ mod tests {
 
     fn setup() -> (Graph, usize, usize) {
         let mut graph = Graph::default();
-        let cam = graph.add_vertex(CamVertex::new_with_storage(
-            SE3::from_xyzrpy(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
-            true,
-            CameraIntrinsics::default(),
-        ));
-        let point = graph.add_vertex(PointLieVertex::<SE3>::new(
-            PointW::<SE3>::from_iterator(&[1.0, 2.0, 3.0]),
-            true,
-        ));
+        let cam = graph
+            .add_vertex(CamVertex::new_with_storage(
+                SE3::from_xyzrpy(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+                true,
+                CameraIntrinsics::default(),
+            ))
+            .unwrap();
+        let point = graph
+            .add_vertex(PointLieVertex::<SE3>::new(
+                PointW::<SE3>::from_iterator(&[1.0, 2.0, 3.0]),
+                true,
+            ))
+            .unwrap();
         (graph, cam, point)
     }
 
@@ -263,14 +267,17 @@ mod tests {
     #[test]
     fn correct_vertex_order_is_accepted() {
         let (mut graph, cam, point) = setup();
-        graph.add_edge(edge(point, cam));
+        graph.add_edge(edge(point, cam)).unwrap();
     }
 
     #[test]
-    #[should_panic(expected = "has type")]
     fn swapped_vertex_order_is_rejected() {
         let (mut graph, cam, point) = setup();
-        graph.add_edge(edge(cam, point));
+        let err = graph.add_edge(edge(cam, point)).unwrap_err();
+        assert!(matches!(
+            err,
+            crate::solvers::graph::GraphError::VertexTypeMismatch { .. }
+        ));
     }
     /// The dual camera edge borrows f64 intrinsics from storage and must match
     /// the analytic 2x3 and 2x6 blocks.
@@ -278,21 +285,25 @@ mod tests {
     fn dual_camera_edge_matches_analytic() {
         use crate::lie_types::lie::TangentW;
         let mut graph = Graph::default();
-        let cam = graph.add_vertex(CamVertex::new_with_storage(
-            SE3::from_xyzrpy(0.2, -0.1, 0.3, 0.05, -0.02, 0.03),
-            true,
-            CameraIntrinsics {
-                fx: 500.0,
-                fy: 520.0,
-                cx: 320.0,
-                cy: 240.0,
-                baseline: 0.1,
-            },
-        ));
-        let point = graph.add_vertex(PointLieVertex::<SE3>::new(
-            PointW::<SE3>::from_iterator(&[1.0, 2.0, 6.0]),
-            true,
-        ));
+        let cam = graph
+            .add_vertex(CamVertex::new_with_storage(
+                SE3::from_xyzrpy(0.2, -0.1, 0.3, 0.05, -0.02, 0.03),
+                true,
+                CameraIntrinsics {
+                    fx: 500.0,
+                    fy: 520.0,
+                    cx: 320.0,
+                    cy: 240.0,
+                    baseline: 0.1,
+                },
+            ))
+            .unwrap();
+        let point = graph
+            .add_vertex(PointLieVertex::<SE3>::new(
+                PointW::<SE3>::from_iterator(&[1.0, 2.0, 6.0]),
+                true,
+            ))
+            .unwrap();
         let eps = TangentW::<SE3>::na_new([0.01, -0.01, 0.02, 0.005, -0.005, 0.01]).eexp();
         let v_cam = CamVertex::new_with_storage(
             SE3::from_xyzrpy(0.2, -0.1, 0.3, 0.05, -0.02, 0.03) * eps,

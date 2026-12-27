@@ -265,59 +265,6 @@ impl BayesSolver {
 }
 
 impl BayesSolver {
-    pub fn get_edges_by_vertex(&self, vertex_id: usize) -> Vec<usize> {
-        self.graph().factor_ids_touching(vertex_id)
-    }
-
-    pub fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize {
-        let id = self.graph().var_ids().into_iter().max().unwrap_or(0) + 1;
-        self.graph_mut().add_vertex(id, Box::new(in_));
-        id
-    }
-
-    pub fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> usize {
-        self.graph_mut().add_factor(Box::new(in_))
-    }
-
-    pub fn add_vertex_i(&mut self, i: usize, in_: Box<dyn VertexTrait>) -> usize {
-        self.graph_mut().add_vertex(i, in_);
-        i
-    }
-
-    pub fn add_edge_i(&mut self, i: usize, in_: Box<dyn EdgeTrait>) -> usize {
-        // Explicit ids are honoured by wrapping them through the graph.
-        self.graph_mut().add_factor(in_);
-        i
-    }
-
-    pub fn get_vertex_id(&self) -> usize {
-        self.graph().next_vertex_id()
-    }
-
-    pub fn get_edge_id(&self) -> usize {
-        self.graph().next_factor_id()
-    }
-
-    pub fn update_delta(&mut self, delta: &na::DVector<f64>) {
-        self.graph_mut().update_delta_flat(delta);
-    }
-
-    pub fn get_residual(&self) -> na::DVector<f64> {
-        self.graph().residual()
-    }
-
-    pub fn get_weighted_residual(&self) -> na::DVector<f64> {
-        self.graph().residual_i()
-    }
-
-    pub fn get_chi2(&self) -> f64 {
-        self.graph().chi2()
-    }
-
-    pub fn compute_all_jacobians(&mut self) {
-        self.graph_mut().compute_all_jacobians();
-    }
-
     pub fn update(
         &mut self,
         new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
@@ -612,10 +559,10 @@ mod tests {
 
         let mut batch_graph = Graph::default();
         for (id, v) in fed_vertices {
-            batch_graph.add_vertex_i(id, v);
+            batch_graph.add_vertex_i(id, v).unwrap();
         }
         for (i, e) in fed_edges.into_iter().enumerate() {
-            batch_graph.add_edge_i(i + 1, e);
+            batch_graph.add_edge_i(i + 1, e).unwrap();
         }
         let mut batch = BayesSolver::new(batch_graph);
         let batch_chi = <BayesSolver as SolverTraits<LM>>::solve(&mut batch, batch_opts()).chi;
@@ -691,10 +638,10 @@ mod tests {
 
         let mut batch_graph = Graph::default();
         for (id, v) in fed_vertices {
-            batch_graph.add_vertex_i(id, v);
+            batch_graph.add_vertex_i(id, v).unwrap();
         }
         for (i, e) in fed_edges.into_iter().enumerate() {
-            batch_graph.add_edge_i(i + 1, e);
+            batch_graph.add_edge_i(i + 1, e).unwrap();
         }
         let mut batch = BayesSolver::new(batch_graph);
         let batch_chi = <BayesSolver as SolverTraits<LM>>::solve(&mut batch, batch_opts()).chi;
@@ -741,7 +688,7 @@ mod tests {
                 })
                 .collect();
             for v in verts {
-                g.add_vertex_i(v.0, v.1);
+                g.add_vertex_i(v.0, v.1).unwrap();
             }
             let info = na::SMatrix::<f64, 6, 6>::identity();
             for i in 1..n {
@@ -754,11 +701,13 @@ mod tests {
                     0.05 + noise,
                 ])
                 .eexp();
-                g.add_edge(BetweenEdgeAnalytic::<SE3>::new(meas, [i - 1, i], info));
+                g.add_edge(BetweenEdgeAnalytic::<SE3>::new(meas, [i - 1, i], info))
+                    .unwrap();
             }
             let m = (n - 1) as f64;
             let meas = TangentW::<SE3>::na_new([0.1, 0.0, 0.0, m, 0.0, 0.05 * m + noise]).eexp();
-            g.add_edge(BetweenEdgeAnalytic::<SE3>::new(meas, [0, n - 1], info));
+            g.add_edge(BetweenEdgeAnalytic::<SE3>::new(meas, [0, n - 1], info))
+                .unwrap();
             g
         }
 

@@ -149,18 +149,24 @@ mod tests {
         let mut graph = Graph::default();
 
         // Gauge pose fixed, the rest start from a perturbed guess.
-        graph.add_vertex_i(0, Box::new(LieVertex::<SE3>::new(truths[0], false)));
+        graph
+            .add_vertex_i(0, Box::new(LieVertex::<SE3>::new(truths[0], false)))
+            .unwrap();
         for i in 1..n {
             let init = truths[i] * tangent([0.05, -0.02, 0.03, 0.02, 0.01, -0.02]);
-            graph.add_vertex_i(i, Box::new(LieVertex::<SE3>::new(init, true)));
+            graph
+                .add_vertex_i(i, Box::new(LieVertex::<SE3>::new(init, true)))
+                .unwrap();
         }
         for i in 1..n {
             let meas = truths[i - 1].inverse() * truths[i];
-            graph.add_edge(RidiculousBetweenSE3EdgeAutodiff::new(
-                meas,
-                [i - 1, i],
-                info,
-            ));
+            graph
+                .add_edge(RidiculousBetweenSE3EdgeAutodiff::new(
+                    meas,
+                    [i - 1, i],
+                    info,
+                ))
+                .unwrap();
         }
 
         let chi_before = graph.get_chi2();
@@ -196,10 +202,14 @@ mod tests {
 
         let info = na::SMatrix::<f64, 6, 6>::identity();
         let mut graph = Graph::default();
-        graph.add_vertex_i(0, Box::new(LieVertex::<SE3>::new(truths[0], false)));
+        graph
+            .add_vertex_i(0, Box::new(LieVertex::<SE3>::new(truths[0], false)))
+            .unwrap();
         for i in 1..n {
             let init = truths[i] * tangent([0.05, -0.02, 0.03, 0.02, 0.01, -0.02]);
-            graph.add_vertex_i(i, Box::new(LieVertex::<SE3>::new(init, true)));
+            graph
+                .add_vertex_i(i, Box::new(LieVertex::<SE3>::new(init, true)))
+                .unwrap();
         }
 
         // Alternate analytic and autodiff odometry factors, plus an analytic
@@ -207,22 +217,30 @@ mod tests {
         for i in 1..n {
             let meas = truths[i - 1].inverse() * truths[i];
             if i % 2 == 0 {
-                graph.add_edge(BetweenSE3EdgeAnalytic::new(meas, [i - 1, i], info));
+                graph
+                    .add_edge(BetweenSE3EdgeAnalytic::new(meas, [i - 1, i], info))
+                    .unwrap();
             } else {
-                graph.add_edge(RidiculousBetweenSE3EdgeAutodiff::new(
-                    meas,
-                    [i - 1, i],
-                    info,
-                ));
+                graph
+                    .add_edge(RidiculousBetweenSE3EdgeAutodiff::new(
+                        meas,
+                        [i - 1, i],
+                        info,
+                    ))
+                    .unwrap();
             }
         }
         let closure = truths[0].inverse() * truths[n - 1];
-        graph.add_edge(BetweenSE3EdgeAnalytic::new(closure, [0, n - 1], info));
-        graph.add_edge(RidiculousBetweenSE3EdgeAutodiff::new(
-            closure,
-            [0, n - 1],
-            info,
-        ));
+        graph
+            .add_edge(BetweenSE3EdgeAnalytic::new(closure, [0, n - 1], info))
+            .unwrap();
+        graph
+            .add_edge(RidiculousBetweenSE3EdgeAutodiff::new(
+                closure,
+                [0, n - 1],
+                info,
+            ))
+            .unwrap();
 
         let chi_before = graph.get_chi2();
         let mut solver = SparseSolver::new(&mut graph);

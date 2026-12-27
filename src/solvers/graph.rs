@@ -74,13 +74,25 @@ impl std::fmt::Display for GraphError {
 
 impl std::error::Error for GraphError {}
 
-#[derive(Default, Clone)]
+#[derive(Clone)]
 pub struct Graph {
     pub edges: HashMap<usize, Box<dyn EdgeTrait>>,
     pub vertices: HashMap<usize, Box<dyn VertexTrait>>,
-    edge_offsets: std::cell::RefCell<Option<(HashMap<usize, usize>, usize)>>,
-    vertex_offsets: std::cell::RefCell<Option<(HashMap<usize, usize>, usize)>>,
     edges_by_vertex: HashMap<usize, Vec<usize>>,
+    next_vertex_id: usize,
+    next_edge_id: usize,
+}
+
+impl Default for Graph {
+    fn default() -> Self {
+        Self {
+            edges: HashMap::new(),
+            vertices: HashMap::new(),
+            edges_by_vertex: HashMap::new(),
+            next_vertex_id: 1,
+            next_edge_id: 1,
+        }
+    }
 }
 
 impl Graph {
@@ -94,34 +106,20 @@ impl Graph {
         }
     }
 
-    pub fn compute_vertex_map(&mut self) {
-        self.recompute_vertex_map();
-    }
-
-    fn recompute_vertex_map(&self) {
+    pub fn vertex_layout(&self) -> (HashMap<usize, usize>, usize) {
         let mut vertex_map = HashMap::<usize, usize>::new();
         let mut vertex_acc = 0;
-
-        let mut sorted_keys: Vec<&usize> = self.vertices.keys().collect();
-        sorted_keys.sort();
-
+        let mut sorted_keys: Vec<usize> = self.vertices.keys().copied().collect();
+        sorted_keys.sort_unstable();
         for key in sorted_keys {
-            let vertex = self.vertices.get(key).expect("Key not found in vertex map");
-            vertex_map.insert(*key, vertex_acc);
+            let vertex = self
+                .vertices
+                .get(&key)
+                .expect("Key not found in vertex map");
+            vertex_map.insert(key, vertex_acc);
             vertex_acc += vertex.get_optim_size();
         }
-        *self.vertex_offsets.borrow_mut() = Some((vertex_map, vertex_acc));
-    }
-
-    fn vertex_map_ready(&self) -> std::cell::Ref<'_, (HashMap<usize, usize>, usize)> {
-        if self.vertex_offsets.borrow().is_none() {
-            self.recompute_vertex_map();
-        }
-        std::cell::Ref::map(self.vertex_offsets.borrow(), |o| o.as_ref().unwrap())
-    }
-
-    pub fn vertex_map(&self) -> std::cell::Ref<'_, (HashMap<usize, usize>, usize)> {
-        self.vertex_map_ready()
+        (vertex_map, vertex_acc)
     }
 
     pub fn graph_vertex_cmp(&self, g: &Self) -> Option<f64> {
@@ -143,35 +141,14 @@ impl Graph {
         Some(total_diff)
     }
 
-    pub fn compute_edge_map(&mut self) {
-        self.recompute_edge_map();
-    }
-
-    pub fn refresh_edge_map(&mut self) {
-        *self.edge_offsets.borrow_mut() = None;
-        self.recompute_edge_map();
-    }
-
-    fn recompute_edge_map(&self) {
-        let mut edge_map = HashMap::<usize, usize>::new();
-        let mut edge_acc = 0;
-
-        let mut sorted_keys: Vec<&usize> = self.edges.keys().collect();
-        sorted_keys.sort();
-
-        for key in sorted_keys {
-            let edge = self.edges.get(key).unwrap();
-            edge_map.insert(*key, edge_acc);
-            edge_acc += edge.get_residual_size();
-        }
-        *self.edge_offsets.borrow_mut() = Some((edge_map, edge_acc));
-    }
-
-    fn edge_map_ready(&self) -> std::cell::Ref<'_, (HashMap<usize, usize>, usize)> {
-        if self.edge_offsets.borrow().is_none() {
-            self.recompute_edge_map();
-        }
-        std::cell::Ref::map(self.edge_offsets.borrow(), |o| o.as_ref().unwrap())
+    fn edge_layout(&self) -> (Vec<usize>, usize) {
+        let mut ids: Vec<usize> = self.edges.keys().copied().collect();
+        ids.sort_unstable();
+        let total = ids
+            .iter()
+            .map(|id| self.edges.get(id).unwrap().get_residual_size())
+            .sum();
+        (ids, total)
     }
 }
 
@@ -242,14 +219,7 @@ impl Graph {
 }
 
 impl Graph {
-    /// Inserts a vertex at an explicit id, returning an error instead of
-    /// panicking when the id is already occupied.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`GraphError::DuplicateVertex`] if `i` already exists; the graph
-    /// is left unchanged in that case.
-    pub fn try_add_vertex_i(
+    pub fn add_vertex_i(
         &mut self,
         i: usize,
         in_: Box<dyn VertexTrait>,
@@ -258,38 +228,11 @@ impl Graph {
             return Err(GraphError::DuplicateVertex { id: i });
         }
         self.vertices.insert(i, in_);
-        *self.vertex_offsets.borrow_mut() = None;
+        self.next_vertex_id = self.next_vertex_id.max(i + 1);
         Ok(i)
     }
 
-    /// Inserts a vertex at an explicit id, panicking with the validation error
-    /// on failure.
-    ///
-    /// # Panics
-    ///
-    /// Panics if a vertex with id `i` already exists.
-    #[allow(clippy::missing_panics_doc)]
-    pub fn add_vertex_i(&mut self, i: usize, in_: Box<dyn VertexTrait>) -> usize {
-        self.try_add_vertex_i(i, in_)
-            .unwrap_or_else(|err| crate::utils::fatal(format!("add_vertex_i: {err}")))
-    }
-
-    /// Inserts an edge at an explicit id after validating every referenced
-    /// vertex exists and has the concrete type expected by the edge.
-    ///
-    /// Validation runs before any mutation, so on error the edge and adjacency
-    /// cache are unchanged.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`GraphError::DuplicateEdge`],
-    /// [`GraphError::EdgeVertexCount`], [`GraphError::MissingVertex`], or
-    /// [`GraphError::VertexTypeMismatch`].
-    pub fn try_add_edge_i(
-        &mut self,
-        i: usize,
-        in_: Box<dyn EdgeTrait>,
-    ) -> Result<usize, GraphError> {
+    pub fn add_edge_i(&mut self, i: usize, in_: Box<dyn EdgeTrait>) -> Result<usize, GraphError> {
         if self.edges.contains_key(&i) {
             return Err(GraphError::DuplicateEdge { id: i });
         }
@@ -298,25 +241,10 @@ impl Graph {
             self.edges_by_vertex.entry(v_id).or_default().push(i);
         }
         self.edges.insert(i, in_);
-        *self.edge_offsets.borrow_mut() = None;
+        self.next_edge_id = self.next_edge_id.max(i + 1);
         Ok(i)
     }
 
-    /// Inserts an edge at an explicit id, panicking with the validation error
-    /// on failure.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `i` already exists, the edge references a missing vertex, or
-    /// a referenced vertex has the wrong concrete type.
-    #[allow(clippy::missing_panics_doc)]
-    pub fn add_edge_i(&mut self, i: usize, in_: Box<dyn EdgeTrait>) -> usize {
-        self.try_add_edge_i(i, in_)
-            .unwrap_or_else(|err| crate::utils::fatal(format!("add_edge_i: {err}")))
-    }
-
-    /// Rebuilds the vertex -> edge cache from scratch. Only needed when edges
-    /// are mutated behind the incremental helpers' backs (retains, clones).
     pub fn compute_adjacency(&mut self) {
         let mut map = HashMap::<usize, Vec<usize>>::new();
         for (&id, edge) in &self.edges {
@@ -327,50 +255,14 @@ impl Graph {
         self.edges_by_vertex = map;
     }
 
-    /// Inserts a vertex with the next generated id.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`GraphError`] if the generated id collides with an existing
-    /// vertex (only possible after manual id counter mutation).
-    pub fn try_add_vertex<T: VertexTrait + 'static>(
-        &mut self,
-        in_: T,
-    ) -> Result<usize, GraphError> {
+    pub fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> Result<usize, GraphError> {
         let newid = self.get_vertex_id();
-        self.try_add_vertex_i(newid, Box::new(in_))
+        self.add_vertex_i(newid, Box::new(in_))
     }
 
-    /// Inserts a vertex with the next generated id, panicking on failure.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the generated id already exists.
-    pub fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize {
-        self.try_add_vertex(in_)
-            .unwrap_or_else(|err| crate::utils::fatal(format!("add_vertex: {err}")))
-    }
-
-    /// Inserts an edge with the next generated id after validation.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`GraphError`] if the generated edge id is occupied or the edge
-    /// references a missing/mistyped vertex.
-    pub fn try_add_edge<T: EdgeTrait>(&mut self, in_: T) -> Result<usize, GraphError> {
+    pub fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> Result<usize, GraphError> {
         let newid = self.get_edge_id();
-        self.try_add_edge_i(newid, Box::new(in_))
-    }
-
-    /// Inserts an edge with the next generated id, panicking on failure.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the edge references a missing/mistyped vertex or the generated
-    /// edge id is occupied.
-    pub fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> usize {
-        self.try_add_edge(in_)
-            .unwrap_or_else(|err| crate::utils::fatal(format!("add_edge: {err}")))
+        self.add_edge_i(newid, Box::new(in_))
     }
 
     #[must_use]
@@ -419,7 +311,6 @@ impl Graph {
             }
         }
         self.edges.remove(&e_id);
-        *self.edge_offsets.borrow_mut() = None;
     }
 
     pub fn compute_size(&self) -> usize {
@@ -540,65 +431,58 @@ impl Graph {
     }
 
     pub fn get_vertex_id(&self) -> usize {
-        self.vertices.keys().max().copied().unwrap_or(0) + 1
+        self.next_vertex_id
     }
 
     pub fn get_edge_id(&self) -> usize {
-        self.edges.keys().max().copied().unwrap_or(0) + 1
+        self.next_edge_id
     }
 
     pub fn update_delta(&mut self, delta: &na::DVector<f64>) {
-        self.recompute_vertex_map();
-        let offsets = self.vertex_offsets.borrow();
-        let vertex_map = &offsets.as_ref().unwrap().0;
-
-        for (key, vertex) in &mut self.vertices {
-            if !vertex.is_optimizable() {
-                continue;
-            }
-            let offset = vertex_map.get(key).unwrap();
+        let mut ids: Vec<usize> = self.vertices.keys().copied().collect();
+        ids.sort_unstable();
+        let mut offset = 0usize;
+        for id in ids {
+            let vertex = self.vertices.get_mut(&id).unwrap();
             let vtx_size = vertex.get_optim_size();
-            let mut curr = na::DVector::<f64>::zeros(vtx_size);
-            curr.copy_from(&delta.view((*offset, 0), (vtx_size, 1)));
-            assert_no_nan!(curr);
-            vertex.delta_update(&curr);
+            if vertex.is_optimizable() {
+                let mut curr = na::DVector::<f64>::zeros(vtx_size);
+                curr.copy_from(&delta.view((offset, 0), (vtx_size, 1)));
+                assert_no_nan!(curr);
+                vertex.delta_update(&curr);
+            }
+            offset += vtx_size;
         }
     }
 
     pub fn get_weighted_residual(&self) -> na::DVector<f64> {
-        let edge_map = self.edge_map_ready();
-        let edge_acc = edge_map.1;
-        let mut ret = na::DVector::<f64>::zeros(edge_acc);
-
-        for (key, edge) in &self.edges {
-            let ii = edge.get_vertices();
-            let vvec = self.query_vertices(&ii);
+        let (ids, total) = self.edge_layout();
+        let mut ret = na::DVector::<f64>::zeros(total);
+        let mut offset = 0usize;
+        for id in ids {
+            let edge = self.edges.get(&id).unwrap();
+            let vvec = self.query_vertices(&edge.get_vertices());
             let residual = edge.get_weighted_residual(vvec.as_slice());
             assert_no_nan!(residual);
-
-            let offset_edge = edge_map.0.get(key).unwrap();
-
-            let mut v = ret.view_mut((*offset_edge, 0), residual.shape());
-            v += residual;
+            let n = residual.len();
+            ret.view_mut((offset, 0), (n, 1)).copy_from(&residual);
+            offset += n;
         }
         ret
     }
 
     pub fn get_residual(&self) -> na::DVector<f64> {
-        let edge_map = self.edge_map_ready();
-        let edge_acc = edge_map.1;
-        let mut ret = na::DVector::<f64>::zeros(edge_acc);
-
-        for (key, edge) in &self.edges {
-            let ii = edge.get_vertices();
-            let vvec = self.query_vertices(&ii);
+        let (ids, total) = self.edge_layout();
+        let mut ret = na::DVector::<f64>::zeros(total);
+        let mut offset = 0usize;
+        for id in ids {
+            let edge = self.edges.get(&id).unwrap();
+            let vvec = self.query_vertices(&edge.get_vertices());
             let residual = edge.get_residual(vvec.as_slice());
             assert_no_nan!(residual);
-
-            let offset_edge = edge_map.0.get(key).unwrap();
-
-            let mut v = ret.view_mut((*offset_edge, 0), residual.shape());
-            v += residual;
+            let n = residual.len();
+            ret.view_mut((offset, 0), (n, 1)).copy_from(&residual);
+            offset += n;
         }
         ret
     }
@@ -630,15 +514,15 @@ mod tests {
     use crate::vertices::vertex::{LieVertex, SE2Vertex};
 
     #[test]
-    fn try_add_vertex_rejects_duplicate_id() {
+    fn add_vertex_rejects_duplicate_id() {
         let mut g = Graph::default();
-        g.try_add_vertex_i(
+        g.add_vertex_i(
             1,
             Box::new(SE2Vertex::new(ManifoldW::<SE2>::identity(), true)),
         )
         .unwrap();
         let err = g
-            .try_add_vertex_i(
+            .add_vertex_i(
                 1,
                 Box::new(SE2Vertex::new(ManifoldW::<SE2>::identity(), true)),
             )
@@ -647,15 +531,17 @@ mod tests {
     }
 
     #[test]
-    fn try_add_edge_rejects_missing_vertex() {
+    fn add_edge_rejects_missing_vertex() {
         let mut g = Graph::default();
-        let v0 = g.add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), false));
+        let v0 = g
+            .add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), false))
+            .unwrap();
         let edge = BetweenSE2EdgeAnalytic::new(
             TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(),
             [v0, 99],
             <SE2 as LieTrait>::JacobianT::identity(),
         );
-        let err = g.try_add_edge_i(7, Box::new(edge)).unwrap_err();
+        let err = g.add_edge_i(7, Box::new(edge)).unwrap_err();
         assert_eq!(
             err,
             GraphError::MissingVertex {
@@ -667,16 +553,20 @@ mod tests {
     }
 
     #[test]
-    fn try_add_edge_rejects_wrong_vertex_type() {
+    fn add_edge_rejects_wrong_vertex_type() {
         let mut g = Graph::default();
-        let v0 = g.add_vertex(LieVertex::<SE3>::new(ManifoldW::<SE3>::identity(), false));
-        let _v1 = g.add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), true));
+        let v0 = g
+            .add_vertex(LieVertex::<SE3>::new(ManifoldW::<SE3>::identity(), false))
+            .unwrap();
+        let _v1 = g
+            .add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), true))
+            .unwrap();
         let edge = UnaryEdgeAnalytic::<SE2>::new(
             ManifoldW::<SE2>::identity(),
             [v0],
             <SE2 as LieTrait>::JacobianT::identity(),
         );
-        let err = g.try_add_edge(edge).unwrap_err();
+        let err = g.add_edge(edge).unwrap_err();
         match err {
             GraphError::VertexTypeMismatch {
                 edge: 1,

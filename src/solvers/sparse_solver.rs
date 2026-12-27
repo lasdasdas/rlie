@@ -169,9 +169,9 @@ impl<'a> SparseSolver<'a> {
     }
 
     fn validate_topology(&self) -> Result<(), SparseSolverError> {
-        let vertex_map_guard = self.base.vertex_map();
-        let (vertex_map, vertex_acc) = &*vertex_map_guard;
-        let cols = *vertex_acc;
+        let (vertex_map, vertex_acc) = self.base.vertex_layout();
+        let vertex_map = &vertex_map;
+        let cols = vertex_acc;
         for (&edge_id, edge) in &self.base.edges {
             let ii = edge.get_vertices();
             for (slot, &v_id) in ii.iter().enumerate() {
@@ -206,10 +206,10 @@ impl SparseSolver<'_> {
 
     fn create_symbolic(&self) -> SymbolicSparseColMat<usize> {
         let mut t = SillyTimer::new("create_symbolic");
-        let vertex_map_guard = self.base.vertex_map();
-        let (vertex_map, vertex_acc) = &*vertex_map_guard;
-        let cols = *vertex_acc;
-        let rows = *vertex_acc;
+        let (vertex_map, vertex_acc) = self.base.vertex_layout();
+        let vertex_map = &vertex_map;
+        let cols = vertex_acc;
+        let rows = vertex_acc;
         for (edge_key, edge) in &self.base.edges {
             let ii = edge.get_vertices();
             for (local_idx, v_id) in ii.iter().enumerate() {
@@ -374,8 +374,8 @@ impl SparseSolver<'_> {
     fn new_jacobian_ws(&self) -> JacobianWorkspace {
         let mut jws = JacobianWorkspace::default();
 
-        let vertex_map_guard = self.base.vertex_map();
-        let (vertex_map, _vertex_acc) = &*vertex_map_guard;
+        let (vertex_map, _vertex_acc) = self.base.vertex_layout();
+        let vertex_map = &vertex_map;
 
         for (key, edge) in &self.base.edges {
             let ii = edge.get_vertices();
@@ -429,55 +429,21 @@ impl SparseSolver<'_> {
     }
 
     pub fn compute_all_jacobians(&mut self) {
-        self.try_compute_all_jacobians()
-            .unwrap_or_else(|err| crate::utils::fatal(format!("compute_all_jacobians: {err}")));
-    }
-
-    /// Computes Jacobians for all ordinary edges, rejecting marginalized
-    /// separator factors.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`SparseSolverError::MarginalEdge`] when a [`MarginalEdge`] is
-    /// present, or [`SparseSolverError::Graph`] when an edge references a
-    /// missing vertex.
-    pub fn try_compute_all_jacobians(&mut self) -> Result<(), SparseSolverError> {
         let vertices = &self.base.vertices;
         let mut edge_ids: Vec<usize> = self.base.edges.keys().copied().collect();
         edge_ids.sort_unstable();
         for key in edge_ids {
-            let edge = self
-                .base
-                .edges
-                .get_mut(&key)
-                .unwrap_or_else(|| crate::utils::fatal("edge id disappeared"));
-            if edge.as_any().downcast_ref::<MarginalEdge>().is_some() {
-                return Err(SparseSolverError::MarginalEdge { edge: key });
-            }
+            let edge = self.base.edges.get_mut(&key).unwrap();
             let ii = edge.get_vertices();
-            for (slot, v_id) in ii.iter().enumerate() {
-                if !vertices.contains_key(v_id) {
-                    return Err(SparseSolverError::Graph(GraphError::MissingVertex {
-                        edge: key,
-                        slot,
-                        vertex: *v_id,
-                    }));
-                }
-            }
             let vvec = Graph::query_vertices_static(vertices, &ii);
             edge.compute_jacobians(&vvec);
-            assert!(
-                edge.is_linearized(),
-                "edge {key} was not linearized after compute_jacobians"
-            );
         }
-        Ok(())
     }
 
     pub fn linearize(&mut self) {
         self.compute_all_jacobians();
-        let vertex_map_guard = self.base.vertex_map();
-        let (vertex_map, _vertex_acc) = &*vertex_map_guard;
+        let (vertex_map, _vertex_acc) = self.base.vertex_layout();
+        let vertex_map = &vertex_map;
 
         // Scratch for the two per-block products, sized from the largest block
         // in this graph and allocated once: the inner loop only writes views.
@@ -543,43 +509,10 @@ impl SparseSolver<'_> {
     }
 }
 
-#[must_use]
-#[allow(clippy::missing_panics_doc)]
-pub fn compute_schur_complement(
-    h_local: na::DMatrix<f64>,
-    b_local: na::DVector<f64>,
-    dim_x: usize,
-) -> (na::DMatrix<f64>, na::DVector<f64>) {
-    let total_dim = h_local.nrows();
-    let dim_s = total_dim - dim_x;
-
-    let h_aa = h_local.view((0, 0), (dim_x, dim_x));
-    let h_ab = h_local.view((0, dim_x), (dim_x, dim_s));
-    let h_ba = h_local.view((dim_x, 0), (dim_s, dim_x));
-    let h_bb = h_local.view((dim_x, dim_x), (dim_s, dim_s));
-
-    let b_a = b_local.rows(0, dim_x);
-    let b_b = b_local.rows(dim_x, dim_s);
-
-    let h_aa_inv = h_aa
-        .clone_owned()
-        .cholesky()
-        .expect("H_aa must be positive definite for elimination")
-        .inverse();
-
-    let h_ba_inv_aa = h_ba * h_aa_inv;
-
-    let h_new = h_bb - (&h_ba_inv_aa * h_ab);
-    let b_new = b_b - (h_ba_inv_aa * b_a);
-
-    (h_new, b_new)
-}
-
 impl SolverTraits<GN> for SparseSolver<'_> {
     fn solve(&mut self, opts: GNOpts) -> SolveResult {
         let gn = opts;
-        self.base.compute_vertex_map();
-        self.base.refresh_edge_map();
+
         let mut t = SillyTimer::new("gn_setup");
         self.build_ws();
         t.now_and_reset("build_ws");
@@ -609,8 +542,8 @@ impl SolverTraits<GN> for SparseSolver<'_> {
             }
 
             {
-                let vertex_map_guard = self.base.vertex_map();
-                let (vertex_map, _) = &*vertex_map_guard;
+                let (vertex_map, _) = self.base.vertex_layout();
+                let vertex_map = &vertex_map;
                 let sparse_ws = self.sparse_ws.as_mut().unwrap();
                 for (id, vertex) in &self.base.vertices {
                     if vertex.is_optimizable() {
@@ -661,8 +594,6 @@ impl SolverTraits<LM> for SparseSolver<'_> {
         let mut lambda = lm.lambda_init;
         let lambda_factor = lm.lambda_factor;
 
-        self.base.compute_vertex_map();
-        self.base.refresh_edge_map();
         let mut t = SillyTimer::new("gn_setup");
         self.build_ws();
         t.now_and_reset("build_ws");
@@ -749,69 +680,13 @@ impl SolverTraits<LM> for SparseSolver<'_> {
     }
 }
 
-impl SparseSolver<'_> {
-    pub fn get_chi2(&self) -> f64 {
-        self.base.get_chi2()
+impl<'a> SparseSolver<'a> {
+    pub fn graph(&self) -> &Graph {
+        self.base
     }
 
-    pub fn add_vertex_i(&mut self, i: usize, in_: Box<dyn VertexTrait>) -> usize {
-        self.base.add_vertex_i(i, in_)
-    }
-
-    pub fn add_edge_i(&mut self, i: usize, in_: Box<dyn EdgeTrait>) -> usize {
-        self.base.add_edge_i(i, in_)
-    }
-
-    pub fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> usize {
-        self.base.add_vertex(in_)
-    }
-
-    pub fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> usize {
-        self.base.add_edge(in_)
-    }
-
-    pub fn get_vertex_id(&self) -> usize {
-        self.base.get_vertex_id()
-    }
-
-    pub fn get_edge_id(&self) -> usize {
-        self.base.get_edge_id()
-    }
-
-    pub fn update_delta(&mut self, delta: &na::DVector<f64>) {
-        self.base.update_delta(delta);
-    }
-
-    pub fn get_weighted_residual(&self) -> na::DVector<f64> {
-        self.base.get_weighted_residual()
-    }
-
-    pub fn get_residual(&self) -> na::DVector<f64> {
-        self.base.get_residual()
-    }
-
-    pub fn get_edges_by_vertex(&self, vertex_id: usize) -> Vec<usize> {
-        self.base.get_edges_by_vertex(vertex_id)
-    }
-
-    pub fn update(
-        &mut self,
-        new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
-        new_factors: Vec<Box<dyn EdgeTrait>>,
-    ) -> SolveResult {
-        for (id, v) in new_vertices {
-            self.add_vertex_i(id, v);
-        }
-        for f in new_factors {
-            let id = self.get_edge_id();
-            self.add_edge_i(id, f);
-        }
-        self.base.refresh_edge_map();
-        SolveResult {
-            chi: self.base.get_chi2(),
-            err: self.base.get_residual().norm(),
-            stop_reason: StopReason::IterReached,
-        }
+    pub fn graph_mut(&mut self) -> &mut Graph {
+        self.base
     }
 }
 
@@ -862,7 +737,9 @@ mod tests {
     #[test]
     fn try_new_rejects_marginal_edge() {
         let mut g = Graph::default();
-        let v0 = g.add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), true));
+        let v0 = g
+            .add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), true))
+            .unwrap();
         g.edges.insert(
             1,
             Box::new(MarginalEdge::new(
@@ -871,7 +748,7 @@ mod tests {
                 na::DVector::zeros(3),
             )),
         );
-        g.refresh_edge_map();
+
         let err = match SparseSolver::try_new(&mut g) {
             Ok(_) => panic!("expected marginal-edge error"),
             Err(err) => err,
