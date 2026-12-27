@@ -171,11 +171,11 @@ impl SparseAssembler {
             jacobian_ws: JacobianWorkspace::default(),
             workspace,
         };
-        assembler.rebuild_jacobian_ws(graph);
+        assembler.rebuild_jacobian_ws(graph)?;
         Ok(assembler)
     }
 
-    fn rebuild_jacobian_ws(&mut self, graph: &Graph) {
+    fn rebuild_jacobian_ws(&mut self, graph: &Graph) -> Result<(), SparseSolverError> {
         let mut jws = JacobianWorkspace::default();
 
         for key in graph.factor_ids() {
@@ -183,7 +183,7 @@ impl SparseAssembler {
                 continue;
             };
             let ii = edge.get_vertices();
-            let vvec = graph.query_vertices(&ii);
+            let vvec = graph.query_vertices(&ii).map_err(SparseSolverError::from)?;
             let is_optimizable: Vec<bool> = vvec.iter().map(|v| v.is_optimizable()).collect();
             jws.max_residual = jws.max_residual.max(edge.get_info().ncols());
             for i in 0..ii.len() {
@@ -233,13 +233,16 @@ impl SparseAssembler {
             jws.data.insert(key, jcv);
         }
         self.jacobian_ws = jws;
+        Ok(())
     }
 
     /// Linearize all factors and assemble the sparse normal equations.
     /// Returns the largest absolute gradient component.
-    pub(crate) fn linearize(&mut self, graph: &mut Graph) -> f64 {
+    pub(crate) fn linearize(&mut self, graph: &mut Graph) -> Result<f64, SparseSolverError> {
         self.workspace.reset_val();
-        graph.compute_all_jacobians();
+        graph
+            .compute_all_jacobians()
+            .map_err(SparseSolverError::from)?;
 
         let Self {
             vertex_map,
@@ -258,7 +261,7 @@ impl SparseAssembler {
                 continue;
             };
             let ii = edge.get_vertices();
-            let vvec = graph.query_vertices(&ii);
+            let vvec = graph.query_vertices(&ii).map_err(SparseSolverError::from)?;
             let residual = edge.get_residual(vvec.as_slice());
             let info = edge.get_info();
 
@@ -308,16 +311,20 @@ impl SparseAssembler {
             debug_assert_eq!(count, jac_lut.data_j_v.len());
         }
 
-        workspace
+        Ok(workspace
             .neg_grad
             .iter()
             .map(|t| t.abs())
-            .fold(0.0, f64::max)
+            .fold(0.0, f64::max))
     }
 
     /// Solve the assembled normal equations. `None` pins fixed vertices for a
     /// Gauss-Newton step; `Some(lambda)` adds Levenberg damping instead.
-    pub(crate) fn solve(&mut self, graph: &Graph, damping: Option<f64>) -> na::DVector<f64> {
+    pub(crate) fn solve(
+        &mut self,
+        graph: &Graph,
+        damping: Option<f64>,
+    ) -> Result<na::DVector<f64>, SparseSolverError> {
         if let Some(lambda) = damping {
             let hessian = &mut self.workspace.mat;
             for i in 0..hessian.nrows() {
@@ -342,7 +349,7 @@ impl SparseAssembler {
             }
         }
         self.workspace.solve();
-        self.workspace.neg_grad.clone()
+        Ok(self.workspace.neg_grad.clone())
     }
 }
 

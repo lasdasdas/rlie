@@ -169,9 +169,9 @@ mod tests {
                 .unwrap();
         }
 
-        let chi_before = graph.chi2();
-        let mut solver = SparseSolver::new(&mut graph);
-        let result = <SparseSolver as SolverTraits<LM>>::solve_default(&mut solver);
+        let chi_before = graph.chi2().unwrap();
+        let mut solver = SparseSolver::new(&mut graph).unwrap();
+        let result = <SparseSolver as SolverTraits<LM>>::solve_default(&mut solver).unwrap();
 
         println!(
             "ridiculous_edge_solves: chi2 {chi_before:.3e} -> {:.3e} ({:?})",
@@ -242,9 +242,9 @@ mod tests {
             ))
             .unwrap();
 
-        let chi_before = graph.chi2();
-        let mut solver = SparseSolver::new(&mut graph);
-        let result = <SparseSolver as SolverTraits<LM>>::solve_default(&mut solver);
+        let chi_before = graph.chi2().unwrap();
+        let mut solver = SparseSolver::new(&mut graph).unwrap();
+        let result = <SparseSolver as SolverTraits<LM>>::solve_default(&mut solver).unwrap();
         println!(
             "mixed_analytic_and_autodiff_edges_solve: chi2 {chi_before:.3e} -> {:.3e} ({:?})",
             result.chi, result.stop_reason

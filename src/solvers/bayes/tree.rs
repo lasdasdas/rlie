@@ -233,11 +233,15 @@ impl BayesTree {
     ///
     /// # Panics
     /// If the graph has no optimized variable to eliminate.
-    pub(crate) fn build(&mut self, graph: &mut Graph, lambda: f64) {
+    pub(crate) fn build(
+        &mut self,
+        graph: &mut Graph,
+        lambda: f64,
+    ) -> Result<(), crate::solvers::graph::GraphError> {
         let order = graph.elimination_order();
         let mut sub = graph.clone();
-        sub.compute_all_jacobians();
-        let marginals = self.eliminate_all(&mut sub, &order, lambda);
+        sub.compute_all_jacobians()?;
+        let marginals = self.eliminate_all(&mut sub, &order, lambda)?;
 
         let mut cliques: HashMap<usize, Clique> = HashMap::with_capacity(order.len());
         let mut var_to_clique: HashMap<usize, usize> = HashMap::with_capacity(order.len());
@@ -280,7 +284,7 @@ impl BayesTree {
             if let Some(marg) = marginal
                 && cliques[&i].parent.is_some()
             {
-                let id = graph.add_factor(Box::new(marg.clone()));
+                let id = graph.insert_edge_boxed(Box::new(marg.clone()))?;
                 cliques.get_mut(&i).unwrap().marginal_edge_id = Some(id);
             }
         }
@@ -293,11 +297,17 @@ impl BayesTree {
             .into_iter()
             .filter_map(|id| graph.vertex(id).map(|v| (id, v.clone_as_box())))
             .collect();
+        Ok(())
     }
 
     /// Adds cliques for newly inserted variables and re-linearizes the lowest
     /// clique that sees all of them.
-    pub(crate) fn extend(&mut self, graph: &mut Graph, new_vars: &[usize], lambda: f64) {
+    pub(crate) fn extend(
+        &mut self,
+        graph: &mut Graph,
+        new_vars: &[usize],
+        lambda: f64,
+    ) -> Result<(), crate::solvers::graph::GraphError> {
         self.add_new_cliques(graph, new_vars);
 
         let mut attachment: HashSet<usize> = HashSet::new();
@@ -319,8 +329,9 @@ impl BayesTree {
         let mut cliques: Vec<usize> = attachment.into_iter().collect();
         cliques.sort_unstable();
         if let Some(top) = self.lca_of_cliques(&cliques) {
-            self.reeliminate_subtree(graph, top, lambda);
+            self.reeliminate_subtree(graph, top, lambda)?;
         }
+        Ok(())
     }
 
     /// Re-eliminates the subtree rooted at `top`, refreshing its conditionals,
@@ -328,7 +339,12 @@ impl BayesTree {
     ///
     /// # Panics
     /// If `top` is not a clique of this tree.
-    fn reeliminate_subtree(&mut self, graph: &mut Graph, top: usize, lambda: f64) {
+    fn reeliminate_subtree(
+        &mut self,
+        graph: &mut Graph,
+        top: usize,
+        lambda: f64,
+    ) -> Result<(), crate::solvers::graph::GraphError> {
         let affected_targets = self.subtree_targets(top);
         let top_m_id = self.cliques[&top]
             .parent
@@ -337,9 +353,9 @@ impl BayesTree {
         let subtree_vars: HashSet<usize> = affected_targets.iter().copied().collect();
         let extra: Vec<usize> = top_m_id.into_iter().collect();
         let mut sub = graph.subgraph(&subtree_vars, &extra);
-        sub.compute_all_jacobians();
+        sub.compute_all_jacobians()?;
         let mut scratch = Self::default();
-        let marginals = scratch.eliminate_all(&mut sub, &affected_targets, lambda);
+        let marginals = scratch.eliminate_all(&mut sub, &affected_targets, lambda)?;
         let new_conds = scratch.conditionals;
 
         for (i, &target) in affected_targets.iter().enumerate() {
@@ -366,9 +382,9 @@ impl BayesTree {
                 continue;
             }
             if let Some(old) = self.cliques[&idx].marginal_edge_id {
-                graph.remove_edge(old);
+                graph.remove_edge(old)?;
             }
-            let id = graph.add_factor(Box::new(marg.clone()));
+            let id = graph.insert_edge_boxed(Box::new(marg.clone()))?;
             self.cliques.get_mut(&idx).unwrap().marginal_edge_id = Some(id);
         }
 
@@ -380,9 +396,9 @@ impl BayesTree {
             && let Some(marg) = &marginals[top_pos]
         {
             if let Some(old) = top_m_id {
-                graph.remove_edge(old);
+                graph.remove_edge(old)?;
             }
-            let id = graph.add_factor(Box::new(marg.clone()));
+            let id = graph.insert_edge_boxed(Box::new(marg.clone()))?;
             self.cliques.get_mut(&top).unwrap().marginal_edge_id = Some(id);
         }
 
@@ -396,6 +412,7 @@ impl BayesTree {
                 self.linpoint.insert(v, vertex.clone_as_box());
             }
         }
+        Ok(())
     }
 
     /// Re-linearizes every subtree touched by `new_factor_vars` or by drift.
@@ -406,14 +423,14 @@ impl BayesTree {
         graph: &mut Graph,
         new_factor_vars: &HashSet<usize>,
         lambda: f64,
-    ) -> usize {
+    ) -> Result<usize, crate::solvers::graph::GraphError> {
         let changed = self.relinearized_vars(graph, new_factor_vars);
         let affected = self.affected_cliques(&changed);
         let tops = self.top_affected_cliques(&affected);
         for top in tops {
-            self.reeliminate_subtree(graph, top, lambda);
+            self.reeliminate_subtree(graph, top, lambda)?;
         }
-        affected.len()
+        Ok(affected.len())
     }
 
     /// Variables of the graph that the tree has never seen.
@@ -430,26 +447,24 @@ impl BayesTree {
     }
 
     /// Applies the current conditionals to the graph.
-    pub(crate) fn apply_conditionals(&self, graph: &mut Graph) -> f64 {
+    pub(crate) fn apply_conditionals(
+        &self,
+        graph: &mut Graph,
+    ) -> Result<f64, crate::solvers::graph::GraphError> {
         let mut deltas: HashMap<usize, na::DVector<f64>> = HashMap::new();
         for cond in self.conditionals.iter().rev() {
-            let dims: HashMap<usize, usize> = cond
-                .neighbor_ids
-                .iter()
-                .map(|n| {
-                    (
-                        *n,
-                        graph
-                            .vertex(*n)
-                            .expect("conditional neighbor must exist")
-                            .get_optim_size(),
-                    )
-                })
-                .collect();
+            let mut dims: HashMap<usize, usize> = HashMap::new();
+            for n in &cond.neighbor_ids {
+                let dim = graph
+                    .vertex(*n)
+                    .ok_or(crate::solvers::graph::GraphError::UnknownVertex { id: *n })?
+                    .get_optim_size();
+                dims.insert(*n, dim);
+            }
             let delta = cond.delta(&dims, &deltas);
             deltas.insert(cond.target_id, delta);
         }
-        graph.apply_deltas(&deltas)
+        Ok(graph.apply_deltas(&deltas))
     }
 
     /// Eliminates `curr_id` from `graph`, returning its separator factor and
@@ -460,7 +475,7 @@ impl BayesTree {
         graph: &Graph,
         curr_id: usize,
         lambda: f64,
-    ) -> Option<MarginalEdge> {
+    ) -> Result<Option<MarginalEdge>, crate::solvers::graph::GraphError> {
         let mut variables: HashSet<usize> = HashSet::from([curr_id]);
         let factor_ids = graph.factor_ids_touching(curr_id);
         let mut absorbed = Vec::new();
@@ -491,7 +506,7 @@ impl BayesTree {
         for &v in &sorted_vars {
             let dim = graph
                 .vertex(v)
-                .expect("elimination variable must exist")
+                .ok_or(crate::solvers::graph::GraphError::UnknownVertex { id: v })?
                 .get_optim_size();
             offsets.insert(v, (total_dim, dim));
             total_dim += dim;
@@ -507,7 +522,7 @@ impl BayesTree {
                 continue;
             };
             let f_vars = factor.get_vertices();
-            let vvec = graph.query_vertices(&f_vars);
+            let vvec = graph.query_vertices(&f_vars)?;
             let hessian = factor.get_hessian();
             let gradient = factor.get_linear_term(vvec.as_slice());
             let linear = factor.is_linear_factor();
@@ -516,7 +531,9 @@ impl BayesTree {
             let mut optimized = Vec::with_capacity(n);
             let mut acc = 0usize;
             for (i, &vid) in f_vars.iter().enumerate() {
-                let vertex = graph.vertex(vid).expect("factor vertex must exist");
+                let vertex = graph
+                    .vertex(vid)
+                    .ok_or(crate::solvers::graph::GraphError::UnknownVertex { id: vid })?;
                 let dim = if linear {
                     vertex.get_optim_size()
                 } else {
@@ -612,7 +629,7 @@ impl BayesTree {
             g,
             gg,
         });
-        marginal
+        Ok(marginal)
     }
 
     /// Eliminates every variable of `order`, feeding each separator factor back
@@ -622,21 +639,21 @@ impl BayesTree {
         graph: &mut Graph,
         order: &[usize],
         lambda: f64,
-    ) -> Vec<Option<MarginalEdge>> {
+    ) -> Result<Vec<Option<MarginalEdge>>, crate::solvers::graph::GraphError> {
         self.conditionals.clear();
         self.conditionals.reserve(order.len());
         let mut marginals = Vec::with_capacity(order.len());
         for &id in order {
-            let marginal = self.eliminate_one(graph, id, lambda);
+            let marginal = self.eliminate_one(graph, id, lambda)?;
             let stale: Vec<usize> = graph.factor_ids_touching(id);
             for fid in stale {
-                graph.remove_edge(fid);
+                graph.remove_edge(fid)?;
             }
             if let Some(m) = &marginal {
-                graph.add_factor(Box::new(m.clone()));
+                graph.insert_edge_boxed(Box::new(m.clone()))?;
             }
             marginals.push(marginal);
         }
-        marginals
+        Ok(marginals)
     }
 }

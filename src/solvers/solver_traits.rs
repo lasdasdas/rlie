@@ -24,8 +24,19 @@ pub trait SolverAlgTrait {
 }
 
 pub trait SolverTraits<SolverType: SolverAlgTrait> {
-    fn solve(&mut self, param: SolverType::Opts) -> SolveResult;
-    fn solve_default(&mut self) -> SolveResult {
+    type Error;
+    /// Runs the solver with the given options.
+    ///
+    /// # Errors
+    ///
+    /// Returns the solver's error type when graph evaluation/assembly fails.
+    fn solve(&mut self, param: SolverType::Opts) -> Result<SolveResult, Self::Error>;
+    /// Runs the solver with default options.
+    ///
+    /// # Errors
+    ///
+    /// Returns the solver's error type when graph evaluation/assembly fails.
+    fn solve_default(&mut self) -> Result<SolveResult, Self::Error> {
         self.solve(SolverType::Opts::default())
     }
 }

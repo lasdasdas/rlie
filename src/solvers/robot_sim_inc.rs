@@ -117,14 +117,14 @@ fn test_incremental_steps() {
         original_edges.extend(edges.iter().map(|e| e.clone_as_box_edge()));
         let graph = sim.graph();
         let mut guard = graph.borrow_mut();
-        let mut bayes_solver = BayesSolver::new(&mut guard);
+        let mut bayes_solver = BayesSolver::new(&mut guard).unwrap();
         bayes_solver.update(vertices, edges);
     }
 
     {
         let graph = sim.graph();
         let mut guard = graph.borrow_mut();
-        let mut bayes = BayesSolver::new(&mut guard);
+        let mut bayes = BayesSolver::new(&mut guard).unwrap();
         <BayesSolver as SolverTraits<GN>>::solve(
             &mut bayes,
             GNOpts {
@@ -135,7 +135,7 @@ fn test_incremental_steps() {
         );
     }
 
-    let final_chi2 = sim.graph().borrow().chi2();
+    let final_chi2 = sim.graph().borrow().chi2().unwrap();
     println!("Final chi2 after incremental: {}", final_chi2);
 
     // The sparse solver needs the original factors: the graph above now holds
@@ -160,7 +160,7 @@ fn test_incremental_steps() {
         .optimizable(false);
     drop(guard);
 
-    let mut sparse = SparseSolver::new(&mut graph_for_sparse);
-    let sparse_res = <SparseSolver as SolverTraits<LM>>::solve_default(&mut sparse);
+    let mut sparse = SparseSolver::new(&mut graph_for_sparse).unwrap();
+    let sparse_res = <SparseSolver as SolverTraits<LM>>::solve_default(&mut sparse).unwrap();
     println!("Sparse solver chi2: {}", sparse_res.chi);
 }

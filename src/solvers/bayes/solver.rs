@@ -4,7 +4,6 @@
 //! back-substitution — lives in [`super::tree`].
 
 use std::collections::HashSet;
-use std::time::Instant;
 
 use crate::edges::edge::EdgeTrait;
 use crate::solvers::bayes::tree::BayesTree;
@@ -20,14 +19,17 @@ pub struct BayesSolver<'a> {
 }
 
 impl<'a> BayesSolver<'a> {
-    #[must_use]
-    pub fn new(base: &'a mut Graph) -> Self {
-        base.validate()
-            .unwrap_or_else(|err| crate::utils::fatal(format!("BayesSolver::new: {err}")));
-        Self {
+    /// Builds a solver over a validated graph.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError`] if the graph is structurally invalid.
+    pub fn new(base: &'a mut Graph) -> Result<Self, crate::solvers::graph::GraphError> {
+        base.validate()?;
+        Ok(Self {
             base,
             tree: BayesTree::default(),
-        }
+        })
     }
 
     #[must_use]
@@ -41,7 +43,11 @@ impl<'a> BayesSolver<'a> {
 
     /// Batch Gauss-Newton / Levenberg-Marquardt over a scratch copy of the
     /// graph: every factor is re-eliminated from scratch on each iteration.
-    fn solve_lm(&mut self, opts: &LMOpts, gn: bool) -> SolveResult {
+    fn solve_lm(
+        &mut self,
+        opts: &LMOpts,
+        gn: bool,
+    ) -> Result<SolveResult, crate::solvers::graph::GraphError> {
         let max_iter = opts.max_iter;
         let chi2_tol = opts.chi2_tol;
         let lambda_factor = if gn { 1.0 } else { opts.lambda_factor };
@@ -50,19 +56,19 @@ impl<'a> BayesSolver<'a> {
         let lambda_min = opts.lambda_min;
         let step_tol = opts.step_tol;
 
-        let mut prev_chi2 = self.base.chi2();
+        let mut prev_chi2 = self.base.chi2()?;
         let mut lambda = lambda_init.max(lambda_min);
 
         for _ in 0..max_iter {
-            self.base.compute_all_jacobians();
+            self.base.compute_all_jacobians()?;
             let mut scratch = self.base.without_linear_factors();
             let order = scratch.elimination_order();
             let mut tree = BayesTree::default();
-            let _ = tree.eliminate_all(&mut scratch, &order, lambda);
+            let _ = tree.eliminate_all(&mut scratch, &order, lambda)?;
 
             let saved = self.base.snapshot();
-            let maxd = tree.apply_conditionals(self.base);
-            let chi2 = self.base.chi2();
+            let maxd = tree.apply_conditionals(self.base)?;
+            let chi2 = self.base.chi2()?;
             let chi2_change = (prev_chi2 - chi2).abs();
             let chi2_converged = chi2_change < chi2_tol
                 || chi2_change < chi2_tol * prev_chi2.abs().max(f64::MIN_POSITIVE);
@@ -86,20 +92,26 @@ impl<'a> BayesSolver<'a> {
             }
         }
 
-        self.result(self.base.chi2(), StopReason::IterReached)
+        self.result(self.base.chi2()?, StopReason::IterReached)
     }
 
-    fn result(&self, chi: f64, stop_reason: StopReason) -> SolveResult {
-        SolveResult {
+    fn result(
+        &self,
+        chi: f64,
+        stop_reason: StopReason,
+    ) -> Result<SolveResult, crate::solvers::graph::GraphError> {
+        Ok(SolveResult {
             chi,
-            err: self.base.residual().norm(),
+            err: self.base.residual()?.norm(),
             stop_reason,
-        }
+        })
     }
 }
 
 impl SolverTraits<GN> for BayesSolver<'_> {
-    fn solve(&mut self, opts: GNOpts) -> SolveResult {
+    type Error = crate::solvers::graph::GraphError;
+
+    fn solve(&mut self, opts: GNOpts) -> Result<SolveResult, Self::Error> {
         let lm = LMOpts {
             max_iter: opts.max_iter,
             chi2_tol: opts.chi2_tol,
@@ -111,7 +123,9 @@ impl SolverTraits<GN> for BayesSolver<'_> {
 }
 
 impl SolverTraits<LM> for BayesSolver<'_> {
-    fn solve(&mut self, opts: LMOpts) -> SolveResult {
+    type Error = crate::solvers::graph::GraphError;
+
+    fn solve(&mut self, opts: LMOpts) -> Result<SolveResult, Self::Error> {
         self.solve_lm(&opts, false)
     }
 }
@@ -121,28 +135,26 @@ impl BayesSolver<'_> {
         &mut self,
         new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
         new_factors: Vec<Box<dyn EdgeTrait>>,
-    ) -> SolveResult {
+    ) -> Result<SolveResult, crate::solvers::graph::GraphError> {
         let new_factor_vars: HashSet<usize> =
             new_factors.iter().flat_map(|e| e.get_vertices()).collect();
         for (id, v) in new_vertices {
             if self.base.vertex(id).is_none() {
-                self.base.insert_vertex(id, v).unwrap_or_else(|err| {
-                    crate::utils::fatal(format!("BayesSolver::update vertex: {err}"))
-                });
+                self.base.insert_vertex(id, v)?;
             }
         }
         for f in new_factors {
-            self.base.add_factor(f);
+            self.base.insert_edge_boxed(f)?;
         }
 
         let opts = LMOpts::default();
         let lambda_start = opts.lambda_init.max(opts.lambda_min);
         if self.tree.is_empty() {
-            self.tree.build(self.base, lambda_start);
+            self.tree.build(self.base, lambda_start)?;
         } else {
             let new_vars = self.tree.new_variables(self.base);
             if !new_vars.is_empty() {
-                self.tree.extend(self.base, &new_vars, lambda_start);
+                self.tree.extend(self.base, &new_vars, lambda_start)?;
             }
         }
 
@@ -150,22 +162,17 @@ impl BayesSolver<'_> {
         // Only the factors still in the graph contribute here: a marginalized
         // factor carries its cost at its own (stale) linearization point, so it
         // cannot be compared across iterations.
-        let mut prev_chi2 = self.base.chi2();
+        let mut prev_chi2 = self.base.chi2()?;
         let mut stop = StopReason::IterReached;
-        let start = Instant::now();
 
         for _ in 0..opts.max_iter {
-            if start.elapsed().as_secs_f64() > 10.0 {
-                stop = StopReason::IterReached;
-                break;
-            }
-            if self.tree.relinearize(self.base, &new_factor_vars, lambda) == 0 {
+            if self.tree.relinearize(self.base, &new_factor_vars, lambda)? == 0 {
                 stop = StopReason::ChiThresh;
                 break;
             }
             let saved = self.base.snapshot();
-            let maxd = self.tree.apply_conditionals(self.base);
-            let chi2 = self.base.chi2();
+            let maxd = self.tree.apply_conditionals(self.base)?;
+            let chi2 = self.base.chi2()?;
             let chi2_change = (prev_chi2 - chi2).abs();
             let chi2_converged = chi2_change < opts.chi2_tol
                 || chi2_change < opts.chi2_tol * prev_chi2.abs().max(f64::MIN_POSITIVE);
@@ -191,7 +198,7 @@ impl BayesSolver<'_> {
             }
         }
 
-        self.result(self.base.chi2(), stop)
+        self.result(self.base.chi2()?, stop)
     }
 }
 
@@ -269,13 +276,15 @@ mod tests {
         let odo = odometry_edges(n);
 
         let mut inc_graph = Graph::default();
-        let mut inc = BayesSolver::new(&mut inc_graph);
-        let r_inc = inc.update(clone_verts(&verts), clone_edges(&odo));
+        let mut inc = BayesSolver::new(&mut inc_graph).unwrap();
+        let r_inc = inc.update(clone_verts(&verts), clone_edges(&odo)).unwrap();
 
         let mut batch_graph = Graph::default();
-        let mut batch = BayesSolver::new(&mut batch_graph);
-        batch.update(clone_verts(&verts), clone_edges(&odo));
-        let r_batch = <BayesSolver as SolverTraits<LM>>::solve(&mut batch, batch_opts());
+        let mut batch = BayesSolver::new(&mut batch_graph).unwrap();
+        batch
+            .update(clone_verts(&verts), clone_edges(&odo))
+            .unwrap();
+        let r_batch = <BayesSolver as SolverTraits<LM>>::solve(&mut batch, batch_opts()).unwrap();
 
         assert!(
             (r_inc.chi - r_batch.chi).abs() < 1e-2 * r_batch.chi.max(1.0),
@@ -285,12 +294,12 @@ mod tests {
         );
 
         let lc = loop_edge(n);
-        let r_inc2 = inc.update(vec![], vec![lc.clone_as_box_edge()]);
+        let r_inc2 = inc.update(vec![], vec![lc.clone_as_box_edge()]).unwrap();
 
         let mut odo3 = clone_edges(&odo);
         odo3.push(lc);
-        batch.update(clone_verts(&verts), odo3);
-        let r_batch2 = <BayesSolver as SolverTraits<LM>>::solve(&mut batch, batch_opts());
+        batch.update(clone_verts(&verts), odo3).unwrap();
+        let r_batch2 = <BayesSolver as SolverTraits<LM>>::solve(&mut batch, batch_opts()).unwrap();
 
         assert!(
             (r_inc2.chi - r_batch2.chi).abs() < 1e-2 * r_batch2.chi.max(1.0),
@@ -305,14 +314,16 @@ mod tests {
         let odo = odometry_edges(n);
 
         let mut inc_graph = Graph::default();
-        let mut inc = BayesSolver::new(&mut inc_graph);
+        let mut inc = BayesSolver::new(&mut inc_graph).unwrap();
         inc.set_relinearize_threshold(threshold);
-        let r_inc = inc.update(clone_verts(&verts), clone_edges(&odo));
+        let r_inc = inc.update(clone_verts(&verts), clone_edges(&odo)).unwrap();
 
         let mut batch_graph = Graph::default();
-        let mut batch = BayesSolver::new(&mut batch_graph);
-        batch.update(clone_verts(&verts), clone_edges(&odo));
-        let r_batch = <BayesSolver as SolverTraits<LM>>::solve(&mut batch, batch_opts());
+        let mut batch = BayesSolver::new(&mut batch_graph).unwrap();
+        batch
+            .update(clone_verts(&verts), clone_edges(&odo))
+            .unwrap();
+        let r_batch = <BayesSolver as SolverTraits<LM>>::solve(&mut batch, batch_opts()).unwrap();
 
         println!("inc chi {} batch chi {}", r_inc.chi, r_batch.chi);
         assert!(
@@ -323,12 +334,12 @@ mod tests {
         );
 
         let lc = loop_edge(n);
-        let r_inc2 = inc.update(vec![], vec![lc.clone_as_box_edge()]);
+        let r_inc2 = inc.update(vec![], vec![lc.clone_as_box_edge()]).unwrap();
 
         let mut odo3 = clone_edges(&odo);
         odo3.push(lc);
-        batch.update(clone_verts(&verts), odo3);
-        let r_batch2 = <BayesSolver as SolverTraits<LM>>::solve(&mut batch, batch_opts());
+        batch.update(clone_verts(&verts), odo3).unwrap();
+        let r_batch2 = <BayesSolver as SolverTraits<LM>>::solve(&mut batch, batch_opts()).unwrap();
 
         let near_exact = threshold <= 1e-6;
         let chi_factor = if near_exact { 1.5 } else { 25.0 };
@@ -381,7 +392,7 @@ mod tests {
 
         let info = na::SMatrix::<f64, 3, 3>::identity();
         let mut incremental_graph = Graph::default();
-        let mut incremental = BayesSolver::new(&mut incremental_graph);
+        let mut incremental = BayesSolver::new(&mut incremental_graph).unwrap();
         incremental.set_relinearize_threshold(threshold);
 
         // Everything fed to the incremental solver, recorded so the batch solve
@@ -391,7 +402,9 @@ mod tests {
 
         let gauge = LieVertex::new(truths[0], false);
         fed_vertices.push((0, Box::new(gauge.clone())));
-        incremental.update(vec![(0, Box::new(gauge))], vec![]);
+        incremental
+            .update(vec![(0, Box::new(gauge))], vec![])
+            .unwrap();
 
         for i in 1..n {
             let mut new_verts: Vec<(usize, Box<dyn VertexTrait>)> = Vec::new();
@@ -418,10 +431,10 @@ mod tests {
 
             fed_vertices.extend(new_verts.iter().map(|(i, v)| (*i, v.clone_as_box())));
             fed_edges.extend(new_edges.iter().map(|e| e.clone_as_box_edge()));
-            incremental.update(new_verts, new_edges);
+            incremental.update(new_verts, new_edges).unwrap();
         }
 
-        let inc_chi = incremental.graph().chi2();
+        let inc_chi = incremental.graph().chi2().unwrap();
 
         let mut batch_graph = Graph::default();
         for (id, v) in fed_vertices {
@@ -430,8 +443,10 @@ mod tests {
         for (i, e) in fed_edges.into_iter().enumerate() {
             batch_graph.insert_edge(i + 1, e).unwrap();
         }
-        let mut batch = BayesSolver::new(&mut batch_graph);
-        let batch_chi = <BayesSolver as SolverTraits<LM>>::solve(&mut batch, batch_opts()).chi;
+        let mut batch = BayesSolver::new(&mut batch_graph).unwrap();
+        let batch_chi = <BayesSolver as SolverTraits<LM>>::solve(&mut batch, batch_opts())
+            .unwrap()
+            .chi;
         let pose_diff = max_vertex_diff(&incremental, &batch);
 
         println!(
@@ -473,14 +488,16 @@ mod tests {
         let info = na::SMatrix::<f64, 3, 3>::identity();
 
         let mut incremental_graph = Graph::default();
-        let mut incremental = BayesSolver::new(&mut incremental_graph);
+        let mut incremental = BayesSolver::new(&mut incremental_graph).unwrap();
         incremental.set_relinearize_threshold(threshold);
         let mut fed_vertices: Vec<(usize, Box<dyn VertexTrait>)> = Vec::new();
         let mut fed_edges: Vec<Box<dyn EdgeTrait>> = Vec::new();
 
         let gauge = LieVertex::new(truths[0], false);
         fed_vertices.push((0, Box::new(gauge.clone())));
-        incremental.update(vec![(0, Box::new(gauge))], vec![]);
+        incremental
+            .update(vec![(0, Box::new(gauge))], vec![])
+            .unwrap();
 
         for i in 1..n {
             let init = truths[i] * noise_tangent(&mut rng, 0.05);
@@ -489,10 +506,12 @@ mod tests {
                 as Box<dyn EdgeTrait>;
             fed_edges.push(edge.clone_as_box_edge());
             fed_vertices.push((i, Box::new(LieVertex::new(init, true))));
-            incremental.update(
-                vec![(i, Box::new(LieVertex::new(truths[i], true)))],
-                vec![edge],
-            );
+            incremental
+                .update(
+                    vec![(i, Box::new(LieVertex::new(truths[i], true)))],
+                    vec![edge],
+                )
+                .unwrap();
         }
 
         let rel_l = truths[0].inverse() * truths[n - k];
@@ -500,9 +519,9 @@ mod tests {
         let loop_closure = Box::new(BetweenEdgeAnalytic::<SE2>::new(meas_l, [0, n - k], info))
             as Box<dyn EdgeTrait>;
         fed_edges.push(loop_closure.clone_as_box_edge());
-        incremental.update(vec![], vec![loop_closure]);
+        incremental.update(vec![], vec![loop_closure]).unwrap();
 
-        let inc_chi = incremental.graph().chi2();
+        let inc_chi = incremental.graph().chi2().unwrap();
 
         let mut batch_graph = Graph::default();
         for (id, v) in fed_vertices {
@@ -511,8 +530,10 @@ mod tests {
         for (i, e) in fed_edges.into_iter().enumerate() {
             batch_graph.insert_edge(i + 1, e).unwrap();
         }
-        let mut batch = BayesSolver::new(&mut batch_graph);
-        let batch_chi = <BayesSolver as SolverTraits<LM>>::solve(&mut batch, batch_opts()).chi;
+        let mut batch = BayesSolver::new(&mut batch_graph).unwrap();
+        let batch_chi = <BayesSolver as SolverTraits<LM>>::solve(&mut batch, batch_opts())
+            .unwrap()
+            .chi;
         let pose_diff = max_vertex_diff(&incremental, &batch);
 
         println!(
@@ -582,7 +603,7 @@ mod tests {
         for n in 2..=6 {
             let g0 = se3_chain_graph(n, 0.02);
             let mut solver_graph = g0.clone();
-            let mut solver = BayesSolver::new(&mut solver_graph);
+            let mut solver = BayesSolver::new(&mut solver_graph).unwrap();
             let opts = LMOpts {
                 max_iter: 1,
                 lambda_init: 1e-6,
@@ -592,12 +613,12 @@ mod tests {
                 chi2_tol: 1e-14,
                 ..LMOpts::default()
             };
-            let _ = solver.solve_lm(&opts, false);
+            let _ = solver.solve_lm(&opts, false).unwrap();
 
             // reference dense GN step
             let lambda = 1e-6;
             let mut g = g0.clone();
-            g.compute_all_jacobians();
+            g.compute_all_jacobians().unwrap();
             let ids: Vec<usize> = (1..n).collect();
             let total: usize = ids.iter().map(|_| 6).sum();
             let mut h = na::DMatrix::zeros(total, total);
@@ -610,7 +631,7 @@ mod tests {
             }
             for (_, e) in g.factors() {
                 let vs = e.get_vertices();
-                let vvec = g.query_vertices(&vs);
+                let vvec = g.query_vertices(&vs).unwrap();
                 let info = e.get_info();
                 let r = e.get_residual(vvec.as_slice());
                 let j: Vec<na::DMatrix<f64>> = (0..vs.len())

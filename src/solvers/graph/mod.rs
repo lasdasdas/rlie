@@ -42,6 +42,10 @@ pub enum GraphError {
         expected: &'static str,
         actual: &'static str,
     },
+    /// A requested vertex id does not exist.
+    UnknownVertex { id: usize },
+    /// A requested edge id does not exist.
+    UnknownEdge { id: usize },
 }
 
 impl std::fmt::Display for GraphError {
@@ -71,6 +75,8 @@ impl std::fmt::Display for GraphError {
                 f,
                 "edge {edge} vertex slot {slot} (id {vertex}) has type {actual}, expected {expected}"
             ),
+            Self::UnknownVertex { id } => write!(f, "vertex id {id} does not exist"),
+            Self::UnknownEdge { id } => write!(f, "edge id {id} does not exist"),
         }
     }
 }
@@ -132,8 +138,15 @@ impl Graph {
     }
 
     pub fn add_edge<T: EdgeTrait>(&mut self, edge: T) -> Result<usize, GraphError> {
+        self.insert_edge_boxed(Box::new(edge))
+    }
+
+    pub(crate) fn insert_edge_boxed(
+        &mut self,
+        edge: Box<dyn EdgeTrait>,
+    ) -> Result<usize, GraphError> {
         let id = self.next_edge_id;
-        self.insert_edge(id, Box::new(edge))
+        self.insert_edge(id, edge)
     }
 
     pub(crate) fn insert_vertex(
@@ -166,25 +179,18 @@ impl Graph {
         Ok(id)
     }
 
-    pub(crate) fn add_factor(&mut self, factor: Box<dyn EdgeTrait>) -> usize {
-        let id = self.next_edge_id;
-        self.insert_edge(id, factor)
-            .unwrap_or_else(|err| crate::utils::fatal(format!("add_factor: {err}")));
-        id
-    }
-
-    pub(crate) fn remove_edge(&mut self, e_id: usize) {
-        let var_ids = self
-            .edges
-            .get(&e_id)
-            .map(|edge| edge.get_vertices())
-            .unwrap_or_default();
+    pub(crate) fn remove_edge(&mut self, e_id: usize) -> Result<(), GraphError> {
+        let Some(edge) = self.edges.get(&e_id) else {
+            return Err(GraphError::UnknownEdge { id: e_id });
+        };
+        let var_ids = edge.get_vertices();
         for v_id in var_ids {
             if let Some(list) = self.edges_by_vertex.get_mut(&v_id) {
                 list.retain(|&id| id != e_id);
             }
         }
         self.edges.remove(&e_id);
+        Ok(())
     }
 
     #[must_use]
@@ -223,13 +229,19 @@ impl Graph {
         ids
     }
 
-    #[must_use]
-    #[allow(clippy::missing_panics_doc)]
-    pub(crate) fn query_vertices(&self, indices: &[usize]) -> Vec<&dyn VertexTrait> {
-        indices
-            .iter()
-            .map(|id| self.vertices.get(id).expect("vertex must exist").as_ref())
-            .collect()
+    pub(crate) fn query_vertices(
+        &self,
+        indices: &[usize],
+    ) -> Result<Vec<&dyn VertexTrait>, GraphError> {
+        let mut out = Vec::with_capacity(indices.len());
+        for &id in indices {
+            let vertex = self
+                .vertices
+                .get(&id)
+                .ok_or(GraphError::UnknownVertex { id })?;
+            out.push(vertex.as_ref());
+        }
+        Ok(out)
     }
 
     /// Validates every edge's vertex references, arity marker, and concrete
@@ -449,28 +461,38 @@ impl Graph {
     }
 
     /// Recompute every edge's Jacobians at the current vertex states.
-    pub(crate) fn compute_all_jacobians(&mut self) {
-        let vertices = &self.vertices;
+    pub(crate) fn compute_all_jacobians(&mut self) -> Result<(), GraphError> {
         let mut edge_ids: Vec<usize> = self.edges.keys().copied().collect();
         edge_ids.sort_unstable();
         for key in edge_ids {
-            let edge = self.edges.get_mut(&key).expect("edge id must exist");
-            let vvec: Vec<&dyn VertexTrait> = edge
-                .get_vertices()
-                .iter()
-                .map(|id| vertices.get(id).expect("edge vertex must exist").as_ref())
-                .collect();
+            let edge_vertices = self
+                .edges
+                .get(&key)
+                .ok_or(GraphError::UnknownEdge { id: key })?
+                .get_vertices();
+            let mut vvec: Vec<&dyn VertexTrait> = Vec::with_capacity(edge_vertices.len());
+            for id in edge_vertices {
+                let vertex = self
+                    .vertices
+                    .get(&id)
+                    .ok_or(GraphError::UnknownVertex { id })?;
+                vvec.push(vertex.as_ref());
+            }
+            let edge = self
+                .edges
+                .get_mut(&key)
+                .ok_or(GraphError::UnknownEdge { id: key })?;
             edge.compute_jacobians(&vvec);
             assert!(
                 edge.is_linearized(),
                 "edge {key} was not linearized after compute_jacobians"
             );
         }
+        Ok(())
     }
 
     /// Sum of factor costs, skipping factors already covered by a linear factor.
-    #[must_use]
-    pub fn chi2(&self) -> f64 {
+    pub fn chi2(&self) -> Result<f64, GraphError> {
         let mut absorbed_ids: HashSet<usize> = HashSet::new();
         for (_, edge) in self.factors() {
             if edge.is_linear_factor() {
@@ -483,10 +505,9 @@ impl Graph {
             if edge.is_linear_factor() {
                 let mut marg_acc = 0.0;
                 for &af in edge.subsumed_factors() {
-                    if let Some(factor) = self.factor(af) {
-                        let fv = self.query_vertices(&factor.get_vertices());
-                        marg_acc += 2.0 * factor.get_chi2(fv.as_slice());
-                    }
+                    let factor = self.factor(af).ok_or(GraphError::UnknownEdge { id: af })?;
+                    let fv = self.query_vertices(&factor.get_vertices())?;
+                    marg_acc += 2.0 * factor.get_chi2(fv.as_slice());
                 }
                 acc += marg_acc;
                 continue;
@@ -494,36 +515,32 @@ impl Graph {
             if absorbed_ids.contains(&fid) {
                 continue;
             }
-            let vvec = self.query_vertices(&edge.get_vertices());
+            let vvec = self.query_vertices(&edge.get_vertices())?;
             acc += 2.0 * edge.get_chi2(vvec.as_slice());
         }
-        acc / 2.0
+        Ok(acc / 2.0)
     }
 
     /// Stacked residuals of all factors in ascending factor-id order.
-    #[must_use]
-    pub(crate) fn residual(&self) -> na::DVector<f64> {
+    pub(crate) fn residual(&self) -> Result<na::DVector<f64>, GraphError> {
         let ids = self.factor_ids();
-        let total: usize = ids
-            .iter()
-            .map(|id| {
-                self.factor(*id)
-                    .expect("factor id must exist")
-                    .get_residual_size()
-            })
-            .sum();
+        let mut total = 0usize;
+        for &id in &ids {
+            let edge = self.factor(id).ok_or(GraphError::UnknownEdge { id })?;
+            total += edge.get_residual_size();
+        }
         let mut ret = na::DVector::<f64>::zeros(total);
         let mut offset = 0usize;
         for id in ids {
-            let edge = self.factor(id).expect("factor id must exist");
-            let vvec = self.query_vertices(&edge.get_vertices());
+            let edge = self.factor(id).ok_or(GraphError::UnknownEdge { id })?;
+            let vvec = self.query_vertices(&edge.get_vertices())?;
             let residual = edge.get_residual(vvec.as_slice());
             assert_no_nan!(residual);
             let n = residual.len();
             ret.view_mut((offset, 0), (n, 1)).copy_from(&residual);
             offset += n;
         }
-        ret
+        Ok(ret)
     }
 
     /// Apply a flat delta vector to all optimizable vertices in id order.

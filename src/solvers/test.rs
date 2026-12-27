@@ -18,11 +18,12 @@ where
     let v = graph.vertex_mut(gauge_min).unwrap();
     v.optimizable(false);
 
-    let initial_chi2 = graph.chi2();
+    let initial_chi2 = graph.chi2().unwrap();
     println!("initial chi2 = {:?}", initial_chi2);
 
-    let mut s = SparseSolver::new(&mut graph);
-    let opt_res = <SparseSolver as SolverTraits<T>>::solve_default(&mut s);
+    let mut s = SparseSolver::new(&mut graph).unwrap();
+    let opt_res = <SparseSolver as SolverTraits<T>>::solve_default(&mut s)
+        .unwrap_or_else(|_| panic!("solve failed"));
 
     println!("opt_res = {:?}", opt_res);
 
