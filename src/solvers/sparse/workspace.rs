@@ -1,6 +1,8 @@
+//! Pure numeric sparse Cholesky workspace and fill-reducing ordering.
+//! This module deliberately imports no graph or solver types.
+
 use faer::dyn_stack::{MemBuffer, MemStack, StackReq};
 use faer::linalg::cholesky::llt::factor::LltRegularization;
-use faer::linalg::solvers::Solve;
 use faer::sparse::SparseColMat;
 use faer::sparse::SymbolicSparseColMat;
 use faer::sparse::linalg::amd;
@@ -13,7 +15,7 @@ use crate::utils::SillyTimer;
 
 /// Fill-reducing ordering for the sparse Cholesky.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ordering {
+pub(crate) enum Ordering {
     /// Approximate minimum degree: the better choice on 2-D-like graphs.
     Amd,
     /// METIS nested dissection: the better choice on 3-D-like graphs.
@@ -22,12 +24,12 @@ pub enum Ordering {
 
 // Sparse workspace contains all necessary memory
 // for sparse computation.
-pub struct SparseWorkspace {
+pub(crate) struct SparseWorkspace {
     /// Mat is the main _value gathering structure, needs to be symbolic on upper and lower. Values
     /// only need to be lower filled.
-    pub mat: SparseColMat<usize, f64>,
+    pub(crate) mat: SparseColMat<usize, f64>,
     /// Gradient storage, its the negative of the residual acumulated over the edges.
-    pub neg_grad: na::DVector<f64>,
+    pub(crate) neg_grad: na::DVector<f64>,
     /// Symbolc structure of the supernodal cholesky factorization.
     sym_cho: SymbolicSupernodalCholesky<usize>,
     perm: faer::perm::Perm<usize>,
@@ -48,7 +50,7 @@ pub struct SparseWorkspace {
 
 impl SparseWorkspace {
     #[inline]
-    pub fn get_value_index_k(&self, i: usize, j: usize) -> usize {
+    pub(crate) fn get_value_index_k(&self, i: usize, j: usize) -> usize {
         let col_ptrs = &self.mat.as_ref().col_ptr();
         let row_indices = &self.mat.as_ref().row_idx();
 
@@ -65,19 +67,7 @@ impl SparseWorkspace {
         col_start + pos
     }
 
-    pub fn solve_no_workspace(&mut self) {
-        let dm_nrows = self.neg_grad.nrows();
-        let dm_faer =
-            faer::MatMut::from_column_major_slice_mut(self.neg_grad.as_mut_slice(), dm_nrows, 1);
-        let hessian = self.mat.as_dyn_mut();
-
-        hessian
-            .sp_cholesky(faer::Side::Upper)
-            .expect("Failed to create sp_cholesky")
-            .solve_in_place(dm_faer);
-    }
-
-    pub fn solve(&mut self) {
+    pub(crate) fn solve(&mut self) {
         let mut s = SillyTimer::new("in_solve_iter");
         let dim = self.neg_grad.nrows();
 
@@ -149,13 +139,10 @@ impl SparseWorkspace {
     // This operation runs once before starting the LM loop.
     // Created from a SymbolicSparseColMat that has both sides
     // filled
-    pub fn new(spmap: SymbolicSparseColMat<usize>) -> Self {
-        Self::new_with_ordering(spmap, Ordering::Metis)
-    }
-
-    /// Build the workspace, choosing the fill-reducing ordering explicitly:
-    /// no graph inspection, the caller knows whether its data is 2-D or 3-D.
-    pub fn new_with_ordering(spmap: SymbolicSparseColMat<usize>, ordering: Ordering) -> Self {
+    pub(crate) fn new_with_ordering(
+        spmap: SymbolicSparseColMat<usize>,
+        ordering: Ordering,
+    ) -> Self {
         // Size constants
         let rows = spmap.ncols();
         let dim = spmap.nrows();
@@ -386,7 +373,7 @@ impl SparseWorkspace {
     }
 
     // Clear cache after LM loop
-    pub fn reset_val(&mut self) {
+    pub(crate) fn reset_val(&mut self) {
         self.mat.val_mut().iter_mut().for_each(|f| {
             *f = 0.0;
         });
@@ -396,33 +383,9 @@ impl SparseWorkspace {
         });
     }
 
-    // Insert a matrix block into the offset position
-    // Used on each LM loop to load the linearized system.
-    #[deprecated(since = "0.0.0", note = "use insert_matrix_lut")]
-    pub fn insert_matrix_optim(
-        &mut self,
-        offset: (usize, usize),
-        size: (usize, usize),
-        m: &na::DMatrix<f64>,
-    ) {
-        for i in 0..size.0 {
-            if i + offset.0 > offset.1 {
-                continue;
-            }
-            let addr = self.get_value_index_k(offset.0 + i, offset.1);
-            for j in 0..size.1 {
-                if i + offset.0 > j + offset.1 {
-                    continue;
-                }
-                let val_mut = self.mat.val_mut();
-                val_mut[addr + j] += m[(i, j)];
-            }
-        }
-    }
-
     /// Generic over the storage so a stack-matrix view can be inserted without
     /// materializing a dynamic matrix first.
-    pub fn insert_matrix_lut<R: na::Dim, C: na::Dim, S>(
+    pub(crate) fn insert_matrix_lut<R: na::Dim, C: na::Dim, S>(
         &mut self,
         m: &na::Matrix<f64, R, C, S>,
         m_lut: &(bool, Vec<usize>),
@@ -446,26 +409,6 @@ impl SparseWorkspace {
                 for i in 0..rows {
                     val_mut[col_start_idx + i] += m[(i, j)];
                 }
-            }
-        }
-    }
-
-    #[deprecated(since = "0.0.0", note = "use insert_matrix_lut")]
-    pub fn insert_matrix(
-        &mut self,
-        offset: (usize, usize),
-        size: (usize, usize),
-        m: &na::DMatrix<f64>,
-    ) {
-        for i in 0..size.0 {
-            for j in 0..size.1 {
-                if offset.0 + i < offset.1 + j {
-                    continue;
-                }
-
-                let addr = self.get_value_index_k(i + offset.0, j + offset.1);
-                let val_mut = self.mat.val_mut();
-                val_mut[addr] += m[(i, j)];
             }
         }
     }

@@ -119,19 +119,25 @@ fn test_incremental_steps() {
         let vertices: Vec<_> = result.new_vertices;
         let edges: Vec<_> = result.new_edges.into_iter().map(|(_, e)| e).collect();
         original_edges.extend(edges.iter().map(|e| e.clone_as_box_edge()));
-        let mut bayes_solver = BayesSolver::new_shared(sim.graph());
+        let graph = sim.graph();
+        let mut guard = graph.borrow_mut();
+        let mut bayes_solver = BayesSolver::new(&mut guard);
         bayes_solver.update(vertices, edges);
     }
 
-    let mut bayes = BayesSolver::new_shared(sim.graph());
-    <BayesSolver as SolverTraits<GN>>::solve(
-        &mut bayes,
-        GNOpts {
-            max_iter: 50,
-            chi2_tol: 1e-10,
-            ..GNOpts::default()
-        },
-    );
+    {
+        let graph = sim.graph();
+        let mut guard = graph.borrow_mut();
+        let mut bayes = BayesSolver::new(&mut guard);
+        <BayesSolver as SolverTraits<GN>>::solve(
+            &mut bayes,
+            GNOpts {
+                max_iter: 50,
+                chi2_tol: 1e-10,
+                ..GNOpts::default()
+            },
+        );
+    }
 
     let final_chi2 = sim.graph().borrow().get_chi2();
     println!("Final chi2 after incremental: {}", final_chi2);
@@ -139,20 +145,22 @@ fn test_incremental_steps() {
     // The sparse solver needs the original factors: the graph above now holds
     // marginalized separator factors, which only BayesSolver can assemble.
     let mut graph_for_sparse = Graph::default();
-    for (id, v) in sim.graph().borrow().vertices.iter() {
-        graph_for_sparse.add_vertex_i(*id, v.clone()).unwrap();
+    let graph = sim.graph();
+    let guard = graph.borrow();
+    for (id, v) in guard.vertices() {
+        graph_for_sparse.add_vertex_i(id, v.clone_as_box()).unwrap();
     }
     for (i, e) in original_edges.iter().enumerate() {
         graph_for_sparse
             .add_edge_i(i, e.clone_as_box_edge())
             .unwrap();
     }
-    let gauge_min = *sim.graph().borrow().vertices.keys().min().unwrap();
+    let gauge_min = guard.vertices().map(|(id, _)| id).min().unwrap();
     graph_for_sparse
-        .vertices
-        .get_mut(&gauge_min)
+        .get_vertex_mut(gauge_min)
         .unwrap()
         .optimizable(false);
+    drop(guard);
 
     let mut sparse = SparseSolver::new(&mut graph_for_sparse);
     let sparse_res = <SparseSolver as SolverTraits<LM>>::solve_default(&mut sparse);

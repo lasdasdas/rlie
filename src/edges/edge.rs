@@ -101,6 +101,12 @@ where
         Self::try_new_with_kernel(d, v, info, None)
     }
 
+    /// Fallible constructor with an optional robust kernel.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EdgeError`] under the same shape-validation rules as
+    /// [`Self::try_new`].
     pub fn try_new_with_kernel(
         d: T,
         v: [usize; V],
@@ -336,6 +342,17 @@ pub trait EdgeTraitBase: Any + CastAsAny {
     fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_>;
     fn get_hessian(&self) -> na::DMatrix<f64>;
 
+    /// Whether this factor is a linear separator/marginal factor rather than
+    /// an ordinary measurement factor.
+    fn is_linear_factor(&self) -> bool {
+        false
+    }
+
+    /// Factor ids whose cost this linear factor already represents.
+    fn subsumed_factors(&self) -> &[usize] {
+        &[]
+    }
+
     /// True if `compute_jacobians` has run.
     fn is_linearized(&self) -> bool;
 }
@@ -438,7 +455,7 @@ pub trait EdgeEvaluateTrait: EdgeTraitBase + Send + Sync {
     fn get_chi2(&self, v: &[&dyn VertexTrait]) -> f64 {
         let info = self.get_info();
         let r = self.get_residual(v);
-        let chi2 = (r.transpose() * &info * &r)[(0, 0)];
+        let chi2 = r.dot(&(info * &r));
         0.5 * chi2
     }
 
@@ -474,7 +491,7 @@ pub trait EdgeEvaluateTrait: EdgeTraitBase + Send + Sync {
             "edge information matrix must be symmetric"
         );
         let r = self.get_residual(v);
-        let chi2 = (r.transpose() * &info * &r)[(0, 0)];
+        let chi2 = r.dot(&(info * &r));
         let w = self.robust_weight(chi2);
         info * (r * w)
     }
@@ -588,7 +605,7 @@ where
     }
 
     fn robust_weight(&self, chi2: f64) -> f64 {
-        BaseEdge::robust_weight(self, chi2)
+        Self::robust_weight(self, chi2)
     }
 }
 

@@ -14,8 +14,8 @@ where
     // One fixed pose is the usual gauge convention. Pinning two of them also
     // constrains the shape of the solution (e.g. sphere.g2o ends up at a higher
     // cost than any solver can reach with a single gauge).
-    let gauge_min = *graph.vertices.keys().min().unwrap();
-    let v = graph.vertices.get_mut(&gauge_min).unwrap();
+    let gauge_min = graph.vertices().map(|(id, _)| id).min().unwrap();
+    let v = graph.get_vertex_mut(gauge_min).unwrap();
     v.optimizable(false);
 
     let initial_chi2 = graph.get_chi2();

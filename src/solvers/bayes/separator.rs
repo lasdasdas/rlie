@@ -1,4 +1,5 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
+#![allow(clippy::redundant_pub_crate)]
 
 use nalgebra as na;
 use std::collections::HashMap;
@@ -14,15 +15,15 @@ use crate::vertices::vertex::VertexTrait;
 /// information); the cost of the factors it absorbed is carried by `absorbed`
 /// and evaluated at the current vertex states.
 #[derive(Clone)]
-pub struct MarginalEdge {
-    pub neighbor_ids: Vec<usize>,
-    pub h_marginal: na::DMatrix<f64>,
-    pub b_marginal: na::DVector<f64>,
+pub(crate) struct MarginalEdge {
+    pub(crate) neighbor_ids: Vec<usize>,
+    pub(crate) h_marginal: na::DMatrix<f64>,
+    pub(crate) b_marginal: na::DVector<f64>,
     /// Separator-space parameterization: identity over the separator.
-    pub jac: na::DMatrix<f64>,
+    pub(crate) jac: na::DMatrix<f64>,
     /// Ids of the factors absorbed by this separator; the graph still holds
     /// the live entries for them, so the objective must not double count.
-    pub absorbed: Vec<usize>,
+    pub(crate) absorbed: Vec<usize>,
 }
 
 impl Default for MarginalEdge {
@@ -40,7 +41,7 @@ impl Default for MarginalEdge {
 impl MarginalEdge {
     /// Builds a separator factor from the eliminated block and its rhs.
     #[must_use]
-    pub fn new(
+    pub(crate) fn new(
         neighbor_ids: Vec<usize>,
         h_marginal: na::DMatrix<f64>,
         b_marginal: na::DVector<f64>,
@@ -58,19 +59,15 @@ impl MarginalEdge {
     /// Builds a separator factor that absorbed the given factors, keeping them
     /// reachable so their chi2 can be evaluated at the current vertex states.
     #[must_use]
-    pub fn with_absorbed(
+    pub(crate) fn with_absorbed(
         neighbor_ids: Vec<usize>,
         h_marginal: na::DMatrix<f64>,
         b_marginal: na::DVector<f64>,
         absorbed: Vec<usize>,
     ) -> Self {
-        let separator_dim = h_marginal.nrows();
         Self {
-            neighbor_ids,
-            h_marginal,
-            b_marginal,
-            jac: na::DMatrix::identity(separator_dim, separator_dim),
             absorbed,
+            ..Self::new(neighbor_ids, h_marginal, b_marginal)
         }
     }
 }
@@ -116,27 +113,33 @@ impl EdgeTraitBase for MarginalEdge {
         self.h_marginal.nrows()
     }
 
+    fn is_linear_factor(&self) -> bool {
+        true
+    }
+
+    fn subsumed_factors(&self) -> &[usize] {
+        &self.absorbed
+    }
+
     fn is_linearized(&self) -> bool {
         true
     }
 }
 
-/// Conditional of one eliminated variable: `dx = g - gg * dx_separator`,
-/// with `l` the Cholesky factor of the target block (`l * l^T = H_tt`).
+/// Conditional of one eliminated variable: `dx = g - gg * dx_separator`.
 #[derive(Clone, Default)]
-pub struct GaussianConditional {
-    pub target_id: usize,
-    pub neighbor_ids: Vec<usize>,
-    pub g: na::DVector<f64>,
-    pub gg: na::DMatrix<f64>,
-    pub l: na::DMatrix<f64>,
+pub(crate) struct GaussianConditional {
+    pub(crate) target_id: usize,
+    pub(crate) neighbor_ids: Vec<usize>,
+    pub(crate) g: na::DVector<f64>,
+    pub(crate) gg: na::DMatrix<f64>,
 }
 
 impl GaussianConditional {
     /// Increment of the target variable; separator vertices missing from
     /// `deltas` count as zero.
     #[must_use]
-    pub fn delta(
+    pub(crate) fn delta(
         &self,
         neighbor_dims: &HashMap<usize, usize>,
         deltas: &HashMap<usize, na::DVector<f64>>,
@@ -151,5 +154,24 @@ impl GaussianConditional {
             cursor += dim;
         }
         &self.g - (&self.gg * &sep_delta)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn marginal_edge_declares_linear_capability() {
+        let edge = MarginalEdge::with_absorbed(
+            vec![1],
+            na::DMatrix::identity(3, 3),
+            na::DVector::zeros(3),
+            vec![7, 8],
+        );
+        assert!(edge.is_linear_factor());
+        assert_eq!(edge.subsumed_factors(), &[7, 8]);
+        assert_eq!(edge.get_vertices(), vec![1]);
+        assert_eq!(edge.get_hessian(), na::DMatrix::identity(3, 3));
     }
 }

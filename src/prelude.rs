@@ -11,7 +11,6 @@ pub use crate::edges::edge::{
     EdgeTraitBase, JacobianMode, TypedEdge,
 };
 pub use crate::edges::jacobian_tuple::{JacobianEntry, JacobianTuple};
-pub use crate::edges::marginal_edge::{GaussianConditional, MarginalEdge};
 pub use crate::edges::pt_lie::{
     PointLieEdgeAnalytic, PointLieEdgeAutodiff, PointLieSE2EdgeAnalytic, PointLieSE2EdgeAutodiff,
     PointLieSE3EdgeAnalytic, PointLieSE3EdgeAutodiff,

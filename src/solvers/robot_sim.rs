@@ -200,7 +200,7 @@ where
 
         let mut rng = rand::rng();
 
-        let vertex_ids: Vec<usize> = self.sc.sbr.vertices.keys().cloned().collect();
+        let vertex_ids: Vec<usize> = self.sc.sbr.vertices().map(|(id, _)| id).collect();
         let n_vertices = vertex_ids.len();
 
         assert!(n_vertices > 2 * num_loop_closures);
@@ -223,8 +223,7 @@ where
             let pose_a = self
                 .sc
                 .sbr
-                .vertices
-                .get(&idx_a)
+                .vertex(idx_a)
                 .unwrap()
                 .as_any()
                 .downcast_ref::<LieVertex<LieType>>()
@@ -233,8 +232,7 @@ where
             let pose_b = self
                 .sc
                 .sbr
-                .vertices
-                .get(&idx_b)
+                .vertex(idx_b)
                 .unwrap()
                 .as_any()
                 .downcast_ref::<LieVertex<LieType>>()
@@ -259,14 +257,13 @@ where
         let sigma_t = scale * 1e-1;
         let sigma_r = scale * 1e-2;
 
-        let vertex_ids: Vec<usize> = self.sc.sbr.vertices.keys().cloned().collect();
+        let vertex_ids: Vec<usize> = self.sc.sbr.vertices().map(|(id, _)| id).collect();
 
         for idx in vertex_ids {
             let true_pose = self
                 .sc
                 .sbr
-                .vertices
-                .get(&idx)
+                .vertex(idx)
                 .expect("Vertex ID from keys must exist")
                 .as_any()
                 .downcast_ref::<LieVertex<LieType>>()
@@ -284,14 +281,13 @@ where
         }
     }
     fn get_pose_vertices(&self) -> Vec<usize> {
-        let all_vertices: Vec<usize> = self.sc.sbr.vertices.keys().copied().collect();
+        let all_vertices: Vec<usize> = self.sc.sbr.vertices().map(|(id, _)| id).collect();
         let mut pose_vertices = Vec::<usize>::default();
         for idx in all_vertices {
             let v = self
                 .sc
                 .sbr
-                .vertices
-                .get(&idx)
+                .vertex(idx)
                 .expect("Vertex ID from keys must exist")
                 .as_any()
                 .downcast_ref::<LieVertex<LieType>>();
@@ -305,8 +301,7 @@ where
     fn get_manifold(&self, id: usize) -> ManifoldW<LieType> {
         self.sc
             .sbr
-            .vertices
-            .get(&id)
+            .vertex(id)
             .expect("Vertex ID from keys must exist")
             .as_any()
             .downcast_ref::<LieVertex<LieType>>()
@@ -372,16 +367,20 @@ mod test_io {
     #![allow(unused_variables)]
 
     use super::*;
+    use crate::edges::edge::EdgeTrait;
     use crate::solvers::bayes_solver::BayesSolver;
+    use crate::solvers::graph::state;
     use crate::solvers::solver_traits::{GN, GNOpts, LM, SolverTraits};
     use crate::solvers::sparse_solver::SparseSolver;
+    use crate::vertices::vertex::VertexTrait;
+
     #[test]
     fn robot_se3() {
         let mut sf = SolverFactory::<SE3>::new_trajectory(500);
         sf.add_random_loop_closures(10);
         sf.add_unary_for_all();
         sf.add_vertex_observations(10);
-        let gauge_vertex = *sf.sc.s.vertices.keys().min().unwrap();
+        let gauge_vertex = sf.sc.s.vertices().map(|(id, _)| id).min().unwrap();
 
         println!("init noise is: {}", sf.sc.s.get_chi2());
 
@@ -391,8 +390,7 @@ mod test_io {
         let (chi2_sparse, graph_sparse) = {
             let mut graph = sf.sc.s.clone();
             graph
-                .vertices
-                .get_mut(&gauge_vertex)
+                .get_vertex_mut(gauge_vertex)
                 .unwrap()
                 .optimizable(false);
             let opt_res = <SparseSolver as SolverTraits<LM>>::solve_default(
@@ -407,11 +405,10 @@ mod test_io {
         let (chi2_bayes, graph_bayes) = {
             let mut graph = sf.sc.s.clone();
             graph
-                .vertices
-                .get_mut(&gauge_vertex)
+                .get_vertex_mut(gauge_vertex)
                 .unwrap()
                 .optimizable(false);
-            let mut bayes_solver = BayesSolver::new(graph);
+            let mut bayes_solver = BayesSolver::new(&mut graph);
             <BayesSolver as SolverTraits<GN>>::solve(
                 &mut bayes_solver,
                 GNOpts {
@@ -419,8 +416,10 @@ mod test_io {
                     ..GNOpts::default()
                 },
             );
-            let out = bayes_solver.as_graph().unwrap().clone();
-            (bayes_solver.graph().chi2(), out)
+            let chi2 = bayes_solver.graph().get_chi2();
+            let out = bayes_solver.graph().clone();
+            drop(bayes_solver);
+            (chi2, out)
         };
 
         println!("\n=== SE3 Results ===");
@@ -433,9 +432,9 @@ mod test_io {
             let mut total = 0.0;
             let mut max = 0.0;
             let mut max_id = 0;
-            for (&id, v) in &g.vertices {
-                if let Some(gt_v) = gt.vertices.get(&id) {
-                    let diff = gt_v.cmp(v.as_ref());
+            for (id, v) in g.vertices() {
+                if let Some(gt_v) = gt.vertex(id) {
+                    let diff = gt_v.cmp(v);
                     total += diff;
                     if diff > max {
                         max = diff;
@@ -469,7 +468,7 @@ mod test_io {
         sf.add_unary_for_all();
 
         let split_threshold: usize = 100;
-        let gauge_vertex = *sf.sc.s.vertices.keys().min().unwrap();
+        let gauge_vertex = sf.sc.s.vertices().map(|(id, _)| id).min().unwrap();
 
         // -------------------------------------------------------------------------
         // FULL BAYES SOLVE
@@ -477,24 +476,24 @@ mod test_io {
         let (chi2_full_bayes, graph_full_bayes) = {
             let mut graph = sf.sc.s.clone();
             graph
-                .vertices
-                .get_mut(&gauge_vertex)
+                .get_vertex_mut(gauge_vertex)
                 .unwrap()
                 .optimizable(false);
 
-            let mut bayes_solver = BayesSolver::new(graph);
-            for _ in 0..20 {
-                <BayesSolver as SolverTraits<GN>>::solve(
-                    &mut bayes_solver,
-                    GNOpts {
-                        chi2_tol: 1e-10,
-                        ..GNOpts::default()
-                    },
-                );
-            }
-            let chi2 = bayes_solver.graph().chi2();
-            let graph_out = bayes_solver.as_graph().unwrap().clone();
-            (chi2, graph_out)
+            let chi2 = {
+                let mut bayes_solver = BayesSolver::new(&mut graph);
+                for _ in 0..20 {
+                    <BayesSolver as SolverTraits<GN>>::solve(
+                        &mut bayes_solver,
+                        GNOpts {
+                            chi2_tol: 1e-10,
+                            ..GNOpts::default()
+                        },
+                    );
+                }
+                bayes_solver.graph().get_chi2()
+            };
+            (chi2, graph)
         };
 
         // -------------------------------------------------------------------------
@@ -503,8 +502,7 @@ mod test_io {
         let (chi2_full_sparse, graph_full_sparse) = {
             let mut graph = sf.sc.s.clone();
             graph
-                .vertices
-                .get_mut(&gauge_vertex)
+                .get_vertex_mut(gauge_vertex)
                 .unwrap()
                 .optimizable(false);
 
@@ -517,8 +515,7 @@ mod test_io {
         let chi2_full_sparse = {
             let mut graph_full_sparse = sf.sc.s.clone();
             graph_full_sparse
-                .vertices
-                .get_mut(&gauge_vertex)
+                .get_vertex_mut(gauge_vertex)
                 .unwrap()
                 .optimizable(false);
 
@@ -534,88 +531,83 @@ mod test_io {
         let (chi2_incremental_bayes, graph_incremental_bayes) = {
             let mut graph_split = sf.sc.s.clone();
             graph_split
-                .vertices
-                .get_mut(&gauge_vertex)
+                .get_vertex_mut(gauge_vertex)
                 .unwrap()
                 .optimizable(false);
 
-            let below_edges: Vec<_> = graph_split
-                .edges
-                .iter()
+            let below_edges: Vec<(usize, Box<dyn EdgeTrait>)> = graph_split
+                .factors()
                 .filter(|(_, e)| e.get_vertices().iter().all(|&v| v <= split_threshold))
-                .map(|(id, e)| (*id, e.clone()))
+                .map(|(id, e)| (id, e.clone_as_box_edge()))
                 .collect();
 
-            let above_edges: Vec<_> = graph_split
-                .edges
-                .iter()
+            let above_edges: Vec<(usize, Box<dyn EdgeTrait>)> = graph_split
+                .factors()
                 .filter(|(_, e)| e.get_vertices().iter().any(|&v| v > split_threshold))
-                .map(|(id, e)| (*id, e.clone()))
+                .map(|(id, e)| (id, e.clone_as_box_edge()))
                 .collect();
 
-            let below_vertices: Vec<_> = graph_split
-                .vertices
-                .iter()
-                .filter(|&(id, _)| *id <= split_threshold)
-                .map(|(&id, v)| (id, v.clone()))
+            let below_vertices: Vec<(usize, Box<dyn VertexTrait>)> = graph_split
+                .vertices()
+                .filter(|&(id, _)| id <= split_threshold)
+                .map(|(id, v)| (id, v.clone_as_box()))
                 .collect();
 
-            let above_vertices: Vec<_> = graph_split
-                .vertices
-                .iter()
-                .filter(|&(id, _)| *id > split_threshold)
-                .map(|(&id, v)| (id, v.clone()))
+            let above_vertices: Vec<(usize, Box<dyn VertexTrait>)> = graph_split
+                .vertices()
+                .filter(|&(id, _)| id > split_threshold)
+                .map(|(id, v)| (id, v.clone_as_box()))
                 .collect();
 
             let mut graph_first_half = Graph::default();
-            for (id, v) in &below_vertices {
-                graph_first_half.add_vertex_i(*id, v.clone()).unwrap();
+            for (id, v) in below_vertices {
+                graph_first_half.add_vertex_i(id, v).unwrap();
             }
-            for (id, e) in &below_edges {
-                graph_first_half.add_edge_i(*id, e.clone()).unwrap();
+            for (id, e) in below_edges {
+                graph_first_half.add_edge_i(id, e).unwrap();
             }
             graph_first_half
-                .vertices
-                .get_mut(&gauge_vertex)
+                .get_vertex_mut(gauge_vertex)
                 .unwrap()
                 .optimizable(false);
 
-            let mut bayes_solver = BayesSolver::new(graph_first_half);
-            for _ in 0..10 {
-                <BayesSolver as SolverTraits<GN>>::solve(
-                    &mut bayes_solver,
-                    GNOpts {
-                        chi2_tol: 1e-10,
-                        ..GNOpts::default()
-                    },
+            let solved_vertices = {
+                let mut bayes_solver = BayesSolver::new(&mut graph_first_half);
+                for _ in 0..10 {
+                    <BayesSolver as SolverTraits<GN>>::solve(
+                        &mut bayes_solver,
+                        GNOpts {
+                            chi2_tol: 1e-10,
+                            ..GNOpts::default()
+                        },
+                    );
+                }
+
+                bayes_solver.update(
+                    above_vertices,
+                    above_edges.into_iter().map(|(_, e)| e).collect(),
                 );
-            }
 
-            bayes_solver.update(
-                above_vertices,
-                above_edges.into_iter().map(|(_, e)| e).collect(),
-            );
-
-            let solved_vertices = bayes_solver.vertices();
+                state::snapshot_vars(bayes_solver.graph())
+            };
 
             let mut graph_rebuilt = Graph::default();
-            for (id, v) in &graph_split.vertices {
-                let mut new_v = if let Some(solved) = solved_vertices.get(id) {
+            for (id, v) in graph_split.vertices() {
+                let mut new_v = if let Some(solved) = solved_vertices.get(&id) {
                     solved.clone()
                 } else {
-                    v.clone()
+                    v.clone_as_box()
                 };
-                if id == &gauge_vertex {
+                if id == gauge_vertex {
                     new_v.optimizable(false);
                 }
-                graph_rebuilt.add_vertex_i(*id, new_v).unwrap();
+                graph_rebuilt.add_vertex_i(id, new_v).unwrap();
             }
-            for (id, e) in &graph_split.edges {
-                graph_rebuilt.add_edge_i(*id, e.clone()).unwrap();
+            for (id, e) in graph_split.factors() {
+                graph_rebuilt.add_edge_i(id, e.clone_as_box_edge()).unwrap();
             }
 
-            bayes_solver.set_graph(graph_rebuilt);
-
+            let mut bayes_solver = BayesSolver::new(&mut graph_rebuilt);
             <BayesSolver as SolverTraits<GN>>::solve(
                 &mut bayes_solver,
                 GNOpts {
@@ -624,8 +616,9 @@ mod test_io {
                 },
             );
 
-            let chi2 = bayes_solver.graph().chi2();
-            let graph = bayes_solver.as_graph().unwrap().clone();
+            let chi2 = bayes_solver.graph().get_chi2();
+            let graph = bayes_solver.graph().clone();
+            drop(bayes_solver);
             (chi2, graph)
         };
 
@@ -671,9 +664,9 @@ mod test_io {
         let mut max_vertex_diff = 0.0;
         let mut max_vertex_id = 0;
         let mut total_vertex_diff = 0.0;
-        for (&id, vertex) in &graph_incremental_bayes.vertices {
-            if let Some(other) = graph_full_bayes.vertices.get(&id) {
-                let diff = other.cmp(vertex.as_ref());
+        for (id, vertex) in graph_incremental_bayes.vertices() {
+            if let Some(other) = graph_full_bayes.vertex(id) {
+                let diff = other.cmp(vertex);
                 total_vertex_diff += diff;
                 if diff > max_vertex_diff {
                     max_vertex_diff = diff;

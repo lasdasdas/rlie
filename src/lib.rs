@@ -11,7 +11,6 @@ pub mod edges {
     pub mod cam_relative_scale_free_edge;
     pub mod edge;
     pub mod jacobian_tuple;
-    pub mod marginal_edge;
     pub mod pt_lie;
     pub mod ridiculous_between;
     pub mod unary_lie;
@@ -46,15 +45,15 @@ pub mod na {
 mod lie_types_test;
 
 pub mod solvers {
+    pub(crate) mod bayes;
     pub mod bayes_solver;
-    pub mod bayes_tree;
     pub mod graph;
     pub mod noise;
     pub mod robot_sim;
     pub mod robot_sim_inc;
     pub mod solver_traits;
+    pub(crate) mod sparse;
     pub mod sparse_solver;
-    pub mod sparse_workspace;
     pub mod test;
 }
 
