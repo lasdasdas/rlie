@@ -46,6 +46,13 @@ pub enum GraphError {
     UnknownVertex { id: usize },
     /// A requested edge id does not exist.
     UnknownEdge { id: usize },
+    /// An edge evaluated with vertices that do not match its typed tuple.
+    EdgeVertexTuple {
+        edge: usize,
+        source: crate::edges::vertex_tuple::VertexTupleError,
+    },
+    /// An internal graph invariant was violated.
+    Invariant { message: String },
 }
 
 impl std::fmt::Display for GraphError {
@@ -77,11 +84,22 @@ impl std::fmt::Display for GraphError {
             ),
             Self::UnknownVertex { id } => write!(f, "vertex id {id} does not exist"),
             Self::UnknownEdge { id } => write!(f, "edge id {id} does not exist"),
+            Self::EdgeVertexTuple { edge, source } => {
+                write!(f, "edge {edge} vertex tuple mismatch: {source}")
+            }
+            Self::Invariant { message } => write!(f, "graph invariant violated: {message}"),
         }
     }
 }
 
 impl std::error::Error for GraphError {}
+
+/// Deterministic variable layout for linearization/assembly.
+#[derive(Clone, Debug)]
+pub(crate) struct VertexLayout {
+    pub offsets: HashMap<usize, usize>,
+    pub total_dof: usize,
+}
 
 #[derive(Clone)]
 pub struct Graph {
@@ -301,7 +319,7 @@ impl Graph {
 
     /// Column layout of all vertices in ascending id order.
     #[must_use]
-    pub(crate) fn vertex_layout(&self) -> (HashMap<usize, usize>, usize) {
+    pub(crate) fn vertex_layout(&self) -> VertexLayout {
         let mut offsets = HashMap::new();
         let mut total_dof = 0usize;
         for id in self.variable_ids() {
@@ -309,7 +327,7 @@ impl Graph {
             offsets.insert(id, total_dof);
             total_dof += vertex.get_optim_size();
         }
-        (offsets, total_dof)
+        VertexLayout { offsets, total_dof }
     }
 
     /// Minimum-degree elimination order over optimizable variables.
@@ -380,50 +398,55 @@ impl Graph {
     }
 
     /// Copy the graph without linear separator factors.
-    #[must_use]
-    pub(crate) fn without_linear_factors(&self) -> Self {
+    pub(crate) fn without_linear_factors(&self) -> Result<Self, GraphError> {
         let mut copy = Self::default();
         for id in self.variable_ids() {
-            if let Some(vertex) = self.vertices.get(&id) {
-                copy.insert_vertex(id, vertex.clone_as_box())
-                    .unwrap_or_else(|err| {
-                        crate::utils::fatal(format!("without_linear_factors: {err}"))
-                    });
-            }
+            let vertex = self
+                .vertices
+                .get(&id)
+                .ok_or(GraphError::UnknownVertex { id })?;
+            copy.insert_vertex(id, vertex.clone_as_box())?;
         }
         for id in self.factor_ids() {
-            if let Some(edge) = self.edges.get(&id)
-                && !edge.is_linear_factor()
-            {
-                copy.insert_edge(id, edge.clone_as_box_edge())
-                    .unwrap_or_else(|err| {
-                        crate::utils::fatal(format!("without_linear_factors: {err}"))
-                    });
+            let edge = self.edges.get(&id).ok_or(GraphError::UnknownEdge { id })?;
+            if edge.is_linear_factor() {
+                continue;
             }
+            copy.insert_edge(id, edge.clone_as_box_edge())?;
         }
-        copy
+        Ok(copy)
     }
 
     /// Copy the vertices in `vars` plus every non-linear factor whose
     /// optimized variables are all inside `vars`, plus extra factor ids.
-    #[must_use]
-    pub(crate) fn subgraph(&self, vars: &HashSet<usize>, extra_factors: &[usize]) -> Self {
+    pub(crate) fn subgraph(
+        &self,
+        vars: &HashSet<usize>,
+        extra_factors: &[usize],
+    ) -> Result<Self, GraphError> {
         let mut ids = extra_factors.to_vec();
         for &v in vars {
             for fid in self.factor_ids_touching(v) {
                 if extra_factors.contains(&fid) {
                     continue;
                 }
-                let Some(factor) = self.factor(fid) else {
-                    continue;
-                };
+                let factor = self
+                    .factor(fid)
+                    .ok_or(GraphError::UnknownEdge { id: fid })?;
                 if factor.is_linear_factor() {
                     continue;
                 }
-                let inside = factor
-                    .get_vertices()
-                    .iter()
-                    .all(|x| !self.vertices[x].is_optimizable() || vars.contains(x));
+                let mut inside = true;
+                for &x in factor.get_vertices().iter() {
+                    let vx = self
+                        .vertices
+                        .get(&x)
+                        .ok_or(GraphError::UnknownVertex { id: x })?;
+                    if vx.is_optimizable() && !vars.contains(&x) {
+                        inside = false;
+                        break;
+                    }
+                }
                 if inside {
                     ids.push(fid);
                 }
@@ -435,29 +458,28 @@ impl Graph {
         let mut sub = Self::default();
         let mut vertices: HashSet<usize> = vars.clone();
         for fid in &ids {
-            if let Some(factor) = self.factor(*fid) {
-                vertices.extend(factor.get_vertices());
-            }
+            let factor = self
+                .factor(*fid)
+                .ok_or(GraphError::UnknownEdge { id: *fid })?;
+            vertices.extend(factor.get_vertices());
         }
         let mut vertex_ids: Vec<usize> = vertices.into_iter().collect();
         vertex_ids.sort_unstable();
         for v in vertex_ids {
-            if let Some(vertex) = self.vertices.get(&v) {
-                sub.insert_vertex(v, vertex.clone_as_box())
-                    .unwrap_or_else(|err| {
-                        crate::utils::fatal(format!("subgraph vertex insertion: {err}"))
-                    });
-            }
+            let vertex = self
+                .vertices
+                .get(&v)
+                .ok_or(GraphError::UnknownVertex { id: v })?;
+            sub.insert_vertex(v, vertex.clone_as_box())?;
         }
         for fid in ids {
-            if let Some(edge) = self.edges.get(&fid) {
-                sub.insert_edge(fid, edge.clone_as_box_edge())
-                    .unwrap_or_else(|err| {
-                        crate::utils::fatal(format!("subgraph factor insertion: {err}"))
-                    });
-            }
+            let edge = self
+                .edges
+                .get(&fid)
+                .ok_or(GraphError::UnknownEdge { id: fid })?;
+            sub.insert_edge(fid, edge.clone_as_box_edge())?;
         }
-        sub
+        Ok(sub)
     }
 
     /// Recompute every edge's Jacobians at the current vertex states.
@@ -482,32 +504,44 @@ impl Graph {
                 .edges
                 .get_mut(&key)
                 .ok_or(GraphError::UnknownEdge { id: key })?;
-            edge.compute_jacobians(&vvec);
-            assert!(
-                edge.is_linearized(),
-                "edge {key} was not linearized after compute_jacobians"
-            );
+            edge.try_compute_jacobians(&vvec)
+                .map_err(|source| GraphError::EdgeVertexTuple { edge: key, source })?;
+            if !edge.is_linearized() {
+                return Err(GraphError::Invariant {
+                    message: format!("edge {key} was not linearized after compute_jacobians"),
+                });
+            }
         }
         Ok(())
     }
 
     /// Sum of factor costs, skipping factors already covered by a linear factor.
     pub fn chi2(&self) -> Result<f64, GraphError> {
+        let ids = self.factor_ids();
         let mut absorbed_ids: HashSet<usize> = HashSet::new();
-        for (_, edge) in self.factors() {
+        for &fid in &ids {
+            let edge = self
+                .factor(fid)
+                .ok_or(GraphError::UnknownEdge { id: fid })?;
             if edge.is_linear_factor() {
                 absorbed_ids.extend(edge.subsumed_factors().iter().copied());
             }
         }
 
         let mut acc = 0.0;
-        for (fid, edge) in self.factors() {
+        for &fid in &ids {
+            let edge = self
+                .factor(fid)
+                .ok_or(GraphError::UnknownEdge { id: fid })?;
             if edge.is_linear_factor() {
                 let mut marg_acc = 0.0;
                 for &af in edge.subsumed_factors() {
                     let factor = self.factor(af).ok_or(GraphError::UnknownEdge { id: af })?;
                     let fv = self.query_vertices(&factor.get_vertices())?;
-                    marg_acc += 2.0 * factor.get_chi2(fv.as_slice());
+                    let chi2 = factor
+                        .try_get_chi2(fv.as_slice())
+                        .map_err(|source| GraphError::EdgeVertexTuple { edge: af, source })?;
+                    marg_acc += 2.0 * chi2;
                 }
                 acc += marg_acc;
                 continue;
@@ -516,7 +550,10 @@ impl Graph {
                 continue;
             }
             let vvec = self.query_vertices(&edge.get_vertices())?;
-            acc += 2.0 * edge.get_chi2(vvec.as_slice());
+            let chi2 = edge
+                .try_get_chi2(vvec.as_slice())
+                .map_err(|source| GraphError::EdgeVertexTuple { edge: fid, source })?;
+            acc += 2.0 * chi2;
         }
         Ok(acc / 2.0)
     }
@@ -534,7 +571,9 @@ impl Graph {
         for id in ids {
             let edge = self.factor(id).ok_or(GraphError::UnknownEdge { id })?;
             let vvec = self.query_vertices(&edge.get_vertices())?;
-            let residual = edge.get_residual(vvec.as_slice());
+            let residual = edge
+                .try_get_residual(vvec.as_slice())
+                .map_err(|source| GraphError::EdgeVertexTuple { edge: id, source })?;
             assert_no_nan!(residual);
             let n = residual.len();
             ret.view_mut((offset, 0), (n, 1)).copy_from(&residual);
@@ -833,20 +872,20 @@ mod tests {
             )
             .unwrap();
 
-        let without_linear = g.without_linear_factors();
+        let without_linear = g.without_linear_factors().unwrap();
         assert_eq!(without_linear.factor_ids(), vec![e0, e1]);
         assert_eq!(without_linear.factor_ids_touching(v0), vec![e0]);
         assert_eq!(without_linear.factor_ids_touching(v1), vec![e0, e1]);
         assert!(without_linear.factor(lin).is_none());
 
         let vars: HashSet<usize> = [v0, v1].into_iter().collect();
-        let sub = g.subgraph(&vars, &[]);
+        let sub = g.subgraph(&vars, &[]).unwrap();
         assert_eq!(sub.variable_ids(), vec![v0, v1]);
         assert_eq!(sub.factor_ids(), vec![e0]);
         assert_eq!(sub.factor_ids_touching(v0), vec![e0]);
         assert_eq!(sub.factor_ids_touching(v1), vec![e0]);
 
-        let sub_with_extra = g.subgraph(&vars, &[lin]);
+        let sub_with_extra = g.subgraph(&vars, &[lin]).unwrap();
         assert_eq!(sub_with_extra.factor_ids(), vec![e0, lin]);
         assert_eq!(sub_with_extra.factor_ids_touching(v0), vec![e0, lin]);
     }

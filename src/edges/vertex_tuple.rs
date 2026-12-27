@@ -34,6 +34,52 @@ where
     }
 }
 
+/// Error raised when runtime vertex references do not match a typed edge tuple.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VertexTupleError {
+    LengthMismatch {
+        expected: usize,
+        actual: usize,
+    },
+    SlotOutOfRange {
+        slot: usize,
+        expected: usize,
+    },
+    TypeMismatch {
+        slot: usize,
+        expected: &'static str,
+        actual: &'static str,
+    },
+}
+
+impl std::fmt::Display for VertexTupleError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::LengthMismatch { expected, actual } => {
+                write!(f, "edge expected {expected} vertices, got {actual}")
+            }
+            Self::SlotOutOfRange { slot, expected } => {
+                write!(
+                    f,
+                    "vertex index {slot} out of range for {expected}-vertex edge"
+                )
+            }
+            Self::TypeMismatch {
+                slot,
+                expected,
+                actual,
+            } => {
+                write!(
+                    f,
+                    "edge vertex {slot} has type {actual}, expected {expected}"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for VertexTupleError {}
+
 /// A tuple of vertex types that an edge connects to.
 pub trait VertexTuple: 'static + Send + Sync {
     const LEN: usize;
@@ -43,7 +89,12 @@ pub trait VertexTuple: 'static + Send + Sync {
     fn type_id_at(idx: usize) -> Option<std::any::TypeId>;
     fn type_name_at(idx: usize) -> Option<&'static str>;
     fn optim_size_at(idx: usize) -> usize;
-    fn downcast<'a>(v: &'a [&'a dyn VertexTrait]) -> Self::RefTuple<'a>;
+    fn try_downcast<'a>(
+        v: &'a [&'a dyn VertexTrait],
+    ) -> Result<Self::RefTuple<'a>, VertexTupleError>;
+    fn downcast<'a>(v: &'a [&'a dyn VertexTrait]) -> Self::RefTuple<'a> {
+        Self::try_downcast(v).unwrap_or_else(|err| crate::utils::fatal(err.to_string()))
+    }
     fn lift_data<S: LieScalar>(refs: &Self::RefTuple<'_>) -> Self::DataTuple<S>;
     fn perturb(data: &mut Self::DataTuple<Dual>, vi: usize, k: usize);
 }
@@ -83,15 +134,22 @@ macro_rules! impl_vertex_tuple {
                 .or_fatal(format!("vertex index {idx} out of range for {}-vertex edge", $len))
             }
 
-            fn downcast<'a>(v: &'a [&'a dyn $crate::vertices::vertex::VertexTrait]) -> Self::RefTuple<'a> {
+            fn try_downcast<'a>(v: &'a [&'a dyn $crate::vertices::vertex::VertexTrait]) -> Result<Self::RefTuple<'a>, $crate::edges::vertex_tuple::VertexTupleError> {
                 if v.len() != $len {
-                    $crate::utils::fatal(format!("edge expected {} vertices, got {}", $len, v.len()));
+                    return Err($crate::edges::vertex_tuple::VertexTupleError::LengthMismatch {
+                        expected: $len,
+                        actual: v.len(),
+                    });
                 }
-                ($(
-                    $crate::utils::try_downcast_vertex::<$V>(v[$idx].as_any()).unwrap_or_else(|err| {
-                        $crate::utils::fatal(format!("edge vertex {}: {err}", $idx))
-                    }),
-                )+)
+                Ok(($(
+                    $crate::utils::try_downcast_vertex::<$V>(v[$idx].as_any()).map_err(|_| {
+                        $crate::edges::vertex_tuple::VertexTupleError::TypeMismatch {
+                            slot: $idx,
+                            expected: std::any::type_name::<$V>(),
+                            actual: v[$idx].type_name(),
+                        }
+                    })?,
+                )+))
             }
 
             fn lift_data<S: $crate::lie_types::scalar::LieScalar>(refs: &Self::RefTuple<'_>) -> Self::DataTuple<S> {

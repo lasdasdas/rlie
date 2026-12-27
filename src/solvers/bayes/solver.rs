@@ -61,7 +61,7 @@ impl<'a> BayesSolver<'a> {
 
         for _ in 0..max_iter {
             self.base.compute_all_jacobians()?;
-            let mut scratch = self.base.without_linear_factors();
+            let mut scratch = self.base.without_linear_factors()?;
             let order = scratch.elimination_order();
             let mut tree = BayesTree::default();
             let _ = tree.eliminate_all(&mut scratch, &order, lambda)?;
@@ -112,6 +112,7 @@ impl SolverTraits<GN> for BayesSolver<'_> {
     type Error = crate::solvers::graph::GraphError;
 
     fn solve(&mut self, opts: GNOpts) -> Result<SolveResult, Self::Error> {
+        let opts = opts.sanitized();
         let lm = LMOpts {
             max_iter: opts.max_iter,
             chi2_tol: opts.chi2_tol,
@@ -126,6 +127,7 @@ impl SolverTraits<LM> for BayesSolver<'_> {
     type Error = crate::solvers::graph::GraphError;
 
     fn solve(&mut self, opts: LMOpts) -> Result<SolveResult, Self::Error> {
+        let opts = opts.sanitized();
         self.solve_lm(&opts, false)
     }
 }
@@ -135,6 +137,15 @@ impl BayesSolver<'_> {
         &mut self,
         new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
         new_factors: Vec<Box<dyn EdgeTrait>>,
+    ) -> Result<SolveResult, crate::solvers::graph::GraphError> {
+        self.update_with_opts(new_vertices, new_factors, LMOpts::default())
+    }
+
+    pub fn update_with_opts(
+        &mut self,
+        new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
+        new_factors: Vec<Box<dyn EdgeTrait>>,
+        opts: LMOpts,
     ) -> Result<SolveResult, crate::solvers::graph::GraphError> {
         let new_factor_vars: HashSet<usize> =
             new_factors.iter().flat_map(|e| e.get_vertices()).collect();
@@ -147,7 +158,6 @@ impl BayesSolver<'_> {
             self.base.insert_edge_boxed(f)?;
         }
 
-        let opts = LMOpts::default();
         let lambda_start = opts.lambda_init.max(opts.lambda_min);
         if self.tree.is_empty() {
             self.tree.build(self.base, lambda_start)?;
@@ -633,7 +643,7 @@ mod tests {
                 let vs = e.get_vertices();
                 let vvec = g.query_vertices(&vs).unwrap();
                 let info = e.get_info();
-                let r = e.get_residual(vvec.as_slice());
+                let r = e.try_get_residual(vvec.as_slice()).unwrap();
                 let j: Vec<na::DMatrix<f64>> = (0..vs.len())
                     .map(|i| e.get_jacobian(i).into_owned())
                     .collect();

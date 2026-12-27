@@ -352,7 +352,7 @@ impl BayesTree {
 
         let subtree_vars: HashSet<usize> = affected_targets.iter().copied().collect();
         let extra: Vec<usize> = top_m_id.into_iter().collect();
-        let mut sub = graph.subgraph(&subtree_vars, &extra);
+        let mut sub = graph.subgraph(&subtree_vars, &extra)?;
         sub.compute_all_jacobians()?;
         let mut scratch = Self::default();
         let marginals = scratch.eliminate_all(&mut sub, &affected_targets, lambda)?;
@@ -518,13 +518,20 @@ impl BayesTree {
         let mut big_b = na::DVector::zeros(total_dim);
 
         for fid in &factor_ids {
-            let Some(factor) = graph.factor(*fid) else {
-                continue;
-            };
+            let factor = graph
+                .factor(*fid)
+                .ok_or(crate::solvers::graph::GraphError::UnknownEdge { id: *fid })?;
             let f_vars = factor.get_vertices();
             let vvec = graph.query_vertices(&f_vars)?;
             let hessian = factor.get_hessian();
-            let gradient = factor.get_linear_term(vvec.as_slice());
+            let gradient = factor
+                .try_get_linear_term(vvec.as_slice())
+                .map_err(
+                    |source| crate::solvers::graph::GraphError::EdgeVertexTuple {
+                        edge: *fid,
+                        source,
+                    },
+                )?;
             let linear = factor.is_linear_factor();
             let n = f_vars.len();
             let mut block_offsets = Vec::with_capacity(n);

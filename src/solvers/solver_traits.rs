@@ -73,6 +73,47 @@ impl Default for LMOpts {
     }
 }
 
+impl LMOpts {
+    #[must_use]
+    pub fn sanitized(mut self) -> Self {
+        if self.lambda_factor <= 1.0 || !self.lambda_factor.is_finite() {
+            self.lambda_factor = 10.0;
+        }
+        if !self.lambda_init.is_finite() || self.lambda_init < 0.0 {
+            self.lambda_init = 1e-4;
+        }
+        if !self.lambda_min.is_finite() || self.lambda_min <= 0.0 {
+            self.lambda_min = 1e-10;
+        }
+        if !self.lambda_max.is_finite() || self.lambda_max < self.lambda_min {
+            self.lambda_max = 1e10_f64.max(self.lambda_min);
+        }
+        if !self.chi2_tol.is_finite() || self.chi2_tol < 0.0 {
+            self.chi2_tol = 1e-8;
+        }
+        if !self.step_tol.is_finite() || self.step_tol < 0.0 {
+            self.step_tol = 1e-10;
+        }
+        if !self.grad_tol.is_finite() || self.grad_tol < 0.0 {
+            self.grad_tol = 1e-8;
+        }
+        self
+    }
+}
+
+impl GNOpts {
+    #[must_use]
+    pub fn sanitized(mut self) -> Self {
+        if !self.grad_tol.is_finite() || self.grad_tol < 0.0 {
+            self.grad_tol = 1e-8;
+        }
+        if !self.chi2_tol.is_finite() || self.chi2_tol < 0.0 {
+            self.chi2_tol = 1e-8;
+        }
+        self
+    }
+}
+
 /// Options for Gauss–Newton optimization
 pub struct GNOpts {
     pub max_iter: usize,

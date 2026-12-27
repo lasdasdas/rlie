@@ -49,11 +49,14 @@ pub mod solvers {
     pub mod bayes_solver;
     pub mod graph;
     pub mod noise;
+    #[doc(hidden)]
     pub mod robot_sim;
+    #[doc(hidden)]
     pub mod robot_sim_inc;
     pub mod solver_traits;
     pub(crate) mod sparse;
     pub mod sparse_solver;
+    #[doc(hidden)]
     pub mod test;
 }
 

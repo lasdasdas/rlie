@@ -20,22 +20,23 @@ use crate::lie_types::se3::SE3;
 use crate::na::types::*;
 use crate::vertices::vertex::*;
 
-pub trait Iter {
-    // fn into_iterator(self) -> impl Iterator<Item = f64>;
-    fn from_iterator(i: &[f64]) -> Self;
+pub trait Iter: Sized {
+    fn from_iterator(i: &[f64]) -> Self {
+        Self::try_from_iterator(i).unwrap_or_else(|e| panic!("{e}"))
+    }
+    fn try_from_iterator(i: &[f64]) -> Result<Self, String>;
 }
 
 impl Iter for ManifoldW<SE2> {
-    #[rustfmt::skip]
-    fn from_iterator(i: &[f64]) -> Self {
-
+    fn try_from_iterator(i: &[f64]) -> Result<Self, String> {
+        if i.len() < 3 {
+            return Err(format!("SE2 expected 3 values, got {}", i.len()));
+        }
         let theta = i[2];
         let t = na::geometry::Translation2::new(i[0], i[1]);
         let r = na::geometry::UnitComplex::from_angle(theta);
-
         let g = na::geometry::Isometry2::from_parts(t, r);
-        ManifoldW::<SE2>::new(g.into())
-
+        Ok(ManifoldW::<SE2>::new(g.into()))
     }
 }
 
@@ -43,12 +44,9 @@ impl<T: LieTrait> Iter for PointW<T>
 where
     PointW<T>: FromDMatrix,
 {
-    #[rustfmt::skip]
-    fn from_iterator(i: &[f64]) -> Self {
-
-        let d = na::DVector::<f64>::from_iterator(i.len() ,i.iter().cloned());
-
-        PointW::<T>::from_dv(d)
+    fn try_from_iterator(i: &[f64]) -> Result<Self, String> {
+        let d = na::DVector::<f64>::from_iterator(i.len(), i.iter().cloned());
+        Ok(PointW::<T>::from_dv(d))
     }
 }
 
@@ -58,6 +56,16 @@ where
 {
     let file = File::open(filename)?;
     Ok(io::BufReader::new(file).lines())
+}
+
+fn parse_f64(token: &str) -> Result<f64, String> {
+    let v = token
+        .parse::<f64>()
+        .map_err(|e| format!("io: bad float '{token}': {e}"))?;
+    if !v.is_finite() {
+        return Err(format!("io: non-finite float '{token}'"));
+    }
+    Ok(v)
 }
 
 /// Error raised while parsing a graph from a G2O-like file.
@@ -277,16 +285,16 @@ where
             .map_err(|e| format!("io: bad id: {e}"))?;
         let mut floats = Vec::with_capacity(<T as LieTrait>::USIZE);
         for _i in 0..<T as LieTrait>::USIZE {
-            let v = c
-                .next()
-                .ok_or_else(|| "io: missing value".to_string())?
-                .parse::<f64>()
-                .map_err(|e| format!("io: bad float: {e}"))?;
+            let tok = c.next().ok_or_else(|| "io: missing value".to_string())?;
+            let v = parse_f64(tok)?;
             floats.push(v);
         }
         Ok((
             id,
-            Box::<Self>::new(Self::new(ManifoldW::<T>::from_iterator(&floats), true)),
+            Box::<Self>::new(Self::new(
+                ManifoldW::<T>::try_from_iterator(&floats).map_err(|e| format!("io: {e}"))?,
+                true,
+            )),
         ))
     }
 }
@@ -311,16 +319,16 @@ where
             .map_err(|e| format!("io: bad id: {e}"))?;
         let mut floats = Vec::with_capacity(<T as LieTrait>::PTOSIZE);
         for _i in 0..<T as LieTrait>::PTOSIZE {
-            let v = c
-                .next()
-                .ok_or_else(|| "io: missing value".to_string())?
-                .parse::<f64>()
-                .map_err(|e| format!("io: bad float: {e}"))?;
+            let tok = c.next().ok_or_else(|| "io: missing value".to_string())?;
+            let v = parse_f64(tok)?;
             floats.push(v);
         }
         Ok((
             id,
-            Box::<Self>::new(Self::new(PointW::<T>::from_iterator(&floats), true)),
+            Box::<Self>::new(Self::new(
+                PointW::<T>::try_from_iterator(&floats).map_err(|e| format!("io: {e}"))?,
+                true,
+            )),
         ))
     }
 }
@@ -358,23 +366,19 @@ where
 
         let mut meas_f = Vec::with_capacity(T::USIZE);
         for _ in 0..T::USIZE {
-            let v = c
-                .next()
-                .ok_or_else(|| "io: missing value".to_string())?
-                .parse::<f64>()
-                .map_err(|e| format!("io: bad float: {e}"))?;
+            let tok = c.next().ok_or_else(|| "io: missing value".to_string())?;
+            let v = parse_f64(tok)?;
             meas_f.push(v);
         }
-        let liemeas = ManifoldW::<T>::from_iterator(&meas_f);
+        let liemeas = ManifoldW::<T>::try_from_iterator(&meas_f).map_err(|e| format!("io: {e}"))?;
 
         let info_size = (T::OSIZE * (T::OSIZE + 1)) / 2;
         let mut info_f = Vec::with_capacity(info_size);
         for _ in 0..info_size {
-            let v = c
+            let tok = c
                 .next()
-                .ok_or_else(|| "io: missing info value".to_string())?
-                .parse::<f64>()
-                .map_err(|e| format!("io: bad info value: {e}"))?;
+                .ok_or_else(|| "io: missing info value".to_string())?;
+            let v = parse_f64(tok)?;
             info_f.push(v);
         }
 
@@ -455,22 +459,18 @@ impl IO for PointCam3dEdgeAnalytic {
 
         let mut meas_f = Vec::with_capacity(2);
         for _ in 0..2 {
-            let v = c
-                .next()
-                .ok_or_else(|| "io: missing value".to_string())?
-                .parse::<f64>()
-                .map_err(|e| format!("io: bad float: {e}"))?;
+            let tok = c.next().ok_or_else(|| "io: missing value".to_string())?;
+            let v = parse_f64(tok)?;
             meas_f.push(v);
         }
-        let liemeas = PointW::<SE2>::from_iterator(&meas_f);
+        let liemeas = PointW::<SE2>::try_from_iterator(&meas_f).map_err(|e| format!("io: {e}"))?;
 
         let mut info_f = Vec::with_capacity(3);
         for _ in 0..3 {
-            let v = c
+            let tok = c
                 .next()
-                .ok_or_else(|| "io: missing info value".to_string())?
-                .parse::<f64>()
-                .map_err(|e| format!("io: bad info value: {e}"))?;
+                .ok_or_else(|| "io: missing info value".to_string())?;
+            let v = parse_f64(tok)?;
             info_f.push(v);
         }
 
@@ -510,39 +510,15 @@ impl IO for CamVertex {
 
         let mut data_floats = Vec::with_capacity(7);
         for _ in 0..7 {
-            let val = c
-                .next()
-                .ok_or_else(|| "io: missing field".to_string())?
-                .parse::<f64>()
-                .map_err(|e| format!("io: bad value: {e}"))?;
+            let val = parse_f64(c.next().ok_or_else(|| "io: missing field".to_string())?)?;
             data_floats.push(val);
         }
 
-        let fx = c
-            .next()
-            .ok_or_else(|| "io: missing field".to_string())?
-            .parse::<f64>()
-            .map_err(|e| format!("io: bad value: {e}"))?;
-        let fy = c
-            .next()
-            .ok_or_else(|| "io: missing field".to_string())?
-            .parse::<f64>()
-            .map_err(|e| format!("io: bad value: {e}"))?;
-        let cx = c
-            .next()
-            .ok_or_else(|| "io: missing field".to_string())?
-            .parse::<f64>()
-            .map_err(|e| format!("io: bad value: {e}"))?;
-        let cy = c
-            .next()
-            .ok_or_else(|| "io: missing field".to_string())?
-            .parse::<f64>()
-            .map_err(|e| format!("io: bad value: {e}"))?;
-        let baseline = c
-            .next()
-            .ok_or_else(|| "io: missing field".to_string())?
-            .parse::<f64>()
-            .map_err(|e| format!("io: bad value: {e}"))?;
+        let fx = parse_f64(c.next().ok_or_else(|| "io: missing field".to_string())?)?;
+        let fy = parse_f64(c.next().ok_or_else(|| "io: missing field".to_string())?)?;
+        let cx = parse_f64(c.next().ok_or_else(|| "io: missing field".to_string())?)?;
+        let cy = parse_f64(c.next().ok_or_else(|| "io: missing field".to_string())?)?;
+        let baseline = parse_f64(c.next().ok_or_else(|| "io: missing field".to_string())?)?;
 
         let intrinsics = CameraIntrinsics {
             fx,
@@ -552,8 +528,46 @@ impl IO for CamVertex {
             baseline,
         };
 
-        let manifold_data = ManifoldW::<SE3>::from_iterator(&data_floats);
+        let manifold_data =
+            ManifoldW::<SE3>::try_from_iterator(&data_floats).map_err(|e| format!("io: {e}"))?;
         let vertex = CamVertex::new_with_storage(manifold_data, false, intrinsics);
         Ok((id, Box::new(vertex)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn se2_try_from_iterator_rejects_short_input() {
+        let err = ManifoldW::<SE2>::try_from_iterator(&[1.0, 2.0]).unwrap_err();
+        assert!(err.contains("SE2 expected 3 values"));
+    }
+
+    #[test]
+    fn parse_f64_rejects_non_finite() {
+        let err = parse_f64("nan").unwrap_err();
+        assert!(err.contains("non-finite"));
+        let err = parse_f64("inf").unwrap_err();
+        assert!(err.contains("non-finite"));
+    }
+
+    #[test]
+    fn try_parse_to_solver_reports_unknown_tag() {
+        let path = std::env::temp_dir().join("rsophus_bad_graph.g2o");
+        std::fs::write(&path, "BADTAG 1 2 3\n").unwrap();
+        let res = try_parse_to_solver(path.to_str().unwrap());
+        let _ = std::fs::remove_file(&path);
+        let err = match res {
+            Ok(_) => panic!("expected parse error"),
+            Err(err) => err,
+        };
+        match err {
+            IoParseError::Parse { message, .. } => {
+                assert!(message.contains("unknown tag") || message.contains("BADTAG"))
+            }
+            other => panic!("unexpected error: {other}"),
+        }
     }
 }

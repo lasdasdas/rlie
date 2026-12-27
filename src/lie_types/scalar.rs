@@ -410,4 +410,23 @@ mod tests {
     fn dual_atan2_origin_panics() {
         let _ = Dual::constant(0.0).atan2(Dual::constant(0.0));
     }
+
+    #[test]
+    fn dual_as_f64_strided_exposes_real_parts() {
+        let values = [Dual::new(1.0, 2.0), Dual::new(3.0, 4.0)];
+        let (flat, stride) = <Dual as LieScalar>::as_f64_strided(&values);
+        assert_eq!(stride, 2);
+        assert_eq!(flat, &[1.0, 2.0, 3.0, 4.0]);
+        // Real parts are at even indices.
+        assert_eq!(flat[0], 1.0);
+        assert_eq!(flat[2], 3.0);
+    }
+
+    #[test]
+    fn dual_as_f64_strided_empty() {
+        let values: [Dual; 0] = [];
+        let (flat, stride) = <Dual as LieScalar>::as_f64_strided(&values);
+        assert_eq!(stride, 2);
+        assert!(flat.is_empty());
+    }
 }

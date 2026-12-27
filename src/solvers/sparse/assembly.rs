@@ -29,12 +29,14 @@ pub(crate) struct SparseAssembler {
 impl SparseAssembler {
     #[allow(clippy::too_many_lines)]
     pub(crate) fn try_new(graph: &Graph, ordering: Ordering) -> Result<Self, SparseSolverError> {
-        let (vertex_map, cols) = graph.vertex_layout();
+        let layout = graph.vertex_layout();
+        let vertex_map = layout.offsets;
+        let cols = layout.total_dof;
         let factor_ids = graph.factor_ids();
 
         for &edge_id in &factor_ids {
             let Some(edge) = graph.factor(edge_id) else {
-                continue;
+                return Err(SparseSolverError::MissingFactor { edge: edge_id });
             };
             for (slot, &v_id) in edge.get_vertices().iter().enumerate() {
                 let Some(&offset) = vertex_map.get(&v_id) else {
@@ -63,7 +65,7 @@ impl SparseAssembler {
         let mut intervals = Vec::with_capacity(factor_ids.len() * 6 * 4);
         for &edge_id in &factor_ids {
             let Some(edge) = graph.factor(edge_id) else {
-                continue;
+                return Err(SparseSolverError::MissingFactor { edge: edge_id });
             };
             let ii = edge.get_vertices();
             for i in 0..ii.len() {
@@ -100,7 +102,11 @@ impl SparseAssembler {
         // leaves a structurally zero pivot that the factorization cannot handle.
         for (&v_id, &offset) in &vertex_map {
             let Some(vertex) = graph.vertex(v_id) else {
-                continue;
+                return Err(SparseSolverError::MissingVertexMap {
+                    edge: usize::MAX,
+                    slot: 0,
+                    vertex: v_id,
+                });
             };
             if !vertex.is_optimizable() {
                 continue;
@@ -262,7 +268,12 @@ impl SparseAssembler {
             };
             let ii = edge.get_vertices();
             let vvec = graph.query_vertices(&ii).map_err(SparseSolverError::from)?;
-            let residual = edge.get_residual(vvec.as_slice());
+            let residual = edge.try_get_residual(vvec.as_slice()).map_err(|source| {
+                SparseSolverError::Graph(crate::solvers::graph::GraphError::EdgeVertexTuple {
+                    edge: key,
+                    source,
+                })
+            })?;
             let info = edge.get_info();
 
             let jac_lut = jacobian_ws

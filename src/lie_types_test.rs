@@ -58,7 +58,7 @@ macro_rules! compare_edge_impls {
 }
 
 fn se3(v: [f64; 6]) -> ManifoldW<SE3> {
-    TangentW::<SE3>::na_new(v).eexp()
+    crate::lie_types::lie::TangentW::<crate::lie_types::se3::SE3>::na_new(v).eexp()
 }
 
 compare_edge_impls!(
@@ -244,5 +244,38 @@ mod external_lie_type {
         let refs = <(LieVertex<R1>,) as VertexTuple>::downcast(&vs);
         let blocks = dual_jacobian::<NonlinearR1Edge, (LieVertex<R1>,), 1>(&NonlinearR1Edge, &refs);
         assert!((blocks[0][(0, 0)] - 12.0).abs() < 1e-12); // d/dx x^3 at x=2
+    }
+
+    #[test]
+    fn so3_small_angle_exp_log_roundtrip() {
+        use crate::lie_types::so3::SO3;
+        for theta in [
+            0.0,
+            1e-12,
+            1e-8,
+            1e-6,
+            1e-3,
+            1.0,
+            std::f64::consts::PI - 1e-5,
+        ] {
+            let t = TangentW::<SO3>::na_new([theta, 0.0, 0.0]);
+            let g = t.eexp();
+            let back = g.llog();
+            let err = (t.as_inner() - back.as_inner()).norm();
+            assert!(err < 1e-6, "theta={theta} err={err}");
+        }
+    }
+
+    #[test]
+    fn se3_small_angle_exp_log_roundtrip() {
+        for theta in [0.0, 1e-12, 1e-8, 1e-6, 1e-3] {
+            let t = crate::lie_types::lie::TangentW::<crate::lie_types::se3::SE3>::na_new([
+                0.1, -0.2, 0.3, theta, 0.0, 0.0,
+            ]);
+            let g = t.eexp();
+            let back = g.llog();
+            let err = (t.as_inner() - back.as_inner()).norm();
+            assert!(err < 1e-8, "theta={theta} err={err}");
+        }
     }
 }

@@ -1,6 +1,5 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
-use crate::io::Iter;
 use crate::lie_types::composition::CompositionSE3;
 use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieTrait, ManifoldW, PointW,
@@ -65,10 +64,13 @@ fn xyzquat_to_manifold(a: &OVectorf<f64, 7>) -> ManifoldW<SE3> {
     );
     ManifoldW::<SE3>::na_new(ret)
 }
-impl Iter for ManifoldW<SE3> {
-    fn from_iterator(i: &[f64]) -> Self {
+impl crate::io::Iter for ManifoldW<SE3> {
+    fn try_from_iterator(i: &[f64]) -> Result<Self, String> {
+        if i.len() < 7 {
+            return Err(format!("SE3 expected 7 values, got {}", i.len()));
+        }
         let d = OVectorf::<f64, 7>::from_column_slice(i);
-        xyzquat_to_manifold(&d)
+        Ok(xyzquat_to_manifold(&d))
     }
 }
 

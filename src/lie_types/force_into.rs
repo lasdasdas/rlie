@@ -39,10 +39,17 @@ impl<'a, M1: LieTrait, M2: LieTrait, T, LiePart1, LiePart2>
     ForceIntoRef<'a, Wrapper<T, M1, LiePart1>> for &'a Wrapper<T, M2, LiePart2>
 {
     fn finto(self) -> &'a Wrapper<T, M1, LiePart1> {
+        // SAFETY:
+        // - `Wrapper<T, M, LiePart>` is `#[repr(transparent)]` over a single `T`
+        //   field (see `lie_types/lie.rs`), so its layout, size, alignment, and
+        //   valid bit patterns are exactly those of `T`.
+        // - Reinterpreting `Wrapper<T, M2, LiePart2>` as `Wrapper<T, M1, LiePart1>`
+        //   therefore preserves layout/alignment and does not create an invalid `T`.
+        // - The resulting reference has the same lifetime `'a` as the input.
+        // - This is a low-level escape hatch: callers must only use it when the
+        //   target marker meaning is valid for the carried value (e.g. same point
+        //   representation under a different Lie marker).
         #[allow(clippy::ref_as_ptr)]
-        // Both Wrappers are of different type, but they are a transparent repr
-        // of the same underlying type, so the conversion, despite using unsafe,
-        // is ok.
         unsafe {
             &*(self as *const Wrapper<T, M2, LiePart2>).cast::<Wrapper<T, M1, LiePart1>>()
         }

@@ -23,6 +23,8 @@ pub enum SparseSolverError {
         slot: usize,
         vertex: usize,
     },
+    /// A factor id referenced by graph layout was missing.
+    MissingFactor { edge: usize },
     /// A Jacobian block does not fit in the graph's vertex layout.
     Topology {
         edge: usize,
@@ -46,6 +48,7 @@ impl std::fmt::Display for SparseSolverError {
                 f,
                 "edge {edge} vertex slot {slot} references vertex {vertex}, which is missing from the vertex map"
             ),
+            Self::MissingFactor { edge } => write!(f, "factor id {edge} is missing from graph"),
             Self::Topology {
                 edge,
                 slot,
@@ -113,7 +116,7 @@ impl SolverTraits<GN> for SparseSolver<'_> {
     type Error = SparseSolverError;
 
     fn solve(&mut self, opts: GNOpts) -> Result<SolveResult, Self::Error> {
-        let gn = opts;
+        let gn = opts.sanitized();
 
         let mut t = SillyTimer::new("gn_setup");
         let mut assembler = SparseAssembler::try_new(self.base, self.ordering)?;
@@ -132,6 +135,7 @@ impl SolverTraits<GN> for SparseSolver<'_> {
             }
 
             let delta = assembler.solve(self.base, None)?;
+            let saved = self.base.snapshot();
             self.base.update_delta(&delta);
             let new_chi2 = self.base.chi2()?;
 
@@ -146,7 +150,7 @@ impl SolverTraits<GN> for SparseSolver<'_> {
                 }
                 curr_chi2 = new_chi2;
             } else {
-                self.base.update_delta(&-delta);
+                self.base.restore(&saved);
                 break;
             }
         }
@@ -163,7 +167,7 @@ impl SolverTraits<LM> for SparseSolver<'_> {
     type Error = SparseSolverError;
 
     fn solve(&mut self, opts: LMOpts) -> Result<SolveResult, Self::Error> {
-        let lm = opts;
+        let lm = opts.sanitized();
         let mut lambda = lm.lambda_init;
         let lambda_factor = lm.lambda_factor;
 
@@ -184,6 +188,7 @@ impl SolverTraits<LM> for SparseSolver<'_> {
             }
 
             let delta = assembler.solve(self.base, Some(lambda))?;
+            let saved = self.base.snapshot();
             self.base.update_delta(&delta);
             let new_chi2 = self.base.chi2()?;
             let chi2_change = (curr_chi2 - new_chi2).abs();
@@ -205,13 +210,14 @@ impl SolverTraits<LM> for SparseSolver<'_> {
                 curr_chi2 = new_chi2;
             } else if chi2_converged {
                 // Rejected, but only by rounding: this is the numerical minimum.
+                self.base.restore(&saved);
                 return Ok(SolveResult {
                     chi: curr_chi2,
                     err: self.base.residual()?.norm(),
                     stop_reason: StopReason::ChiThresh,
                 });
             } else {
-                self.base.update_delta(&-delta);
+                self.base.restore(&saved);
                 lambda *= lambda_factor;
                 if lambda > lm.lambda_max {
                     return Ok(SolveResult {

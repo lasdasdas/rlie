@@ -49,7 +49,13 @@ fn include_dirs() -> Vec<PathBuf> {
 }
 
 fn detect_module() -> &'static str {
-    let major = opencv_version()
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-env-changed=PKG_CONFIG_PATH");
+    println!("cargo:rerun-if-env-changed=OPENCV_PKGCONFIG_NAME");
+    println!("cargo:rerun-if-env-changed=OPENCV_LINK_LIBS");
+
+    let version = opencv_version();
+    let major = version
         .split('.')
         .next()
         .and_then(|s| s.parse::<u32>().ok())
@@ -63,11 +69,10 @@ fn detect_module() -> &'static str {
     }
 
     if major >= 5 {
+        let minor = version.split('.').nth(1).unwrap_or("?");
         panic!(
-            "rsophus is configured for OpenCV 4 only (detected OpenCV {}.{}). \
-             OpenCV 5 is not supported. Please install OpenCV 4.",
-            major,
-            opencv_version().split('.').nth(1).unwrap_or("?")
+            "rsophus is configured for OpenCV 4 only (detected OpenCV {major}.{minor}). \
+             OpenCV 5 is not supported. Please install OpenCV 4."
         );
     }
 
@@ -96,9 +101,9 @@ fn detect_module() -> &'static str {
 
 fn main() {
     let module = detect_module();
+    let version = opencv_version();
     println!(
-        "cargo:warning=rsophus: detected OpenCV epipolar module `{module}` (opencv version: {})",
-        opencv_version()
+        "cargo:warning=rsophus: detected OpenCV epipolar module `{module}` (opencv version: {version})"
     );
     println!("cargo::rustc-cfg=ocvrs_has_module_{module}");
     println!("cargo::rustc-check-cfg=cfg(ocvrs_has_module_geometry)");
@@ -110,7 +115,10 @@ fn main() {
     // libraries at the end of the link line ensures they are seen.
     println!("cargo:rustc-link-lib=stdc++");
     println!("cargo:rustc-link-lib=opencv_core");
-    println!("cargo:rustc-link-search=native=/opt/opencv4/usr/lib");
+    let opt = std::path::Path::new("/opt/opencv4/usr/lib");
+    if opt.exists() {
+        println!("cargo:rustc-link-search=native=/opt/opencv4/usr/lib");
+    }
 
     // Disable --as-needed so the linker keeps all referenced symbols even
     // if the first pass didn't mark the library as needed.
