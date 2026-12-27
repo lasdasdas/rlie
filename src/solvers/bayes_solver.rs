@@ -1,1 +1,1 @@
-pub use crate::solvers::bayes::solver::{BayesSolver, BayesSolverError};
+pub use crate::solvers::bayes::solver::BayesSolver;

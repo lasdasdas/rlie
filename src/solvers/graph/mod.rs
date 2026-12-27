@@ -1,7 +1,7 @@
 //! Core factor-graph storage, topology, validation, and shared evaluation.
 //!
 //! This module only depends on the edge/vertex/lie-type layer; solvers build
-//! their own logic on top of [`Graph`] and its crate-internal helpers.
+//! their own logic on top of [`Graph`].
 
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 #![allow(clippy::similar_names, clippy::pedantic)]
@@ -11,13 +11,9 @@ use std::collections::{HashMap, HashSet};
 
 use nalgebra as na;
 
+use crate::assert_no_nan;
 use crate::edges::edge::EdgeTrait;
 use crate::vertices::vertex::VertexTrait;
-
-pub(crate) mod eval;
-pub(crate) mod layout;
-pub(crate) mod ordering;
-pub(crate) mod state;
 
 /// Error returned when a [`Graph`] insertion or structural validation fails.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,7 +108,7 @@ impl Graph {
     /// Mutable access to a vertex by id.
     #[must_use]
     #[allow(clippy::option_if_let_else)]
-    pub fn get_vertex_mut(&mut self, id: usize) -> Option<&mut dyn VertexTrait> {
+    pub fn vertex_mut(&mut self, id: usize) -> Option<&mut dyn VertexTrait> {
         if let Some(vertex) = self.vertices.get_mut(&id) {
             Some(vertex.as_mut())
         } else {
@@ -130,29 +126,70 @@ impl Graph {
         self.edges.iter().map(|(&id, e)| (id, e.as_ref()))
     }
 
+    pub fn add_vertex<T: VertexTrait + 'static>(&mut self, vertex: T) -> Result<usize, GraphError> {
+        let id = self.next_vertex_id;
+        self.insert_vertex(id, Box::new(vertex))
+    }
+
+    pub fn add_edge<T: EdgeTrait>(&mut self, edge: T) -> Result<usize, GraphError> {
+        let id = self.next_edge_id;
+        self.insert_edge(id, Box::new(edge))
+    }
+
+    pub(crate) fn insert_vertex(
+        &mut self,
+        id: usize,
+        vertex: Box<dyn VertexTrait>,
+    ) -> Result<usize, GraphError> {
+        if self.vertices.contains_key(&id) {
+            return Err(GraphError::DuplicateVertex { id });
+        }
+        self.vertices.insert(id, vertex);
+        self.next_vertex_id = self.next_vertex_id.max(id + 1);
+        Ok(id)
+    }
+
+    pub(crate) fn insert_edge(
+        &mut self,
+        id: usize,
+        edge: Box<dyn EdgeTrait>,
+    ) -> Result<usize, GraphError> {
+        if self.edges.contains_key(&id) {
+            return Err(GraphError::DuplicateEdge { id });
+        }
+        self.validate_edge_vertices(id, edge.as_ref())?;
+        for v_id in edge.get_vertices() {
+            self.edges_by_vertex.entry(v_id).or_default().push(id);
+        }
+        self.edges.insert(id, edge);
+        self.next_edge_id = self.next_edge_id.max(id + 1);
+        Ok(id)
+    }
+
+    pub(crate) fn add_factor(&mut self, factor: Box<dyn EdgeTrait>) -> usize {
+        let id = self.next_edge_id;
+        self.insert_edge(id, factor)
+            .unwrap_or_else(|err| crate::utils::fatal(format!("add_factor: {err}")));
+        id
+    }
+
+    pub(crate) fn remove_edge(&mut self, e_id: usize) {
+        let var_ids = self
+            .edges
+            .get(&e_id)
+            .map(|edge| edge.get_vertices())
+            .unwrap_or_default();
+        for v_id in var_ids {
+            if let Some(list) = self.edges_by_vertex.get_mut(&v_id) {
+                list.retain(|&id| id != e_id);
+            }
+        }
+        self.edges.remove(&e_id);
+    }
+
     #[must_use]
     pub(crate) fn factor(&self, id: usize) -> Option<&dyn EdgeTrait> {
         self.edges.get(&id).map(AsRef::as_ref)
-    }
-
-    #[must_use]
-    pub(crate) fn has_vertex(&self, id: usize) -> bool {
-        self.vertices.contains_key(&id)
-    }
-
-    #[must_use]
-    pub(crate) fn var_dim(&self, id: usize) -> usize {
-        self.vertices[&id].get_optim_size()
-    }
-
-    #[must_use]
-    pub(crate) fn is_optimizable(&self, id: usize) -> bool {
-        self.vertices[&id].is_optimizable()
-    }
-
-    #[must_use]
-    pub(crate) fn var_clone(&self, id: usize) -> Option<Box<dyn VertexTrait>> {
-        self.vertices.get(&id).map(|v| v.clone_as_box())
     }
 
     #[must_use]
@@ -160,15 +197,6 @@ impl Graph {
         let mut ids: Vec<usize> = self.vertices.keys().copied().collect();
         ids.sort_unstable();
         ids
-    }
-
-    #[must_use]
-    pub(crate) fn variable_ids_not_in(&self, known: &HashSet<usize>) -> Vec<usize> {
-        self.vertices
-            .iter()
-            .filter(|(id, v)| v.is_optimizable() && !known.contains(*id))
-            .map(|(id, _)| *id)
-            .collect()
     }
 
     #[must_use]
@@ -195,74 +223,36 @@ impl Graph {
         ids
     }
 
-    pub(crate) fn add_factor_boxed(&mut self, factor: Box<dyn EdgeTrait>) -> usize {
-        let id = self.get_edge_id();
-        self.add_edge_i(id, factor)
-            .unwrap_or_else(|err| crate::utils::fatal(format!("add_factor: {err}")));
-        id
+    #[must_use]
+    #[allow(clippy::missing_panics_doc)]
+    pub(crate) fn query_vertices(&self, indices: &[usize]) -> Vec<&dyn VertexTrait> {
+        indices
+            .iter()
+            .map(|id| self.vertices.get(id).expect("vertex must exist").as_ref())
+            .collect()
     }
 
-    pub(crate) fn add_vertex_boxed(&mut self, id: usize, vertex: Box<dyn VertexTrait>) {
-        self.add_vertex_i(id, vertex)
-            .unwrap_or_else(|err| crate::utils::fatal(format!("add_vertex: {err}")));
-    }
-
-    pub(crate) fn vertex_layout(&self) -> (HashMap<usize, usize>, usize) {
-        let layout = layout::vertex_layout(self);
-        (layout.offsets, layout.total_dof)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn graph_vertex_cmp(&self, g: &Self) -> Option<f64> {
-        if self.vertices.len() != g.vertices.len() {
-            return None;
-        }
-
-        let mut total_diff = 0.0;
-        for (&id, vertex) in &self.vertices {
-            let other_vertex = g.vertices.get(&id)?;
-
-            if !vertex.is_same_type(other_vertex.as_ref()) {
-                return None;
-            }
-
-            total_diff += vertex.cmp(other_vertex.as_ref());
-        }
-
-        Some(total_diff)
-    }
-}
-
-impl Graph {
     /// Validates every edge's vertex references, arity marker, and concrete
     /// vertex types without evaluating residuals or mutating the graph.
-    ///
-    /// This is the same structural check used by fallible insertion and by the
-    /// solver `try_*` constructors.
     ///
     /// # Errors
     ///
     /// Returns [`GraphError`] for the first invalid edge, in ascending edge
-    /// id order, when an edge references a missing vertex, its declared vertex
-    /// count disagrees with its vertex list, or a referenced vertex has the
-    /// wrong concrete type.
-    pub fn validate(&self) -> Result<(), GraphError> {
-        let mut edge_ids: Vec<usize> = self.edges.keys().copied().collect();
-        edge_ids.sort_unstable();
-        for edge_id in edge_ids {
+    /// id order.
+    pub(crate) fn validate(&self) -> Result<(), GraphError> {
+        for edge_id in self.factor_ids() {
             let edge = self
-                .edges
-                .get(&edge_id)
-                .unwrap_or_else(|| crate::utils::fatal("edge id disappeared during validation"));
-            Self::validate_edge_vertices(edge_id, edge.as_ref(), &self.vertices)?;
+                .factor(edge_id)
+                .expect("edge id disappeared during validation");
+            self.validate_edge_vertices(edge_id, edge)?;
         }
         Ok(())
     }
 
     fn validate_edge_vertices(
+        &self,
         edge_id: usize,
         edge: &dyn EdgeTrait,
-        vertices: &HashMap<usize, Box<dyn VertexTrait>>,
     ) -> Result<(), GraphError> {
         let edge_vertices = edge.get_vertices();
         let expected_count = edge.get_vertices_size();
@@ -274,7 +264,7 @@ impl Graph {
             });
         }
         for (slot, &vertex_id) in edge_vertices.iter().enumerate() {
-            let Some(vertex) = vertices.get(&vertex_id) else {
+            let Some(vertex) = self.vertices.get(&vertex_id) else {
                 return Err(GraphError::MissingVertex {
                     edge: edge_id,
                     slot,
@@ -296,71 +286,85 @@ impl Graph {
         }
         Ok(())
     }
-}
 
-impl Graph {
-    pub fn add_vertex_i(
-        &mut self,
-        i: usize,
-        in_: Box<dyn VertexTrait>,
-    ) -> Result<usize, GraphError> {
-        if self.vertices.contains_key(&i) {
-            return Err(GraphError::DuplicateVertex { id: i });
-        }
-        self.vertices.insert(i, in_);
-        self.next_vertex_id = self.next_vertex_id.max(i + 1);
-        Ok(i)
-    }
-
-    pub fn add_edge_i(&mut self, i: usize, in_: Box<dyn EdgeTrait>) -> Result<usize, GraphError> {
-        if self.edges.contains_key(&i) {
-            return Err(GraphError::DuplicateEdge { id: i });
-        }
-        Self::validate_edge_vertices(i, in_.as_ref(), &self.vertices)?;
-        for v_id in in_.get_vertices() {
-            self.edges_by_vertex.entry(v_id).or_default().push(i);
-        }
-        self.edges.insert(i, in_);
-        self.next_edge_id = self.next_edge_id.max(i + 1);
-        Ok(i)
-    }
-
-    pub fn add_vertex<T: VertexTrait + 'static>(&mut self, in_: T) -> Result<usize, GraphError> {
-        let newid = self.get_vertex_id();
-        self.add_vertex_i(newid, Box::new(in_))
-    }
-
-    pub fn add_edge<T: EdgeTrait>(&mut self, in_: T) -> Result<usize, GraphError> {
-        let newid = self.get_edge_id();
-        self.add_edge_i(newid, Box::new(in_))
-    }
-
+    /// Column layout of all vertices in ascending id order.
     #[must_use]
-    #[allow(clippy::missing_panics_doc)]
-    pub(crate) fn query_vertices(&self, indices: &[usize]) -> Vec<&dyn VertexTrait> {
-        indices
-            .iter()
-            .map(|x| self.vertices.get(x).unwrap().as_ref())
-            .collect()
+    pub(crate) fn vertex_layout(&self) -> (HashMap<usize, usize>, usize) {
+        let mut offsets = HashMap::new();
+        let mut total_dof = 0usize;
+        for id in self.variable_ids() {
+            let vertex = self.vertices.get(&id).expect("vertex id must exist");
+            offsets.insert(id, total_dof);
+            total_dof += vertex.get_optim_size();
+        }
+        (offsets, total_dof)
     }
 
-    pub fn remove_edge(&mut self, e_id: usize) {
-        let var_ids = self
-            .edges
-            .get(&e_id)
-            .map(|edge| edge.get_vertices())
-            .unwrap_or_default();
-        for v_id in var_ids {
-            if let Some(list) = self.edges_by_vertex.get_mut(&v_id) {
-                list.retain(|&id| id != e_id);
+    /// Minimum-degree elimination order over optimizable variables.
+    #[must_use]
+    pub(crate) fn elimination_order(&self) -> Vec<usize> {
+        let mut order = Vec::new();
+        let mut remaining: HashSet<usize> = self
+            .vertices
+            .iter()
+            .filter(|(_, vertex)| vertex.is_optimizable())
+            .map(|(id, _)| *id)
+            .collect();
+
+        let count_neighbors = |v_id: usize| {
+            let mut neighbors = HashSet::new();
+            for edge_id in self.edges_by_vertex.get(&v_id).into_iter().flatten() {
+                let Some(edge) = self.edges.get(edge_id) else {
+                    continue;
+                };
+                for v in edge.get_vertices() {
+                    if v != v_id {
+                        neighbors.insert(v);
+                    }
+                }
+            }
+            neighbors.len()
+        };
+        let mut degrees: HashMap<usize, usize> = remaining
+            .iter()
+            .map(|&id| (id, count_neighbors(id)))
+            .collect();
+
+        while !remaining.is_empty() {
+            let mut best_var = *remaining.iter().next().expect("remaining is non-empty");
+            let mut min_degree = usize::MAX;
+            for &v_id in &remaining {
+                let degree = *degrees.get(&v_id).unwrap_or(&0);
+                if degree < min_degree || (degree == min_degree && v_id < best_var) {
+                    min_degree = degree;
+                    best_var = v_id;
+                }
+            }
+
+            order.push(best_var);
+            remaining.remove(&best_var);
+
+            let eliminated_neighbors: HashSet<usize> = {
+                let mut neighbors = HashSet::new();
+                for edge_id in self.edges_by_vertex.get(&best_var).into_iter().flatten() {
+                    let Some(edge) = self.edges.get(edge_id) else {
+                        continue;
+                    };
+                    for v in edge.get_vertices() {
+                        if v != best_var && remaining.contains(&v) {
+                            neighbors.insert(v);
+                        }
+                    }
+                }
+                neighbors
+            };
+            for v_id in eliminated_neighbors {
+                if let Some(degree) = degrees.get_mut(&v_id) {
+                    *degree -= 1;
+                }
             }
         }
-        self.edges.remove(&e_id);
-    }
-
-    #[must_use]
-    pub(crate) fn compute_order(&self) -> Vec<usize> {
-        ordering::elimination_order(self)
+        order
     }
 
     /// Copy the graph without linear separator factors.
@@ -368,18 +372,18 @@ impl Graph {
     pub(crate) fn without_linear_factors(&self) -> Self {
         let mut copy = Self::default();
         for id in self.variable_ids() {
-            if let Some(v) = self.vertices.get(&id) {
-                copy.add_vertex_i(id, v.clone_as_box())
+            if let Some(vertex) = self.vertices.get(&id) {
+                copy.insert_vertex(id, vertex.clone_as_box())
                     .unwrap_or_else(|err| {
                         crate::utils::fatal(format!("without_linear_factors: {err}"))
                     });
             }
         }
         for id in self.factor_ids() {
-            if let Some(e) = self.edges.get(&id)
-                && !e.is_linear_factor()
+            if let Some(edge) = self.edges.get(&id)
+                && !edge.is_linear_factor()
             {
-                copy.add_edge_i(id, e.clone_as_box_edge())
+                copy.insert_edge(id, edge.clone_as_box_edge())
                     .unwrap_or_else(|err| {
                         crate::utils::fatal(format!("without_linear_factors: {err}"))
                     });
@@ -389,11 +393,10 @@ impl Graph {
     }
 
     /// Copy the vertices in `vars` plus every non-linear factor whose
-    /// optimized variables are all inside `vars`, plus any explicitly requested
-    /// extra factor ids.
+    /// optimized variables are all inside `vars`, plus extra factor ids.
     #[must_use]
     pub(crate) fn subgraph(&self, vars: &HashSet<usize>, extra_factors: &[usize]) -> Self {
-        let mut ids: Vec<usize> = extra_factors.to_vec();
+        let mut ids = extra_factors.to_vec();
         for &v in vars {
             for fid in self.factor_ids_touching(v) {
                 if extra_factors.contains(&fid) {
@@ -408,7 +411,7 @@ impl Graph {
                 let inside = factor
                     .get_vertices()
                     .iter()
-                    .all(|x| !self.is_optimizable(*x) || vars.contains(x));
+                    .all(|x| !self.vertices[x].is_optimizable() || vars.contains(x));
                 if inside {
                     ids.push(fid);
                 }
@@ -428,15 +431,15 @@ impl Graph {
         vertex_ids.sort_unstable();
         for v in vertex_ids {
             if let Some(vertex) = self.vertices.get(&v) {
-                sub.add_vertex_i(v, vertex.clone_as_box())
+                sub.insert_vertex(v, vertex.clone_as_box())
                     .unwrap_or_else(|err| {
                         crate::utils::fatal(format!("subgraph vertex insertion: {err}"))
                     });
             }
         }
         for fid in ids {
-            if let Some(e) = self.edges.get(&fid) {
-                sub.add_edge_i(fid, e.clone_as_box_edge())
+            if let Some(edge) = self.edges.get(&fid) {
+                sub.insert_edge(fid, edge.clone_as_box_edge())
                     .unwrap_or_else(|err| {
                         crate::utils::fatal(format!("subgraph factor insertion: {err}"))
                     });
@@ -445,35 +448,135 @@ impl Graph {
         sub
     }
 
-    pub(crate) const fn get_vertex_id(&self) -> usize {
-        self.next_vertex_id
-    }
-
-    pub(crate) const fn get_edge_id(&self) -> usize {
-        self.next_edge_id
-    }
-
-    pub fn get_chi2(&self) -> f64 {
-        eval::chi2(self)
-    }
-
-    pub(crate) fn update_delta(&mut self, delta: &na::DVector<f64>) {
-        eval::update_delta(self, delta);
-    }
-
-    #[allow(dead_code)]
-    #[must_use]
-    pub(crate) fn get_weighted_residual(&self) -> na::DVector<f64> {
-        eval::weighted_residual(self)
-    }
-
-    #[must_use]
-    pub fn get_residual(&self) -> na::DVector<f64> {
-        eval::residual(self)
-    }
-
+    /// Recompute every edge's Jacobians at the current vertex states.
     pub(crate) fn compute_all_jacobians(&mut self) {
-        eval::compute_all_jacobians(self);
+        let vertices = &self.vertices;
+        let mut edge_ids: Vec<usize> = self.edges.keys().copied().collect();
+        edge_ids.sort_unstable();
+        for key in edge_ids {
+            let edge = self.edges.get_mut(&key).expect("edge id must exist");
+            let vvec: Vec<&dyn VertexTrait> = edge
+                .get_vertices()
+                .iter()
+                .map(|id| vertices.get(id).expect("edge vertex must exist").as_ref())
+                .collect();
+            edge.compute_jacobians(&vvec);
+            assert!(
+                edge.is_linearized(),
+                "edge {key} was not linearized after compute_jacobians"
+            );
+        }
+    }
+
+    /// Sum of factor costs, skipping factors already covered by a linear factor.
+    #[must_use]
+    pub fn chi2(&self) -> f64 {
+        let mut absorbed_ids: HashSet<usize> = HashSet::new();
+        for (_, edge) in self.factors() {
+            if edge.is_linear_factor() {
+                absorbed_ids.extend(edge.subsumed_factors().iter().copied());
+            }
+        }
+
+        let mut acc = 0.0;
+        for (fid, edge) in self.factors() {
+            if edge.is_linear_factor() {
+                let mut marg_acc = 0.0;
+                for &af in edge.subsumed_factors() {
+                    if let Some(factor) = self.factor(af) {
+                        let fv = self.query_vertices(&factor.get_vertices());
+                        marg_acc += 2.0 * factor.get_chi2(fv.as_slice());
+                    }
+                }
+                acc += marg_acc;
+                continue;
+            }
+            if absorbed_ids.contains(&fid) {
+                continue;
+            }
+            let vvec = self.query_vertices(&edge.get_vertices());
+            acc += 2.0 * edge.get_chi2(vvec.as_slice());
+        }
+        acc / 2.0
+    }
+
+    /// Stacked residuals of all factors in ascending factor-id order.
+    #[must_use]
+    pub(crate) fn residual(&self) -> na::DVector<f64> {
+        let ids = self.factor_ids();
+        let total: usize = ids
+            .iter()
+            .map(|id| {
+                self.factor(*id)
+                    .expect("factor id must exist")
+                    .get_residual_size()
+            })
+            .sum();
+        let mut ret = na::DVector::<f64>::zeros(total);
+        let mut offset = 0usize;
+        for id in ids {
+            let edge = self.factor(id).expect("factor id must exist");
+            let vvec = self.query_vertices(&edge.get_vertices());
+            let residual = edge.get_residual(vvec.as_slice());
+            assert_no_nan!(residual);
+            let n = residual.len();
+            ret.view_mut((offset, 0), (n, 1)).copy_from(&residual);
+            offset += n;
+        }
+        ret
+    }
+
+    /// Apply a flat delta vector to all optimizable vertices in id order.
+    pub(crate) fn update_delta(&mut self, delta: &na::DVector<f64>) {
+        let mut ids: Vec<usize> = self.vertices.keys().copied().collect();
+        ids.sort_unstable();
+        let mut offset = 0usize;
+        for id in ids {
+            let vertex = self.vertices.get_mut(&id).expect("vertex id must exist");
+            let vtx_size = vertex.get_optim_size();
+            if vertex.is_optimizable() {
+                let mut curr = na::DVector::<f64>::zeros(vtx_size);
+                curr.copy_from(&delta.view((offset, 0), (vtx_size, 1)));
+                assert_no_nan!(curr);
+                vertex.delta_update(&curr);
+            }
+            offset += vtx_size;
+        }
+    }
+
+    /// Apply per-variable increments and return the largest displacement.
+    pub(crate) fn apply_deltas(&mut self, deltas: &HashMap<usize, na::DVector<f64>>) -> f64 {
+        let mut maxd: f64 = 0.0;
+        for (id, delta) in deltas {
+            let Some(vertex) = self.vertices.get_mut(id) else {
+                continue;
+            };
+            if !vertex.is_optimizable() {
+                continue;
+            }
+            let before = vertex.clone_as_box();
+            vertex.delta_update(delta);
+            maxd = maxd.max(before.as_ref().cmp(vertex.as_ref()));
+        }
+        maxd
+    }
+
+    /// Cheap copy of every vertex state, for LM rollback.
+    #[must_use]
+    pub(crate) fn snapshot(&self) -> HashMap<usize, Box<dyn VertexTrait>> {
+        self.vertices
+            .iter()
+            .map(|(&id, vertex)| (id, vertex.clone_as_box()))
+            .collect()
+    }
+
+    /// Restore vertex states from a [`Self::snapshot`].
+    pub(crate) fn restore(&mut self, snapshot: &HashMap<usize, Box<dyn VertexTrait>>) {
+        for (id, vertex) in snapshot {
+            if let Some(slot) = self.vertices.get_mut(id) {
+                *slot = vertex.clone_as_box();
+            }
+        }
     }
 
     #[cfg(test)]
@@ -498,13 +601,13 @@ mod tests {
     #[test]
     fn add_vertex_rejects_duplicate_id() {
         let mut g = Graph::default();
-        g.add_vertex_i(
+        g.insert_vertex(
             1,
             Box::new(SE2Vertex::new(ManifoldW::<SE2>::identity(), true)),
         )
         .unwrap();
         let err = g
-            .add_vertex_i(
+            .insert_vertex(
                 1,
                 Box::new(SE2Vertex::new(ManifoldW::<SE2>::identity(), true)),
             )
@@ -523,7 +626,7 @@ mod tests {
             [v0, 99],
             <SE2 as LieTrait>::JacobianT::identity(),
         );
-        let err = g.add_edge_i(7, Box::new(edge)).unwrap_err();
+        let err = g.insert_edge(7, Box::new(edge)).unwrap_err();
         assert_eq!(
             err,
             GraphError::MissingVertex {
@@ -665,25 +768,25 @@ mod tests {
     fn subgraph_and_without_linear_factors_preserve_sparse_ids_and_adjacency() {
         let mut g = Graph::default();
         let v0 = g
-            .add_vertex_i(
+            .insert_vertex(
                 10,
                 Box::new(SE2Vertex::new(ManifoldW::<SE2>::identity(), true)),
             )
             .unwrap();
         let v1 = g
-            .add_vertex_i(
+            .insert_vertex(
                 20,
                 Box::new(SE2Vertex::new(ManifoldW::<SE2>::identity(), true)),
             )
             .unwrap();
         let v2 = g
-            .add_vertex_i(
+            .insert_vertex(
                 30,
                 Box::new(SE2Vertex::new(ManifoldW::<SE2>::identity(), true)),
             )
             .unwrap();
         let e0 = g
-            .add_edge_i(
+            .insert_edge(
                 5,
                 Box::new(BetweenSE2EdgeAnalytic::new(
                     TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp(),
@@ -693,7 +796,7 @@ mod tests {
             )
             .unwrap();
         let e1 = g
-            .add_edge_i(
+            .insert_edge(
                 9,
                 Box::new(BetweenSE2EdgeAnalytic::new(
                     TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp(),
@@ -703,7 +806,7 @@ mod tests {
             )
             .unwrap();
         let lin = g
-            .add_edge_i(
+            .insert_edge(
                 11,
                 Box::new(LinearTestFactor {
                     vertices: vec![v0],

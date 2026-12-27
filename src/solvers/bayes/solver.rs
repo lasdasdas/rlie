@@ -7,35 +7,12 @@ use std::collections::HashSet;
 use std::time::Instant;
 
 use crate::edges::edge::EdgeTrait;
-use crate::solvers::bayes::tree::{BayesTree, accumulate_deltas, apply_deltas};
-use crate::solvers::graph::{Graph, GraphError, state};
+use crate::solvers::bayes::tree::BayesTree;
+use crate::solvers::graph::Graph;
 use crate::solvers::solver_traits::{
-    GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason, chi2_decrease_below,
+    GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason,
 };
 use crate::vertices::vertex::VertexTrait;
-
-/// Error raised while constructing or validating a [`BayesSolver`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BayesSolverError {
-    /// Graph structure is invalid.
-    Graph(GraphError),
-}
-
-impl std::fmt::Display for BayesSolverError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Graph(err) => write!(f, "invalid graph: {err}"),
-        }
-    }
-}
-
-impl std::error::Error for BayesSolverError {}
-
-impl From<GraphError> for BayesSolverError {
-    fn from(value: GraphError) -> Self {
-        Self::Graph(value)
-    }
-}
 
 pub struct BayesSolver<'a> {
     base: &'a mut Graph,
@@ -45,32 +22,16 @@ pub struct BayesSolver<'a> {
 impl<'a> BayesSolver<'a> {
     #[must_use]
     pub fn new(base: &'a mut Graph) -> Self {
-        Self::try_new(base)
-            .unwrap_or_else(|err| crate::utils::fatal(format!("BayesSolver::new: {err}")))
-    }
-
-    /// Fallible constructor that validates graph structure before building the
-    /// solver.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`BayesSolverError`] when the graph contains missing/mistyped
-    /// vertex references.
-    pub fn try_new(base: &'a mut Graph) -> Result<Self, BayesSolverError> {
-        base.validate()?;
-        Ok(Self {
+        base.validate()
+            .unwrap_or_else(|err| crate::utils::fatal(format!("BayesSolver::new: {err}")));
+        Self {
             base,
-            tree: BayesTree::new(),
-        })
+            tree: BayesTree::default(),
+        }
     }
 
     #[must_use]
     pub fn graph(&self) -> &Graph {
-        self.base
-    }
-
-    #[must_use]
-    pub fn graph_mut(&mut self) -> &mut Graph {
         self.base
     }
 
@@ -89,32 +50,35 @@ impl<'a> BayesSolver<'a> {
         let lambda_min = opts.lambda_min;
         let step_tol = opts.step_tol;
 
-        let mut prev_chi2 = self.base.get_chi2();
+        let mut prev_chi2 = self.base.chi2();
         let mut lambda = lambda_init.max(lambda_min);
 
         for _ in 0..max_iter {
             self.base.compute_all_jacobians();
             let mut scratch = self.base.without_linear_factors();
-            let order = scratch.compute_order();
-            let (conds, _) = BayesTree::eliminate_all(&mut scratch, &order, lambda);
+            let order = scratch.elimination_order();
+            let mut tree = BayesTree::default();
+            let _ = tree.eliminate_all(&mut scratch, &order, lambda);
 
-            let saved = state::snapshot_vars(self.base);
-            let deltas = accumulate_deltas(self.base, conds.into_iter());
-            let maxd = apply_deltas(self.base, &deltas);
-            let chi2 = self.base.get_chi2();
+            let saved = self.base.snapshot();
+            let maxd = tree.apply_conditionals(self.base);
+            let chi2 = self.base.chi2();
+            let chi2_change = (prev_chi2 - chi2).abs();
+            let chi2_converged = chi2_change < chi2_tol
+                || chi2_change < chi2_tol * prev_chi2.abs().max(f64::MIN_POSITIVE);
 
             if chi2 <= prev_chi2 {
                 lambda = (lambda / lambda_factor).max(opts.lambda_min);
-                if maxd < step_tol || chi2_decrease_below(prev_chi2, chi2, chi2_tol) {
+                if maxd < step_tol || chi2_converged {
                     return self.result(chi2, StopReason::ChiThresh);
                 }
                 prev_chi2 = chi2;
-            } else if chi2_decrease_below(prev_chi2, chi2, chi2_tol) {
+            } else if chi2_converged {
                 // Rejected, but only by rounding: this is the numerical minimum.
-                state::restore_vars(self.base, &saved);
+                self.base.restore(&saved);
                 return self.result(prev_chi2, StopReason::ChiThresh);
             } else {
-                state::restore_vars(self.base, &saved);
+                self.base.restore(&saved);
                 lambda *= lambda_factor;
                 if lambda > lambda_max {
                     return self.result(prev_chi2, StopReason::MaxLambda);
@@ -122,13 +86,13 @@ impl<'a> BayesSolver<'a> {
             }
         }
 
-        self.result(self.base.get_chi2(), StopReason::IterReached)
+        self.result(self.base.chi2(), StopReason::IterReached)
     }
 
     fn result(&self, chi: f64, stop_reason: StopReason) -> SolveResult {
         SolveResult {
             chi,
-            err: self.base.get_residual().norm(),
+            err: self.base.residual().norm(),
             stop_reason,
         }
     }
@@ -161,12 +125,14 @@ impl BayesSolver<'_> {
         let new_factor_vars: HashSet<usize> =
             new_factors.iter().flat_map(|e| e.get_vertices()).collect();
         for (id, v) in new_vertices {
-            if !self.base.has_vertex(id) {
-                self.base.add_vertex_boxed(id, v);
+            if self.base.vertex(id).is_none() {
+                self.base.insert_vertex(id, v).unwrap_or_else(|err| {
+                    crate::utils::fatal(format!("BayesSolver::update vertex: {err}"))
+                });
             }
         }
         for f in new_factors {
-            self.base.add_factor_boxed(f);
+            self.base.add_factor(f);
         }
 
         let opts = LMOpts::default();
@@ -184,7 +150,7 @@ impl BayesSolver<'_> {
         // Only the factors still in the graph contribute here: a marginalized
         // factor carries its cost at its own (stale) linearization point, so it
         // cannot be compared across iterations.
-        let mut prev_chi2 = self.base.get_chi2();
+        let mut prev_chi2 = self.base.chi2();
         let mut stop = StopReason::IterReached;
         let start = Instant::now();
 
@@ -197,23 +163,26 @@ impl BayesSolver<'_> {
                 stop = StopReason::ChiThresh;
                 break;
             }
-            let saved = state::snapshot_vars(self.base);
+            let saved = self.base.snapshot();
             let maxd = self.tree.apply_conditionals(self.base);
-            let chi2 = self.base.get_chi2();
+            let chi2 = self.base.chi2();
+            let chi2_change = (prev_chi2 - chi2).abs();
+            let chi2_converged = chi2_change < opts.chi2_tol
+                || chi2_change < opts.chi2_tol * prev_chi2.abs().max(f64::MIN_POSITIVE);
 
             if chi2 <= prev_chi2 {
                 lambda = (lambda / opts.lambda_factor).max(opts.lambda_min);
-                if maxd < opts.step_tol || chi2_decrease_below(prev_chi2, chi2, opts.chi2_tol) {
+                if maxd < opts.step_tol || chi2_converged {
                     stop = StopReason::ChiThresh;
                     break;
                 }
                 prev_chi2 = chi2;
-            } else if chi2_decrease_below(prev_chi2, chi2, opts.chi2_tol) {
-                state::restore_vars(self.base, &saved);
+            } else if chi2_converged {
+                self.base.restore(&saved);
                 stop = StopReason::ChiThresh;
                 break;
             } else {
-                state::restore_vars(self.base, &saved);
+                self.base.restore(&saved);
                 lambda *= opts.lambda_factor;
                 if lambda > opts.lambda_max {
                     stop = StopReason::MaxLambda;
@@ -222,7 +191,7 @@ impl BayesSolver<'_> {
             }
         }
 
-        self.result(self.base.get_chi2(), stop)
+        self.result(self.base.chi2(), stop)
     }
 }
 
@@ -452,14 +421,14 @@ mod tests {
             incremental.update(new_verts, new_edges);
         }
 
-        let inc_chi = incremental.graph().get_chi2();
+        let inc_chi = incremental.graph().chi2();
 
         let mut batch_graph = Graph::default();
         for (id, v) in fed_vertices {
-            batch_graph.add_vertex_i(id, v).unwrap();
+            batch_graph.insert_vertex(id, v).unwrap();
         }
         for (i, e) in fed_edges.into_iter().enumerate() {
-            batch_graph.add_edge_i(i + 1, e).unwrap();
+            batch_graph.insert_edge(i + 1, e).unwrap();
         }
         let mut batch = BayesSolver::new(&mut batch_graph);
         let batch_chi = <BayesSolver as SolverTraits<LM>>::solve(&mut batch, batch_opts()).chi;
@@ -533,14 +502,14 @@ mod tests {
         fed_edges.push(loop_closure.clone_as_box_edge());
         incremental.update(vec![], vec![loop_closure]);
 
-        let inc_chi = incremental.graph().get_chi2();
+        let inc_chi = incremental.graph().chi2();
 
         let mut batch_graph = Graph::default();
         for (id, v) in fed_vertices {
-            batch_graph.add_vertex_i(id, v).unwrap();
+            batch_graph.insert_vertex(id, v).unwrap();
         }
         for (i, e) in fed_edges.into_iter().enumerate() {
-            batch_graph.add_edge_i(i + 1, e).unwrap();
+            batch_graph.insert_edge(i + 1, e).unwrap();
         }
         let mut batch = BayesSolver::new(&mut batch_graph);
         let batch_chi = <BayesSolver as SolverTraits<LM>>::solve(&mut batch, batch_opts()).chi;
@@ -559,11 +528,11 @@ mod tests {
 
     fn max_vertex_diff(a: &BayesSolver<'_>, b: &BayesSolver<'_>) -> f64 {
         let mut worst: f64 = 0.0;
-        for (id, va) in state::snapshot_vars(a.graph()) {
-            let Some(vb) = b.graph().var_clone(id) else {
+        for (id, va) in a.graph().snapshot() {
+            let Some(vb) = b.graph().vertex(id) else {
                 continue;
             };
-            worst = worst.max(va.as_ref().cmp(vb.as_ref()));
+            worst = worst.max(va.as_ref().cmp(vb));
         }
         worst
     }
@@ -587,7 +556,7 @@ mod tests {
                 })
                 .collect();
             for v in verts {
-                g.add_vertex_i(v.0, v.1).unwrap();
+                g.insert_vertex(v.0, v.1).unwrap();
             }
             let info = na::SMatrix::<f64, 6, 6>::identity();
             for i in 1..n {

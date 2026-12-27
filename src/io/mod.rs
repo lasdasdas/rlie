@@ -171,7 +171,7 @@ pub fn try_parse_to_solver(path: impl AsRef<Path>) -> Result<Graph, IoParseError
                 line: count,
                 message,
             })?;
-            s.add_vertex_i(i, v).map_err(|source| IoParseError::Graph {
+            s.insert_vertex(i, v).map_err(|source| IoParseError::Graph {
                 path: path_str.clone(),
                 line: count,
                 source,
@@ -182,7 +182,7 @@ pub fn try_parse_to_solver(path: impl AsRef<Path>) -> Result<Graph, IoParseError
                 line: count,
                 message,
             })?;
-            s.add_vertex_i(i, v).map_err(|source| IoParseError::Graph {
+            s.insert_vertex(i, v).map_err(|source| IoParseError::Graph {
                 path: path_str.clone(),
                 line: count,
                 source,
@@ -193,7 +193,7 @@ pub fn try_parse_to_solver(path: impl AsRef<Path>) -> Result<Graph, IoParseError
                 line: count,
                 message,
             })?;
-            s.add_vertex_i(i, v).map_err(|source| IoParseError::Graph {
+            s.insert_vertex(i, v).map_err(|source| IoParseError::Graph {
                 path: path_str.clone(),
                 line: count,
                 source,
@@ -204,7 +204,7 @@ pub fn try_parse_to_solver(path: impl AsRef<Path>) -> Result<Graph, IoParseError
                 line: count,
                 message,
             })?;
-            s.add_vertex_i(i, v).map_err(|source| IoParseError::Graph {
+            s.insert_vertex(i, v).map_err(|source| IoParseError::Graph {
                 path: path_str.clone(),
                 line: count,
                 source,

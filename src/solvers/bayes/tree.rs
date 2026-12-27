@@ -11,7 +11,7 @@ use nalgebra as na;
 use crate::vertices::vertex::VertexTrait;
 
 use super::separator::{GaussianConditional, MarginalEdge};
-use crate::solvers::graph::{Graph, eval, state};
+use crate::solvers::graph::Graph;
 
 #[derive(Clone, Default)]
 struct Clique {
@@ -23,6 +23,7 @@ struct Clique {
     marginal_edge_id: Option<usize>,
 }
 
+#[derive(Default)]
 pub(crate) struct BayesTree {
     cliques: HashMap<usize, Clique>,
     var_to_clique: HashMap<usize, usize>,
@@ -33,18 +34,6 @@ pub(crate) struct BayesTree {
 }
 
 impl BayesTree {
-    #[must_use]
-    pub(crate) fn new() -> Self {
-        Self {
-            cliques: HashMap::new(),
-            var_to_clique: HashMap::new(),
-            order: Vec::new(),
-            conditionals: Vec::new(),
-            linpoint: HashMap::new(),
-            relinearize_threshold: 0.0,
-        }
-    }
-
     #[must_use]
     pub(crate) const fn is_empty(&self) -> bool {
         self.order.is_empty()
@@ -66,7 +55,10 @@ impl BayesTree {
     ) -> HashSet<usize> {
         let mut relinearized = HashSet::new();
         for id in graph.variable_ids() {
-            if !graph.is_optimizable(id) {
+            let Some(vertex) = graph.vertex(id) else {
+                continue;
+            };
+            if !vertex.is_optimizable() {
                 continue;
             }
             if new_factor_vars.contains(&id) {
@@ -75,7 +67,7 @@ impl BayesTree {
             }
             match self.linpoint.get(&id) {
                 Some(lp) => {
-                    if state::drift_from(graph, id, lp.as_ref()) > self.relinearize_threshold {
+                    if vertex.cmp(lp.as_ref()) > self.relinearize_threshold {
                         relinearized.insert(id);
                     }
                 }
@@ -228,8 +220,8 @@ impl BayesTree {
 
         let mut linpoint = HashMap::new();
         for &nv in new_vars {
-            if let Some(v) = graph.var_clone(nv) {
-                linpoint.insert(nv, v);
+            if let Some(v) = graph.vertex(nv) {
+                linpoint.insert(nv, v.clone_as_box());
             }
         }
         self.linpoint.extend(linpoint);
@@ -242,10 +234,10 @@ impl BayesTree {
     /// # Panics
     /// If the graph has no optimized variable to eliminate.
     pub(crate) fn build(&mut self, graph: &mut Graph, lambda: f64) {
-        let order = graph.compute_order();
+        let order = graph.elimination_order();
         let mut sub = graph.clone();
         sub.compute_all_jacobians();
-        let (conds, marginals) = Self::eliminate_all(&mut sub, &order, lambda);
+        let marginals = self.eliminate_all(&mut sub, &order, lambda);
 
         let mut cliques: HashMap<usize, Clique> = HashMap::with_capacity(order.len());
         let mut var_to_clique: HashMap<usize, usize> = HashMap::with_capacity(order.len());
@@ -256,7 +248,7 @@ impl BayesTree {
                     target,
                     parent: None,
                     children: Vec::new(),
-                    conditional: conds[i].clone(),
+                    conditional: self.conditionals[i].clone(),
                     marginal_edge_id: None,
                 },
             );
@@ -264,7 +256,7 @@ impl BayesTree {
         }
 
         // A clique's parent is the earliest-eliminated separator variable.
-        for (i, cond) in conds.iter().enumerate() {
+        for (i, cond) in self.conditionals.iter().enumerate() {
             let mut parent = None;
             for &s in &cond.neighbor_ids {
                 if let Some(&c) = var_to_clique.get(&s)
@@ -288,7 +280,7 @@ impl BayesTree {
             if let Some(marg) = marginal
                 && cliques[&i].parent.is_some()
             {
-                let id = graph.add_factor_boxed(Box::new(marg.clone()));
+                let id = graph.add_factor(Box::new(marg.clone()));
                 cliques.get_mut(&i).unwrap().marginal_edge_id = Some(id);
             }
         }
@@ -296,11 +288,10 @@ impl BayesTree {
         self.cliques = cliques;
         self.var_to_clique = var_to_clique;
         self.order = order;
-        self.conditionals = conds;
         self.linpoint = graph
             .variable_ids()
             .into_iter()
-            .filter_map(|id| graph.var_clone(id).map(|v| (id, v)))
+            .filter_map(|id| graph.vertex(id).map(|v| (id, v.clone_as_box())))
             .collect();
     }
 
@@ -347,7 +338,9 @@ impl BayesTree {
         let extra: Vec<usize> = top_m_id.into_iter().collect();
         let mut sub = graph.subgraph(&subtree_vars, &extra);
         sub.compute_all_jacobians();
-        let (new_conds, marginals) = Self::eliminate_all(&mut sub, &affected_targets, lambda);
+        let mut scratch = Self::default();
+        let marginals = scratch.eliminate_all(&mut sub, &affected_targets, lambda);
+        let new_conds = scratch.conditionals;
 
         for (i, &target) in affected_targets.iter().enumerate() {
             let pos = self
@@ -375,7 +368,7 @@ impl BayesTree {
             if let Some(old) = self.cliques[&idx].marginal_edge_id {
                 graph.remove_edge(old);
             }
-            let id = graph.add_factor_boxed(Box::new(marg.clone()));
+            let id = graph.add_factor(Box::new(marg.clone()));
             self.cliques.get_mut(&idx).unwrap().marginal_edge_id = Some(id);
         }
 
@@ -389,7 +382,7 @@ impl BayesTree {
             if let Some(old) = top_m_id {
                 graph.remove_edge(old);
             }
-            let id = graph.add_factor_boxed(Box::new(marg.clone()));
+            let id = graph.add_factor(Box::new(marg.clone()));
             self.cliques.get_mut(&top).unwrap().marginal_edge_id = Some(id);
         }
 
@@ -399,8 +392,8 @@ impl BayesTree {
             vars.extend(self.cliques[&c].conditional.neighbor_ids.iter().copied());
         }
         for v in vars {
-            if let Some(clone) = graph.var_clone(v) {
-                self.linpoint.insert(v, clone);
+            if let Some(vertex) = graph.vertex(v) {
+                self.linpoint.insert(v, vertex.clone_as_box());
             }
         }
     }
@@ -427,57 +420,61 @@ impl BayesTree {
     #[must_use]
     pub(crate) fn new_variables(&self, graph: &Graph) -> Vec<usize> {
         let known: HashSet<usize> = self.order.iter().copied().collect();
-        graph.variable_ids_not_in(&known)
-    }
-
-    /// Increments of every variable, from the current conditionals.
-    #[must_use]
-    pub(crate) fn compute_deltas(&self, graph: &Graph) -> HashMap<usize, na::DVector<f64>> {
-        accumulate_deltas(graph, self.conditionals.iter().rev().cloned())
+        let mut vars: Vec<usize> = graph
+            .vertices()
+            .filter(|(id, vertex)| vertex.is_optimizable() && !known.contains(id))
+            .map(|(id, _)| id)
+            .collect();
+        vars.sort_unstable();
+        vars
     }
 
     /// Applies the current conditionals to the graph.
     pub(crate) fn apply_conditionals(&self, graph: &mut Graph) -> f64 {
-        let deltas = self.compute_deltas(graph);
-        apply_deltas(graph, &deltas)
-    }
-
-    /// Factors absorbed by eliminating `curr_id` from `graph`: every factor in
-    /// the subgraph that touches it, excluding separator (linear) factors that
-    /// are re-derived rather than absorbed.
-    fn absorbed_factors(graph: &Graph, curr_id: usize) -> Vec<usize> {
-        let factor_ids = graph.factor_ids_touching(curr_id);
-        let mut absorbed = Vec::new();
-        for fid in &factor_ids {
-            if graph
-                .factor(*fid)
-                .is_some_and(crate::edges::edge::EdgeTraitBase::is_linear_factor)
-            {
-                continue;
-            }
-            absorbed.push(*fid);
+        let mut deltas: HashMap<usize, na::DVector<f64>> = HashMap::new();
+        for cond in self.conditionals.iter().rev() {
+            let dims: HashMap<usize, usize> = cond
+                .neighbor_ids
+                .iter()
+                .map(|n| {
+                    (
+                        *n,
+                        graph
+                            .vertex(*n)
+                            .expect("conditional neighbor must exist")
+                            .get_optim_size(),
+                    )
+                })
+                .collect();
+            let delta = cond.delta(&dims, &deltas);
+            deltas.insert(cond.target_id, delta);
         }
-        absorbed
+        graph.apply_deltas(&deltas)
     }
 
     /// Eliminates `curr_id` from `graph`, returning its separator factor and
-    /// its conditional. `graph` is mutated: every factor touching `curr_id` is
-    /// removed.
+    /// appending its conditional to `self.conditionals`.
     #[allow(clippy::too_many_lines)]
     fn eliminate_one(
+        &mut self,
         graph: &Graph,
         curr_id: usize,
         lambda: f64,
-    ) -> (Option<MarginalEdge>, GaussianConditional) {
+    ) -> Option<MarginalEdge> {
         let mut variables: HashSet<usize> = HashSet::from([curr_id]);
         let factor_ids = graph.factor_ids_touching(curr_id);
-        let absorbed = Self::absorbed_factors(graph, curr_id);
+        let mut absorbed = Vec::new();
         for fid in &factor_ids {
             let Some(factor) = graph.factor(*fid) else {
                 continue;
             };
+            if !factor.is_linear_factor() {
+                absorbed.push(*fid);
+            }
             for v in factor.get_vertices() {
-                if graph.is_optimizable(v) {
+                if let Some(vertex) = graph.vertex(v)
+                    && vertex.is_optimizable()
+                {
                     variables.insert(v);
                 }
             }
@@ -492,7 +489,10 @@ impl BayesTree {
         let mut offsets = HashMap::new();
         let mut total_dim = 0usize;
         for &v in &sorted_vars {
-            let dim = graph.var_dim(v);
+            let dim = graph
+                .vertex(v)
+                .expect("elimination variable must exist")
+                .get_optim_size();
             offsets.insert(v, (total_dim, dim));
             total_dim += dim;
         }
@@ -507,29 +507,51 @@ impl BayesTree {
                 continue;
             };
             let f_vars = factor.get_vertices();
-            let blocks = eval::factor_blocks(graph, *fid);
-            let n = blocks.offsets.len();
+            let vvec = graph.query_vertices(&f_vars);
+            let hessian = factor.get_hessian();
+            let gradient = factor.get_linear_term(vvec.as_slice());
+            let linear = factor.is_linear_factor();
+            let n = f_vars.len();
+            let mut block_offsets = Vec::with_capacity(n);
+            let mut optimized = Vec::with_capacity(n);
+            let mut acc = 0usize;
+            for (i, &vid) in f_vars.iter().enumerate() {
+                let vertex = graph.vertex(vid).expect("factor vertex must exist");
+                let dim = if linear {
+                    vertex.get_optim_size()
+                } else {
+                    factor.get_jacobian(i).ncols()
+                };
+                block_offsets.push(acc);
+                optimized.push(vertex.is_optimizable());
+                acc += dim;
+            }
+            assert!(
+                hessian.is_square(),
+                "factor hessian must be square, got {}x{}",
+                hessian.nrows(),
+                hessian.ncols()
+            );
+            assert_eq!(hessian.nrows(), acc, "factor hessian dimension mismatch");
+            assert_eq!(gradient.nrows(), acc, "factor gradient dimension mismatch");
+
             for i in 0..n {
-                if !blocks.optimized[i] {
+                if !optimized[i] {
                     continue;
                 }
                 let (global_row, row_dim) = offsets[&f_vars[i]];
                 for j in 0..n {
-                    if !blocks.optimized[j] {
+                    if !optimized[j] {
                         continue;
                     }
                     let (global_col, col_dim) = offsets[&f_vars[j]];
-                    let block = blocks
-                        .hessian
-                        .view((blocks.offsets[i], blocks.offsets[j]), (row_dim, col_dim))
+                    let block = hessian
+                        .view((block_offsets[i], block_offsets[j]), (row_dim, col_dim))
                         .into_owned();
                     let mut dst = big_h.view_mut((global_row, global_col), (row_dim, col_dim));
                     dst += &block;
                 }
-                let b_block = blocks
-                    .gradient
-                    .rows(blocks.offsets[i], row_dim)
-                    .into_owned();
+                let b_block = gradient.rows(block_offsets[i], row_dim).into_owned();
                 let mut dst_b = big_b.rows_mut(global_row, row_dim);
                 dst_b += &b_block;
             }
@@ -548,7 +570,22 @@ impl BayesTree {
         let b_t = big_b.rows(0, target_dim).clone_owned();
         let b_s = big_b.rows(target_dim, separator_dim).clone_owned();
 
-        let chol = damped_cholesky(&h_tt, lambda);
+        let mut damping = if lambda > 0.0 {
+            lambda
+        } else {
+            h_tt.diagonal().max() * 1e-12
+        };
+        let mut h_damped = h_tt.clone();
+        if lambda > 0.0 {
+            h_damped += na::DMatrix::identity(h_tt.nrows(), h_tt.ncols()) * lambda;
+        }
+        let mut chol = h_damped.cholesky();
+        while chol.is_none() {
+            damping *= 10.0;
+            h_damped = h_tt.clone() + na::DMatrix::identity(h_tt.nrows(), h_tt.ncols()) * damping;
+            chol = h_damped.cholesky();
+        }
+        let chol = chol.expect("damped Hessian must be factorizable");
 
         let g = chol.solve(&b_t);
         let gg = chol.solve(&h_ts);
@@ -569,93 +606,37 @@ impl BayesTree {
                 absorbed,
             ))
         };
-        (
-            marginal,
-            GaussianConditional {
-                target_id: curr_id,
-                neighbor_ids: neighbor_ids_for_cond,
-                g,
-                gg,
-            },
-        )
+        self.conditionals.push(GaussianConditional {
+            target_id: curr_id,
+            neighbor_ids: neighbor_ids_for_cond,
+            g,
+            gg,
+        });
+        marginal
     }
 
     /// Eliminates every variable of `order`, feeding each separator factor back
     /// into `graph` so the next elimination can use it.
     pub(crate) fn eliminate_all(
+        &mut self,
         graph: &mut Graph,
         order: &[usize],
         lambda: f64,
-    ) -> (Vec<GaussianConditional>, Vec<Option<MarginalEdge>>) {
-        let mut conds = Vec::with_capacity(order.len());
+    ) -> Vec<Option<MarginalEdge>> {
+        self.conditionals.clear();
+        self.conditionals.reserve(order.len());
         let mut marginals = Vec::with_capacity(order.len());
         for &id in order {
-            let (marginal, cond) = Self::eliminate_one(graph, id, lambda);
+            let marginal = self.eliminate_one(graph, id, lambda);
             let stale: Vec<usize> = graph.factor_ids_touching(id);
             for fid in stale {
                 graph.remove_edge(fid);
             }
             if let Some(m) = &marginal {
-                graph.add_factor_boxed(Box::new(m.clone()));
+                graph.add_factor(Box::new(m.clone()));
             }
-            conds.push(cond);
             marginals.push(marginal);
         }
-        (conds, marginals)
+        marginals
     }
-}
-
-/// Cholesky of `h` with Levenberg damping, escalating until it factorizes.
-fn damped_cholesky(h: &na::DMatrix<f64>, lambda: f64) -> na::linalg::Cholesky<f64, na::Dyn> {
-    let mut damping = if lambda > 0.0 {
-        lambda
-    } else {
-        h.diagonal().max() * 1e-12
-    };
-    let mut h_damped = h.clone();
-    if lambda > 0.0 {
-        h_damped += na::DMatrix::identity(h.nrows(), h.ncols()) * lambda;
-    }
-    let mut chol = h_damped.cholesky();
-    while chol.is_none() {
-        damping *= 10.0;
-        h_damped = h.clone() + na::DMatrix::identity(h.nrows(), h.ncols()) * damping;
-        chol = h_damped.cholesky();
-    }
-    chol.unwrap()
-}
-
-// ============================================================ back-substitution
-
-/// Turns a batch of conditionals into per-variable increments.
-///
-/// Conditionals must be ordered by elimination: later entries depend on the
-/// increments of earlier ones.
-pub(crate) fn accumulate_deltas(
-    graph: &Graph,
-    conds: impl DoubleEndedIterator<Item = GaussianConditional>,
-) -> HashMap<usize, na::DVector<f64>> {
-    let mut deltas: HashMap<usize, na::DVector<f64>> = HashMap::new();
-    for cond in conds.into_iter().rev() {
-        let dims: HashMap<usize, usize> = cond
-            .neighbor_ids
-            .iter()
-            .map(|n| (*n, graph.var_dim(*n)))
-            .collect();
-        let delta = cond.delta(&dims, &deltas);
-        deltas.insert(cond.target_id, delta);
-    }
-    deltas
-}
-
-/// Applies the increments and returns the largest displacement.
-pub(crate) fn apply_deltas<S: std::hash::BuildHasher + Default>(
-    graph: &mut Graph,
-    deltas: &HashMap<usize, na::DVector<f64>, S>,
-) -> f64 {
-    let mut maxd: f64 = 0.0;
-    for (id, d) in deltas {
-        maxd = maxd.max(state::apply_delta(graph, *id, d));
-    }
-    maxd
 }

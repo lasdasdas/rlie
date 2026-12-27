@@ -29,7 +29,7 @@ pub use crate::lie_types::se3::SE3;
 pub use crate::lie_types::so3::SO3;
 pub use crate::lie_types::vertex_data::VertexDataFamily;
 
-pub use crate::solvers::bayes_solver::{BayesSolver, BayesSolverError};
+pub use crate::solvers::bayes_solver::BayesSolver;
 pub use crate::solvers::graph::{Graph, GraphError};
 pub use crate::solvers::solver_traits::{
     GN, GNOpts, LM, LMOpts, SolveResult, SolverAlgTrait, SolverTraits, StopReason,

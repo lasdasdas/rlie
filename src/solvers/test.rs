@@ -15,10 +15,10 @@ where
     // constrains the shape of the solution (e.g. sphere.g2o ends up at a higher
     // cost than any solver can reach with a single gauge).
     let gauge_min = graph.vertices().map(|(id, _)| id).min().unwrap();
-    let v = graph.get_vertex_mut(gauge_min).unwrap();
+    let v = graph.vertex_mut(gauge_min).unwrap();
     v.optimizable(false);
 
-    let initial_chi2 = graph.get_chi2();
+    let initial_chi2 = graph.chi2();
     println!("initial chi2 = {:?}", initial_chi2);
 
     let mut s = SparseSolver::new(&mut graph);

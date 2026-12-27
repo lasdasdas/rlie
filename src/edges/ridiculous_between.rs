@@ -150,12 +150,12 @@ mod tests {
 
         // Gauge pose fixed, the rest start from a perturbed guess.
         graph
-            .add_vertex_i(0, Box::new(LieVertex::<SE3>::new(truths[0], false)))
+            .insert_vertex(0, Box::new(LieVertex::<SE3>::new(truths[0], false)))
             .unwrap();
         for i in 1..n {
             let init = truths[i] * tangent([0.05, -0.02, 0.03, 0.02, 0.01, -0.02]);
             graph
-                .add_vertex_i(i, Box::new(LieVertex::<SE3>::new(init, true)))
+                .insert_vertex(i, Box::new(LieVertex::<SE3>::new(init, true)))
                 .unwrap();
         }
         for i in 1..n {
@@ -169,7 +169,7 @@ mod tests {
                 .unwrap();
         }
 
-        let chi_before = graph.get_chi2();
+        let chi_before = graph.chi2();
         let mut solver = SparseSolver::new(&mut graph);
         let result = <SparseSolver as SolverTraits<LM>>::solve_default(&mut solver);
 
@@ -203,12 +203,12 @@ mod tests {
         let info = na::SMatrix::<f64, 6, 6>::identity();
         let mut graph = Graph::default();
         graph
-            .add_vertex_i(0, Box::new(LieVertex::<SE3>::new(truths[0], false)))
+            .insert_vertex(0, Box::new(LieVertex::<SE3>::new(truths[0], false)))
             .unwrap();
         for i in 1..n {
             let init = truths[i] * tangent([0.05, -0.02, 0.03, 0.02, 0.01, -0.02]);
             graph
-                .add_vertex_i(i, Box::new(LieVertex::<SE3>::new(init, true)))
+                .insert_vertex(i, Box::new(LieVertex::<SE3>::new(init, true)))
                 .unwrap();
         }
 
@@ -242,7 +242,7 @@ mod tests {
             ))
             .unwrap();
 
-        let chi_before = graph.get_chi2();
+        let chi_before = graph.chi2();
         let mut solver = SparseSolver::new(&mut graph);
         let result = <SparseSolver as SolverTraits<LM>>::solve_default(&mut solver);
         println!(

@@ -369,7 +369,6 @@ mod test_io {
     use super::*;
     use crate::edges::edge::EdgeTrait;
     use crate::solvers::bayes_solver::BayesSolver;
-    use crate::solvers::graph::state;
     use crate::solvers::solver_traits::{GN, GNOpts, LM, SolverTraits};
     use crate::solvers::sparse_solver::SparseSolver;
     use crate::vertices::vertex::VertexTrait;
@@ -382,17 +381,14 @@ mod test_io {
         sf.add_vertex_observations(10);
         let gauge_vertex = sf.sc.s.vertices().map(|(id, _)| id).min().unwrap();
 
-        println!("init noise is: {}", sf.sc.s.get_chi2());
+        println!("init noise is: {}", sf.sc.s.chi2());
 
         // -------------------------------------------------------------------------
         // SPARSE SOLVER
         // -------------------------------------------------------------------------
         let (chi2_sparse, graph_sparse) = {
             let mut graph = sf.sc.s.clone();
-            graph
-                .get_vertex_mut(gauge_vertex)
-                .unwrap()
-                .optimizable(false);
+            graph.vertex_mut(gauge_vertex).unwrap().optimizable(false);
             let opt_res = <SparseSolver as SolverTraits<LM>>::solve_default(
                 &mut SparseSolver::new(&mut graph),
             );
@@ -404,10 +400,7 @@ mod test_io {
         // -------------------------------------------------------------------------
         let (chi2_bayes, graph_bayes) = {
             let mut graph = sf.sc.s.clone();
-            graph
-                .get_vertex_mut(gauge_vertex)
-                .unwrap()
-                .optimizable(false);
+            graph.vertex_mut(gauge_vertex).unwrap().optimizable(false);
             let mut bayes_solver = BayesSolver::new(&mut graph);
             <BayesSolver as SolverTraits<GN>>::solve(
                 &mut bayes_solver,
@@ -416,7 +409,7 @@ mod test_io {
                     ..GNOpts::default()
                 },
             );
-            let chi2 = bayes_solver.graph().get_chi2();
+            let chi2 = bayes_solver.graph().chi2();
             let out = bayes_solver.graph().clone();
             drop(bayes_solver);
             (chi2, out)
@@ -457,7 +450,7 @@ mod test_io {
         sf.add_random_loop_closures(50);
         sf.add_unary_for_all();
         sf.add_vertex_observations(20);
-        println!("init noise is: {}", sf.sc.s.get_chi2());
+        println!("init noise is: {}", sf.sc.s.chi2());
         let opt_res =
             <SparseSolver as SolverTraits<LM>>::solve_default(&mut SparseSolver::new(&mut sf.sc.s));
     }
@@ -475,10 +468,7 @@ mod test_io {
         // -------------------------------------------------------------------------
         let (chi2_full_bayes, graph_full_bayes) = {
             let mut graph = sf.sc.s.clone();
-            graph
-                .get_vertex_mut(gauge_vertex)
-                .unwrap()
-                .optimizable(false);
+            graph.vertex_mut(gauge_vertex).unwrap().optimizable(false);
 
             let chi2 = {
                 let mut bayes_solver = BayesSolver::new(&mut graph);
@@ -491,7 +481,7 @@ mod test_io {
                         },
                     );
                 }
-                bayes_solver.graph().get_chi2()
+                bayes_solver.graph().chi2()
             };
             (chi2, graph)
         };
@@ -501,10 +491,7 @@ mod test_io {
         // -------------------------------------------------------------------------
         let (chi2_full_sparse, graph_full_sparse) = {
             let mut graph = sf.sc.s.clone();
-            graph
-                .get_vertex_mut(gauge_vertex)
-                .unwrap()
-                .optimizable(false);
+            graph.vertex_mut(gauge_vertex).unwrap().optimizable(false);
 
             let result = <SparseSolver as SolverTraits<LM>>::solve_default(&mut SparseSolver::new(
                 &mut graph,
@@ -515,7 +502,7 @@ mod test_io {
         let chi2_full_sparse = {
             let mut graph_full_sparse = sf.sc.s.clone();
             graph_full_sparse
-                .get_vertex_mut(gauge_vertex)
+                .vertex_mut(gauge_vertex)
                 .unwrap()
                 .optimizable(false);
 
@@ -531,7 +518,7 @@ mod test_io {
         let (chi2_incremental_bayes, graph_incremental_bayes) = {
             let mut graph_split = sf.sc.s.clone();
             graph_split
-                .get_vertex_mut(gauge_vertex)
+                .vertex_mut(gauge_vertex)
                 .unwrap()
                 .optimizable(false);
 
@@ -561,13 +548,13 @@ mod test_io {
 
             let mut graph_first_half = Graph::default();
             for (id, v) in below_vertices {
-                graph_first_half.add_vertex_i(id, v).unwrap();
+                graph_first_half.insert_vertex(id, v).unwrap();
             }
             for (id, e) in below_edges {
-                graph_first_half.add_edge_i(id, e).unwrap();
+                graph_first_half.insert_edge(id, e).unwrap();
             }
             graph_first_half
-                .get_vertex_mut(gauge_vertex)
+                .vertex_mut(gauge_vertex)
                 .unwrap()
                 .optimizable(false);
 
@@ -588,7 +575,7 @@ mod test_io {
                     above_edges.into_iter().map(|(_, e)| e).collect(),
                 );
 
-                state::snapshot_vars(bayes_solver.graph())
+                bayes_solver.graph().snapshot()
             };
 
             let mut graph_rebuilt = Graph::default();
@@ -601,10 +588,12 @@ mod test_io {
                 if id == gauge_vertex {
                     new_v.optimizable(false);
                 }
-                graph_rebuilt.add_vertex_i(id, new_v).unwrap();
+                graph_rebuilt.insert_vertex(id, new_v).unwrap();
             }
             for (id, e) in graph_split.factors() {
-                graph_rebuilt.add_edge_i(id, e.clone_as_box_edge()).unwrap();
+                graph_rebuilt
+                    .insert_edge(id, e.clone_as_box_edge())
+                    .unwrap();
             }
 
             let mut bayes_solver = BayesSolver::new(&mut graph_rebuilt);
@@ -616,7 +605,7 @@ mod test_io {
                 },
             );
 
-            let chi2 = bayes_solver.graph().get_chi2();
+            let chi2 = bayes_solver.graph().chi2();
             let graph = bayes_solver.graph().clone();
             drop(bayes_solver);
             (chi2, graph)
@@ -647,15 +636,29 @@ mod test_io {
         // -------------------------------------------------------------------------
         // VERTEX COMPARISONS
         // -------------------------------------------------------------------------
+        let graph_vertex_cmp = |a: &Graph, b: &Graph| -> Option<f64> {
+            if a.vertices().count() != b.vertices().count() {
+                return None;
+            }
+            let mut total_diff = 0.0;
+            for (id, vertex) in a.vertices() {
+                let other = b.vertex(id)?;
+                if !vertex.is_same_type(other) {
+                    return None;
+                }
+                total_diff += vertex.cmp(other);
+            }
+            Some(total_diff)
+        };
         let vertex_diff_full_sparse_vs_incremental =
-            graph_full_sparse.graph_vertex_cmp(&graph_incremental_bayes);
+            graph_vertex_cmp(&graph_full_sparse, &graph_incremental_bayes);
         println!(
             "\nsparse vertex cmp (full sparse vs incremental bayes): {:?}",
             vertex_diff_full_sparse_vs_incremental
         );
 
         let vertex_diff_full_bayes_vs_incremental =
-            graph_full_bayes.graph_vertex_cmp(&graph_incremental_bayes);
+            graph_vertex_cmp(&graph_full_bayes, &graph_incremental_bayes);
         println!(
             "graph vertex cmp (full bayes vs incremental bayes): {:?}",
             vertex_diff_full_bayes_vs_incremental

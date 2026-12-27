@@ -69,7 +69,7 @@ where
         let x0 = ManifoldW::<LieType>::identity();
         graph
             .borrow_mut()
-            .add_vertex_i(0, Box::new(LieVertex::new(x0, false)))
+            .insert_vertex(0, Box::new(LieVertex::new(x0, false)))
             .unwrap();
         RobotSimInc {
             graph,
@@ -91,16 +91,12 @@ where
         let vertex = LieVertex::new(self.state, true);
         self.graph
             .borrow_mut()
-            .add_vertex_i(new_id, Box::new(vertex.clone()))
+            .insert_vertex(new_id, Box::new(vertex.clone()))
             .unwrap();
         let x_meas = x_true * LieType::rand_tangent_0(1e-10, 1e-10).eexp();
         let info = <LieType as LieTrait>::JacobianT::identity();
         let edge = BetweenEdgeAnalytic::<LieType>::new(x_meas, [self.prev_id, new_id], info);
-        let edge_id = self.graph.borrow_mut().get_edge_id();
-        self.graph
-            .borrow_mut()
-            .add_edge_i(edge_id, Box::new(edge.clone()))
-            .unwrap();
+        let edge_id = self.graph.borrow_mut().add_edge(edge.clone()).unwrap();
         self.prev_id = new_id;
         StepResult {
             new_vertices: vec![(new_id, Box::new(vertex))],
@@ -139,7 +135,7 @@ fn test_incremental_steps() {
         );
     }
 
-    let final_chi2 = sim.graph().borrow().get_chi2();
+    let final_chi2 = sim.graph().borrow().chi2();
     println!("Final chi2 after incremental: {}", final_chi2);
 
     // The sparse solver needs the original factors: the graph above now holds
@@ -148,16 +144,18 @@ fn test_incremental_steps() {
     let graph = sim.graph();
     let guard = graph.borrow();
     for (id, v) in guard.vertices() {
-        graph_for_sparse.add_vertex_i(id, v.clone_as_box()).unwrap();
+        graph_for_sparse
+            .insert_vertex(id, v.clone_as_box())
+            .unwrap();
     }
     for (i, e) in original_edges.iter().enumerate() {
         graph_for_sparse
-            .add_edge_i(i, e.clone_as_box_edge())
+            .insert_edge(i, e.clone_as_box_edge())
             .unwrap();
     }
     let gauge_min = guard.vertices().map(|(id, _)| id).min().unwrap();
     graph_for_sparse
-        .get_vertex_mut(gauge_min)
+        .vertex_mut(gauge_min)
         .unwrap()
         .optimizable(false);
     drop(guard);

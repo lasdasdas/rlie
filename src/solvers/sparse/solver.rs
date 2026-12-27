@@ -3,7 +3,7 @@
 
 use crate::solvers::graph::{Graph, GraphError};
 use crate::solvers::solver_traits::{
-    GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason, chi2_decrease_below,
+    GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason,
 };
 use crate::solvers::sparse::assembly::SparseAssembler;
 use crate::solvers::sparse::workspace::Ordering;
@@ -71,25 +71,22 @@ impl From<GraphError> for SparseSolverError {
 
 pub struct SparseSolver<'a> {
     base: &'a mut Graph,
-    assembler: Option<SparseAssembler>,
     ordering: Ordering,
 }
 
 impl<'a> SparseSolver<'a> {
     pub const fn new(base: &'a mut Graph) -> Self {
-        Self::with_ordering(base, Ordering::Metis)
+        Self {
+            base,
+            ordering: Ordering::Metis,
+        }
     }
 
     /// Solver for 2-D data: AMD orders these graphs better than METIS.
     pub const fn new_2d(base: &'a mut Graph) -> Self {
-        Self::with_ordering(base, Ordering::Amd)
-    }
-
-    const fn with_ordering(base: &'a mut Graph, ordering: Ordering) -> Self {
         Self {
             base,
-            assembler: None,
-            ordering,
+            ordering: Ordering::Amd,
         }
     }
 
@@ -101,27 +98,6 @@ impl<'a> SparseSolver<'a> {
     /// Returns [`SparseSolverError`] if the graph is structurally invalid or
     /// contains a linear factor.
     pub fn try_new(base: &'a mut Graph) -> Result<Self, SparseSolverError> {
-        Self::try_with_ordering(base, Ordering::Metis)
-    }
-
-    /// Fallible 2-D constructor (`AMD` ordering).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`SparseSolverError`] if graph validation fails.
-    pub fn try_new_2d(base: &'a mut Graph) -> Result<Self, SparseSolverError> {
-        Self::try_with_ordering(base, Ordering::Amd)
-    }
-
-    fn try_with_ordering(
-        base: &'a mut Graph,
-        ordering: Ordering,
-    ) -> Result<Self, SparseSolverError> {
-        Self::validate_graph(base)?;
-        Ok(Self::with_ordering(base, ordering))
-    }
-
-    fn validate_graph(base: &Graph) -> Result<(), SparseSolverError> {
         base.validate()?;
         for edge_id in base.factor_ids() {
             let Some(edge) = base.factor(edge_id) else {
@@ -131,22 +107,7 @@ impl<'a> SparseSolver<'a> {
                 return Err(SparseSolverError::UnsupportedFactorKind { edge: edge_id });
             }
         }
-        Ok(())
-    }
-
-    fn build_ws(&mut self) {
-        self.assembler = Some(
-            SparseAssembler::try_new(self.base, self.ordering)
-                .unwrap_or_else(|err| crate::utils::fatal(format!("build_ws: {err}"))),
-        );
-    }
-
-    pub const fn graph(&self) -> &Graph {
-        self.base
-    }
-
-    pub const fn graph_mut(&mut self) -> &mut Graph {
-        self.base
+        Ok(Self::new(base))
     }
 }
 
@@ -155,41 +116,32 @@ impl SolverTraits<GN> for SparseSolver<'_> {
         let gn = opts;
 
         let mut t = SillyTimer::new("gn_setup");
-        self.build_ws();
+        let mut assembler = SparseAssembler::try_new(self.base, self.ordering)
+            .unwrap_or_else(|err| crate::utils::fatal(format!("SparseSolver: {err}")));
         t.now_and_reset("build_ws");
-        let mut curr_chi2 = self.base.get_chi2();
+        let mut curr_chi2 = self.base.chi2();
 
         for _ in 0..gn.max_iter {
-            let max_abs_gradient = {
-                let assembler = self.assembler.as_mut().expect("workspace must be built");
-                assembler.reset();
-                assembler.linearize(self.base);
-                assembler.max_abs_gradient()
-            };
+            let max_abs_gradient = assembler.linearize(self.base);
 
             if max_abs_gradient < gn.grad_tol {
                 return SolveResult {
                     chi: curr_chi2,
-                    err: self.base.get_residual().norm(),
+                    err: self.base.residual().norm(),
                     stop_reason: StopReason::GradientThresh,
                 };
             }
 
-            let delta = {
-                let assembler = self.assembler.as_mut().expect("workspace must be built");
-                assembler.pin_fixed_vertices(self.base);
-                assembler.solve()
-            };
-
+            let delta = assembler.solve(self.base, None);
             self.base.update_delta(&delta);
-            let new_chi2 = self.base.get_chi2();
+            let new_chi2 = self.base.chi2();
 
             if new_chi2 < curr_chi2 {
                 if curr_chi2 - new_chi2 < gn.chi2_tol {
                     curr_chi2 = new_chi2;
                     return SolveResult {
                         chi: curr_chi2,
-                        err: self.base.get_residual().norm(),
+                        err: self.base.residual().norm(),
                         stop_reason: StopReason::ChiThresh,
                     };
                 }
@@ -202,7 +154,7 @@ impl SolverTraits<GN> for SparseSolver<'_> {
 
         SolveResult {
             chi: curr_chi2,
-            err: self.base.get_residual().norm(),
+            err: self.base.residual().norm(),
             stop_reason: StopReason::IterReached,
         }
     }
@@ -215,55 +167,47 @@ impl SolverTraits<LM> for SparseSolver<'_> {
         let lambda_factor = lm.lambda_factor;
 
         let mut t = SillyTimer::new("gn_setup");
-        self.build_ws();
+        let mut assembler = SparseAssembler::try_new(self.base, self.ordering)
+            .unwrap_or_else(|err| crate::utils::fatal(format!("SparseSolver: {err}")));
         t.now_and_reset("build_ws");
-        let mut curr_chi2 = self.base.get_chi2();
+        let mut curr_chi2 = self.base.chi2();
 
         for _ in 0..lm.max_iter {
-            let max_abs_gradient = {
-                let assembler = self.assembler.as_mut().expect("workspace must be built");
-                assembler.reset();
-                assembler.linearize(self.base);
-                assembler.max_abs_gradient()
-            };
+            let max_abs_gradient = assembler.linearize(self.base);
 
             if max_abs_gradient < lm.grad_tol {
                 return SolveResult {
                     chi: curr_chi2,
-                    err: self.base.get_residual().norm(),
+                    err: self.base.residual().norm(),
                     stop_reason: StopReason::GradientThresh,
                 };
             }
 
-            let delta = {
-                let assembler = self.assembler.as_mut().expect("workspace must be built");
-                assembler.add_damping(lambda);
-                assembler.solve()
-            };
-
+            let delta = assembler.solve(self.base, Some(lambda));
             self.base.update_delta(&delta);
-            let new_chi2 = self.base.get_chi2();
+            let new_chi2 = self.base.chi2();
+            let chi2_change = (curr_chi2 - new_chi2).abs();
+            let chi2_converged = chi2_change < lm.chi2_tol
+                || chi2_change < lm.chi2_tol * curr_chi2.abs().max(f64::MIN_POSITIVE);
 
             if new_chi2 < curr_chi2 {
                 lambda = (lambda / lambda_factor).max(lm.lambda_min);
 
-                if delta.amax() < lm.step_tol
-                    || chi2_decrease_below(curr_chi2, new_chi2, lm.chi2_tol)
-                {
+                if delta.amax() < lm.step_tol || chi2_converged {
                     curr_chi2 = new_chi2;
                     return SolveResult {
                         chi: curr_chi2,
-                        err: self.base.get_residual().norm(),
+                        err: self.base.residual().norm(),
                         stop_reason: StopReason::ChiThresh,
                     };
                 }
 
                 curr_chi2 = new_chi2;
-            } else if chi2_decrease_below(curr_chi2, new_chi2, lm.chi2_tol) {
+            } else if chi2_converged {
                 // Rejected, but only by rounding: this is the numerical minimum.
                 return SolveResult {
                     chi: curr_chi2,
-                    err: self.base.get_residual().norm(),
+                    err: self.base.residual().norm(),
                     stop_reason: StopReason::ChiThresh,
                 };
             } else {
@@ -272,7 +216,7 @@ impl SolverTraits<LM> for SparseSolver<'_> {
                 if lambda > lm.lambda_max {
                     return SolveResult {
                         chi: curr_chi2,
-                        err: self.base.get_residual().norm(),
+                        err: self.base.residual().norm(),
                         stop_reason: StopReason::MaxLambda,
                     };
                 }
@@ -281,7 +225,7 @@ impl SolverTraits<LM> for SparseSolver<'_> {
 
         SolveResult {
             chi: curr_chi2,
-            err: self.base.get_residual().norm(),
+            err: self.base.residual().norm(),
             stop_reason: StopReason::IterReached,
         }
     }
@@ -379,7 +323,7 @@ mod tests {
             hessian: na::DMatrix::identity(3, 3),
             jacobian: na::DMatrix::identity(3, 3),
         };
-        g.add_edge_i(1, Box::new(factor)).unwrap();
+        g.insert_edge(1, Box::new(factor)).unwrap();
 
         let err = match SparseSolver::try_new(&mut g) {
             Ok(_) => panic!("expected unsupported-factor error"),

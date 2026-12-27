@@ -26,36 +26,7 @@ pub(crate) struct MarginalEdge {
     pub(crate) absorbed: Vec<usize>,
 }
 
-impl Default for MarginalEdge {
-    fn default() -> Self {
-        Self {
-            neighbor_ids: Vec::new(),
-            h_marginal: na::DMatrix::zeros(0, 0),
-            b_marginal: na::DVector::zeros(0),
-            jac: na::DMatrix::identity(0, 0),
-            absorbed: Vec::new(),
-        }
-    }
-}
-
 impl MarginalEdge {
-    /// Builds a separator factor from the eliminated block and its rhs.
-    #[must_use]
-    pub(crate) fn new(
-        neighbor_ids: Vec<usize>,
-        h_marginal: na::DMatrix<f64>,
-        b_marginal: na::DVector<f64>,
-    ) -> Self {
-        let separator_dim = h_marginal.nrows();
-        Self {
-            neighbor_ids,
-            h_marginal,
-            b_marginal,
-            jac: na::DMatrix::identity(separator_dim, separator_dim),
-            absorbed: Vec::new(),
-        }
-    }
-
     /// Builds a separator factor that absorbed the given factors, keeping them
     /// reachable so their chi2 can be evaluated at the current vertex states.
     #[must_use]
@@ -65,9 +36,13 @@ impl MarginalEdge {
         b_marginal: na::DVector<f64>,
         absorbed: Vec<usize>,
     ) -> Self {
+        let separator_dim = h_marginal.nrows();
         Self {
+            neighbor_ids,
+            h_marginal,
+            b_marginal,
+            jac: na::DMatrix::identity(separator_dim, separator_dim),
             absorbed,
-            ..Self::new(neighbor_ids, h_marginal, b_marginal)
         }
     }
 }
