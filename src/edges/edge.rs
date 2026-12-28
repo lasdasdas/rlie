@@ -390,8 +390,19 @@ pub trait EdgeTraitBase: Any + CastAsAny {
     ///
     /// Prefer [`Self::try_get_jacobian`] in fallible code paths.
     fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_>;
+    /// Returns a Jacobian block view for vertex slot `idx`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EdgeError::NotLinearized`] if not linearized, or
+    /// [`EdgeError::JacobianSlotOutOfRange`] for an invalid slot.
     fn try_get_jacobian(&self, idx: usize) -> Result<DMatrixViewF64Dyn<'_>, EdgeError>;
     fn get_hessian(&self) -> na::DMatrix<f64>;
+    /// Returns the cached linearized Hessian approximation `J^T * info * J`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EdgeError::NotLinearized`] if the edge has not been linearized.
     fn try_get_hessian(&self) -> Result<na::DMatrix<f64>, EdgeError>;
 
     /// Whether this factor is a linear separator/marginal factor rather than
@@ -735,9 +746,9 @@ where
         let mut b = na::DVector::zeros(total_dof);
 
         let mut offset = 0;
-        for i in 0..v.len() {
+        for (i, vertex) in v.iter().enumerate() {
             let jacobian_i = self.get_jacobian(i);
-            let dim_i = v[i].get_optim_size();
+            let dim_i = vertex.get_optim_size();
 
             let mut b_segment = b.rows_mut(offset, dim_i);
             b_segment.gemv(-1.0, &jacobian_i.transpose(), &weighted_residual, 0.0);

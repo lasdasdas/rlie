@@ -1,0 +1,143 @@
+use crate::solvers::solver_traits::{LMOpts, StopReason};
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum StepDecision {
+    Accept {
+        converged: bool,
+        stop_reason: StopReason,
+        lambda: f64,
+    },
+    Reject {
+        stop_reason: Option<StopReason>,
+        lambda: f64,
+    },
+}
+
+#[must_use]
+pub(crate) fn chi2_converged(prev: f64, new: f64, tol: f64) -> bool {
+    let change = (prev - new).abs();
+    change < tol || change < tol * prev.abs().max(f64::MIN_POSITIVE)
+}
+
+#[must_use]
+pub(crate) fn gradient_converged(max_abs_gradient: f64, grad_tol: f64) -> bool {
+    max_abs_gradient < grad_tol
+}
+
+#[must_use]
+pub(crate) fn lm_accept_lambda(lambda: f64, opts: &LMOpts) -> f64 {
+    (lambda / opts.lambda_factor).max(opts.lambda_min)
+}
+
+#[must_use]
+pub(crate) fn lm_reject_lambda(lambda: f64, opts: &LMOpts) -> f64 {
+    lambda * opts.lambda_factor
+}
+
+#[must_use]
+pub(crate) fn decide_lm_step(
+    prev_chi2: f64,
+    new_chi2: f64,
+    max_step: Option<f64>,
+    lambda: f64,
+    opts: &LMOpts,
+    gn_mode: bool,
+) -> StepDecision {
+    let chi2_conv = chi2_converged(prev_chi2, new_chi2, opts.chi2_tol);
+    let step_conv = max_step.is_some_and(|s| s < opts.step_tol);
+
+    if new_chi2 < prev_chi2 {
+        let lambda_next = if gn_mode {
+            0.0
+        } else {
+            lm_accept_lambda(lambda, opts)
+        };
+        StepDecision::Accept {
+            converged: chi2_conv || step_conv,
+            stop_reason: StopReason::ChiThresh,
+            lambda: lambda_next,
+        }
+    } else if chi2_conv {
+        StepDecision::Reject {
+            stop_reason: Some(StopReason::ChiThresh),
+            lambda,
+        }
+    } else if gn_mode {
+        StepDecision::Reject {
+            stop_reason: Some(StopReason::IterReached),
+            lambda,
+        }
+    } else {
+        let lambda_next = lm_reject_lambda(lambda, opts);
+        let stop = (lambda_next > opts.lambda_max).then_some(StopReason::MaxLambda);
+        StepDecision::Reject {
+            stop_reason: stop,
+            lambda: lambda_next,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn opts() -> LMOpts {
+        LMOpts::default()
+    }
+
+    #[test]
+    fn accepts_improving_step() {
+        let d = decide_lm_step(10.0, 9.0, None, 1e-3, &opts(), false);
+        match d {
+            StepDecision::Accept { converged, .. } => assert!(!converged),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn accepts_and_converges_on_small_chi2_change() {
+        let d = decide_lm_step(1.0, 1.0 - 1e-12, None, 1e-3, &opts(), false);
+        match d {
+            StepDecision::Accept { converged, .. } => assert!(converged),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn rejects_non_improving_and_increases_lambda() {
+        let d = decide_lm_step(1.0, 2.0, None, 1e-3, &opts(), false);
+        match d {
+            StepDecision::Reject {
+                stop_reason: None,
+                lambda,
+            } => assert!(lambda > 1e-3),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn rejects_with_max_lambda() {
+        let mut o = opts();
+        o.lambda_max = 1e-2;
+        let d = decide_lm_step(1.0, 2.0, None, 1e-2, &o, false);
+        match d {
+            StepDecision::Reject {
+                stop_reason: Some(StopReason::MaxLambda),
+                ..
+            } => {}
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn gn_rejects_without_lambda_growth() {
+        let d = decide_lm_step(1.0, 2.0, None, 0.0, &opts(), true);
+        match d {
+            StepDecision::Reject {
+                stop_reason: Some(StopReason::IterReached),
+                lambda,
+            } => assert_eq!(lambda, 0.0),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+}

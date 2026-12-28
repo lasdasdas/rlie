@@ -7,6 +7,9 @@
 #![allow(clippy::similar_names, clippy::pedantic)]
 #![allow(clippy::unnecessary_box_returns)]
 
+mod error;
+mod layout;
+
 use std::collections::{HashMap, HashSet};
 
 use nalgebra as na;
@@ -15,113 +18,8 @@ use crate::assert_no_nan;
 use crate::edges::edge::EdgeTrait;
 use crate::vertices::vertex::VertexTrait;
 
-/// Error returned when a [`Graph`] insertion or structural validation fails.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum GraphError {
-    /// A vertex with this id already exists.
-    DuplicateVertex { id: usize },
-    /// An edge with this id already exists.
-    DuplicateEdge { id: usize },
-    /// The edge's declared vertex count disagrees with its vertex list.
-    EdgeVertexCount {
-        edge: usize,
-        expected: usize,
-        actual: usize,
-    },
-    /// The edge references a vertex id that is not in the graph.
-    MissingVertex {
-        edge: usize,
-        slot: usize,
-        vertex: usize,
-    },
-    /// The vertex stored at the edge slot has an unexpected concrete type.
-    VertexTypeMismatch {
-        edge: usize,
-        slot: usize,
-        vertex: usize,
-        expected: &'static str,
-        actual: &'static str,
-    },
-    /// A requested vertex id does not exist.
-    UnknownVertex { id: usize },
-    /// A requested edge id does not exist.
-    UnknownEdge { id: usize },
-    /// An edge evaluated with vertices that do not match its typed tuple.
-    EdgeVertexTuple {
-        edge: usize,
-        source: crate::edges::vertex_tuple::VertexTupleError,
-    },
-    /// An edge failed structural/state validation during evaluation.
-    EdgeEvaluation {
-        edge: usize,
-        source: crate::edges::edge::EdgeError,
-    },
-    /// An internal graph invariant was violated.
-    Invariant { message: String },
-}
-
-impl std::fmt::Display for GraphError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::DuplicateVertex { id } => write!(f, "vertex id {id} is already present"),
-            Self::DuplicateEdge { id } => write!(f, "edge id {id} is already present"),
-            Self::EdgeVertexCount {
-                edge,
-                expected,
-                actual,
-            } => write!(
-                f,
-                "edge {edge} declares {expected} vertices but its vertex list has length {actual}"
-            ),
-            Self::MissingVertex { edge, slot, vertex } => write!(
-                f,
-                "edge {edge} vertex slot {slot} references missing vertex {vertex}"
-            ),
-            Self::VertexTypeMismatch {
-                edge,
-                slot,
-                vertex,
-                expected,
-                actual,
-            } => write!(
-                f,
-                "edge {edge} vertex slot {slot} (id {vertex}) has type {actual}, expected {expected}"
-            ),
-            Self::UnknownVertex { id } => write!(f, "vertex id {id} does not exist"),
-            Self::UnknownEdge { id } => write!(f, "edge id {id} does not exist"),
-            Self::EdgeVertexTuple { edge, source } => {
-                write!(f, "edge {edge} vertex tuple mismatch: {source}")
-            }
-            Self::EdgeEvaluation { edge, source } => {
-                write!(f, "edge {edge} evaluation failed: {source}")
-            }
-            Self::Invariant { message } => write!(f, "graph invariant violated: {message}"),
-        }
-    }
-}
-
-impl std::error::Error for GraphError {}
-
-/// Deterministic variable layout for linearization/assembly.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct VertexLayout {
-    pub ids: Vec<usize>,
-    pub offsets: HashMap<usize, usize>,
-    pub dims: HashMap<usize, usize>,
-    pub total_dof: usize,
-}
-
-impl VertexLayout {
-    #[must_use]
-    pub(crate) fn offset(&self, id: usize) -> Option<usize> {
-        self.offsets.get(&id).copied()
-    }
-
-    #[must_use]
-    pub(crate) fn dim(&self, id: usize) -> Option<usize> {
-        self.dims.get(&id).copied()
-    }
-}
+pub use error::GraphError;
+pub(crate) use layout::VertexLayout;
 
 #[derive(Clone)]
 pub struct Graph {
@@ -149,11 +47,11 @@ impl Default for Graph {
 impl Graph {
     /// Monotonic topology/state generation counter (incremented on structural mutations).
     #[must_use]
-    pub fn generation(&self) -> u64 {
+    pub const fn generation(&self) -> u64 {
         self.generation
     }
 
-    fn bump_generation(&mut self) {
+    const fn bump_generation(&mut self) {
         self.generation = self.generation.wrapping_add(1);
     }
 
@@ -211,6 +109,7 @@ impl Graph {
         }
         self.vertices.insert(id, vertex);
         self.next_vertex_id = self.next_vertex_id.max(id + 1);
+        self.bump_generation();
         Ok(id)
     }
 
@@ -228,6 +127,7 @@ impl Graph {
         }
         self.edges.insert(id, edge);
         self.next_edge_id = self.next_edge_id.max(id + 1);
+        self.bump_generation();
         Ok(id)
     }
 
@@ -242,6 +142,7 @@ impl Graph {
             }
         }
         self.edges.remove(&e_id);
+        self.bump_generation();
         Ok(())
     }
 
@@ -696,6 +597,7 @@ impl Graph {
     pub(crate) fn insert_edge_unchecked(&mut self, id: usize, edge: Box<dyn EdgeTrait>) {
         self.edges.insert(id, edge);
         self.next_edge_id = self.next_edge_id.max(id + 1);
+        self.bump_generation();
     }
 }
 

@@ -29,12 +29,14 @@ pub use crate::lie_types::se3::SE3;
 pub use crate::lie_types::so3::SO3;
 pub use crate::lie_types::vertex_data::VertexDataFamily;
 
-pub use crate::solvers::bayes_solver::BayesSolver;
+pub use crate::solvers::bayes_solver::{BayesSolver, BayesSolverConfig};
 pub use crate::solvers::graph::{Graph, GraphError};
 pub use crate::solvers::solver_traits::{
     GN, GNOpts, LM, LMOpts, SolveResult, SolverAlgTrait, SolverTraits, StopReason,
 };
 pub use crate::solvers::sparse_solver::{SparseSolver, SparseSolverError};
+
+pub use crate::io::{IoParseError, parse_to_solver};
 
 pub use crate::vertices::vertex::{
     CamVertex, LieVertex, PointLieVertex, SE2PtVertex, SE2Vertex, SE3PtVertex, SE3Vertex,

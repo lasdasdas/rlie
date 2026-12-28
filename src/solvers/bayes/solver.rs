@@ -260,6 +260,7 @@ impl BayesSolver<'_> {
                 self.tree.extend(self.base, &new_vars, lambda_start)?;
             }
         }
+        self.graph_generation = self.base.generation();
 
         let mut lambda = lambda_start;
         // Only the factors still in the graph contribute here: a marginalized
@@ -270,9 +271,11 @@ impl BayesSolver<'_> {
 
         for _ in 0..opts.max_iter {
             if self.tree.relinearize(self.base, &new_factor_vars, lambda)? == 0 {
+                self.graph_generation = self.base.generation();
                 stop = StopReason::ChiThresh;
                 break;
             }
+            self.graph_generation = self.base.generation();
             let saved = self.base.snapshot();
             let maxd = self.tree.apply_conditionals(self.base)?;
             let chi2 = self.base.chi2()?;

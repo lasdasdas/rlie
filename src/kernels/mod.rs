@@ -1,7 +1,22 @@
+//! Robust kernels for edge residual weighting.
+//!
+//! Convention: `chi2` passed to [`Kernel::weight`] is the squared Mahalanobis
+//! residual energy used by edges: `chi2 = r^T * S * r` (no `0.5` factor).
+//! [`crate::edges::edge::EdgeEvaluateTrait::get_chi2`] returns `0.5 * r^T*S*r`
+//! for reporting/cost, but kernels receive the un-halved value.
+
 pub mod huber;
 pub mod l2;
 
+/// Robust kernel weighting contract.
+///
+/// Implementations must be deterministic and non-panicking for arbitrary `f64`
+/// inputs. For invalid inputs (`chi2` non-finite or negative) implementations
+/// should return a safe fallback weight of `1.0` to avoid NaN propagation.
 pub trait Kernel: Send + Sync {
+    /// Returns the residual weight for a squared Mahalanobis error.
+    ///
+    /// `chi2` uses the edge convention `r^T * S * r` (without `0.5`).
     fn weight(&self, chi2: f64) -> f64;
     fn clone_box(&self) -> Box<dyn Kernel>;
 }
@@ -9,5 +24,74 @@ pub trait Kernel: Send + Sync {
 impl Clone for Box<dyn Kernel> {
     fn clone(&self) -> Self {
         self.clone_box()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Kernel, huber::Huber, l2::L2};
+    use crate::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
+    use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait};
+    use crate::lie_types::lie::{LieTrait, ManifoldW, TangentW};
+    use crate::lie_types::se2::SE2;
+    use crate::vertices::vertex::{LieVertex, VertexTrait};
+
+    #[test]
+    fn clone_box_preserves_behavior() {
+        let k: Box<dyn Kernel> = Box::new(L2);
+        let k2 = k.clone();
+        assert_eq!(k2.weight(0.0), 1.0);
+        assert_eq!(k2.weight(123.0), 1.0);
+    }
+
+    #[test]
+    fn edge_kernel_uses_unhalved_chi2_and_scales_linear_term() {
+        let v0 = Box::new(LieVertex::<SE2>::new(
+            (TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp()),
+            true,
+        )) as Box<dyn VertexTrait>;
+        let v1 = Box::new(LieVertex::<SE2>::new(
+            TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp(),
+            true,
+        )) as Box<dyn VertexTrait>;
+        let verts: Vec<&dyn VertexTrait> = vec![v0.as_ref(), v1.as_ref()];
+        let meas = (TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp()); // large error relative to v1
+        let info = <SE2 as LieTrait>::JacobianT::identity();
+
+        let mut no_kernel = BetweenSE2EdgeAnalytic::try_new(meas, [0, 1], info).unwrap();
+        no_kernel.compute_jacobians(&verts);
+        let r = no_kernel.get_residual(&verts);
+        let chi2_unhalved = r.dot(&(info * &r));
+        let chi2_reported = no_kernel.get_chi2(&verts);
+        assert!((chi2_reported - 0.5 * chi2_unhalved).abs() < 1e-12);
+
+        let mut with_l2 = BetweenSE2EdgeAnalytic::try_new(meas, [0, 1], info).unwrap();
+        with_l2.set_kernel(Some(Box::new(L2)));
+        with_l2.compute_jacobians(&verts);
+        let b0 = no_kernel.try_get_linear_term(&verts).unwrap();
+        let b_l2 = with_l2.try_get_linear_term(&verts).unwrap();
+        assert!((&b0 - &b_l2).norm() < 1e-12);
+
+        // choose k so that e=sqrt(chi2_unhalved) > k (kernel active)
+        let k = (chi2_unhalved.sqrt() * 0.5).max(1e-6);
+        let mut with_huber = BetweenSE2EdgeAnalytic::try_new(meas, [0, 1], info).unwrap();
+        with_huber.set_kernel(Some(Box::new(Huber::try_new(k).unwrap())));
+        with_huber.compute_jacobians(&verts);
+        let b_h = with_huber.try_get_linear_term(&verts).unwrap();
+
+        let expected_w = k / chi2_unhalved.sqrt();
+        assert!(expected_w < 1.0);
+        assert!(
+            (b_h.norm() - b0.norm() * expected_w).abs() < 1e-9,
+            "expected scaled norm"
+        );
+        // inside threshold => no downweight
+        let mut huber_inside = BetweenSE2EdgeAnalytic::try_new(meas, [0, 1], info).unwrap();
+        huber_inside.set_kernel(Some(Box::new(
+            Huber::try_new(chi2_unhalved.sqrt() + 1.0).unwrap(),
+        )));
+        huber_inside.compute_jacobians(&verts);
+        let b_hi = huber_inside.try_get_linear_term(&verts).unwrap();
+        assert!((&b0 - &b_hi).norm() < 1e-12);
     }
 }

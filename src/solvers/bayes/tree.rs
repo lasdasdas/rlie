@@ -522,6 +522,7 @@ impl BayesTree {
     /// # Errors
     ///
     /// Returns `GraphError::Invariant` when tree structure is inconsistent.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn debug_verify_invariants(
         &self,
         graph: &Graph,

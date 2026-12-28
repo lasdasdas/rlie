@@ -1,5 +1,7 @@
 use super::Kernel;
 
+/// Huber robust kernel parameterized by threshold `k` on residual norm
+/// (`sqrt(chi2)`), where `chi2 = r^T*S*r` (edge convention).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Huber {
     pub k: f64,
@@ -36,7 +38,7 @@ impl Huber {
     ///
     /// Returns [`InvalidKernelParam`] when `k` is not finite or not positive.
     pub fn try_new(k: f64) -> Result<Self, InvalidKernelParam> {
-        if k.is_finite() && k > 0.0 {
+        if Self::is_valid_k(k) {
             Ok(Self { k })
         } else {
             Err(InvalidKernelParam {
@@ -45,14 +47,19 @@ impl Huber {
             })
         }
     }
+
+    #[must_use]
+    fn is_valid_k(k: f64) -> bool {
+        k.is_finite() && k > 0.0
+    }
 }
 
 impl Kernel for Huber {
     fn weight(&self, chi2: f64) -> f64 {
-        let e = chi2.sqrt();
-        if self.k <= 0.0 || !self.k.is_finite() {
+        if !Self::is_valid_k(self.k) || !chi2.is_finite() || chi2 < 0.0 {
             return 1.0;
         }
+        let e = chi2.sqrt();
         if e <= self.k { 1.0 } else { self.k / e }
     }
 
@@ -80,5 +87,33 @@ mod tests {
         assert!(Huber::try_new(f64::NAN).is_err());
         assert!(Huber::try_new(f64::INFINITY).is_err());
         assert_eq!(Huber::try_new(1.5).unwrap().k, 1.5);
+    }
+
+    #[test]
+    fn huber_weight_contract_and_boundaries() {
+        let h = Huber::try_new(2.0).unwrap();
+        assert_eq!(h.weight(0.0), 1.0);
+        assert_eq!(h.weight(4.0), 1.0); // chi2 == k^2 boundary
+        let w = h.weight(16.0); // sqrt=4, k/sqrt=0.5
+        assert!((w - 0.5).abs() < 1e-12);
+        assert!(h.weight(100.0) < h.weight(16.0));
+        assert!(h.weight(16.0) <= h.weight(4.0));
+    }
+
+    #[test]
+    fn huber_invalid_chi2_falls_back_to_neutral_weight() {
+        let h = Huber::try_new(1.0).unwrap();
+        assert_eq!(h.weight(f64::NAN), 1.0);
+        assert_eq!(h.weight(f64::INFINITY), 1.0);
+        assert_eq!(h.weight(f64::NEG_INFINITY), 1.0);
+        assert_eq!(h.weight(-1.0), 1.0);
+    }
+
+    #[test]
+    fn clone_box_preserves_huber_behavior() {
+        let k: Box<dyn Kernel> = Box::new(Huber::try_new(1.0).unwrap());
+        let k2 = k.clone();
+        assert_eq!(k2.weight(0.25), 1.0);
+        assert!((k2.weight(9.0) - (1.0 / 3.0)).abs() < 1e-12);
     }
 }
