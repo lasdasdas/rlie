@@ -180,31 +180,31 @@ fn assemble_linear_term(
 pub struct BaseEdge<
     T,
     I,
-    const V: usize,
-    J: Copy + JacobianTuple + JacobianArity<V>,
-    VertexTypes: VertexTuple + VertexArity<V>,
+    const ARITY: usize,
+    JacobianTypes: Copy + JacobianTuple + JacobianArity<ARITY>,
+    VertexTypes: VertexTuple + VertexArity<ARITY>,
     Mode: JacobianMode,
-    Kind: Copy + Send + Sync + 'static,
+    KindMarker: Copy + Send + Sync + 'static,
 > {
     data: T,
     info: I,
-    vertices: [usize; V],
-    jacobians: J,
+    vertices: [usize; ARITY],
+    jacobians: JacobianTypes,
     /// Set after `compute_jacobians` has run (even if blocks are intentionally zero).
     linearized: Option<()>,
     kernel: Option<Box<dyn Kernel>>,
-    _pd1: PhantomData<(VertexTypes, Mode, Kind)>,
+    _pd1: PhantomData<(VertexTypes, Mode, KindMarker)>,
 }
 
 impl<
     T,
     I,
-    const V: usize,
+    const ARITY: usize,
     Mode: JacobianMode,
-    Kind: Copy + Send + Sync + 'static,
-    J: Copy + JacobianTuple + JacobianArity<V>,
-    VertexTypes: VertexTuple + VertexArity<V>,
-> BaseEdge<T, I, V, J, VertexTypes, Mode, Kind>
+    KindMarker: Copy + Send + Sync + 'static,
+    JacobianTypes: Copy + JacobianTuple + JacobianArity<ARITY>,
+    VertexTypes: VertexTuple + VertexArity<ARITY>,
+> BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, Mode, KindMarker>
 where
     I: ToDMatrix + SqMatrixTrait,
 {
@@ -213,9 +213,9 @@ where
     /// # Errors
     ///
     /// Returns [`EdgeError`] when the information matrix is not square, the
-    /// Jacobian tuple arity disagrees with `V`, or a cached Jacobian block's
+    /// Jacobian tuple arity disagrees with `ARITY`, or a cached Jacobian block's
     /// row count disagrees with the residual dimension.
-    pub fn try_new(d: T, v: [usize; V], info: I) -> Result<Self, EdgeError> {
+    pub fn try_new(d: T, v: [usize; ARITY], info: I) -> Result<Self, EdgeError> {
         Self::try_new_with_kernel(d, v, info, None)
     }
 
@@ -227,7 +227,7 @@ where
     /// [`Self::try_new`].
     pub fn try_new_with_kernel(
         d: T,
-        v: [usize; V],
+        v: [usize; ARITY],
         info: I,
         kernel: Option<Box<dyn Kernel>>,
     ) -> Result<Self, EdgeError> {
@@ -235,7 +235,7 @@ where
             data: d,
             info,
             vertices: v,
-            jacobians: <J as JacobianTuple>::new_empty(),
+            jacobians: <JacobianTypes as JacobianTuple>::new_empty(),
             linearized: None,
             kernel,
             _pd1: PhantomData,
@@ -244,7 +244,7 @@ where
         Ok(edge)
     }
 
-    fn validate_state(info: &I, jacobians: &J) -> Result<(), EdgeError> {
+    fn validate_state(info: &I, jacobians: &JacobianTypes) -> Result<(), EdgeError> {
         let info_view = info.to_dmv();
         if info_view.nrows() != info_view.ncols() {
             return Err(EdgeError::NonSquareInformation {
@@ -264,13 +264,13 @@ where
         if max_abs_diff > 1e-9 {
             return Err(EdgeError::NonSymmetricInformation);
         }
-        if <J as JacobianTuple>::LEN != V {
+        if <JacobianTypes as JacobianTuple>::LEN != ARITY {
             return Err(EdgeError::JacobianTupleArity {
-                expected: V,
-                actual: <J as JacobianTuple>::LEN,
+                expected: ARITY,
+                actual: <JacobianTypes as JacobianTuple>::LEN,
             });
         }
-        for idx in 0..V {
+        for idx in 0..ARITY {
             let block = jacobians.get_jacobian(idx);
             if block.nrows() != info_view.nrows() {
                 return Err(EdgeError::JacobianRowMismatch {
@@ -291,11 +291,11 @@ where
         &self.info
     }
 
-    pub const fn jacobians(&self) -> &J {
+    pub const fn jacobians(&self) -> &JacobianTypes {
         &self.jacobians
     }
 
-    pub const fn vertices(&self) -> &[usize; V] {
+    pub const fn vertices(&self) -> &[usize; ARITY] {
         &self.vertices
     }
 
@@ -343,7 +343,7 @@ where
             }
             view.nrows()
         };
-        for idx in 0..V {
+        for idx in 0..ARITY {
             let block = self.jacobians.get_jacobian(idx);
             if block.nrows() != new_rows {
                 return Err(EdgeError::JacobianRowMismatch {
@@ -359,7 +359,7 @@ where
     }
 
     /// Replace the edge's vertex ids and invalidate the linearization.
-    pub const fn set_vertices(&mut self, vertices: [usize; V]) {
+    pub const fn set_vertices(&mut self, vertices: [usize; ARITY]) {
         self.vertices = vertices;
         self.invalidate();
     }
@@ -370,7 +370,7 @@ where
     /// # Errors
     ///
     /// Returns [`EdgeError`] when block shapes do not match the edge state.
-    pub fn try_set_jacobians(&mut self, jacobians: J) -> Result<(), EdgeError> {
+    pub fn try_set_jacobians(&mut self, jacobians: JacobianTypes) -> Result<(), EdgeError> {
         Self::validate_state(&self.info, &jacobians)?;
         self.jacobians = jacobians;
         self.invalidate();
@@ -389,10 +389,10 @@ where
         idx: usize,
         block: &na::DMatrix<f64>,
     ) -> Result<(), EdgeError> {
-        if idx >= V {
+        if idx >= ARITY {
             return Err(EdgeError::JacobianSlotOutOfRange {
                 slot: idx,
-                expected: V,
+                expected: ARITY,
             });
         }
         let info_rows = self.info.to_dmv().nrows();
@@ -418,7 +418,7 @@ where
 
     /// Internal access for edge implementations writing freshly computed
     /// Jacobians; invalidates the cached linearization state.
-    pub(crate) const fn jacobians_mut(&mut self) -> &mut J {
+    pub(crate) const fn jacobians_mut(&mut self) -> &mut JacobianTypes {
         self.invalidate();
         &mut self.jacobians
     }
@@ -503,15 +503,15 @@ pub trait EdgeTraitBase: Any + CastAsAny {
     fn is_linearized(&self) -> bool;
 }
 
-impl<T, I, J, VertexTypes, const V: usize, Mode, Kind> EdgeTraitBase
-    for BaseEdge<T, I, V, J, VertexTypes, Mode, Kind>
+impl<T, I, const ARITY: usize, JacobianTypes, VertexTypes, Mode, KindMarker> EdgeTraitBase
+    for BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, Mode, KindMarker>
 where
-    VertexTypes: VertexTuple + VertexArity<V>,
+    VertexTypes: VertexTuple + VertexArity<ARITY>,
     T: 'static,
-    J: Copy + 'static + JacobianTuple + JacobianArity<V>,
+    JacobianTypes: Copy + 'static + JacobianTuple + JacobianArity<ARITY>,
     I: ToDMatrix + SqMatrixTrait + 'static,
     Mode: JacobianMode,
-    Kind: Copy + Send + Sync + 'static,
+    KindMarker: Copy + Send + Sync + 'static,
 {
     #[allow(clippy::needless_range_loop)]
     fn get_hessian(&self) -> na::DMatrix<f64> {
@@ -531,9 +531,9 @@ where
                 cols: info.ncols(),
             });
         }
-        let jacobians: [DMatrixViewF64Dyn<'_>; V] =
+        let jacobians: [DMatrixViewF64Dyn<'_>; ARITY] =
             core::array::from_fn(|i| self.jacobians.get_jacobian(i));
-        let mut dims = [0usize; V];
+        let mut dims = [0usize; ARITY];
         let mut total_dim = 0usize;
         let mut max_dim = 0usize;
         for (i, jacobian) in jacobians.iter().enumerate() {
@@ -576,7 +576,7 @@ where
     }
 
     fn get_vertices_size(&self) -> usize {
-        V
+        ARITY
     }
     fn get_vertices(&self) -> Vec<usize> {
         self.vertices.to_vec()
@@ -764,15 +764,15 @@ impl JacobianMode for Analytic {}
 pub struct Autodiff;
 impl JacobianMode for Autodiff {}
 
-impl<T, I, J, VertexTypes, Mode, Kind, const V: usize> EdgeEvaluateTrait
-    for BaseEdge<T, I, V, J, VertexTypes, Mode, Kind>
+impl<T, I, const ARITY: usize, JacobianTypes, VertexTypes, Mode, KindMarker> EdgeEvaluateTrait
+    for BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, Mode, KindMarker>
 where
     T: Send + Sync + 'static,
     I: Send + Sync + 'static + ToDMatrix + SqMatrixTrait,
-    J: Copy + Send + Sync + 'static + JacobianTuple + JacobianArity<V>,
-    VertexTypes: VertexTuple + VertexArity<V>,
+    JacobianTypes: Copy + Send + Sync + 'static + JacobianTuple + JacobianArity<ARITY>,
+    VertexTypes: VertexTuple + VertexArity<ARITY>,
     Mode: JacobianMode,
-    Kind: Copy + Send + Sync + 'static,
+    KindMarker: Copy + Send + Sync + 'static,
     Self: EdgeTraitBase + TypedEdge<VertexTypes>,
 {
     fn try_get_residual(
@@ -815,14 +815,14 @@ where
     }
 }
 
-impl<T, I, J, VertexTypes, Kind, const V: usize> ComputeJacobianTrait
-    for BaseEdge<T, I, V, J, VertexTypes, Analytic, Kind>
+impl<T, I, JacobianTypes, VertexTypes, KindMarker, const ARITY: usize> ComputeJacobianTrait
+    for BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, Analytic, KindMarker>
 where
-    Kind: Copy + Send + Sync + 'static,
+    KindMarker: Copy + Send + Sync + 'static,
     T: Send + Sync + 'static,
     I: Send + Sync + 'static,
-    J: Copy + Send + Sync + 'static + JacobianTuple + JacobianArity<V>,
-    VertexTypes: VertexTuple + VertexArity<V>,
+    JacobianTypes: Copy + Send + Sync + 'static + JacobianTuple + JacobianArity<ARITY>,
+    VertexTypes: VertexTuple + VertexArity<ARITY>,
     Self: EdgeTraitBase + AnalyticJacobian<VertexTypes>,
 {
     fn try_compute_jacobians(
@@ -842,14 +842,14 @@ where
     }
 }
 
-impl<T, I, J, VertexTypes, Kind, const V: usize> ComputeJacobianTrait
-    for BaseEdge<T, I, V, J, VertexTypes, Autodiff, Kind>
+impl<T, I, JacobianTypes, VertexTypes, KindMarker, const ARITY: usize> ComputeJacobianTrait
+    for BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, Autodiff, KindMarker>
 where
-    Kind: Copy + Send + Sync + 'static,
+    KindMarker: Copy + Send + Sync + 'static,
     T: Send + Sync + 'static,
     I: ToDMatrix + SqMatrixTrait + Send + Sync + 'static,
-    J: Copy + Send + Sync + 'static + JacobianTuple + JacobianArity<V>,
-    VertexTypes: VertexTuple + VertexArity<V>,
+    JacobianTypes: Copy + Send + Sync + 'static + JacobianTuple + JacobianArity<ARITY>,
+    VertexTypes: VertexTuple + VertexArity<ARITY>,
     Self: EdgeTraitBase + TypedEdge<VertexTypes>,
 {
     fn try_compute_jacobians(
@@ -857,7 +857,7 @@ where
         v: &[&dyn VertexTrait],
     ) -> Result<(), crate::edges::vertex_tuple::VertexTupleError> {
         let refs = VertexTypes::try_downcast(v)?;
-        let blocks = dual_jacobian::<Self, VertexTypes, V>(self, &refs);
+        let blocks = dual_jacobian::<Self, VertexTypes, ARITY>(self, &refs);
         let jacobians = self.jacobians_mut();
         for (i, block) in blocks.iter().enumerate() {
             jacobians.set_jacobian(i, block);
