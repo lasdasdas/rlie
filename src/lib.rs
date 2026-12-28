@@ -14,6 +14,7 @@ pub mod edges {
     mod jacobian_oracle_test;
     pub mod jacobian_tuple;
     pub mod pt_lie;
+    #[path = "../../examples/ridiculous_edge/ridiculous_between.rs"]
     pub(crate) mod ridiculous_between;
     pub mod unary_lie;
     pub mod vertex_tuple;
@@ -54,7 +55,9 @@ pub mod solvers {
     pub mod graph;
     pub(crate) mod lm_policy;
     pub mod noise;
+    #[path = "../../examples/robot_sim/robot_sim.rs"]
     pub(crate) mod robot_sim;
+    #[path = "../../examples/robot_sim/robot_sim_inc.rs"]
     pub(crate) mod robot_sim_inc;
     pub mod solver_traits;
     pub(crate) mod sparse;
