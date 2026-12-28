@@ -28,6 +28,8 @@ jobs:
       - name: Lint Rust code
         run: cargo fmt --check
       - run: cargo clippy
+      - name: Check solver module layering
+        run: scripts/check_layering.bash
 
 
 # -----------------------

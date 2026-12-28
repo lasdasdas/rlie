@@ -93,6 +93,89 @@ impl std::fmt::Display for EdgeError {
 
 impl std::error::Error for EdgeError {}
 
+/// Validated local binding/layout for an edge evaluation against a vertex slice.
+///
+/// Captures the vertex-slice contract (length) and precomputes per-slot DOF
+/// layout so edge assembly does not repeat ad-hoc offset math.
+#[derive(Clone, Debug)]
+pub(crate) struct EdgeVertexBinding {
+    dims: Vec<usize>,
+    offsets: Vec<usize>,
+    total_dof: usize,
+}
+
+impl EdgeVertexBinding {
+    /// Validate slice length and precompute local block layout.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`VertexTupleError::LengthMismatch`] when the vertex slice length
+    /// does not match the edge's declared vertex count.
+    pub(crate) fn try_new(
+        edge: &(impl EdgeTraitBase + ?Sized),
+        vertices: &[&dyn VertexTrait],
+    ) -> Result<Self, VertexTupleError> {
+        let expected = edge.get_vertices_size();
+        if vertices.len() != expected {
+            return Err(VertexTupleError::LengthMismatch {
+                expected,
+                actual: vertices.len(),
+            });
+        }
+        let mut dims = Vec::with_capacity(vertices.len());
+        let mut offsets = Vec::with_capacity(vertices.len());
+        let mut total_dof = 0usize;
+        for v in vertices {
+            let dim = v.get_optim_size();
+            offsets.push(total_dof);
+            dims.push(dim);
+            total_dof += dim;
+        }
+        Ok(Self {
+            dims,
+            offsets,
+            total_dof,
+        })
+    }
+
+    #[must_use]
+    pub(crate) const fn len(&self) -> usize {
+        self.dims.len()
+    }
+
+    #[must_use]
+    pub(crate) fn dim(&self, idx: usize) -> usize {
+        self.dims[idx]
+    }
+
+    #[must_use]
+    pub(crate) fn offset(&self, idx: usize) -> usize {
+        self.offsets[idx]
+    }
+
+    #[must_use]
+    pub(crate) const fn total_dof(&self) -> usize {
+        self.total_dof
+    }
+}
+
+fn assemble_linear_term(
+    edge: &(impl EdgeTraitBase + ?Sized),
+    binding: &EdgeVertexBinding,
+    weighted_residual: &na::DVector<f64>,
+) -> na::DVector<f64> {
+    let mut b = na::DVector::zeros(binding.total_dof());
+    for i in 0..binding.len() {
+        let jacobian_i = edge.get_jacobian(i);
+        let dim_i = binding.dim(i);
+        let offset = binding.offset(i);
+        let mut b_segment = b.rows_mut(offset, dim_i);
+        b_segment.gemv(-1.0, &jacobian_i.transpose(), weighted_residual, 0.0);
+    }
+    b
+}
+
+/// The base edge that has all the methods that are needed for every edge.
 #[derive(Clone)]
 pub struct BaseEdge<
     T,
@@ -629,28 +712,10 @@ pub trait EdgeEvaluateTrait: EdgeTraitBase + Send + Sync {
         Ok(self.get_linear_term(v))
     }
 
-    #[allow(clippy::needless_range_loop)]
     fn get_linear_term(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        debug_assert_eq!(
-            v.len(),
-            self.get_vertices_size(),
-            "vertex slice length mismatch"
-        );
+        let binding = EdgeVertexBinding::try_new(self, v).unwrap_or_else(|err| panic!("{err}"));
         let weighted_residual = self.get_weighted_residual(v);
-
-        let total_dof: usize = v.iter().map(|vertex| vertex.get_optim_size()).sum();
-        let mut b = na::DVector::zeros(total_dof);
-
-        let mut offset = 0;
-        for i in 0..v.len() {
-            let jacobian_i = self.get_jacobian(i);
-            let dim_i = v[i].get_optim_size();
-
-            let mut b_segment = b.rows_mut(offset, dim_i);
-            b_segment.gemv(-1.0, &jacobian_i.transpose(), &weighted_residual, 0.0);
-            offset += dim_i;
-        }
-        b
+        assemble_linear_term(self, &binding, &weighted_residual)
     }
 }
 
@@ -728,33 +793,13 @@ where
         &self,
         v: &[&dyn VertexTrait],
     ) -> Result<na::DVector<f64>, crate::edges::vertex_tuple::VertexTupleError> {
-        if v.len() != self.get_vertices_size() {
-            return Err(
-                crate::edges::vertex_tuple::VertexTupleError::LengthMismatch {
-                    expected: self.get_vertices_size(),
-                    actual: v.len(),
-                },
-            );
-        }
+        let binding = EdgeVertexBinding::try_new(self, v)?;
         let info = self.get_info();
         let r = self.try_get_residual(v)?;
         let chi2 = r.dot(&(info * &r));
         let w = self.robust_weight(chi2);
         let weighted_residual = info * (r * w);
-
-        let total_dof: usize = v.iter().map(|vertex| vertex.get_optim_size()).sum();
-        let mut b = na::DVector::zeros(total_dof);
-
-        let mut offset = 0;
-        for (i, vertex) in v.iter().enumerate() {
-            let jacobian_i = self.get_jacobian(i);
-            let dim_i = vertex.get_optim_size();
-
-            let mut b_segment = b.rows_mut(offset, dim_i);
-            b_segment.gemv(-1.0, &jacobian_i.transpose(), &weighted_residual, 0.0);
-            offset += dim_i;
-        }
-        Ok(b)
+        Ok(assemble_linear_term(self, &binding, &weighted_residual))
     }
 
     fn vertex_type_id(&self, idx: usize) -> Option<std::any::TypeId> {
@@ -824,5 +869,89 @@ where
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
         self.try_compute_jacobians(v)
             .unwrap_or_else(|err| panic!("{err}"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lie_types::lie::{ManifoldW, TangentW};
+    use crate::lie_types::se2::SE2;
+    use crate::lie_types::se3::SE3;
+    use crate::vertices::vertex::{LieVertex, PointLieVertex};
+    use nalgebra as na;
+
+    struct FakeEdge {
+        vids: Vec<usize>,
+    }
+    impl EdgeTraitBase for FakeEdge {
+        fn get_vertices(&self) -> Vec<usize> {
+            self.vids.clone()
+        }
+        fn get_vertices_size(&self) -> usize {
+            self.vids.len()
+        }
+        fn get_info(&self) -> DMatrixViewF64Dyn<'_> {
+            unimplemented!()
+        }
+        fn get_jacobian(&self, _idx: usize) -> DMatrixViewF64Dyn<'_> {
+            unimplemented!()
+        }
+        fn try_get_jacobian(&self, _idx: usize) -> Result<DMatrixViewF64Dyn<'_>, EdgeError> {
+            unimplemented!()
+        }
+        fn get_hessian(&self) -> na::DMatrix<f64> {
+            unimplemented!()
+        }
+        fn try_get_hessian(&self) -> Result<na::DMatrix<f64>, EdgeError> {
+            unimplemented!()
+        }
+        fn get_residual_size(&self) -> usize {
+            0
+        }
+        fn is_linearized(&self) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn binding_validates_length() {
+        let e = FakeEdge { vids: vec![1, 2] };
+        let v0 = LieVertex::<SE2>::new(TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(), true);
+        let verts: Vec<&dyn VertexTrait> = vec![&v0];
+        let err = EdgeVertexBinding::try_new(&e, &verts).unwrap_err();
+        assert!(matches!(
+            err,
+            VertexTupleError::LengthMismatch {
+                expected: 2,
+                actual: 1
+            }
+        ));
+    }
+
+    #[test]
+    fn binding_computes_mixed_dof_layout() {
+        let e = FakeEdge {
+            vids: vec![10, 20, 30],
+        };
+        let v_se2 = LieVertex::<SE2>::new(TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(), true); // 3
+        let v_pt = PointLieVertex::<SE3>::new(
+            crate::lie_types::lie::PointW::<SE3>::new(na::Vector3::zeros()),
+            true,
+        ); // 3
+        let v_se3 = LieVertex::<SE3>::new(
+            TangentW::<SE3>::na_new([0.0, 0.0, 0.0, 0.0, 0.0, 0.0]).eexp(),
+            true,
+        ); // 6
+        let verts: Vec<&dyn VertexTrait> = vec![&v_se2, &v_pt, &v_se3];
+        let b = EdgeVertexBinding::try_new(&e, &verts).unwrap();
+        assert_eq!(b.len(), 3);
+        assert_eq!(b.dim(0), 3);
+        assert_eq!(b.dim(1), 3);
+        assert_eq!(b.dim(2), 6);
+        assert_eq!(b.offset(0), 0);
+        assert_eq!(b.offset(1), 3);
+        assert_eq!(b.offset(2), 6);
+        assert_eq!(b.total_dof(), 12);
     }
 }
