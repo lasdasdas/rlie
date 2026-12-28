@@ -148,19 +148,13 @@ where
         Ok(edge)
     }
 
-    /// Construct an edge, panicking on invalid shapes.
-    ///
-    /// # Panics
-    ///
-    /// Panics with the [`EdgeError`] message if [`Self::try_new`] fails.
     pub fn new(d: T, v: [usize; V], info: I) -> Self {
-        Self::try_new(d, v, info)
-            .unwrap_or_else(|err| crate::utils::fatal(format!("invalid edge: {err}")))
+        Self::try_new(d, v, info).unwrap_or_else(|err| panic!("invalid edge: {err}"))
     }
 
     pub fn new_with_kernel(d: T, v: [usize; V], info: I, kernel: Option<Box<dyn Kernel>>) -> Self {
         Self::try_new_with_kernel(d, v, info, kernel)
-            .unwrap_or_else(|err| crate::utils::fatal(format!("invalid edge: {err}")))
+            .unwrap_or_else(|err| panic!("invalid edge: {err}"))
     }
 
     fn validate_state(info: &I, jacobians: &J) -> Result<(), EdgeError> {
@@ -265,17 +259,6 @@ where
         Ok(())
     }
 
-    /// Replace the information matrix, validating dimensions against the
-    /// cached Jacobian blocks, and invalidate the linearization.
-    ///
-    /// # Panics
-    ///
-    /// Panics when [`Self::try_set_info`] fails.
-    pub fn set_info(&mut self, info: I) {
-        self.try_set_info(info)
-            .unwrap_or_else(|err| crate::utils::fatal(format!("set_info: {err}")));
-    }
-
     /// Replace the edge's vertex ids and invalidate the linearization.
     pub const fn set_vertices(&mut self, vertices: [usize; V]) {
         self.vertices = vertices;
@@ -293,13 +276,6 @@ where
         self.jacobians = jacobians;
         self.invalidate();
         Ok(())
-    }
-
-    /// Replace all Jacobian blocks after validating their shapes against the
-    /// information matrix, and invalidate the linearization.
-    pub fn set_jacobians(&mut self, jacobians: J) {
-        self.try_set_jacobians(jacobians)
-            .unwrap_or_else(|err| crate::utils::fatal(format!("set_jacobians: {err}")));
     }
 
     /// Replace one Jacobian block after validating its shape, and invalidate
@@ -339,17 +315,6 @@ where
         self.jacobians.set_jacobian(idx, block);
         self.invalidate();
         Ok(())
-    }
-
-    /// Replace one Jacobian block after validating its shape, and invalidate
-    /// the linearization.
-    ///
-    /// # Panics
-    ///
-    /// Panics when [`Self::try_set_jacobian`] fails.
-    pub fn set_jacobian(&mut self, idx: usize, block: &na::DMatrix<f64>) {
-        self.try_set_jacobian(idx, block)
-            .unwrap_or_else(|err| crate::utils::fatal(format!("set_jacobian: {err}")));
     }
 
     /// Internal access for edge implementations writing freshly computed
@@ -726,7 +691,7 @@ where
 
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         self.try_get_residual(v)
-            .unwrap_or_else(|err| crate::utils::fatal(err.to_string()))
+            .unwrap_or_else(|err| panic!("{err}"))
     }
 
     fn try_get_linear_term(
@@ -798,7 +763,7 @@ where
 
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
         self.try_compute_jacobians(v)
-            .unwrap_or_else(|err| crate::utils::fatal(err.to_string()));
+            .unwrap_or_else(|err| panic!("{err}"));
     }
 }
 
@@ -828,6 +793,6 @@ where
 
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
         self.try_compute_jacobians(v)
-            .unwrap_or_else(|err| crate::utils::fatal(err.to_string()));
+            .unwrap_or_else(|err| panic!("{err}"));
     }
 }

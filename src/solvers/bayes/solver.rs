@@ -16,6 +16,7 @@ use crate::vertices::vertex::VertexTrait;
 pub struct BayesSolver<'a> {
     base: &'a mut Graph,
     tree: BayesTree,
+    graph_generation: u64,
 }
 
 impl<'a> BayesSolver<'a> {
@@ -26,9 +27,11 @@ impl<'a> BayesSolver<'a> {
     /// Returns [`GraphError`] if the graph is structurally invalid.
     pub fn new(base: &'a mut Graph) -> Result<Self, crate::solvers::graph::GraphError> {
         base.validate()?;
+        let graph_generation = base.generation();
         Ok(Self {
             base,
             tree: BayesTree::default(),
+            graph_generation,
         })
     }
 
@@ -48,6 +51,11 @@ impl<'a> BayesSolver<'a> {
         opts: &LMOpts,
         gn: bool,
     ) -> Result<SolveResult, crate::solvers::graph::GraphError> {
+        debug_assert_eq!(
+            self.graph_generation,
+            self.base.generation(),
+            "graph changed outside BayesSolver"
+        );
         let max_iter = opts.max_iter;
         let chi2_tol = opts.chi2_tol;
         let lambda_factor = if gn { 1.0 } else { opts.lambda_factor };
@@ -147,6 +155,12 @@ impl BayesSolver<'_> {
         new_factors: Vec<Box<dyn EdgeTrait>>,
         opts: LMOpts,
     ) -> Result<SolveResult, crate::solvers::graph::GraphError> {
+        debug_assert_eq!(
+            self.graph_generation,
+            self.base.generation(),
+            "graph changed outside BayesSolver"
+        );
+        let opts = opts.sanitized();
         let new_factor_vars: HashSet<usize> =
             new_factors.iter().flat_map(|e| e.get_vertices()).collect();
         for (id, v) in new_vertices {
@@ -157,6 +171,7 @@ impl BayesSolver<'_> {
         for f in new_factors {
             self.base.insert_edge_boxed(f)?;
         }
+        self.graph_generation = self.base.generation();
 
         let lambda_start = opts.lambda_init.max(opts.lambda_min);
         if self.tree.is_empty() {

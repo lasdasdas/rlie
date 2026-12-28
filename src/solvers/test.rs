@@ -10,7 +10,7 @@ fn generic_test_exec<T: SolverAlgTrait>(path: String, chi_lt: f64, stop_reason: 
 where
     for<'a> SparseSolver<'a>: SolverTraits<T>,
 {
-    let mut graph: Graph = parse_to_solver(path);
+    let mut graph: Graph = parse_to_solver(path).unwrap();
     // One fixed pose is the usual gauge convention. Pinning two of them also
     // constrains the shape of the solution (e.g. sphere.g2o ends up at a higher
     // cost than any solver can reach with a single gauge).

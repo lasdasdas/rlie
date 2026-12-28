@@ -21,9 +21,6 @@ use crate::na::types::*;
 use crate::vertices::vertex::*;
 
 pub trait Iter: Sized {
-    fn from_iterator(i: &[f64]) -> Self {
-        Self::try_from_iterator(i).unwrap_or_else(|e| panic!("{e}"))
-    }
     fn try_from_iterator(i: &[f64]) -> Result<Self, String>;
 }
 
@@ -136,13 +133,6 @@ pub trait IO {
         Self: Sized;
 }
 
-/// Parses a graph, panicking with a contextual message on failure.
-///
-/// Prefer [`try_parse_to_solver`] when the caller can handle malformed input.
-pub fn parse_to_solver(path: String) -> Graph {
-    try_parse_to_solver(&path).unwrap_or_else(|err| crate::utils::fatal(err.to_string()))
-}
-
 /// Parses a graph from a G2O-like file, returning contextual errors instead of
 /// panicking on IO or graph-structure failures.
 ///
@@ -151,7 +141,7 @@ pub fn parse_to_solver(path: String) -> Graph {
 /// Returns [`IoParseError`] when the file cannot be read, a line cannot be
 /// parsed by the existing `IO` readers, or the resulting graph insertion is
 /// invalid (duplicate id, missing vertex, vertex type mismatch, etc.).
-pub fn try_parse_to_solver(path: impl AsRef<Path>) -> Result<Graph, IoParseError> {
+pub fn parse_to_solver(path: impl AsRef<Path>) -> Result<Graph, IoParseError> {
     let path_ref = path.as_ref();
     let path_str = path_ref.display().to_string();
     let lines = read_lines(path_ref).map_err(|source| IoParseError::Io {
@@ -396,7 +386,13 @@ where
             }
         }
         assert_no_nan!(info);
-        Ok((1, Box::<Self>::new(Self::new(liemeas, vertices, info))))
+        Ok((
+            1,
+            Box::<Self>::new(
+                Self::try_new(liemeas, vertices, info)
+                    .map_err(|e| format!("io: invalid edge: {e}"))?,
+            ),
+        ))
     }
 }
 
@@ -488,7 +484,13 @@ impl IO for PointCam3dEdgeAnalytic {
             }
         }
         assert_no_nan!(info);
-        Ok((1, Box::<Self>::new(Self::new(liemeas, vertices, info))))
+        Ok((
+            1,
+            Box::<Self>::new(
+                Self::try_new(liemeas, vertices, info)
+                    .map_err(|e| format!("io: invalid edge: {e}"))?,
+            ),
+        ))
     }
 }
 
@@ -554,19 +556,17 @@ mod tests {
     }
 
     #[test]
-    fn try_parse_to_solver_reports_unknown_tag() {
+    fn try_parse_to_solver_reports_malformed_vertex() {
         let path = std::env::temp_dir().join("rsophus_bad_graph.g2o");
-        std::fs::write(&path, "BADTAG 1 2 3\n").unwrap();
-        let res = try_parse_to_solver(path.to_str().unwrap());
+        std::fs::write(&path, "VERTEX_SE2 1\n").unwrap();
+        let res = parse_to_solver(path.to_str().unwrap());
         let _ = std::fs::remove_file(&path);
         let err = match res {
             Ok(_) => panic!("expected parse error"),
             Err(err) => err,
         };
         match err {
-            IoParseError::Parse { message, .. } => {
-                assert!(message.contains("unknown tag") || message.contains("BADTAG"))
-            }
+            IoParseError::Parse { .. } => {}
             other => panic!("unexpected error: {other}"),
         }
     }

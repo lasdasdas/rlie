@@ -2,7 +2,7 @@ use nalgebra as na;
 
 use crate::lie_types::lie::VertexDataFamily;
 use crate::lie_types::scalar::{Dual, LieScalar};
-use crate::utils::OrFatal;
+
 use crate::vertices::vertex::{BaseVertex, VertexTrait};
 
 pub trait VertexSpec: VertexTrait + 'static {
@@ -92,9 +92,7 @@ pub trait VertexTuple: 'static + Send + Sync {
     fn try_downcast<'a>(
         v: &'a [&'a dyn VertexTrait],
     ) -> Result<Self::RefTuple<'a>, VertexTupleError>;
-    fn downcast<'a>(v: &'a [&'a dyn VertexTrait]) -> Self::RefTuple<'a> {
-        Self::try_downcast(v).unwrap_or_else(|err| crate::utils::fatal(err.to_string()))
-    }
+
     fn lift_data<S: LieScalar>(refs: &Self::RefTuple<'_>) -> Self::DataTuple<S>;
     fn perturb(data: &mut Self::DataTuple<Dual>, vi: usize, k: usize);
 }
@@ -131,7 +129,7 @@ macro_rules! impl_vertex_tuple {
                     $($idx => Some($V::OPTIM_SIZE),)+
                     _ => None,
                 }
-                .or_fatal(format!("vertex index {idx} out of range for {}-vertex edge", $len))
+                .unwrap_or_else(|| panic!("vertex index {idx} out of range for {}-vertex edge", $len))
             }
 
             fn try_downcast<'a>(v: &'a [&'a dyn $crate::vertices::vertex::VertexTrait]) -> Result<Self::RefTuple<'a>, $crate::edges::vertex_tuple::VertexTupleError> {
@@ -161,7 +159,7 @@ macro_rules! impl_vertex_tuple {
             fn perturb(data: &mut Self::DataTuple<$crate::lie_types::scalar::Dual>, vi: usize, k: usize) {
                 match vi {
                     $($idx => <$V::Data as $crate::lie_types::lie::VertexDataFamily>::perturb(k, &mut data.$idx),)+
-                    _ => $crate::utils::fatal(format!("vertex index {vi} out of range for {}-vertex edge", $len)),
+                    _ => panic!("vertex index {vi} out of range for {}-vertex edge", $len),
                 }
             }
         }

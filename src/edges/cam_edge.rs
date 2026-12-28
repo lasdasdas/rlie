@@ -249,7 +249,7 @@ mod tests {
             .unwrap();
         let point = graph
             .add_vertex(PointLieVertex::<SE3>::new(
-                PointW::<SE3>::from_iterator(&[1.0, 2.0, 3.0]),
+                PointW::<SE3>::try_from_iterator(&[1.0, 2.0, 3.0]).unwrap(),
                 true,
             ))
             .unwrap();
@@ -258,7 +258,7 @@ mod tests {
 
     fn edge(point: usize, cam: usize) -> PointCam3dEdgeAnalytic {
         PointCam3dEdgeAnalytic::new(
-            PointW::<SE2>::from_iterator(&[100.0, 200.0]),
+            PointW::<SE2>::try_from_iterator(&[100.0, 200.0]).unwrap(),
             [point, cam],
             na::Matrix2::identity(),
         )
@@ -300,7 +300,7 @@ mod tests {
             .unwrap();
         let point = graph
             .add_vertex(PointLieVertex::<SE3>::new(
-                PointW::<SE3>::from_iterator(&[1.0, 2.0, 6.0]),
+                PointW::<SE3>::try_from_iterator(&[1.0, 2.0, 6.0]).unwrap(),
                 true,
             ))
             .unwrap();
@@ -316,8 +316,10 @@ mod tests {
                 baseline: 0.1,
             },
         );
-        let v_point =
-            PointLieVertex::<SE3>::new(PointW::<SE3>::from_iterator(&[0.95, 2.05, 6.02]), true);
+        let v_point = PointLieVertex::<SE3>::new(
+            PointW::<SE3>::try_from_iterator(&[0.95, 2.05, 6.02]).unwrap(),
+            true,
+        );
         let mut analytic = edge(point, cam);
         let mut dual =
             PointCam3dEdgeAutodiff::new(*analytic.data(), [point, cam], *analytic.info_ref());
@@ -351,7 +353,7 @@ mod tests {
     }
 
     fn point_at(point: [f64; 3]) -> PointLieVertex<SE3> {
-        PointLieVertex::<SE3>::new(PointW::<SE3>::from_iterator(&point), true)
+        PointLieVertex::<SE3>::new(PointW::<SE3>::try_from_iterator(&point).unwrap(), true)
     }
 
     #[test]
@@ -424,7 +426,7 @@ mod tests {
     fn camera_depth_policy_is_configurable_per_edge_kind() {
         let cam = camera_with(valid_intrinsics());
         let point = point_at([0.0, 0.0, 1.5]);
-        let measurement = PointW::<SE2>::from_iterator(&[100.0, 200.0]);
+        let measurement = PointW::<SE2>::try_from_iterator(&[100.0, 200.0]).unwrap();
         let info = na::Matrix2::identity();
         let refs: [&dyn crate::vertices::vertex::VertexTrait; 2] = [&point, &cam];
 
@@ -446,11 +448,11 @@ mod tests {
         let cam = camera_with(valid_intrinsics());
         let point = point_at([0.0, 0.0, 1.5]);
         let refs: [&dyn crate::vertices::vertex::VertexTrait; 2] = [&point, &cam];
-        let typed = <VertexTypes as VertexTuple>::downcast(&refs);
+        let typed = <VertexTypes as VertexTuple>::try_downcast(&refs).unwrap();
         let mut data = VertexTypes::lift_data::<Dual>(&typed);
         VertexTypes::perturb(&mut data, 0, 0);
         let edge = PointCam3dEdgeAnalytic::new(
-            PointW::<SE2>::from_iterator(&[100.0, 200.0]),
+            PointW::<SE2>::try_from_iterator(&[100.0, 200.0]).unwrap(),
             [0, 1],
             na::Matrix2::identity(),
         );
@@ -464,7 +466,7 @@ mod tests {
         // its derivative lane: the switch is intentionally non-differentiable.
         let below = point_at([0.0, 0.0, MIN_DEPTH * 0.5]);
         let refs: [&dyn crate::vertices::vertex::VertexTrait; 2] = [&below, &cam];
-        let typed = <VertexTypes as VertexTuple>::downcast(&refs);
+        let typed = <VertexTypes as VertexTuple>::try_downcast(&refs).unwrap();
         let mut data = VertexTypes::lift_data::<Dual>(&typed);
         VertexTypes::perturb(&mut data, 0, 0);
         let residual = edge.eval::<Dual>(&data, &typed);

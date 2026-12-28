@@ -110,7 +110,10 @@ compare_edge_impls!(
     dual = crate::edges::cam_edge::PointCam3dEdgeAutodiff,
     info = na::Matrix2::identity(),
     measurement =
-        crate::lie_types::lie::PointW::<crate::lie_types::se2::SE2>::from_iterator(&[220.0, 190.0]),
+        crate::lie_types::lie::PointW::<crate::lie_types::se2::SE2>::try_from_iterator(&[
+            220.0, 190.0
+        ])
+        .unwrap(),
     vertices = [
         crate::vertices::vertex::PointLieVertex::<SE3>::new(se3_pt([1.0, 2.0, 6.0]), true),
         crate::vertices::vertex::CamVertex::new_with_storage(
@@ -241,7 +244,7 @@ mod external_lie_type {
         assert_tuple::<(LieVertex<R1>,)>();
         let v = LieVertex::<R1>::new(ManifoldW::<R1>::new(OMatrixf::<f64, 1, 1>::new(2.0)), true);
         let vs: [&dyn VertexTrait; 1] = [&v];
-        let refs = <(LieVertex<R1>,) as VertexTuple>::downcast(&vs);
+        let refs = <(LieVertex<R1>,) as VertexTuple>::try_downcast(&vs).unwrap();
         let blocks = dual_jacobian::<NonlinearR1Edge, (LieVertex<R1>,), 1>(&NonlinearR1Edge, &refs);
         assert!((blocks[0][(0, 0)] - 12.0).abs() < 1e-12); // d/dx x^3 at x=2
     }

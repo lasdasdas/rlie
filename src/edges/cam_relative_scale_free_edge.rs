@@ -217,7 +217,7 @@ mod tests {
     use super::*;
     use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
     use crate::lie_types::lie::TangentW;
-    use crate::utils::OrFatal;
+
     use crate::vertices::vertex::CameraIntrinsics;
 
     fn camera(pose: ManifoldW<SE3>) -> CamVertex {
@@ -245,7 +245,7 @@ mod tests {
         let xi_inv = xi
             .as_inner()
             .try_inverse()
-            .or_fatal("cam relative scale-free: inverse failed");
+            .unwrap_or_else(|| panic!("cam relative scale-free: inverse failed"));
         let z = xj * ManifoldW::<SE3>::na_new(xi_inv);
 
         let (v0, v1) = (camera(xi), camera(xj));
@@ -277,7 +277,7 @@ mod tests {
         let xi_inv = xi
             .as_inner()
             .try_inverse()
-            .or_fatal("cam relative scale-free: inverse failed");
+            .unwrap_or_else(|| panic!("cam relative scale-free: inverse failed"));
         let truth = xj * ManifoldW::<SE3>::na_new(xi_inv);
         let z = truth * SE3::from_xyzrpy(0.2, -0.1, 0.05, 0.01, 0.02, -0.01);
 
@@ -325,7 +325,7 @@ mod tests {
         let xi_inv = xi
             .as_inner()
             .try_inverse()
-            .or_fatal("cam relative scale-free: inverse failed");
+            .unwrap_or_else(|| panic!("cam relative scale-free: inverse failed"));
         (xi, xj, xj * ManifoldW::<SE3>::na_new(xi_inv))
     }
 

@@ -108,6 +108,7 @@ pub struct Graph {
     edges_by_vertex: HashMap<usize, Vec<usize>>,
     next_vertex_id: usize,
     next_edge_id: usize,
+    generation: u64,
 }
 
 impl Default for Graph {
@@ -118,11 +119,22 @@ impl Default for Graph {
             edges_by_vertex: HashMap::new(),
             next_vertex_id: 1,
             next_edge_id: 1,
+            generation: 0,
         }
     }
 }
 
 impl Graph {
+    /// Monotonic topology/state generation counter (incremented on structural mutations).
+    #[must_use]
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    fn bump_generation(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+    }
+
     /// Read access to a vertex by id.
     #[must_use]
     pub fn vertex(&self, id: usize) -> Option<&dyn VertexTrait> {

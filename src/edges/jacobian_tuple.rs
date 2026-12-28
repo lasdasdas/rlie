@@ -45,20 +45,20 @@ macro_rules! impl_jacobian_tuple {
             fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
                 match idx {
                     $($idx => self.$idx.as_view(),)+
-                    _ => crate::utils::fatal(format!(
+                    _ => panic!(
                         "Called out of range in get_jacobian: {idx}, tuple has {} blocks",
                         $len
-                    )),
+                    ),
                 }
             }
 
             fn set_jacobian(&mut self, idx: usize, block: &na::DMatrix<f64>) {
                 match idx {
                     $($idx => self.$idx = $T::from_dm(block.clone()),)+
-                    _ => crate::utils::fatal(format!(
+                    _ => panic!(
                         "Called out of range in set_jacobian: {idx}, tuple has {} blocks",
                         $len
-                    )),
+                    ),
                 }
             }
         }

@@ -39,8 +39,12 @@ impl BayesTree {
         self.order.is_empty()
     }
 
-    pub(crate) const fn set_relinearize_threshold(&mut self, threshold: f64) {
-        self.relinearize_threshold = threshold;
+    pub(crate) fn set_relinearize_threshold(&mut self, threshold: f64) {
+        self.relinearize_threshold = if threshold.is_finite() && threshold >= 0.0 {
+            threshold
+        } else {
+            0.0
+        };
     }
 
     // ============================================================ linearization

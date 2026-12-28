@@ -9,7 +9,7 @@ use crate::lie_types::se3::SE3;
 use crate::lie_types::so3::SO3;
 use crate::na::types::OVectorf;
 
-use crate::utils::{CastAsAny, OrFatal};
+use crate::utils::CastAsAny;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NoneT;
@@ -120,7 +120,7 @@ where
     fn delta_update_c(&mut self) {
         let d = self
             .delta_cache
-            .or_fatal("delta_cache missing: call delta_update_c before update");
+            .unwrap_or_else(|| panic!("delta_cache missing: call delta_update_c before update"));
         self.data += d;
     }
     fn delta_cache_c(&mut self, d: &na::DVector<f64>) {
@@ -130,7 +130,7 @@ where
         let v2 = v
             .as_any()
             .downcast_ref::<Self>()
-            .or_fatal("vertex type mismatch in cmp");
+            .unwrap_or_else(|| panic!("vertex type mismatch in cmp"));
         (self.data - v2.data).norm_f64()
     }
 }
@@ -152,9 +152,9 @@ where
     }
     fn delta_update_c(&mut self) {
         self.data = self.data
-            + self
-                .delta_cache
-                .or_fatal("delta_cache missing: call delta_update_c before update");
+            + self.delta_cache.unwrap_or_else(|| {
+                panic!("delta_cache missing: call delta_update_c before update")
+            });
     }
     fn delta_cache_c(&mut self, d: &na::DVector<f64>) {
         self.delta_cache = Some(PointW::<LieType>::from_dv(d.clone()));
@@ -163,7 +163,7 @@ where
         let v2 = v
             .as_any()
             .downcast_ref::<Self>()
-            .or_fatal("vertex type mismatch in delta_cache_c");
+            .unwrap_or_else(|| panic!("vertex type mismatch in delta_cache_c"));
         (self.data - v2.data).norm_f64()
     }
 }
@@ -188,7 +188,7 @@ where
     fn delta_update_c(&mut self) {
         let t = self
             .delta_cache
-            .or_fatal("delta_cache missing: call delta_update_c before update");
+            .unwrap_or_else(|| panic!("delta_cache missing: call delta_update_c before update"));
         self.data.delta_update(t);
     }
     fn delta_cache_c(&mut self, d: &na::DVector<f64>) {
@@ -198,7 +198,7 @@ where
         let v2 = v
             .as_any()
             .downcast_ref::<Self>()
-            .or_fatal("vertex type mismatch in delta_update_c");
+            .unwrap_or_else(|| panic!("vertex type mismatch in delta_update_c"));
         (self.data * v2.data.inverse()).log().norm_f64()
     }
 }

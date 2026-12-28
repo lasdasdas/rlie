@@ -24,3 +24,16 @@ impl Kernel for Huber {
         Box::new(self.clone())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn huber_invalid_k_falls_back_to_l2_weight() {
+        let h = Huber::new(0.0);
+        assert_eq!(h.weight(10.0), 1.0);
+        let h = Huber::new(f64::NAN);
+        assert_eq!(h.weight(10.0), 1.0);
+    }
+}

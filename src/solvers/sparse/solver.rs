@@ -117,6 +117,7 @@ impl SolverTraits<GN> for SparseSolver<'_> {
 
     fn solve(&mut self, opts: GNOpts) -> Result<SolveResult, Self::Error> {
         let gn = opts.sanitized();
+        let generation = self.base.generation();
 
         let mut t = SillyTimer::new("gn_setup");
         let mut assembler = SparseAssembler::try_new(self.base, self.ordering)?;
@@ -155,6 +156,11 @@ impl SolverTraits<GN> for SparseSolver<'_> {
             }
         }
 
+        debug_assert_eq!(
+            generation,
+            self.base.generation(),
+            "graph topology changed during solve"
+        );
         Ok(SolveResult {
             chi: curr_chi2,
             err: self.base.residual()?.norm(),
@@ -168,6 +174,7 @@ impl SolverTraits<LM> for SparseSolver<'_> {
 
     fn solve(&mut self, opts: LMOpts) -> Result<SolveResult, Self::Error> {
         let lm = opts.sanitized();
+        let generation = self.base.generation();
         let mut lambda = lm.lambda_init;
         let lambda_factor = lm.lambda_factor;
 
@@ -229,6 +236,11 @@ impl SolverTraits<LM> for SparseSolver<'_> {
             }
         }
 
+        debug_assert_eq!(
+            generation,
+            self.base.generation(),
+            "graph topology changed during solve"
+        );
         Ok(SolveResult {
             chi: curr_chi2,
             err: self.base.residual()?.norm(),
