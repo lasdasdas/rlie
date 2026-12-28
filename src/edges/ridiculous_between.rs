@@ -82,8 +82,12 @@ mod tests {
         let xi = tangent([0.5, 0.1, -0.2, 0.03, -0.02, 0.05]);
         let xj = tangent([0.2, -0.1, 0.4, -0.01, 0.04, 0.02]);
 
-        let mut edge =
-            RidiculousBetweenSE3EdgeAutodiff::new(z, [0, 1], na::SMatrix::<f64, 6, 6>::identity());
+        let mut edge = RidiculousBetweenSE3EdgeAutodiff::try_new(
+            z,
+            [0, 1],
+            na::SMatrix::<f64, 6, 6>::identity(),
+        )
+        .unwrap();
         let v0 = LieVertex::<SE3>::new(xi, true);
         let v1 = LieVertex::<SE3>::new(xj, true);
         edge.compute_jacobians(&[&v0, &v1]);
@@ -161,11 +165,9 @@ mod tests {
         for i in 1..n {
             let meas = truths[i - 1].inverse() * truths[i];
             graph
-                .add_edge(RidiculousBetweenSE3EdgeAutodiff::new(
-                    meas,
-                    [i - 1, i],
-                    info,
-                ))
+                .add_edge(
+                    RidiculousBetweenSE3EdgeAutodiff::try_new(meas, [i - 1, i], info).unwrap(),
+                )
                 .unwrap();
         }
 
@@ -218,28 +220,22 @@ mod tests {
             let meas = truths[i - 1].inverse() * truths[i];
             if i % 2 == 0 {
                 graph
-                    .add_edge(BetweenSE3EdgeAnalytic::new(meas, [i - 1, i], info))
+                    .add_edge(BetweenSE3EdgeAnalytic::try_new(meas, [i - 1, i], info).unwrap())
                     .unwrap();
             } else {
                 graph
-                    .add_edge(RidiculousBetweenSE3EdgeAutodiff::new(
-                        meas,
-                        [i - 1, i],
-                        info,
-                    ))
+                    .add_edge(
+                        RidiculousBetweenSE3EdgeAutodiff::try_new(meas, [i - 1, i], info).unwrap(),
+                    )
                     .unwrap();
             }
         }
         let closure = truths[0].inverse() * truths[n - 1];
         graph
-            .add_edge(BetweenSE3EdgeAnalytic::new(closure, [0, n - 1], info))
+            .add_edge(BetweenSE3EdgeAnalytic::try_new(closure, [0, n - 1], info).unwrap())
             .unwrap();
         graph
-            .add_edge(RidiculousBetweenSE3EdgeAutodiff::new(
-                closure,
-                [0, n - 1],
-                info,
-            ))
+            .add_edge(RidiculousBetweenSE3EdgeAutodiff::try_new(closure, [0, n - 1], info).unwrap())
             .unwrap();
 
         let chi_before = graph.chi2().unwrap();

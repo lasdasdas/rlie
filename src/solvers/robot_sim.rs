@@ -17,7 +17,7 @@ use crate::lie_types::se3::SE3;
 use crate::lie_types::so3::SO3;
 use crate::na::types::*;
 use crate::solvers::graph::Graph;
-use crate::solvers::noise::sample_normal;
+use crate::solvers::noise::try_sample_normal;
 use crate::vertices::vertex::{LieVertex, PointLieVertex};
 
 pub trait RandTangentProvider<T: LieTrait> {
@@ -32,20 +32,20 @@ pub trait RandTangentProvider<T: LieTrait> {
 impl RandTangentProvider<SE3> for SE3 {
     fn rand_tangent(mean_t: f64, mean_r: f64, sigma_t: f64, sigma_r: f64) -> TangentW<Self> {
         OMatrixf::<f64, 6, 1>::new(
-            sample_normal(mean_t, sigma_t),
-            sample_normal(mean_t, sigma_t),
-            sample_normal(mean_t, sigma_t),
-            sample_normal(mean_r, sigma_r),
-            sample_normal(mean_r, sigma_r),
-            sample_normal(mean_r, sigma_r),
+            try_sample_normal(mean_t, sigma_t).unwrap(),
+            try_sample_normal(mean_t, sigma_t).unwrap(),
+            try_sample_normal(mean_t, sigma_t).unwrap(),
+            try_sample_normal(mean_r, sigma_r).unwrap(),
+            try_sample_normal(mean_r, sigma_r).unwrap(),
+            try_sample_normal(mean_r, sigma_r).unwrap(),
         )
         .into()
     }
     fn rand_pt(mean_t: f64, sigma_t: f64) -> PointW<Self> {
         OMatrixf::<f64, 3, 1>::new(
-            sample_normal(mean_t, sigma_t),
-            sample_normal(mean_t, sigma_t),
-            sample_normal(mean_t, sigma_t),
+            try_sample_normal(mean_t, sigma_t).unwrap(),
+            try_sample_normal(mean_t, sigma_t).unwrap(),
+            try_sample_normal(mean_t, sigma_t).unwrap(),
         )
         .into()
     }
@@ -72,16 +72,16 @@ impl RandTangentProvider<SE3> for SE3 {
 impl RandTangentProvider<SE2> for SE2 {
     fn rand_tangent(mean_t: f64, mean_r: f64, sigma_t: f64, sigma_r: f64) -> TangentW<Self> {
         OMatrixf::<f64, 3, 1>::new(
-            sample_normal(mean_t, sigma_t),
-            sample_normal(mean_t, sigma_t),
-            sample_normal(mean_r, sigma_r),
+            try_sample_normal(mean_t, sigma_t).unwrap(),
+            try_sample_normal(mean_t, sigma_t).unwrap(),
+            try_sample_normal(mean_r, sigma_r).unwrap(),
         )
         .into()
     }
     fn rand_pt(mean_t: f64, sigma_t: f64) -> PointW<Self> {
         OMatrixf::<f64, 2, 1>::new(
-            sample_normal(mean_t, sigma_t),
-            sample_normal(mean_t, sigma_t),
+            try_sample_normal(mean_t, sigma_t).unwrap(),
+            try_sample_normal(mean_t, sigma_t).unwrap(),
         )
         .into()
     }
@@ -100,17 +100,17 @@ impl RandTangentProvider<SE2> for SE2 {
 impl RandTangentProvider<SO3> for SO3 {
     fn rand_tangent(_mean_t: f64, mean_r: f64, _sigma_t: f64, sigma_r: f64) -> TangentW<Self> {
         OMatrixf::<f64, 3, 1>::new(
-            sample_normal(mean_r, sigma_r),
-            sample_normal(mean_r, sigma_r),
-            sample_normal(mean_r, sigma_r),
+            try_sample_normal(mean_r, sigma_r).unwrap(),
+            try_sample_normal(mean_r, sigma_r).unwrap(),
+            try_sample_normal(mean_r, sigma_r).unwrap(),
         )
         .into()
     }
     fn rand_pt(mean_t: f64, sigma_t: f64) -> PointW<Self> {
         OMatrixf::<f64, 4, 1>::new(
-            sample_normal(mean_t, sigma_t),
-            sample_normal(mean_t, sigma_t),
-            sample_normal(mean_t, sigma_t),
+            try_sample_normal(mean_t, sigma_t).unwrap(),
+            try_sample_normal(mean_t, sigma_t).unwrap(),
+            try_sample_normal(mean_t, sigma_t).unwrap(),
             1.0,
         )
         .into()
@@ -178,11 +178,12 @@ where
 
             state_s *= x_meas;
             s.add_vertex(LieVertex::new(state_s, true)).unwrap();
-            let be = BetweenEdgeAnalytic::<LieType>::new(
+            let be = BetweenEdgeAnalytic::<LieType>::try_new(
                 x_meas,
                 [i - 1, i],
                 LieType::JacobianT::identity(),
-            );
+            )
+            .unwrap();
             s.add_edge(be).unwrap();
         }
 
@@ -245,7 +246,8 @@ where
             let measurement = relative_pose_true * noise_exp;
             let information = LieType::info(sigma_t, sigma_r);
 
-            let edge = BetweenEdgeAnalytic::new(measurement, [idx_a, idx_b], information);
+            let edge =
+                BetweenEdgeAnalytic::try_new(measurement, [idx_a, idx_b], information).unwrap();
 
             self.sc.s.add_edge(edge).unwrap();
             inserted_lp_edges += 1;
@@ -275,7 +277,7 @@ where
             let measurement = true_pose * noise_exp;
 
             let information = LieType::info(sigma_t, sigma_r);
-            let edge = UnaryEdgeAnalytic::new(measurement, [idx], information);
+            let edge = UnaryEdgeAnalytic::try_new(measurement, [idx], information).unwrap();
 
             self.sc.s.add_edge(edge).unwrap();
         }
@@ -349,11 +351,12 @@ where
                 let pt_local_meas = pt_local + LieType::rand_pt(sigma_t, sigma_r);
                 let information = LieType::info_pt(sigma_t, sigma_r);
 
-                let be = PointLieEdgeAnalytic::<LieType>::new(
+                let be = PointLieEdgeAnalytic::<LieType>::try_new(
                     pt_local_meas,
                     [local_idx, vertex_id],
                     information,
-                );
+                )
+                .unwrap();
 
                 self.sc.s.add_edge(be).unwrap();
             }

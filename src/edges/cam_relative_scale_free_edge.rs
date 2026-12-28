@@ -225,7 +225,12 @@ mod tests {
     }
 
     fn edge(z: ManifoldW<SE3>) -> CamRelativeScaleFreeSE3EdgeAnalytic {
-        CamRelativeScaleFreeSE3EdgeAnalytic::new(z, [0, 1], na::SMatrix::<f64, 6, 6>::identity())
+        CamRelativeScaleFreeSE3EdgeAnalytic::try_new(
+            z,
+            [0, 1],
+            na::SMatrix::<f64, 6, 6>::identity(),
+        )
+        .unwrap()
     }
 
     fn with_scaled_translation(pose: ManifoldW<SE3>, scale: f64) -> ManifoldW<SE3> {
@@ -383,11 +388,12 @@ mod tests {
 
         let mut analytic = edge(z);
         analytic.compute_jacobians(&vs);
-        let mut autodiff = CamRelativeScaleFreeSE3EdgeAutodiff::new(
+        let mut autodiff = CamRelativeScaleFreeSE3EdgeAutodiff::try_new(
             z,
             [0, 1],
             na::SMatrix::<f64, 6, 6>::identity(),
-        );
+        )
+        .unwrap();
         autodiff.compute_jacobians(&vs);
         assert!((analytic.get_residual(&vs) - autodiff.get_residual(&vs)).norm() < 1e-7);
         for idx in 0..2 {
@@ -402,11 +408,12 @@ mod tests {
         // Also exercise the degenerate-branch dual path.
         let z_zero = ManifoldW::<SE3>::identity();
         let mut analytic = edge(z_zero);
-        let mut autodiff = CamRelativeScaleFreeSE3EdgeAutodiff::new(
+        let mut autodiff = CamRelativeScaleFreeSE3EdgeAutodiff::try_new(
             z_zero,
             [0, 1],
             na::SMatrix::<f64, 6, 6>::identity(),
-        );
+        )
+        .unwrap();
         analytic.compute_jacobians(&vs);
         autodiff.compute_jacobians(&vs);
         assert!((analytic.get_residual(&vs) - autodiff.get_residual(&vs)).norm() < 1e-7);

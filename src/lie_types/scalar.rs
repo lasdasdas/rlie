@@ -172,7 +172,7 @@ impl Mul for Dual {
 impl Div for Dual {
     type Output = Self;
     fn div(self, rhs: Self) -> Self {
-        assert!(
+        debug_assert!(
             rhs.re != 0.0,
             "Dual::div undefined when denominator real part is zero"
         );
@@ -263,12 +263,12 @@ impl LieScalar for Dual {
         }
     }
     fn acos(self) -> Self {
-        assert!(
+        debug_assert!(
             (-1.0..=1.0).contains(&self.re),
             "Dual::acos undefined outside [-1, 1]"
         );
         if 1.0 - self.re * self.re == 0.0 {
-            assert!(
+            debug_assert!(
                 self.eps == 0.0,
                 "Dual::acos derivative undefined at |x| = 1"
             );
@@ -279,23 +279,23 @@ impl LieScalar for Dual {
     }
     fn atan2(self, x: Self) -> Self {
         let denom = x.re * x.re + self.re * self.re;
-        assert!(denom != 0.0, "Dual::atan2 derivative undefined at (0, 0)");
+        debug_assert!(denom != 0.0, "Dual::atan2 derivative undefined at (0, 0)");
         Self::new(
             self.re.atan2(x.re),
             (x.re * self.eps - self.re * x.eps) / denom,
         )
     }
     fn sqrt(self) -> Self {
-        assert!(self.re >= 0.0, "Dual::sqrt undefined for negative values");
+        debug_assert!(self.re >= 0.0, "Dual::sqrt undefined for negative values");
         if self.re == 0.0 {
-            assert!(self.eps == 0.0, "Dual::sqrt derivative undefined at zero");
+            debug_assert!(self.eps == 0.0, "Dual::sqrt derivative undefined at zero");
             return Self::constant(0.0);
         }
         let root = self.re.sqrt();
         Self::new(root, self.eps / (2.0 * root))
     }
     fn ln(self) -> Self {
-        assert!(self.re > 0.0, "Dual::ln undefined at <=0");
+        debug_assert!(self.re > 0.0, "Dual::ln undefined at <=0");
         Self::new(self.re.ln(), self.eps / self.re)
     }
 }

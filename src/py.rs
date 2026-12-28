@@ -267,7 +267,10 @@ macro_rules! pyrophus_export_edge {
                     .map(|v| v.get_ref() as &dyn VertexTrait)
                     .collect();
 
-                let ret: na::DVector<f64> = self.0.get_residual(&rust_vertices);
+                let ret: na::DVector<f64> = self
+                    .0
+                    .try_get_residual(&rust_vertices)
+                    .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
                 let py_array = ret.to_pyarray(py);
 
                 Ok(py_array)

@@ -66,6 +66,10 @@ impl EdgeTraitBase for MarginalEdge {
         self.h_marginal.clone()
     }
 
+    fn try_get_hessian(&self) -> Result<na::DMatrix<f64>, crate::edges::edge::EdgeError> {
+        Ok(self.h_marginal.clone())
+    }
+
     fn get_vertices(&self) -> Vec<usize> {
         self.neighbor_ids.clone()
     }
@@ -78,6 +82,13 @@ impl EdgeTraitBase for MarginalEdge {
     /// Always the whole separator identity, not a per-vertex block.
     fn get_jacobian(&self, _idx: usize) -> DMatrixViewF64Dyn<'_> {
         self.jac.as_view()
+    }
+
+    fn try_get_jacobian(
+        &self,
+        _idx: usize,
+    ) -> Result<DMatrixViewF64Dyn<'_>, crate::edges::edge::EdgeError> {
+        Ok(self.jac.as_view())
     }
 
     fn get_vertices_size(&self) -> usize {

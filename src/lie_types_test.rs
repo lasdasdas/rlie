@@ -32,8 +32,8 @@ macro_rules! compare_edge_impls {
                 vec![$(Box::new($v) as Box<dyn VertexTrait>),+];
             let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
 
-            let mut analytic = <$analytic>::new($z, core::array::from_fn(|i| i), $info);
-            let mut dual = <$dual>::new($z, core::array::from_fn(|i| i), $info);
+            let mut analytic = <$analytic>::try_new($z, core::array::from_fn(|i| i), $info).unwrap();
+            let mut dual = <$dual>::try_new($z, core::array::from_fn(|i| i), $info).unwrap();
             <$analytic as ComputeJacobianTrait>::compute_jacobians(&mut analytic, &vrefs);
             <$dual as ComputeJacobianTrait>::compute_jacobians(&mut dual, &vrefs);
 

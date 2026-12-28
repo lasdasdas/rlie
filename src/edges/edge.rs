@@ -41,6 +41,7 @@ pub enum EdgeError {
         cols: usize,
         expected: usize,
     },
+    NotLinearized,
 }
 
 impl std::fmt::Display for EdgeError {
@@ -73,6 +74,10 @@ impl std::fmt::Display for EdgeError {
             } => write!(
                 f,
                 "jacobian block {slot} has {cols} columns, expected {expected}"
+            ),
+            Self::NotLinearized => write!(
+                f,
+                "edge was not linearized: compute_jacobians was never called"
             ),
         }
     }
@@ -146,15 +151,6 @@ where
         };
         Self::validate_state(&edge.info, &edge.jacobians)?;
         Ok(edge)
-    }
-
-    pub fn new(d: T, v: [usize; V], info: I) -> Self {
-        Self::try_new(d, v, info).unwrap_or_else(|err| panic!("invalid edge: {err}"))
-    }
-
-    pub fn new_with_kernel(d: T, v: [usize; V], info: I, kernel: Option<Box<dyn Kernel>>) -> Self {
-        Self::try_new_with_kernel(d, v, info, kernel)
-            .unwrap_or_else(|err| panic!("invalid edge: {err}"))
     }
 
     fn validate_state(info: &I, jacobians: &J) -> Result<(), EdgeError> {
@@ -372,11 +368,11 @@ pub trait EdgeTraitBase: Any + CastAsAny {
     /// the object-safe edge boundary; fixed-size storage remains in the
     /// edge's concrete Jacobian tuple.
     ///
-    /// TODO: replace panicking positional access with typed per-vertex handles
-    /// or fallible access so callers cannot mismatch an index, vertex list,
-    /// and Jacobian block.
+    /// Prefer [`Self::try_get_jacobian`] in fallible code paths.
     fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_>;
+    fn try_get_jacobian(&self, idx: usize) -> Result<DMatrixViewF64Dyn<'_>, EdgeError>;
     fn get_hessian(&self) -> na::DMatrix<f64>;
+    fn try_get_hessian(&self) -> Result<na::DMatrix<f64>, EdgeError>;
 
     /// Whether this factor is a linear separator/marginal factor rather than
     /// an ordinary measurement factor.
@@ -405,29 +401,35 @@ where
 {
     #[allow(clippy::needless_range_loop)]
     fn get_hessian(&self) -> na::DMatrix<f64> {
-        assert!(
-            self.linearized.is_some(),
-            "edge was not linearized: compute_jacobians was never called"
-        );
+        self.try_get_hessian()
+            .unwrap_or_else(|err| panic!("edge hessian unavailable: {err}"))
+    }
+
+    #[allow(clippy::needless_range_loop)]
+    fn try_get_hessian(&self) -> Result<na::DMatrix<f64>, EdgeError> {
+        if self.linearized.is_none() {
+            return Err(EdgeError::NotLinearized);
+        }
         let info = self.info.to_dmv();
-        assert_eq!(
-            info.nrows(),
-            info.ncols(),
-            "edge information matrix must be square"
-        );
+        if info.nrows() != info.ncols() {
+            return Err(EdgeError::NonSquareInformation {
+                rows: info.nrows(),
+                cols: info.ncols(),
+            });
+        }
         let jacobians: [DMatrixViewF64Dyn<'_>; V] =
             core::array::from_fn(|i| self.jacobians.get_jacobian(i));
         let mut dims = [0usize; V];
         let mut total_dim = 0usize;
         let mut max_dim = 0usize;
         for (i, jacobian) in jacobians.iter().enumerate() {
-            assert_eq!(
-                jacobian.nrows(),
-                info.nrows(),
-                "jacobian block {i} has {} rows, expected residual size {}",
-                jacobian.nrows(),
-                info.nrows(),
-            );
+            if jacobian.nrows() != info.nrows() {
+                return Err(EdgeError::JacobianRowMismatch {
+                    slot: i,
+                    rows: jacobian.nrows(),
+                    expected: info.nrows(),
+                });
+            }
             let dim = jacobian.ncols();
             dims[i] = dim;
             total_dim += dim;
@@ -456,7 +458,7 @@ where
             col_offset += col_dim;
         }
 
-        hessian
+        Ok(hessian)
     }
 
     fn get_vertices_size(&self) -> usize {
@@ -473,7 +475,17 @@ where
         self.info.to_dmv()
     }
     fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
-        self.jacobians.get_jacobian(idx)
+        self.try_get_jacobian(idx)
+            .unwrap_or_else(|err| panic!("edge jacobian unavailable: {err}"))
+    }
+
+    fn try_get_jacobian(&self, idx: usize) -> Result<DMatrixViewF64Dyn<'_>, EdgeError> {
+        self.jacobians
+            .try_get_jacobian(idx)
+            .map_err(|expected| EdgeError::JacobianSlotOutOfRange {
+                slot: idx,
+                expected,
+            })
     }
 
     fn is_linearized(&self) -> bool {
@@ -573,18 +585,8 @@ pub trait EdgeEvaluateTrait: EdgeTraitBase + Send + Sync {
     /// calling `self.get_jacobian(i)` and using `v[i].get_optim_size()` for
     /// that segment.
     ///
-    /// The implementation currently only checks the length with a debug-build
-    /// `debug_assert_eq!`. Release builds do not validate length, order, or
-    /// concrete types: a shorter slice can panic inside `get_residual`'s
-    /// downcast, an extra element can panic in `get_jacobian`, and a
-    /// same-length reordered slice can silently misassign Jacobian blocks to
-    /// vertex offsets.
-    ///
-    /// TODO: derive ordering and offsets from the edge's own vertex tuple and
-    /// validate the slice length/order/types once during graph insertion (or
-    /// return a `Result` / accept typed vertex handles), so mismatched slices
-    /// cannot reach this method.
-    /// Fallible linear term.
+    /// In release builds, infallible wrappers may panic on mismatched slices;
+    /// use [`Self::try_get_linear_term`] in fallible code paths.
     ///
     /// # Errors
     ///
@@ -643,11 +645,8 @@ pub trait ComputeJacobianTrait: EdgeTraitBase + Send + Sync {
     /// `v` must satisfy the same contract as
     /// [`EdgeEvaluateTrait::get_residual`]: exact length, order matching
     /// [`EdgeTraitBase::get_vertices`], and expected concrete vertex types.
-    /// Violations panic in the vertex tuple downcast. After success,
-    /// [`EdgeTraitBase::is_linearized`] must be true.
-    ///
-    /// TODO: expose mismatches through a fallible graph/edge API instead of
-    /// panicking during downcast.
+    /// Infallible wrappers panic on mismatch; prefer
+    /// [`ComputeJacobianTrait::try_compute_jacobians`] in fallible paths.
     fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]);
 }
 

@@ -90,10 +90,10 @@ mod tests {
         let v0 = LieVertex::<SE3>::new(xi, true);
         let v1 = LieVertex::<SE3>::new(xj, true);
 
-        let mut analytic = BetweenSE3EdgeAnalytic::new(z, [0, 1], information);
+        let mut analytic = BetweenSE3EdgeAnalytic::try_new(z, [0, 1], information).unwrap();
         analytic.compute_jacobians(&[&v0, &v1]);
 
-        let mut autodiff = BetweenSE3EdgeAutodiff::new(z, [0, 1], information);
+        let mut autodiff = BetweenSE3EdgeAutodiff::try_new(z, [0, 1], information).unwrap();
         autodiff.compute_jacobians(&[&v0, &v1]);
 
         for i in 0..6 {

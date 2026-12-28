@@ -9,6 +9,13 @@ pub trait JacobianTuple {
     /// The `idx`-th jacobian block. Panics if `idx` is out of range.
     fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_>;
 
+    /// Fallible access to the `idx`-th jacobian block.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err(expected_arity)` when `idx` is out of range.
+    fn try_get_jacobian(&self, idx: usize) -> Result<DMatrixViewF64Dyn<'_>, usize>;
+
     /// Replace the `idx`-th jacobian block from an owned f64 matrix.
     fn set_jacobian(&mut self, idx: usize, block: &na::DMatrix<f64>);
 }
@@ -43,12 +50,15 @@ macro_rules! impl_jacobian_tuple {
             }
 
             fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
+                self.try_get_jacobian(idx).unwrap_or_else(|expected| {
+                    panic!("Called out of range in get_jacobian: {idx}, tuple has {expected} blocks")
+                })
+            }
+
+            fn try_get_jacobian(&self, idx: usize) -> Result<DMatrixViewF64Dyn<'_>, usize> {
                 match idx {
-                    $($idx => self.$idx.as_view(),)+
-                    _ => panic!(
-                        "Called out of range in get_jacobian: {idx}, tuple has {} blocks",
-                        $len
-                    ),
+                    $($idx => Ok(self.$idx.as_view()),)+
+                    _ => Err($len),
                 }
             }
 

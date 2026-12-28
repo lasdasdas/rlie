@@ -95,7 +95,8 @@ where
             .unwrap();
         let x_meas = x_true * LieType::rand_tangent_0(1e-10, 1e-10).eexp();
         let info = <LieType as LieTrait>::JacobianT::identity();
-        let edge = BetweenEdgeAnalytic::<LieType>::new(x_meas, [self.prev_id, new_id], info);
+        let edge =
+            BetweenEdgeAnalytic::<LieType>::try_new(x_meas, [self.prev_id, new_id], info).unwrap();
         let edge_id = self.graph.borrow_mut().add_edge(edge.clone()).unwrap();
         self.prev_id = new_id;
         StepResult {

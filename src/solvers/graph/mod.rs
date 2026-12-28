@@ -51,6 +51,11 @@ pub enum GraphError {
         edge: usize,
         source: crate::edges::vertex_tuple::VertexTupleError,
     },
+    /// An edge failed structural/state validation during evaluation.
+    EdgeEvaluation {
+        edge: usize,
+        source: crate::edges::edge::EdgeError,
+    },
     /// An internal graph invariant was violated.
     Invariant { message: String },
 }
@@ -86,6 +91,9 @@ impl std::fmt::Display for GraphError {
             Self::UnknownEdge { id } => write!(f, "edge id {id} does not exist"),
             Self::EdgeVertexTuple { edge, source } => {
                 write!(f, "edge {edge} vertex tuple mismatch: {source}")
+            }
+            Self::EdgeEvaluation { edge, source } => {
+                write!(f, "edge {edge} evaluation failed: {source}")
             }
             Self::Invariant { message } => write!(f, "graph invariant violated: {message}"),
         }
@@ -689,11 +697,12 @@ mod tests {
         let v0 = g
             .add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), false))
             .unwrap();
-        let edge = BetweenSE2EdgeAnalytic::new(
+        let edge = BetweenSE2EdgeAnalytic::try_new(
             TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(),
             [v0, 99],
             <SE2 as LieTrait>::JacobianT::identity(),
-        );
+        )
+        .unwrap();
         let err = g.insert_edge(7, Box::new(edge)).unwrap_err();
         assert_eq!(
             err,
@@ -714,11 +723,12 @@ mod tests {
         let _v1 = g
             .add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), true))
             .unwrap();
-        let edge = UnaryEdgeAnalytic::<SE2>::new(
+        let edge = UnaryEdgeAnalytic::<SE2>::try_new(
             ManifoldW::<SE2>::identity(),
             [v0],
             <SE2 as LieTrait>::JacobianT::identity(),
-        );
+        )
+        .unwrap();
         let err = g.add_edge(edge).unwrap_err();
         match err {
             GraphError::VertexTypeMismatch {
@@ -734,11 +744,12 @@ mod tests {
     #[test]
     fn validate_reports_missing_vertex() {
         let mut g = Graph::default();
-        let edge = UnaryEdgeAnalytic::<SE2>::new(
+        let edge = UnaryEdgeAnalytic::<SE2>::try_new(
             ManifoldW::<SE2>::identity(),
             [42],
             <SE2 as LieTrait>::JacobianT::identity(),
-        );
+        )
+        .unwrap();
         g.insert_edge_unchecked(5, Box::new(edge));
         let err = g.validate().unwrap_err();
         assert_eq!(
@@ -761,18 +772,24 @@ mod tests {
             .add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), true))
             .unwrap();
         let e0 = g
-            .add_edge(BetweenSE2EdgeAnalytic::new(
-                TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp(),
-                [v0, v1],
-                <SE2 as LieTrait>::JacobianT::identity(),
-            ))
+            .add_edge(
+                BetweenSE2EdgeAnalytic::try_new(
+                    TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp(),
+                    [v0, v1],
+                    <SE2 as LieTrait>::JacobianT::identity(),
+                )
+                .unwrap(),
+            )
             .unwrap();
         let e1 = g
-            .add_edge(BetweenSE2EdgeAnalytic::new(
-                TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp(),
-                [v0, v1],
-                <SE2 as LieTrait>::JacobianT::identity(),
-            ))
+            .add_edge(
+                BetweenSE2EdgeAnalytic::try_new(
+                    TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp(),
+                    [v0, v1],
+                    <SE2 as LieTrait>::JacobianT::identity(),
+                )
+                .unwrap(),
+            )
             .unwrap();
         assert_eq!(g.factor_ids_touching(v0), vec![e0, e1]);
         g.remove_edge(e0);
@@ -819,8 +836,19 @@ mod tests {
             self.identity.as_view()
         }
 
+        fn try_get_jacobian(
+            &self,
+            _idx: usize,
+        ) -> Result<DMatrixViewF64Dyn<'_>, crate::edges::edge::EdgeError> {
+            Ok(self.identity.as_view())
+        }
+
         fn get_hessian(&self) -> na::DMatrix<f64> {
             self.hessian.clone()
+        }
+
+        fn try_get_hessian(&self) -> Result<na::DMatrix<f64>, crate::edges::edge::EdgeError> {
+            Ok(self.hessian.clone())
         }
 
         fn is_linear_factor(&self) -> bool {
@@ -856,21 +884,27 @@ mod tests {
         let e0 = g
             .insert_edge(
                 5,
-                Box::new(BetweenSE2EdgeAnalytic::new(
-                    TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp(),
-                    [v0, v1],
-                    <SE2 as LieTrait>::JacobianT::identity(),
-                )),
+                Box::new(
+                    BetweenSE2EdgeAnalytic::try_new(
+                        TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp(),
+                        [v0, v1],
+                        <SE2 as LieTrait>::JacobianT::identity(),
+                    )
+                    .unwrap(),
+                ),
             )
             .unwrap();
         let e1 = g
             .insert_edge(
                 9,
-                Box::new(BetweenSE2EdgeAnalytic::new(
-                    TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp(),
-                    [v1, v2],
-                    <SE2 as LieTrait>::JacobianT::identity(),
-                )),
+                Box::new(
+                    BetweenSE2EdgeAnalytic::try_new(
+                        TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp(),
+                        [v1, v2],
+                        <SE2 as LieTrait>::JacobianT::identity(),
+                    )
+                    .unwrap(),
+                ),
             )
             .unwrap();
         let lin = g

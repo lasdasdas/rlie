@@ -257,11 +257,12 @@ mod tests {
     }
 
     fn edge(point: usize, cam: usize) -> PointCam3dEdgeAnalytic {
-        PointCam3dEdgeAnalytic::new(
+        PointCam3dEdgeAnalytic::try_new(
             PointW::<SE2>::try_from_iterator(&[100.0, 200.0]).unwrap(),
             [point, cam],
             na::Matrix2::identity(),
         )
+        .unwrap()
     }
 
     #[test]
@@ -322,7 +323,8 @@ mod tests {
         );
         let mut analytic = edge(point, cam);
         let mut dual =
-            PointCam3dEdgeAutodiff::new(*analytic.data(), [point, cam], *analytic.info_ref());
+            PointCam3dEdgeAutodiff::try_new(*analytic.data(), [point, cam], *analytic.info_ref())
+                .unwrap();
         let vs: [&dyn crate::vertices::vertex::VertexTrait; 2] = [&v_point, &v_cam];
         analytic.compute_jacobians(&vs);
         dual.compute_jacobians(&vs);
@@ -430,11 +432,11 @@ mod tests {
         let info = na::Matrix2::identity();
         let refs: [&dyn crate::vertices::vertex::VertexTrait; 2] = [&point, &cam];
 
-        let default_edge = PointCam3dEdgeAnalytic::new(measurement, [0, 1], info);
+        let default_edge = PointCam3dEdgeAnalytic::try_new(measurement, [0, 1], info).unwrap();
         let default_residual = default_edge.get_residual(&refs);
         assert!(default_residual.norm() > 1.0);
 
-        let mut custom_edge = MinDepthTwoEdge::new(measurement, [0, 1], info);
+        let mut custom_edge = MinDepthTwoEdge::try_new(measurement, [0, 1], info).unwrap();
         custom_edge.compute_jacobians(&refs);
         assert_eq!(custom_edge.get_residual(&refs).norm(), 0.0);
         for idx in 0..2 {
@@ -451,11 +453,12 @@ mod tests {
         let typed = <VertexTypes as VertexTuple>::try_downcast(&refs).unwrap();
         let mut data = VertexTypes::lift_data::<Dual>(&typed);
         VertexTypes::perturb(&mut data, 0, 0);
-        let edge = PointCam3dEdgeAnalytic::new(
+        let edge = PointCam3dEdgeAnalytic::try_new(
             PointW::<SE2>::try_from_iterator(&[100.0, 200.0]).unwrap(),
             [0, 1],
             na::Matrix2::identity(),
-        );
+        )
+        .unwrap();
         let residual = edge.eval::<Dual>(&data, &typed);
         assert!((residual[0].re + 220.0).abs() < 1e-9);
         assert!((residual[1].re + 40.0).abs() < 1e-9);

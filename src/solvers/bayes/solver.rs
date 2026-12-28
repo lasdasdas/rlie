@@ -44,6 +44,17 @@ impl<'a> BayesSolver<'a> {
         self.tree.set_relinearize_threshold(threshold);
     }
 
+    fn ensure_graph_generation(&self) -> Result<(), crate::solvers::graph::GraphError> {
+        if self.graph_generation != self.base.generation() {
+            return Err(crate::solvers::graph::GraphError::Invariant {
+                message:
+                    "graph changed outside BayesSolver; rebuild the solver or apply mutations through update_with_opts"
+                        .to_string(),
+            });
+        }
+        Ok(())
+    }
+
     /// Batch Gauss-Newton / Levenberg-Marquardt over a scratch copy of the
     /// graph: every factor is re-eliminated from scratch on each iteration.
     fn solve_lm(
@@ -51,11 +62,7 @@ impl<'a> BayesSolver<'a> {
         opts: &LMOpts,
         gn: bool,
     ) -> Result<SolveResult, crate::solvers::graph::GraphError> {
-        debug_assert_eq!(
-            self.graph_generation,
-            self.base.generation(),
-            "graph changed outside BayesSolver"
-        );
+        self.ensure_graph_generation()?;
         let max_iter = opts.max_iter;
         let chi2_tol = opts.chi2_tol;
         let lambda_factor = if gn { 1.0 } else { opts.lambda_factor };
@@ -155,11 +162,7 @@ impl BayesSolver<'_> {
         new_factors: Vec<Box<dyn EdgeTrait>>,
         opts: LMOpts,
     ) -> Result<SolveResult, crate::solvers::graph::GraphError> {
-        debug_assert_eq!(
-            self.graph_generation,
-            self.base.generation(),
-            "graph changed outside BayesSolver"
-        );
+        self.ensure_graph_generation()?;
         let opts = opts.sanitized();
         let new_factor_vars: HashSet<usize> =
             new_factors.iter().flat_map(|e| e.get_vertices()).collect();
@@ -259,10 +262,9 @@ mod tests {
         for i in 1..n {
             let meas = TangentW::<SE2>::na_new([1.0 + 0.01, 0.0, 0.0]).eexp();
             let info = na::SMatrix::<f64, 3, 3>::identity();
-            edges.push(
-                Box::new(BetweenEdgeAnalytic::<SE2>::new(meas, [i - 1, i], info))
-                    as Box<dyn EdgeTrait>,
-            );
+            edges.push(Box::new(
+                BetweenEdgeAnalytic::<SE2>::try_new(meas, [i - 1, i], info).unwrap(),
+            ) as Box<dyn EdgeTrait>);
         }
         edges
     }
@@ -270,7 +272,7 @@ mod tests {
     fn loop_edge(n: usize) -> Box<dyn EdgeTrait> {
         let meas = TangentW::<SE2>::na_new([(n as f64) - 1.0 + 0.02, 0.0, 0.0]).eexp();
         let info = na::SMatrix::<f64, 3, 3>::identity();
-        Box::new(BetweenEdgeAnalytic::<SE2>::new(meas, [0, n - 1], info))
+        Box::new(BetweenEdgeAnalytic::<SE2>::try_new(meas, [0, n - 1], info).unwrap())
     }
 
     fn clone_verts(v: &[(usize, Box<dyn VertexTrait>)]) -> Vec<(usize, Box<dyn VertexTrait>)> {
@@ -440,18 +442,16 @@ mod tests {
 
             let rel = truths[i - 1].inverse() * truths[i];
             let meas = rel * noise_tangent(&mut rng, 0.02);
-            new_edges.push(
-                Box::new(BetweenEdgeAnalytic::<SE2>::new(meas, [i - 1, i], info))
-                    as Box<dyn EdgeTrait>,
-            );
+            new_edges.push(Box::new(
+                BetweenEdgeAnalytic::<SE2>::try_new(meas, [i - 1, i], info).unwrap(),
+            ) as Box<dyn EdgeTrait>);
 
             if i % loop_every == 0 {
                 let rel_l = truths[0].inverse() * truths[i];
                 let meas_l = rel_l * noise_tangent(&mut rng, 0.1);
-                new_edges.push(
-                    Box::new(BetweenEdgeAnalytic::<SE2>::new(meas_l, [0, i], info))
-                        as Box<dyn EdgeTrait>,
-                );
+                new_edges.push(Box::new(
+                    BetweenEdgeAnalytic::<SE2>::try_new(meas_l, [0, i], info).unwrap(),
+                ) as Box<dyn EdgeTrait>);
             }
 
             fed_vertices.extend(new_verts.iter().map(|(i, v)| (*i, v.clone_as_box())));
@@ -527,8 +527,9 @@ mod tests {
         for i in 1..n {
             let init = truths[i] * noise_tangent(&mut rng, 0.05);
             let meas = (truths[i - 1].inverse() * truths[i]) * noise_tangent(&mut rng, 0.02);
-            let edge = Box::new(BetweenEdgeAnalytic::<SE2>::new(meas, [i - 1, i], info))
-                as Box<dyn EdgeTrait>;
+            let edge =
+                Box::new(BetweenEdgeAnalytic::<SE2>::try_new(meas, [i - 1, i], info).unwrap())
+                    as Box<dyn EdgeTrait>;
             fed_edges.push(edge.clone_as_box_edge());
             fed_vertices.push((i, Box::new(LieVertex::new(init, true))));
             incremental
@@ -541,8 +542,9 @@ mod tests {
 
         let rel_l = truths[0].inverse() * truths[n - k];
         let meas_l = rel_l * noise_tangent(&mut rng, 0.1);
-        let loop_closure = Box::new(BetweenEdgeAnalytic::<SE2>::new(meas_l, [0, n - k], info))
-            as Box<dyn EdgeTrait>;
+        let loop_closure =
+            Box::new(BetweenEdgeAnalytic::<SE2>::try_new(meas_l, [0, n - k], info).unwrap())
+                as Box<dyn EdgeTrait>;
         fed_edges.push(loop_closure.clone_as_box_edge());
         incremental.update(vec![], vec![loop_closure]).unwrap();
 
@@ -615,12 +617,12 @@ mod tests {
                     0.05 + noise,
                 ])
                 .eexp();
-                g.add_edge(BetweenEdgeAnalytic::<SE3>::new(meas, [i - 1, i], info))
+                g.add_edge(BetweenEdgeAnalytic::<SE3>::try_new(meas, [i - 1, i], info).unwrap())
                     .unwrap();
             }
             let m = (n - 1) as f64;
             let meas = TangentW::<SE3>::na_new([0.1, 0.0, 0.0, m, 0.0, 0.05 * m + noise]).eexp();
-            g.add_edge(BetweenEdgeAnalytic::<SE3>::new(meas, [0, n - 1], info))
+            g.add_edge(BetweenEdgeAnalytic::<SE3>::try_new(meas, [0, n - 1], info).unwrap())
                 .unwrap();
             g
         }

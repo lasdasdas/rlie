@@ -34,6 +34,13 @@ pub enum SparseSolverError {
         dof: usize,
         vertex_acc: usize,
     },
+    /// An edge failed structural/state validation during evaluation.
+    EdgeEvaluation {
+        edge: usize,
+        source: crate::edges::edge::EdgeError,
+    },
+    /// Internal solver/workspace invariant was violated.
+    Invariant { message: String },
 }
 
 impl std::fmt::Display for SparseSolverError {
@@ -60,6 +67,12 @@ impl std::fmt::Display for SparseSolverError {
                 f,
                 "edge {edge} vertex slot {slot} (id {vertex}) has offset {offset} and dof {dof}, which exceeds graph vertex layout size {vertex_acc}"
             ),
+            Self::EdgeEvaluation { edge, source } => {
+                write!(f, "edge {edge} evaluation failed: {source}")
+            }
+            Self::Invariant { message } => {
+                write!(f, "sparse solver invariant violated: {message}")
+            }
         }
     }
 }
@@ -263,11 +276,12 @@ mod tests {
     #[test]
     fn try_new_rejects_missing_vertex() {
         let mut g = Graph::default();
-        let edge = BetweenSE2EdgeAnalytic::new(
+        let edge = BetweenSE2EdgeAnalytic::try_new(
             TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(),
             [0, 1],
             <SE2 as LieTrait>::JacobianT::identity(),
-        );
+        )
+        .unwrap();
         g.insert_edge_unchecked(0, Box::new(edge));
         let err = match SparseSolver::new(&mut g) {
             Ok(_) => panic!("expected missing-vertex error"),
@@ -317,8 +331,19 @@ mod tests {
             self.jacobian.as_view()
         }
 
+        fn try_get_jacobian(
+            &self,
+            _idx: usize,
+        ) -> Result<DMatrixViewF64Dyn<'_>, crate::edges::edge::EdgeError> {
+            Ok(self.jacobian.as_view())
+        }
+
         fn get_hessian(&self) -> na::DMatrix<f64> {
             self.hessian.clone()
+        }
+
+        fn try_get_hessian(&self) -> Result<na::DMatrix<f64>, crate::edges::edge::EdgeError> {
+            Ok(self.hessian.clone())
         }
 
         fn is_linear_factor(&self) -> bool {

@@ -24,6 +24,8 @@ pub(crate) struct SparseAssembler {
     vertex_map: HashMap<usize, usize>,
     jacobian_ws: JacobianWorkspace,
     workspace: SparseWorkspace,
+    generation: u64,
+    ordering: Ordering,
 }
 
 impl SparseAssembler {
@@ -46,7 +48,13 @@ impl SparseAssembler {
                         vertex: v_id,
                     });
                 };
-                let dof = edge.get_jacobian(slot).ncols();
+                let dof = edge
+                    .try_get_jacobian(slot)
+                    .map_err(|source| SparseSolverError::EdgeEvaluation {
+                        edge: edge_id,
+                        source,
+                    })?
+                    .ncols();
                 if offset + dof > cols {
                     return Err(SparseSolverError::Topology {
                         edge: edge_id,
@@ -69,13 +77,39 @@ impl SparseAssembler {
             };
             let ii = edge.get_vertices();
             for i in 0..ii.len() {
-                let offset_i = *vertex_map.get(&ii[i]).expect("validated vertex layout");
-                let width = edge.get_jacobian(i).ncols();
+                let offset_i =
+                    *vertex_map
+                        .get(&ii[i])
+                        .ok_or(SparseSolverError::MissingVertexMap {
+                            edge: edge_id,
+                            slot: i,
+                            vertex: ii[i],
+                        })?;
+                let width = edge
+                    .try_get_jacobian(i)
+                    .map_err(|source| SparseSolverError::EdgeEvaluation {
+                        edge: edge_id,
+                        source,
+                    })?
+                    .ncols();
 
                 #[allow(clippy::needless_range_loop)]
                 for j in 0..ii.len() {
-                    let offset_j = *vertex_map.get(&ii[j]).expect("validated vertex layout");
-                    let height = edge.get_jacobian(j).ncols();
+                    let offset_j =
+                        *vertex_map
+                            .get(&ii[j])
+                            .ok_or(SparseSolverError::MissingVertexMap {
+                                edge: edge_id,
+                                slot: j,
+                                vertex: ii[j],
+                            })?;
+                    let height = edge
+                        .try_get_jacobian(j)
+                        .map_err(|source| SparseSolverError::EdgeEvaluation {
+                            edge: edge_id,
+                            source,
+                        })?
+                        .ncols();
                     let normal_start = offset_j;
                     let normal_end = offset_j + height;
 
@@ -176,9 +210,18 @@ impl SparseAssembler {
             vertex_map,
             jacobian_ws: JacobianWorkspace::default(),
             workspace,
+            generation: graph.generation(),
+            ordering,
         };
         assembler.rebuild_jacobian_ws(graph)?;
         Ok(assembler)
+    }
+
+    pub(crate) fn ensure_current(&mut self, graph: &Graph) -> Result<(), SparseSolverError> {
+        if self.generation != graph.generation() {
+            *self = Self::try_new(graph, self.ordering)?;
+        }
+        Ok(())
     }
 
     fn rebuild_jacobian_ws(&mut self, graph: &Graph) -> Result<(), SparseSolverError> {
@@ -193,7 +236,11 @@ impl SparseAssembler {
             let is_optimizable: Vec<bool> = vvec.iter().map(|v| v.is_optimizable()).collect();
             jws.max_residual = jws.max_residual.max(edge.get_info().ncols());
             for i in 0..ii.len() {
-                jws.max_block = jws.max_block.max(edge.get_jacobian(i).ncols());
+                let ncols = edge
+                    .try_get_jacobian(i)
+                    .map_err(|source| SparseSolverError::EdgeEvaluation { edge: key, source })?
+                    .ncols();
+                jws.max_block = jws.max_block.max(ncols);
             }
 
             let mut j_v_v = Vec::<(bool, Vec<usize>)>::default();
@@ -201,20 +248,30 @@ impl SparseAssembler {
                 if !is_optimizable[i] {
                     continue;
                 }
-                let offset_i = *self
-                    .vertex_map
-                    .get(&ii[i])
-                    .expect("validated vertex layout");
+                let offset_i =
+                    *self
+                        .vertex_map
+                        .get(&ii[i])
+                        .ok_or(SparseSolverError::MissingVertexMap {
+                            edge: key,
+                            slot: i,
+                            vertex: ii[i],
+                        })?;
 
                 for j in 0..ii.len() {
                     if !is_optimizable[j] {
                         continue;
                     }
-                    let j_at_j = edge.get_jacobian(j);
-                    let offset_j = *self
-                        .vertex_map
-                        .get(&ii[j])
-                        .expect("validated vertex layout");
+                    let j_at_j = edge.try_get_jacobian(j).map_err(|source| {
+                        SparseSolverError::EdgeEvaluation { edge: key, source }
+                    })?;
+                    let offset_j = *self.vertex_map.get(&ii[j]).ok_or(
+                        SparseSolverError::MissingVertexMap {
+                            edge: key,
+                            slot: j,
+                            vertex: ii[j],
+                        },
+                    )?;
                     let hessian_cols = j_at_j.ncols();
 
                     if offset_i == offset_j {
@@ -245,6 +302,7 @@ impl SparseAssembler {
     /// Linearize all factors and assemble the sparse normal equations.
     /// Returns the largest absolute gradient component.
     pub(crate) fn linearize(&mut self, graph: &mut Graph) -> Result<f64, SparseSolverError> {
+        self.ensure_current(graph)?;
         self.workspace.reset_val();
         graph
             .compute_all_jacobians()
@@ -254,6 +312,8 @@ impl SparseAssembler {
             vertex_map,
             jacobian_ws,
             workspace,
+            generation: _,
+            ordering: _,
         } = self;
 
         // Scratch for the two per-block products, sized from the largest block
@@ -276,17 +336,22 @@ impl SparseAssembler {
             })?;
             let info = edge.get_info();
 
-            let jac_lut = jacobian_ws
-                .data
-                .get(&key)
-                .expect("symbolic pattern must match graph factors");
+            let jac_lut =
+                jacobian_ws
+                    .data
+                    .get(&key)
+                    .ok_or_else(|| SparseSolverError::Invariant {
+                        message: format!("symbolic pattern missing factor {key}"),
+                    })?;
 
             let mut count = 0;
             for i in 0..ii.len() {
                 if !vvec[i].is_optimizable() {
                     continue;
                 }
-                let j_at_i = edge.get_jacobian(i);
+                let j_at_i = edge
+                    .try_get_jacobian(i)
+                    .map_err(|source| SparseSolverError::EdgeEvaluation { edge: key, source })?;
 
                 // jt_info = J_i^T * Sigma, in place.
                 let (n_i, m) = (j_at_i.ncols(), info.ncols());
@@ -297,7 +362,14 @@ impl SparseAssembler {
 
                 let r = jt_view * &residual;
 
-                let offset_i = vertex_map.get(&ii[i]).expect("validated vertex layout");
+                let offset_i =
+                    vertex_map
+                        .get(&ii[i])
+                        .ok_or(SparseSolverError::MissingVertexMap {
+                            edge: key,
+                            slot: i,
+                            vertex: ii[i],
+                        })?;
                 let mut grad_view = workspace.neg_grad.view_mut((*offset_i, 0), (r.nrows(), 1));
                 grad_view -= r;
 
@@ -306,11 +378,19 @@ impl SparseAssembler {
                     if !vvec[j].is_optimizable() {
                         continue;
                     }
-                    let offset_j = vertex_map.get(&ii[j]).expect("validated vertex layout");
+                    let offset_j = vertex_map.get(&ii[j]).ok_or_else(|| {
+                        SparseSolverError::MissingVertexMap {
+                            edge: key,
+                            slot: j,
+                            vertex: ii[j],
+                        }
+                    })?;
                     if offset_j > offset_i {
                         continue;
                     }
-                    let j_at_j = edge.get_jacobian(j);
+                    let j_at_j = edge.try_get_jacobian(j).map_err(|source| {
+                        SparseSolverError::EdgeEvaluation { edge: key, source }
+                    })?;
                     // h = jt_info * J_j, in place.
                     let mut h_view = h.view_mut((0, 0), (n_i, j_at_j.ncols()));
                     h_view.gemm(1.0, &jt_view, &j_at_j, 0.0);
@@ -336,6 +416,7 @@ impl SparseAssembler {
         graph: &Graph,
         damping: Option<f64>,
     ) -> Result<na::DVector<f64>, SparseSolverError> {
+        self.ensure_current(graph)?;
         if let Some(lambda) = damping {
             let hessian = &mut self.workspace.mat;
             for i in 0..hessian.nrows() {
@@ -351,7 +432,9 @@ impl SparseAssembler {
                 let offset = *self
                     .vertex_map
                     .get(&id)
-                    .expect("vertex must have a layout offset");
+                    .ok_or(SparseSolverError::Invariant {
+                        message: format!("vertex {id} missing from layout during solve"),
+                    })?;
                 for k in 0..vertex.get_optim_size() {
                     if let Some(v) = self.workspace.mat.get_mut(offset + k, offset + k) {
                         *v = 1.0;

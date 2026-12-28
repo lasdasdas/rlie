@@ -527,7 +527,9 @@ impl BayesTree {
                 .ok_or(crate::solvers::graph::GraphError::UnknownEdge { id: *fid })?;
             let f_vars = factor.get_vertices();
             let vvec = graph.query_vertices(&f_vars)?;
-            let hessian = factor.get_hessian();
+            let hessian = factor.try_get_hessian().map_err(|source| {
+                crate::solvers::graph::GraphError::EdgeEvaluation { edge: *fid, source }
+            })?;
             let gradient = factor
                 .try_get_linear_term(vvec.as_slice())
                 .map_err(
@@ -548,20 +550,45 @@ impl BayesTree {
                 let dim = if linear {
                     vertex.get_optim_size()
                 } else {
-                    factor.get_jacobian(i).ncols()
+                    factor
+                        .try_get_jacobian(i)
+                        .map_err(|source| crate::solvers::graph::GraphError::EdgeEvaluation {
+                            edge: *fid,
+                            source,
+                        })?
+                        .ncols()
                 };
                 block_offsets.push(acc);
                 optimized.push(vertex.is_optimizable());
                 acc += dim;
             }
-            assert!(
-                hessian.is_square(),
-                "factor hessian must be square, got {}x{}",
-                hessian.nrows(),
-                hessian.ncols()
-            );
-            assert_eq!(hessian.nrows(), acc, "factor hessian dimension mismatch");
-            assert_eq!(gradient.nrows(), acc, "factor gradient dimension mismatch");
+            if !hessian.is_square() {
+                return Err(crate::solvers::graph::GraphError::Invariant {
+                    message: format!(
+                        "factor hessian must be square, got {}x{}",
+                        hessian.nrows(),
+                        hessian.ncols()
+                    ),
+                });
+            }
+            if hessian.nrows() != acc {
+                return Err(crate::solvers::graph::GraphError::Invariant {
+                    message: format!(
+                        "factor hessian dimension mismatch: hessian {} vs expected {}",
+                        hessian.nrows(),
+                        acc
+                    ),
+                });
+            }
+            if gradient.nrows() != acc {
+                return Err(crate::solvers::graph::GraphError::Invariant {
+                    message: format!(
+                        "factor gradient dimension mismatch: gradient {} vs expected {}",
+                        gradient.nrows(),
+                        acc
+                    ),
+                });
+            }
 
             for i in 0..n {
                 if !optimized[i] {
