@@ -229,7 +229,7 @@ pub type PointCam3dEdgeAutodiff =
 mod tests {
     use super::*;
     use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
-    use crate::io::Iter;
+    use crate::io::G2oParse;
     use crate::solvers::graph::Graph;
     use crate::vertices::vertex::CameraIntrinsics;
 

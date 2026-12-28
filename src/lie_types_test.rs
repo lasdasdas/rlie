@@ -5,7 +5,7 @@
 
 #![cfg(test)]
 
-use crate::io::Iter;
+use crate::io::G2oParse;
 use nalgebra as na;
 
 use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};

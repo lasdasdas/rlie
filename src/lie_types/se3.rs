@@ -64,7 +64,7 @@ fn xyzquat_to_manifold(a: &OVectorf<f64, 7>) -> ManifoldW<SE3> {
     );
     ManifoldW::<SE3>::na_new(ret)
 }
-impl crate::io::Iter for ManifoldW<SE3> {
+impl crate::io::G2oParse for ManifoldW<SE3> {
     fn try_from_iterator(i: &[f64]) -> Result<Self, String> {
         if i.len() < 7 {
             return Err(format!("SE3 expected 7 values, got {}", i.len()));

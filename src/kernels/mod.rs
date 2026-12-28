@@ -32,7 +32,7 @@ mod tests {
     use super::{Kernel, huber::Huber, l2::L2};
     use crate::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
     use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait};
-    use crate::lie_types::lie::{LieTrait, ManifoldW, TangentW};
+    use crate::lie_types::lie::{LieTrait, TangentW};
     use crate::lie_types::se2::SE2;
     use crate::vertices::vertex::{LieVertex, VertexTrait};
 
@@ -47,7 +47,7 @@ mod tests {
     #[test]
     fn edge_kernel_uses_unhalved_chi2_and_scales_linear_term() {
         let v0 = Box::new(LieVertex::<SE2>::new(
-            (TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp()),
+            TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(),
             true,
         )) as Box<dyn VertexTrait>;
         let v1 = Box::new(LieVertex::<SE2>::new(
@@ -55,7 +55,7 @@ mod tests {
             true,
         )) as Box<dyn VertexTrait>;
         let verts: Vec<&dyn VertexTrait> = vec![v0.as_ref(), v1.as_ref()];
-        let meas = (TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp()); // large error relative to v1
+        let meas = TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(); // large error relative to v1
         let info = <SE2 as LieTrait>::JacobianT::identity();
 
         let mut no_kernel = BetweenSE2EdgeAnalytic::try_new(meas, [0, 1], info).unwrap();

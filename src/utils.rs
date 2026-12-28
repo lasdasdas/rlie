@@ -152,7 +152,7 @@ pub fn try_downcast_vertex<T: 'static>(v: &dyn Any) -> Result<&T, VertexCastErro
     })
 }
 
-pub struct SillyTimer {
+pub(crate) struct SillyTimer {
     t: std::time::Duration,
     tag: String,
 }
@@ -212,19 +212,6 @@ impl Drop for SillyTimer {
 }
 
 #[inline(always)]
-pub fn view_addassign(
-    rhs: &mut na::Matrix<
-        f64,
-        na::Dyn,
-        na::Dyn,
-        na::ViewStorageMut<f64, na::Dyn, na::Dyn, na::Const<0>, na::Const<0>>,
-    >,
-    lhs: na::DMatrix<f64>,
-) {
-    *rhs += lhs
-}
-
-#[inline(always)]
 pub fn smatrix_to_dmatrix<T: na::Scalar, const R: usize, const C: usize>(
     smatrix: &OMatrixf<T, R, C>,
 ) -> na::DMatrix<T> {
@@ -241,13 +228,7 @@ pub fn is_symetric<const R: usize>(m: &OMatrixf<f64, R, R>) -> bool {
     (m - m.transpose()).norm() < 1e-4
 }
 #[inline(always)]
-pub fn is_symetric_d(m: &na::DMatrix<f64>) -> bool {
-    (m - m.transpose()).norm() < 1e-4
-}
-
-/// Symmetry check for a borrowed dynamic view without cloning it.
-#[inline(always)]
-pub fn is_symetric_dmv(m: &crate::lie_types::matrix::DMatrixViewF64Dyn<'_>) -> bool {
+pub(crate) fn is_symetric_dmv(m: &crate::lie_types::matrix::DMatrixViewF64Dyn<'_>) -> bool {
     if m.nrows() != m.ncols() {
         return false;
     }
@@ -262,48 +243,6 @@ pub fn is_symetric_dmv(m: &crate::lie_types::matrix::DMatrixViewF64Dyn<'_>) -> b
 }
 
 #[inline(always)]
-pub fn c3to4(v: &OMatrixf<f64, 3, 1>) -> OMatrixf<f64, 4, 1> {
-    let mut r = OMatrixf::<f64, 4, 1>::zeros();
-    r[(3, 0)] = 1.0;
-    r.fixed_view_mut::<3, 1>(0, 0).copy_from(v);
-    r
-}
-
-#[inline(always)]
-pub fn c4to3(v: &OMatrixf<f64, 4, 1>) -> OMatrixf<f64, 3, 1> {
-    v.fixed_view::<3, 1>(0, 0).into()
-}
-
-// Helper functions
-#[inline(always)]
-pub fn skew(v: &OVectorf<f64, 3>) -> OMatrixf<f64, 3, 3> {
-    OMatrixf::<f64, 3, 3>::new(
-        0.0, -v[2], v[1], //
-        v[2], 0.0, -v[0], //
-        -v[1], v[0], 0.0,
-    )
-}
-
-#[allow(dead_code)]
-fn mpow<const N: usize>(arg: OMatrixf<f64, N, N>, n: usize) -> OMatrixf<f64, N, N> {
-    if n == 0 {
-        return OMatrixf::<f64, N, N>::identity();
-    }
-    let mut ret = arg;
-    for _i in 1..n {
-        ret *= arg;
-    }
-    ret
-}
-
-#[allow(dead_code)]
-fn factorial(n: usize) -> usize {
-    match n {
-        0 => 1,
-        _ => (1..=n).product(),
-    }
-}
-
 pub fn eq<const R: usize, const C: usize>(
     m1: OMatrixf<f64, R, C>,
     m2: OMatrixf<f64, R, C>,

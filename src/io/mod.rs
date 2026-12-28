@@ -19,11 +19,11 @@ use crate::lie_types::se3::SE3;
 use crate::na::types::*;
 use crate::vertices::vertex::*;
 
-pub trait Iter: Sized {
+pub trait G2oParse: Sized {
     fn try_from_iterator(i: &[f64]) -> Result<Self, String>;
 }
 
-impl Iter for ManifoldW<SE2> {
+impl G2oParse for ManifoldW<SE2> {
     fn try_from_iterator(i: &[f64]) -> Result<Self, String> {
         if i.len() < 3 {
             return Err(format!("SE2 expected 3 values, got {}", i.len()));
@@ -36,7 +36,7 @@ impl Iter for ManifoldW<SE2> {
     }
 }
 
-impl<T: LieTrait> Iter for PointW<T>
+impl<T: LieTrait> G2oParse for PointW<T>
 where
     PointW<T>: FromDMatrix,
 {
@@ -280,7 +280,7 @@ pub fn parse_to_solver(path: impl AsRef<Path>) -> Result<Graph, IoParseError> {
 impl<T, M, MarkerT> IO for BaseVertex<ManifoldW<T>, M, PhantomData<NoneT>, MarkerT>
 where
     T: LieTrait,
-    ManifoldW<T>: Iter,
+    ManifoldW<T>: G2oParse,
     MarkerT: Copy,
 {
     fn write(&self, _index: &usize) -> String {
@@ -315,7 +315,7 @@ where
 impl<T, Q, MarkerT> IO for BaseVertex<PointW<T>, Q, PhantomData<NoneT>, MarkerT>
 where
     T: LieTrait,
-    PointW<T>: Iter,
+    PointW<T>: G2oParse,
     MarkerT: Copy,
 {
     fn write(&self, _index: &usize) -> String {
@@ -352,7 +352,7 @@ impl<T, J, VertexTypes, const V: usize, const R: usize, const S: usize, Mode, Ki
 where
     VertexTypes: VertexTuple + VertexArity<V>,
     T: LieTrait<ManifoldT = OMatrixf<f64, S, S>, JacobianT = OMatrixf<f64, R, R>> + Copy,
-    ManifoldW<T>: Iter,
+    ManifoldW<T>: G2oParse,
     T::TangentT: std::fmt::Display,
     Mode: crate::edges::edge::JacobianMode,
     Kind: Copy + Send + Sync + 'static,
@@ -572,117 +572,4 @@ impl IO for CamVertex {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn se2_try_from_iterator_rejects_short_input() {
-        let err = ManifoldW::<SE2>::try_from_iterator(&[1.0, 2.0]).unwrap_err();
-        assert!(err.contains("SE2 expected 3 values"));
-    }
-
-    #[test]
-    fn parse_f64_rejects_non_finite() {
-        let err = parse_f64("nan").unwrap_err();
-        assert!(err.contains("non-finite"));
-        let err = parse_f64("inf").unwrap_err();
-        assert!(err.contains("non-finite"));
-    }
-
-    #[test]
-    fn try_parse_to_solver_reports_malformed_vertex() {
-        let path = std::env::temp_dir().join("rsophus_bad_graph.g2o");
-        std::fs::write(&path, "VERTEX_SE2 1\n").unwrap();
-        let res = parse_to_solver(path.to_str().unwrap());
-        let _ = std::fs::remove_file(&path);
-        let err = match res {
-            Ok(_) => panic!("expected parse error"),
-            Err(err) => err,
-        };
-        match err {
-            IoParseError::Parse { .. } => {}
-            other => panic!("unexpected error: {other}"),
-        }
-    }
-
-    fn parse_err(contents: &str) -> IoParseError {
-        let path = std::env::temp_dir().join(format!("rsophus_io_{}.g2o", rand::random::<u64>()));
-        std::fs::write(&path, contents).unwrap();
-        let res = parse_to_solver(path.to_str().unwrap());
-        let _ = std::fs::remove_file(&path);
-        match res {
-            Ok(_) => panic!("expected parse error"),
-            Err(err) => err,
-        }
-    }
-
-    #[test]
-    fn parse_rejects_extra_field() {
-        let err = parse_err("VERTEX_SE2 0 0 0 0 1\n");
-        match err {
-            IoParseError::Parse { message, .. } => assert!(message.contains("extra token")),
-            other => panic!("unexpected error: {other}"),
-        }
-    }
-
-    #[test]
-    fn parse_rejects_bad_float() {
-        let err = parse_err("VERTEX_SE2 0 nope 0 0\n");
-        match err {
-            IoParseError::Parse { message, .. } => assert!(message.contains("bad float")),
-            other => panic!("unexpected error: {other}"),
-        }
-    }
-
-    #[test]
-    fn parse_rejects_unknown_tag() {
-        let err = parse_err("VERTEX_UNKNOWN 0 1 2 3\n");
-        match err {
-            IoParseError::Parse { message, .. } => assert!(message.contains("unknown tag")),
-            other => panic!("unexpected error: {other}"),
-        }
-    }
-
-    #[test]
-    fn parse_rejects_duplicate_id() {
-        let err = parse_err("VERTEX_SE2 0 0 0 0\nVERTEX_SE2 0 1 0 0\n");
-        match err {
-            IoParseError::Graph { source, .. } => {
-                assert!(matches!(source, GraphError::DuplicateVertex { id: 0 }))
-            }
-            other => panic!("unexpected error: {other}"),
-        }
-    }
-
-    #[test]
-    fn parse_rejects_missing_vertex_ref() {
-        let err = parse_err("VERTEX_SE2 0 0 0 0\nEDGE_SE2 0 1 0 0 0 1 0 0 1 0 1\n");
-        match err {
-            IoParseError::Graph { source, .. } => {
-                assert!(matches!(source, GraphError::MissingVertex { .. }))
-            }
-            other => panic!("unexpected error: {other}"),
-        }
-    }
-
-    #[test]
-    fn parse_rejects_truncated_edge() {
-        let err = parse_err("VERTEX_SE2 0 0 0 0\nEDGE_SE2 0 0\n");
-        match err {
-            IoParseError::Parse { message, .. } => assert!(message.contains("missing")),
-            other => panic!("unexpected error: {other}"),
-        }
-    }
-
-    #[test]
-    fn parse_rejects_bad_info_size_extra_token() {
-        // valid SE2 edge has 2 ids + 3 meas + 6 info = 11 values after tag; add one extra
-        let err = parse_err(
-            "VERTEX_SE2 0 0 0 0\nVERTEX_SE2 1 1 0 0\nEDGE_SE2 0 1 0 0 0 1 0 0 1 0 1 999\n",
-        );
-        match err {
-            IoParseError::Parse { message, .. } => assert!(message.contains("extra token")),
-            other => panic!("unexpected error: {other}"),
-        }
-    }
-}
+mod tests;
