@@ -9,7 +9,7 @@ use crate::io::Iter;
 use nalgebra as na;
 
 use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
-use crate::lie_types::lie::{ManifoldW, TangentW};
+use crate::lie_types::lie::ManifoldW;
 use crate::lie_types::matrix::SqMatrixTrait;
 use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::{LieVertex, VertexTrait};
@@ -280,5 +280,90 @@ mod external_lie_type {
             let err = (t.as_inner() - back.as_inner()).norm();
             assert!(err < 1e-8, "theta={theta} err={err}");
         }
+    }
+}
+
+#[test]
+fn lie_roundtrip_boundaries() {
+    use crate::lie_types::lie::TangentW;
+    use crate::lie_types::se2::SE2;
+    use crate::lie_types::se3::SE3;
+    use crate::lie_types::so3::SO3;
+    use nalgebra as na;
+
+    fn check_so3(axis: [f64; 3], angle: f64) {
+        let n = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
+        let v = [
+            axis[0] / n * angle,
+            axis[1] / n * angle,
+            axis[2] / n * angle,
+        ];
+        let t = TangentW::<SO3>::na_new(v);
+        let m = t.eexp();
+        let back = m.llog().to_opt_dvector();
+        let err = (&back - na::DVector::from_column_slice(&v)).norm();
+        let near_pi = (std::f64::consts::PI - angle.abs()).abs() < 1e-5;
+        let tol = if angle.abs() < 1e-6 {
+            1e-9
+        } else if near_pi {
+            2e-5
+        } else {
+            1e-8
+        };
+        assert!(
+            err < tol,
+            "SO3 angle={angle} err={err} back={back:?} tol={tol}"
+        );
+        let m2 = m.llog().eexp();
+        let errm = (m.inverse() * m2).llog().to_opt_dvector().norm();
+        let mtol = if near_pi { 2e-6 } else { 1e-8 };
+        assert!(
+            errm < mtol,
+            "SO3 manifold roundtrip angle={angle} err={errm}"
+        );
+    }
+    for angle in [0.0, 1e-12, 1e-8, 1e-2, 1.0, std::f64::consts::PI - 1e-6] {
+        check_so3([1.0, 2.0, 3.0], angle);
+        check_so3([0.0, 0.0, 1.0], angle);
+    }
+    // near-pi boundary (log/exp roundtrip is numerically sensitive here)
+    check_so3([0.0, 0.0, 1.0], std::f64::consts::PI - 1e-8);
+
+    fn check_se2(v: [f64; 3]) {
+        let t = TangentW::<SE2>::na_new(v);
+        let m = t.eexp();
+        let back = m.llog().to_opt_dvector();
+        let err = (&back - na::DVector::from_column_slice(&v)).norm();
+        let tol = if v[2].abs() < 1e-6 { 1e-9 } else { 1e-8 };
+        assert!(err < tol, "SE2 v={v:?} err={err} back={back:?}");
+    }
+    for th in [0.0, 1e-12, 1e-8, 1e-2, std::f64::consts::PI - 1e-6] {
+        check_se2([0.1, -0.2, th]);
+        check_se2([0.0, 0.0, th]);
+    }
+
+    fn check_se3(v: [f64; 6]) {
+        let t = TangentW::<SE3>::na_new(v);
+        let m = t.eexp();
+        let back = m.llog().to_opt_dvector();
+        let err = (&back - na::DVector::from_column_slice(&v)).norm();
+        let ang = (v[3] * v[3] + v[4] * v[4] + v[5] * v[5]).sqrt();
+        let near_pi = (std::f64::consts::PI - ang).abs() < 1e-5;
+        let tol = if ang < 1e-6 {
+            1e-8
+        } else if near_pi {
+            2e-5
+        } else {
+            1e-7
+        };
+        assert!(err < tol, "SE3 v={v:?} err={err} back={back:?} tol={tol}");
+        let m2 = m.llog().eexp();
+        let errm = (m.inverse() * m2).llog().to_opt_dvector().norm();
+        let mtol = if near_pi { 2e-6 } else { 1e-7 };
+        assert!(errm < mtol, "SE3 manifold roundtrip ang={ang} err={errm}");
+    }
+    for ang in [0.0, 1e-12, 1e-8, 1e-2, std::f64::consts::PI - 1e-6] {
+        check_se3([0.1, -0.2, 0.3, 0.0, 0.0, ang]);
+        check_se3([1.0, 0.0, -1.0, ang * 0.3, ang * 0.2, ang * 0.1]);
     }
 }

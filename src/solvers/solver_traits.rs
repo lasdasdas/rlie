@@ -47,6 +47,7 @@ pub trait SolverTraits<SolverType: SolverAlgTrait> {
 /// `grad_tol`, which only `SparseSolver` can measure (the Bayes solver stops on
 /// `step_tol` instead). `chi2_tol` is honoured as an absolute decrease and as a
 /// relative one.
+#[derive(Clone, Debug)]
 pub struct LMOpts {
     pub max_iter: usize,
     pub lambda_init: f64,
@@ -115,6 +116,7 @@ impl GNOpts {
 }
 
 /// Options for Gauss–Newton optimization
+#[derive(Clone, Debug)]
 pub struct GNOpts {
     pub max_iter: usize,
     pub grad_tol: f64,

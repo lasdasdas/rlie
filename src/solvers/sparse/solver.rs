@@ -131,6 +131,12 @@ impl SolverTraits<GN> for SparseSolver<'_> {
     fn solve(&mut self, opts: GNOpts) -> Result<SolveResult, Self::Error> {
         let gn = opts.sanitized();
         let generation = self.base.generation();
+        let lm = LMOpts {
+            max_iter: gn.max_iter,
+            chi2_tol: gn.chi2_tol,
+            grad_tol: gn.grad_tol,
+            ..LMOpts::default()
+        };
 
         let mut t = SillyTimer::new("gn_setup");
         let mut assembler = SparseAssembler::try_new(self.base, self.ordering)?;
@@ -139,8 +145,7 @@ impl SolverTraits<GN> for SparseSolver<'_> {
 
         for _ in 0..gn.max_iter {
             let max_abs_gradient = assembler.linearize(self.base)?;
-
-            if max_abs_gradient < gn.grad_tol {
+            if crate::solvers::lm_policy::gradient_converged(max_abs_gradient, gn.grad_tol) {
                 return Ok(SolveResult {
                     chi: curr_chi2,
                     err: self.base.residual()?.norm(),
@@ -152,20 +157,39 @@ impl SolverTraits<GN> for SparseSolver<'_> {
             let saved = self.base.snapshot();
             self.base.update_delta(&delta);
             let new_chi2 = self.base.chi2()?;
-
-            if new_chi2 < curr_chi2 {
-                if curr_chi2 - new_chi2 < gn.chi2_tol {
+            match crate::solvers::lm_policy::decide_lm_step(
+                curr_chi2,
+                new_chi2,
+                Some(delta.amax()),
+                0.0,
+                &lm,
+                true,
+            ) {
+                crate::solvers::lm_policy::StepDecision::Accept {
+                    converged,
+                    stop_reason,
+                    ..
+                } => {
                     curr_chi2 = new_chi2;
-                    return Ok(SolveResult {
-                        chi: curr_chi2,
-                        err: self.base.residual()?.norm(),
-                        stop_reason: StopReason::ChiThresh,
-                    });
+                    if converged {
+                        return Ok(SolveResult {
+                            chi: curr_chi2,
+                            err: self.base.residual()?.norm(),
+                            stop_reason,
+                        });
+                    }
                 }
-                curr_chi2 = new_chi2;
-            } else {
-                self.base.restore(&saved);
-                break;
+                crate::solvers::lm_policy::StepDecision::Reject { stop_reason, .. } => {
+                    self.base.restore(&saved);
+                    if let Some(stop_reason) = stop_reason {
+                        return Ok(SolveResult {
+                            chi: curr_chi2,
+                            err: self.base.residual()?.norm(),
+                            stop_reason,
+                        });
+                    }
+                    break;
+                }
             }
         }
 
@@ -188,8 +212,7 @@ impl SolverTraits<LM> for SparseSolver<'_> {
     fn solve(&mut self, opts: LMOpts) -> Result<SolveResult, Self::Error> {
         let lm = opts.sanitized();
         let generation = self.base.generation();
-        let mut lambda = lm.lambda_init;
-        let lambda_factor = lm.lambda_factor;
+        let mut lambda = lm.lambda_init.max(lm.lambda_min);
 
         let mut t = SillyTimer::new("gn_setup");
         let mut assembler = SparseAssembler::try_new(self.base, self.ordering)?;
@@ -198,8 +221,7 @@ impl SolverTraits<LM> for SparseSolver<'_> {
 
         for _ in 0..lm.max_iter {
             let max_abs_gradient = assembler.linearize(self.base)?;
-
-            if max_abs_gradient < lm.grad_tol {
+            if crate::solvers::lm_policy::gradient_converged(max_abs_gradient, lm.grad_tol) {
                 return Ok(SolveResult {
                     chi: curr_chi2,
                     err: self.base.residual()?.norm(),
@@ -211,40 +233,42 @@ impl SolverTraits<LM> for SparseSolver<'_> {
             let saved = self.base.snapshot();
             self.base.update_delta(&delta);
             let new_chi2 = self.base.chi2()?;
-            let chi2_change = (curr_chi2 - new_chi2).abs();
-            let chi2_converged = chi2_change < lm.chi2_tol
-                || chi2_change < lm.chi2_tol * curr_chi2.abs().max(f64::MIN_POSITIVE);
-
-            if new_chi2 < curr_chi2 {
-                lambda = (lambda / lambda_factor).max(lm.lambda_min);
-
-                if delta.amax() < lm.step_tol || chi2_converged {
+            match crate::solvers::lm_policy::decide_lm_step(
+                curr_chi2,
+                new_chi2,
+                Some(delta.amax()),
+                lambda,
+                &lm,
+                false,
+            ) {
+                crate::solvers::lm_policy::StepDecision::Accept {
+                    converged,
+                    stop_reason,
+                    lambda: lambda_next,
+                } => {
                     curr_chi2 = new_chi2;
-                    return Ok(SolveResult {
-                        chi: curr_chi2,
-                        err: self.base.residual()?.norm(),
-                        stop_reason: StopReason::ChiThresh,
-                    });
+                    lambda = lambda_next;
+                    if converged {
+                        return Ok(SolveResult {
+                            chi: curr_chi2,
+                            err: self.base.residual()?.norm(),
+                            stop_reason,
+                        });
+                    }
                 }
-
-                curr_chi2 = new_chi2;
-            } else if chi2_converged {
-                // Rejected, but only by rounding: this is the numerical minimum.
-                self.base.restore(&saved);
-                return Ok(SolveResult {
-                    chi: curr_chi2,
-                    err: self.base.residual()?.norm(),
-                    stop_reason: StopReason::ChiThresh,
-                });
-            } else {
-                self.base.restore(&saved);
-                lambda *= lambda_factor;
-                if lambda > lm.lambda_max {
-                    return Ok(SolveResult {
-                        chi: curr_chi2,
-                        err: self.base.residual()?.norm(),
-                        stop_reason: StopReason::MaxLambda,
-                    });
+                crate::solvers::lm_policy::StepDecision::Reject {
+                    stop_reason,
+                    lambda: lambda_next,
+                } => {
+                    self.base.restore(&saved);
+                    lambda = lambda_next;
+                    if let Some(stop_reason) = stop_reason {
+                        return Ok(SolveResult {
+                            chi: curr_chi2,
+                            err: self.base.residual()?.norm(),
+                            stop_reason,
+                        });
+                    }
                 }
             }
         }

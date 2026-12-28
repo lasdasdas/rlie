@@ -10,6 +10,8 @@ pub mod edges {
     pub mod cam_relative_edge;
     pub mod cam_relative_scale_free_edge;
     pub mod edge;
+    #[cfg(test)]
+    mod jacobian_oracle_test;
     pub mod jacobian_tuple;
     pub mod pt_lie;
     pub mod ridiculous_between;
@@ -47,7 +49,10 @@ mod lie_types_test;
 pub mod solvers {
     pub(crate) mod bayes;
     pub mod bayes_solver;
+    #[cfg(test)]
+    mod dense_parity_test;
     pub mod graph;
+    pub(crate) mod lm_policy;
     pub mod noise;
     #[doc(hidden)]
     pub mod robot_sim;

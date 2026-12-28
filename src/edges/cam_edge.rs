@@ -58,12 +58,7 @@ pub fn depth_is_valid_with(z: f64, min_depth: f64) -> bool {
 }
 
 fn intrinsics_are_valid(intrinsics: &CameraIntrinsics) -> bool {
-    intrinsics.fx.is_finite()
-        && intrinsics.fy.is_finite()
-        && intrinsics.cx.is_finite()
-        && intrinsics.cy.is_finite()
-        && intrinsics.fx != 0.0
-        && intrinsics.fy != 0.0
+    intrinsics.validate().is_ok()
 }
 
 fn point_in_camera<S: LieScalar>(

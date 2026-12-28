@@ -103,10 +103,24 @@ impl std::fmt::Display for GraphError {
 impl std::error::Error for GraphError {}
 
 /// Deterministic variable layout for linearization/assembly.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct VertexLayout {
+    pub ids: Vec<usize>,
     pub offsets: HashMap<usize, usize>,
+    pub dims: HashMap<usize, usize>,
     pub total_dof: usize,
+}
+
+impl VertexLayout {
+    #[must_use]
+    pub(crate) fn offset(&self, id: usize) -> Option<usize> {
+        self.offsets.get(&id).copied()
+    }
+
+    #[must_use]
+    pub(crate) fn dim(&self, id: usize) -> Option<usize> {
+        self.dims.get(&id).copied()
+    }
 }
 
 #[derive(Clone)]
@@ -337,17 +351,40 @@ impl Graph {
         Ok(())
     }
 
-    /// Column layout of all vertices in ascending id order.
-    #[must_use]
-    pub(crate) fn vertex_layout(&self) -> VertexLayout {
-        let mut offsets = HashMap::new();
+    /// Column layout for the given vertex ids, in the provided order.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError::UnknownVertex`] when an id is missing.
+    pub(crate) fn layout_for_ids(
+        &self,
+        ids: impl IntoIterator<Item = usize>,
+    ) -> Result<VertexLayout, GraphError> {
+        let mut layout = VertexLayout::default();
         let mut total_dof = 0usize;
-        for id in self.variable_ids() {
-            let vertex = self.vertices.get(&id).expect("vertex id must exist");
-            offsets.insert(id, total_dof);
-            total_dof += vertex.get_optim_size();
+        for id in ids {
+            let vertex = self
+                .vertices
+                .get(&id)
+                .ok_or(GraphError::UnknownVertex { id })?;
+            let dim = vertex.get_optim_size();
+            layout.ids.push(id);
+            layout.offsets.insert(id, total_dof);
+            layout.dims.insert(id, dim);
+            total_dof += dim;
         }
-        VertexLayout { offsets, total_dof }
+        layout.total_dof = total_dof;
+        Ok(layout)
+    }
+
+    /// Column layout of all vertices in ascending id order.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError`] if an internal vertex id is missing (should not
+    /// happen for a valid graph).
+    pub(crate) fn vertex_layout(&self) -> Result<VertexLayout, GraphError> {
+        self.layout_for_ids(self.variable_ids())
     }
 
     /// Minimum-degree elimination order over optimizable variables.
@@ -760,6 +797,42 @@ mod tests {
                 vertex: 42
             }
         );
+    }
+
+    #[test]
+    fn vertex_layout_is_canonical_and_includes_dims() {
+        let mut g = Graph::default();
+        let v10 = g
+            .insert_vertex(
+                10,
+                Box::new(SE2Vertex::new(ManifoldW::<SE2>::identity(), true)),
+            )
+            .unwrap();
+        let v20 = g
+            .insert_vertex(
+                20,
+                Box::new(SE2Vertex::new(ManifoldW::<SE2>::identity(), false)),
+            )
+            .unwrap();
+        let v30 = g
+            .insert_vertex(
+                30,
+                Box::new(SE2Vertex::new(ManifoldW::<SE2>::identity(), true)),
+            )
+            .unwrap();
+        let layout = g.vertex_layout().unwrap();
+        assert_eq!(layout.ids, vec![v10, v20, v30]);
+        assert_eq!(layout.dim(v10), Some(3));
+        assert_eq!(layout.dim(v20), Some(3));
+        assert_eq!(layout.dim(v30), Some(3));
+        assert_eq!(layout.offset(v10), Some(0));
+        assert_eq!(layout.offset(v20), Some(3));
+        assert_eq!(layout.offset(v30), Some(6));
+        assert_eq!(layout.total_dof, 9);
+        let sub = g.layout_for_ids([v30, v10]).unwrap();
+        assert_eq!(sub.ids, vec![v30, v10]);
+        assert_eq!(sub.offset(v30), Some(0));
+        assert_eq!(sub.offset(v10), Some(3));
     }
 
     #[test]

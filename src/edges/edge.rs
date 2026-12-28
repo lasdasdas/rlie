@@ -23,6 +23,8 @@ pub enum EdgeError {
         rows: usize,
         cols: usize,
     },
+    NonFiniteInformation,
+    NonSymmetricInformation,
     JacobianTupleArity {
         expected: usize,
         actual: usize,
@@ -51,6 +53,12 @@ impl std::fmt::Display for EdgeError {
                 f,
                 "edge information matrix must be square, got {rows}x{cols}"
             ),
+            Self::NonFiniteInformation => {
+                write!(f, "edge information matrix must contain only finite values")
+            }
+            Self::NonSymmetricInformation => {
+                write!(f, "edge information matrix must be symmetric")
+            }
             Self::JacobianTupleArity { expected, actual } => write!(
                 f,
                 "jacobian tuple arity must match edge vertex count: expected {expected}, got {actual}"
@@ -160,6 +168,18 @@ where
                 rows: info_view.nrows(),
                 cols: info_view.ncols(),
             });
+        }
+        if info_view.iter().any(|v| !v.is_finite()) {
+            return Err(EdgeError::NonFiniteInformation);
+        }
+        let mut max_abs_diff = 0.0f64;
+        for r in 0..info_view.nrows() {
+            for c in 0..r {
+                max_abs_diff = max_abs_diff.max((info_view[(r, c)] - info_view[(c, r)]).abs());
+            }
+        }
+        if max_abs_diff > 1e-9 {
+            return Err(EdgeError::NonSymmetricInformation);
         }
         if <J as JacobianTuple>::LEN != V {
             return Err(EdgeError::JacobianTupleArity {

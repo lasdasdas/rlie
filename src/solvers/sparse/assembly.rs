@@ -31,7 +31,7 @@ pub(crate) struct SparseAssembler {
 impl SparseAssembler {
     #[allow(clippy::too_many_lines)]
     pub(crate) fn try_new(graph: &Graph, ordering: Ordering) -> Result<Self, SparseSolverError> {
-        let layout = graph.vertex_layout();
+        let layout = graph.vertex_layout()?;
         let vertex_map = layout.offsets;
         let cols = layout.total_dof;
         let factor_ids = graph.factor_ids();

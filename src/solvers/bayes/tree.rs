@@ -31,6 +31,7 @@ pub(crate) struct BayesTree {
     conditionals: Vec<GaussianConditional>,
     linpoint: HashMap<usize, Box<dyn VertexTrait>>,
     relinearize_threshold: f64,
+    pending_linpoint_vars: HashSet<usize>,
 }
 
 impl BayesTree {
@@ -39,12 +40,59 @@ impl BayesTree {
         self.order.is_empty()
     }
 
+    /// Commits pending linearization-point refresh for variables affected by the
+    /// last accepted relinearization.
+    pub(crate) fn commit_pending_linpoint(&mut self, graph: &Graph) {
+        for v in self.pending_linpoint_vars.drain() {
+            if let Some(vertex) = graph.vertex(v) {
+                self.linpoint.insert(v, vertex.clone_as_box());
+            }
+        }
+    }
+
+    /// Discards pending linearization-point refresh after a rejected step.
+    pub(crate) fn discard_pending_linpoint(&mut self) {
+        self.pending_linpoint_vars.clear();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn linpoint_contains(&self, id: usize) -> bool {
+        self.linpoint.contains_key(&id)
+    }
+
+    /// Sets the relinearization threshold.
+    ///
+    /// Invalid values (`NaN`, infinite, or negative) are clamped to `0.0`.
+    /// Use [`Self::try_set_relinearize_threshold`] for strict validation.
     pub(crate) fn set_relinearize_threshold(&mut self, threshold: f64) {
-        self.relinearize_threshold = if threshold.is_finite() && threshold >= 0.0 {
-            threshold
-        } else {
-            0.0
-        };
+        if self.try_set_relinearize_threshold(threshold).is_err() {
+            self.relinearize_threshold = 0.0;
+        }
+    }
+
+    /// Strictly validates and sets the relinearization threshold.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError::Invariant`] when `threshold` is not finite or is negative.
+    pub(crate) fn try_set_relinearize_threshold(
+        &mut self,
+        threshold: f64,
+    ) -> Result<(), crate::solvers::graph::GraphError> {
+        if !threshold.is_finite() || threshold < 0.0 {
+            return Err(crate::solvers::graph::GraphError::Invariant {
+                message: format!(
+                    "invalid relinearize_threshold {threshold}: must be finite and >= 0"
+                ),
+            });
+        }
+        self.relinearize_threshold = threshold;
+        Ok(())
+    }
+
+    #[must_use]
+    pub(crate) const fn relinearize_threshold(&self) -> f64 {
+        self.relinearize_threshold
     }
 
     // ============================================================ linearization
@@ -301,6 +349,7 @@ impl BayesTree {
             .into_iter()
             .filter_map(|id| graph.vertex(id).map(|v| (id, v.clone_as_box())))
             .collect();
+        self.debug_verify_invariants(graph)?;
         Ok(())
     }
 
@@ -335,6 +384,7 @@ impl BayesTree {
         if let Some(top) = self.lca_of_cliques(&cliques) {
             self.reeliminate_subtree(graph, top, lambda)?;
         }
+        self.debug_verify_invariants(graph)?;
         Ok(())
     }
 
@@ -411,11 +461,7 @@ impl BayesTree {
             vars.insert(self.cliques[&c].target);
             vars.extend(self.cliques[&c].conditional.neighbor_ids.iter().copied());
         }
-        for v in vars {
-            if let Some(vertex) = graph.vertex(v) {
-                self.linpoint.insert(v, vertex.clone_as_box());
-            }
-        }
+        self.pending_linpoint_vars.extend(vars);
         Ok(())
     }
 
@@ -471,6 +517,128 @@ impl BayesTree {
         Ok(graph.apply_deltas(&deltas))
     }
 
+    /// Debug-only invariant check.
+    ///
+    /// # Errors
+    ///
+    /// Returns `GraphError::Invariant` when tree structure is inconsistent.
+    pub(crate) fn debug_verify_invariants(
+        &self,
+        graph: &Graph,
+    ) -> Result<(), crate::solvers::graph::GraphError> {
+        #[cfg(not(debug_assertions))]
+        {
+            let _ = graph;
+            return Ok(());
+        }
+
+        #[cfg(debug_assertions)]
+        {
+            use crate::solvers::graph::GraphError;
+            if self.order.len() != self.cliques.len() {
+                return Err(GraphError::Invariant {
+                    message: format!(
+                        "bayes tree order/cliques size mismatch: order={} cliques={}",
+                        self.order.len(),
+                        self.cliques.len()
+                    ),
+                });
+            }
+            if self.order.len() != self.conditionals.len() {
+                return Err(GraphError::Invariant {
+                    message: format!(
+                        "bayes tree order/conditionals size mismatch: order={} conditionals={}",
+                        self.order.len(),
+                        self.conditionals.len()
+                    ),
+                });
+            }
+
+            let mut seen_targets = HashSet::new();
+            for (idx, &target) in self.order.iter().enumerate() {
+                if !seen_targets.insert(target) {
+                    return Err(GraphError::Invariant {
+                        message: format!("bayes tree order contains duplicate target {target}"),
+                    });
+                }
+                let Some(clique) = self.cliques.get(&idx) else {
+                    return Err(GraphError::Invariant {
+                        message: format!("bayes tree missing clique index {idx} (target {target})"),
+                    });
+                };
+                if clique.target != target {
+                    return Err(GraphError::Invariant {
+                        message: format!(
+                            "bayes tree clique target mismatch: idx={idx} target={target} clique.target={}",
+                            clique.target
+                        ),
+                    });
+                }
+                if self.var_to_clique.get(&target).copied() != Some(idx) {
+                    return Err(GraphError::Invariant {
+                        message: format!(
+                            "bayes tree var_to_clique mismatch for target {target}: got {:?} expected {idx}",
+                            self.var_to_clique.get(&target)
+                        ),
+                    });
+                }
+                if let Some(parent) = clique.parent {
+                    let Some(p) = self.cliques.get(&parent) else {
+                        return Err(GraphError::Invariant {
+                            message: format!("bayes tree clique {idx} has missing parent {parent}"),
+                        });
+                    };
+                    if !p.children.contains(&idx) {
+                        return Err(GraphError::Invariant {
+                            message: format!(
+                                "bayes tree parent/child link missing for {idx}<-{parent}"
+                            ),
+                        });
+                    }
+                }
+                for &child in &clique.children {
+                    let Some(c) = self.cliques.get(&child) else {
+                        return Err(GraphError::Invariant {
+                            message: format!("bayes tree clique {idx} has missing child {child}"),
+                        });
+                    };
+                    if c.parent != Some(idx) {
+                        return Err(GraphError::Invariant {
+                            message: format!(
+                                "bayes tree child/parent link missing for {idx}->{child}"
+                            ),
+                        });
+                    }
+                }
+                if let Some(edge_id) = clique.marginal_edge_id
+                    && graph.factor(edge_id).is_none()
+                {
+                    return Err(GraphError::Invariant {
+                        message: format!(
+                            "bayes tree clique {idx} references missing marginal edge {edge_id}"
+                        ),
+                    });
+                }
+            }
+
+            // cycle check
+            for idx in self.cliques.keys().copied() {
+                let mut cur = self.cliques.get(&idx).and_then(|c| c.parent);
+                let mut seen_chain = HashSet::new();
+                seen_chain.insert(idx);
+                while let Some(p) = cur {
+                    if !seen_chain.insert(p) {
+                        return Err(GraphError::Invariant {
+                            message: format!("bayes tree cycle detected at clique {p}"),
+                        });
+                    }
+                    cur = self.cliques.get(&p).and_then(|c| c.parent);
+                }
+            }
+            Ok(())
+        }
+    }
+
     /// Eliminates `curr_id` from `graph`, returning its separator factor and
     /// appending its conditional to `self.conditionals`.
     #[allow(clippy::too_many_lines)]
@@ -505,17 +673,11 @@ impl BayesTree {
             sorted_vars.swap(0, pos);
         }
 
-        let mut offsets = HashMap::new();
-        let mut total_dim = 0usize;
-        for &v in &sorted_vars {
-            let dim = graph
-                .vertex(v)
-                .ok_or(crate::solvers::graph::GraphError::UnknownVertex { id: v })?
-                .get_optim_size();
-            offsets.insert(v, (total_dim, dim));
-            total_dim += dim;
-        }
-        let target_dim = offsets[&curr_id].1;
+        let layout = graph.layout_for_ids(sorted_vars.iter().copied())?;
+        let total_dim = layout.total_dof;
+        let target_dim = layout
+            .dim(curr_id)
+            .ok_or(crate::solvers::graph::GraphError::UnknownVertex { id: curr_id })?;
         let separator_dim = total_dim - target_dim;
 
         let mut big_h = na::DMatrix::zeros(total_dim, total_dim);
@@ -594,12 +756,22 @@ impl BayesTree {
                 if !optimized[i] {
                     continue;
                 }
-                let (global_row, row_dim) = offsets[&f_vars[i]];
+                let global_row = layout
+                    .offset(f_vars[i])
+                    .ok_or(crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[i] })?;
+                let row_dim = layout
+                    .dim(f_vars[i])
+                    .ok_or(crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[i] })?;
                 for j in 0..n {
                     if !optimized[j] {
                         continue;
                     }
-                    let (global_col, col_dim) = offsets[&f_vars[j]];
+                    let global_col = layout.offset(f_vars[j]).ok_or(
+                        crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[j] },
+                    )?;
+                    let col_dim = layout.dim(f_vars[j]).ok_or(
+                        crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[j] },
+                    )?;
                     let block = hessian
                         .view((block_offsets[i], block_offsets[j]), (row_dim, col_dim))
                         .into_owned();

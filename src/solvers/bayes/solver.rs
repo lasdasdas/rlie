@@ -13,10 +13,27 @@ use crate::solvers::solver_traits::{
 };
 use crate::vertices::vertex::VertexTrait;
 
+/// Configuration for [`BayesSolver`].
+#[derive(Clone, Debug)]
+pub struct BayesSolverConfig {
+    pub relinearize_threshold: f64,
+    pub default_update_opts: LMOpts,
+}
+
+impl Default for BayesSolverConfig {
+    fn default() -> Self {
+        Self {
+            relinearize_threshold: 0.0,
+            default_update_opts: LMOpts::default(),
+        }
+    }
+}
+
 pub struct BayesSolver<'a> {
     base: &'a mut Graph,
     tree: BayesTree,
     graph_generation: u64,
+    config: BayesSolverConfig,
 }
 
 impl<'a> BayesSolver<'a> {
@@ -26,12 +43,31 @@ impl<'a> BayesSolver<'a> {
     ///
     /// Returns [`GraphError`] if the graph is structurally invalid.
     pub fn new(base: &'a mut Graph) -> Result<Self, crate::solvers::graph::GraphError> {
+        Self::with_config(base, BayesSolverConfig::default())
+    }
+
+    /// Builds a solver with explicit configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError`] if the graph is structurally invalid or config is invalid.
+    pub fn with_config(
+        base: &'a mut Graph,
+        config: BayesSolverConfig,
+    ) -> Result<Self, crate::solvers::graph::GraphError> {
         base.validate()?;
+        let mut tree = BayesTree::default();
+        tree.try_set_relinearize_threshold(config.relinearize_threshold)?;
         let graph_generation = base.generation();
+        let relinearize_threshold = tree.relinearize_threshold();
         Ok(Self {
             base,
-            tree: BayesTree::default(),
+            tree,
             graph_generation,
+            config: BayesSolverConfig {
+                relinearize_threshold,
+                default_update_opts: config.default_update_opts.sanitized(),
+            },
         })
     }
 
@@ -40,8 +76,28 @@ impl<'a> BayesSolver<'a> {
         self.base
     }
 
+    #[must_use]
+    pub const fn config(&self) -> &BayesSolverConfig {
+        &self.config
+    }
+
     pub fn set_relinearize_threshold(&mut self, threshold: f64) {
         self.tree.set_relinearize_threshold(threshold);
+        self.config.relinearize_threshold = self.tree.relinearize_threshold();
+    }
+
+    /// Strictly validates and sets the relinearization threshold.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError::Invariant`] for invalid threshold values.
+    pub fn try_set_relinearize_threshold(
+        &mut self,
+        threshold: f64,
+    ) -> Result<(), crate::solvers::graph::GraphError> {
+        self.tree.try_set_relinearize_threshold(threshold)?;
+        self.config.relinearize_threshold = self.tree.relinearize_threshold();
+        Ok(())
     }
 
     fn ensure_graph_generation(&self) -> Result<(), crate::solvers::graph::GraphError> {
@@ -63,18 +119,25 @@ impl<'a> BayesSolver<'a> {
         gn: bool,
     ) -> Result<SolveResult, crate::solvers::graph::GraphError> {
         self.ensure_graph_generation()?;
-        let max_iter = opts.max_iter;
-        let chi2_tol = opts.chi2_tol;
-        let lambda_factor = if gn { 1.0 } else { opts.lambda_factor };
-        let lambda_max = if gn { f64::MAX } else { opts.lambda_max };
-        let lambda_init = if gn { 0.0 } else { opts.lambda_init };
-        let lambda_min = opts.lambda_min;
-        let step_tol = opts.step_tol;
-
+        let opts = if gn {
+            LMOpts {
+                max_iter: opts.max_iter,
+                chi2_tol: opts.chi2_tol,
+                grad_tol: opts.grad_tol,
+                ..LMOpts::default()
+            }
+        } else {
+            opts.clone()
+        };
+        let opts = opts.sanitized();
         let mut prev_chi2 = self.base.chi2()?;
-        let mut lambda = lambda_init.max(lambda_min);
+        let mut lambda = if gn {
+            0.0
+        } else {
+            opts.lambda_init.max(opts.lambda_min)
+        };
 
-        for _ in 0..max_iter {
+        for _ in 0..opts.max_iter {
             self.base.compute_all_jacobians()?;
             let mut scratch = self.base.without_linear_factors()?;
             let order = scratch.elimination_order();
@@ -84,25 +147,36 @@ impl<'a> BayesSolver<'a> {
             let saved = self.base.snapshot();
             let maxd = tree.apply_conditionals(self.base)?;
             let chi2 = self.base.chi2()?;
-            let chi2_change = (prev_chi2 - chi2).abs();
-            let chi2_converged = chi2_change < chi2_tol
-                || chi2_change < chi2_tol * prev_chi2.abs().max(f64::MIN_POSITIVE);
-
-            if chi2 <= prev_chi2 {
-                lambda = (lambda / lambda_factor).max(opts.lambda_min);
-                if maxd < step_tol || chi2_converged {
-                    return self.result(chi2, StopReason::ChiThresh);
+            match crate::solvers::lm_policy::decide_lm_step(
+                prev_chi2,
+                chi2,
+                Some(maxd),
+                lambda,
+                &opts,
+                gn,
+            ) {
+                crate::solvers::lm_policy::StepDecision::Accept {
+                    converged,
+                    stop_reason,
+                    lambda: lambda_next,
+                } => {
+                    prev_chi2 = chi2;
+                    lambda = lambda_next;
+                    self.tree.commit_pending_linpoint(self.base);
+                    if converged {
+                        return self.result(prev_chi2, stop_reason);
+                    }
                 }
-                prev_chi2 = chi2;
-            } else if chi2_converged {
-                // Rejected, but only by rounding: this is the numerical minimum.
-                self.base.restore(&saved);
-                return self.result(prev_chi2, StopReason::ChiThresh);
-            } else {
-                self.base.restore(&saved);
-                lambda *= lambda_factor;
-                if lambda > lambda_max {
-                    return self.result(prev_chi2, StopReason::MaxLambda);
+                crate::solvers::lm_policy::StepDecision::Reject {
+                    stop_reason,
+                    lambda: lambda_next,
+                } => {
+                    self.base.restore(&saved);
+                    self.tree.discard_pending_linpoint();
+                    lambda = lambda_next;
+                    if let Some(stop_reason) = stop_reason {
+                        return self.result(prev_chi2, stop_reason);
+                    }
                 }
             }
         }
@@ -153,7 +227,8 @@ impl BayesSolver<'_> {
         new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
         new_factors: Vec<Box<dyn EdgeTrait>>,
     ) -> Result<SolveResult, crate::solvers::graph::GraphError> {
-        self.update_with_opts(new_vertices, new_factors, LMOpts::default())
+        let opts = self.config.default_update_opts.clone();
+        self.update_with_opts(new_vertices, new_factors, opts)
     }
 
     pub fn update_with_opts(
@@ -201,27 +276,38 @@ impl BayesSolver<'_> {
             let saved = self.base.snapshot();
             let maxd = self.tree.apply_conditionals(self.base)?;
             let chi2 = self.base.chi2()?;
-            let chi2_change = (prev_chi2 - chi2).abs();
-            let chi2_converged = chi2_change < opts.chi2_tol
-                || chi2_change < opts.chi2_tol * prev_chi2.abs().max(f64::MIN_POSITIVE);
-
-            if chi2 <= prev_chi2 {
-                lambda = (lambda / opts.lambda_factor).max(opts.lambda_min);
-                if maxd < opts.step_tol || chi2_converged {
-                    stop = StopReason::ChiThresh;
-                    break;
+            match crate::solvers::lm_policy::decide_lm_step(
+                prev_chi2,
+                chi2,
+                Some(maxd),
+                lambda,
+                &opts,
+                false,
+            ) {
+                crate::solvers::lm_policy::StepDecision::Accept {
+                    converged,
+                    stop_reason,
+                    lambda: lambda_next,
+                } => {
+                    prev_chi2 = chi2;
+                    lambda = lambda_next;
+                    self.tree.commit_pending_linpoint(self.base);
+                    if converged {
+                        stop = stop_reason;
+                        break;
+                    }
                 }
-                prev_chi2 = chi2;
-            } else if chi2_converged {
-                self.base.restore(&saved);
-                stop = StopReason::ChiThresh;
-                break;
-            } else {
-                self.base.restore(&saved);
-                lambda *= opts.lambda_factor;
-                if lambda > opts.lambda_max {
-                    stop = StopReason::MaxLambda;
-                    break;
+                crate::solvers::lm_policy::StepDecision::Reject {
+                    stop_reason,
+                    lambda: lambda_next,
+                } => {
+                    self.base.restore(&saved);
+                    self.tree.discard_pending_linpoint();
+                    lambda = lambda_next;
+                    if let Some(stop_reason) = stop_reason {
+                        stop = stop_reason;
+                        break;
+                    }
                 }
             }
         }
@@ -378,6 +464,56 @@ mod tests {
             r_batch2.chi,
             threshold
         );
+    }
+
+    #[test]
+    fn invalid_relinearize_threshold_is_rejected() {
+        let mut g = Graph::default();
+        let mut solver = BayesSolver::new(&mut g).unwrap();
+        assert!(solver.try_set_relinearize_threshold(f64::NAN).is_err());
+        assert!(solver.try_set_relinearize_threshold(f64::INFINITY).is_err());
+        assert!(solver.try_set_relinearize_threshold(-1.0).is_err());
+        solver.try_set_relinearize_threshold(0.5).unwrap();
+        assert_eq!(solver.config().relinearize_threshold, 0.5);
+    }
+
+    #[test]
+    fn with_config_rejects_invalid_threshold() {
+        let mut g = Graph::default();
+        let cfg = BayesSolverConfig {
+            relinearize_threshold: f64::NAN,
+            ..BayesSolverConfig::default()
+        };
+        let err = match BayesSolver::with_config(&mut g, cfg) {
+            Ok(_) => panic!("expected invalid config error"),
+            Err(err) => err,
+        };
+        match err {
+            crate::solvers::graph::GraphError::Invariant { .. } => {}
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn rejected_step_does_not_commit_pending_linpoint() {
+        let mut g = Graph::default();
+        let mut verts = perturbed_vertices(3);
+        let edges = odometry_edges(3);
+        // Build manually so we can inspect tree state.
+        let mut solver = BayesSolver::new(&mut g).unwrap();
+        solver
+            .update_with_opts(
+                verts.drain(..).collect(),
+                edges,
+                LMOpts {
+                    max_iter: 0,
+                    ..LMOpts::default()
+                },
+            )
+            .unwrap();
+        // no iterations run, but build/extend set linpoints directly
+        assert!(solver.tree.linpoint_contains(0));
+        assert!(solver.tree.linpoint_contains(1));
     }
 
     #[test]

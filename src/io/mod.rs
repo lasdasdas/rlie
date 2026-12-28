@@ -7,7 +7,6 @@ use std::path::Path;
 
 use nalgebra as na;
 
-use crate::assert_no_nan;
 use crate::edges::binary_lie_between::{BetweenSE2EdgeAnalytic, BetweenSE3EdgeAnalytic};
 use crate::edges::cam_edge::*;
 use crate::edges::edge::{BaseEdge, JacobianArity, JacobianTuple, VertexArity, VertexTuple};
@@ -63,6 +62,13 @@ fn parse_f64(token: &str) -> Result<f64, String> {
         return Err(format!("io: non-finite float '{token}'"));
     }
     Ok(v)
+}
+
+fn ensure_no_extra_tokens<'a>(mut it: impl Iterator<Item = &'a str>) -> Result<(), String> {
+    if let Some(tok) = it.next() {
+        return Err(format!("io: unexpected extra token '{tok}'"));
+    }
+    Ok(())
 }
 
 /// Error raised while parsing a graph from a G2O-like file.
@@ -162,92 +168,108 @@ pub fn parse_to_solver(path: impl AsRef<Path>) -> Result<Graph, IoParseError> {
             line: count,
             source,
         })?;
-
-        let graph_result: Result<usize, IoParseError> = if line_str.starts_with("VERTEX_SE3:QUAT") {
-            let (i, v) = SE3Vertex::read(&line_str).map_err(|message| IoParseError::Parse {
-                path: path_str.clone(),
-                line: count,
-                message,
-            })?;
-            s.insert_vertex(i, v).map_err(|source| IoParseError::Graph {
-                path: path_str.clone(),
-                line: count,
-                source,
-            })
-        } else if line_str.starts_with("VERTEX_SE2") {
-            let (i, v) = SE2Vertex::read(&line_str).map_err(|message| IoParseError::Parse {
-                path: path_str.clone(),
-                line: count,
-                message,
-            })?;
-            s.insert_vertex(i, v).map_err(|source| IoParseError::Graph {
-                path: path_str.clone(),
-                line: count,
-                source,
-            })
-        } else if line_str.starts_with("VERTEX_XYZ") {
-            let (i, v) = SE3PtVertex::read(&line_str).map_err(|message| IoParseError::Parse {
-                path: path_str.clone(),
-                line: count,
-                message,
-            })?;
-            s.insert_vertex(i, v).map_err(|source| IoParseError::Graph {
-                path: path_str.clone(),
-                line: count,
-                source,
-            })
-        } else if line_str.starts_with("VERTEX_CAM") {
-            let (i, v) = CamVertex::read(&line_str).map_err(|message| IoParseError::Parse {
-                path: path_str.clone(),
-                line: count,
-                message,
-            })?;
-            s.insert_vertex(i, v).map_err(|source| IoParseError::Graph {
-                path: path_str.clone(),
-                line: count,
-                source,
-            })
-        } else if line_str.starts_with("EDGE_SE3:QUAT") {
-            let (_i, e) =
-                BetweenSE3EdgeAnalytic::read(&line_str).map_err(|message| IoParseError::Parse {
-                    path: path_str.clone(),
-                    line: count,
-                    message,
-                })?;
-            s.add_edge(*e).map_err(|source| IoParseError::Graph {
-                path: path_str.clone(),
-                line: count,
-                source,
-            })
-        } else if line_str.starts_with("EDGE_SE2") {
-            let (_i, e) =
-                BetweenSE2EdgeAnalytic::read(&line_str).map_err(|message| IoParseError::Parse {
-                    path: path_str.clone(),
-                    line: count,
-                    message,
-                })?;
-            s.add_edge(*e).map_err(|source| IoParseError::Graph {
-                path: path_str.clone(),
-                line: count,
-                source,
-            })
-        } else if line_str.starts_with("EDGE_PROJECT_P2MC")
-            || line_str.starts_with("EDGE_PROJECT_XYZ2UVU:RECTIFIED")
-        {
-            let (_i, e) =
-                PointCam3dEdgeAnalytic::read(&line_str).map_err(|message| IoParseError::Parse {
-                    path: path_str.clone(),
-                    line: count,
-                    message,
-                })?;
-            s.add_edge(*e).map_err(|source| IoParseError::Graph {
-                path: path_str.clone(),
-                line: count,
-                source,
-            })
-        } else {
-            println!("In line:{} {}", count, line_str);
+        let trimmed = line_str.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
+        }
+
+        let tag = trimmed.split_whitespace().next().unwrap_or("");
+        let graph_result: Result<usize, IoParseError> = match tag {
+            "VERTEX_SE3:QUAT" => {
+                let (i, v) = SE3Vertex::read(trimmed).map_err(|message| IoParseError::Parse {
+                    path: path_str.clone(),
+                    line: count,
+                    message,
+                })?;
+                s.insert_vertex(i, v).map_err(|source| IoParseError::Graph {
+                    path: path_str.clone(),
+                    line: count,
+                    source,
+                })
+            }
+            "VERTEX_SE2" => {
+                let (i, v) = SE2Vertex::read(trimmed).map_err(|message| IoParseError::Parse {
+                    path: path_str.clone(),
+                    line: count,
+                    message,
+                })?;
+                s.insert_vertex(i, v).map_err(|source| IoParseError::Graph {
+                    path: path_str.clone(),
+                    line: count,
+                    source,
+                })
+            }
+            "VERTEX_XYZ" => {
+                let (i, v) = SE3PtVertex::read(trimmed).map_err(|message| IoParseError::Parse {
+                    path: path_str.clone(),
+                    line: count,
+                    message,
+                })?;
+                s.insert_vertex(i, v).map_err(|source| IoParseError::Graph {
+                    path: path_str.clone(),
+                    line: count,
+                    source,
+                })
+            }
+            "VERTEX_CAM" => {
+                let (i, v) = CamVertex::read(trimmed).map_err(|message| IoParseError::Parse {
+                    path: path_str.clone(),
+                    line: count,
+                    message,
+                })?;
+                s.insert_vertex(i, v).map_err(|source| IoParseError::Graph {
+                    path: path_str.clone(),
+                    line: count,
+                    source,
+                })
+            }
+            "EDGE_SE3:QUAT" => {
+                let (_i, e) = BetweenSE3EdgeAnalytic::read(trimmed).map_err(|message| {
+                    IoParseError::Parse {
+                        path: path_str.clone(),
+                        line: count,
+                        message,
+                    }
+                })?;
+                s.add_edge(*e).map_err(|source| IoParseError::Graph {
+                    path: path_str.clone(),
+                    line: count,
+                    source,
+                })
+            }
+            "EDGE_SE2" => {
+                let (_i, e) = BetweenSE2EdgeAnalytic::read(trimmed).map_err(|message| {
+                    IoParseError::Parse {
+                        path: path_str.clone(),
+                        line: count,
+                        message,
+                    }
+                })?;
+                s.add_edge(*e).map_err(|source| IoParseError::Graph {
+                    path: path_str.clone(),
+                    line: count,
+                    source,
+                })
+            }
+            "EDGE_PROJECT_P2MC" | "EDGE_PROJECT_XYZ2UVU:RECTIFIED" => {
+                let (_i, e) = PointCam3dEdgeAnalytic::read(trimmed).map_err(|message| {
+                    IoParseError::Parse {
+                        path: path_str.clone(),
+                        line: count,
+                        message,
+                    }
+                })?;
+                s.add_edge(*e).map_err(|source| IoParseError::Graph {
+                    path: path_str.clone(),
+                    line: count,
+                    source,
+                })
+            }
+            _ => Err(IoParseError::Parse {
+                path: path_str.clone(),
+                line: count,
+                message: format!("io: unknown tag '{tag}'"),
+            }),
         };
 
         graph_result?;
@@ -279,6 +301,7 @@ where
             let v = parse_f64(tok)?;
             floats.push(v);
         }
+        ensure_no_extra_tokens(c)?;
         Ok((
             id,
             Box::<Self>::new(Self::new(
@@ -313,6 +336,7 @@ where
             let v = parse_f64(tok)?;
             floats.push(v);
         }
+        ensure_no_extra_tokens(c)?;
         Ok((
             id,
             Box::<Self>::new(Self::new(
@@ -385,7 +409,7 @@ where
                 }
             }
         }
-        assert_no_nan!(info);
+        ensure_no_extra_tokens(c)?;
         Ok((
             1,
             Box::<Self>::new(
@@ -483,7 +507,7 @@ impl IO for PointCam3dEdgeAnalytic {
                 }
             }
         }
-        assert_no_nan!(info);
+        ensure_no_extra_tokens(c)?;
         Ok((
             1,
             Box::<Self>::new(
@@ -521,6 +545,16 @@ impl IO for CamVertex {
         let cx = parse_f64(c.next().ok_or_else(|| "io: missing field".to_string())?)?;
         let cy = parse_f64(c.next().ok_or_else(|| "io: missing field".to_string())?)?;
         let baseline = parse_f64(c.next().ok_or_else(|| "io: missing field".to_string())?)?;
+        ensure_no_extra_tokens(c)?;
+
+        if fx == 0.0 || fy == 0.0 {
+            return Err(format!(
+                "io: invalid camera intrinsics: fx/fy must be non-zero (fx={fx}, fy={fy})"
+            ));
+        }
+        if !baseline.is_finite() {
+            return Err("io: invalid camera intrinsics: baseline must be finite".to_string());
+        }
 
         let intrinsics = CameraIntrinsics {
             fx,
@@ -567,6 +601,87 @@ mod tests {
         };
         match err {
             IoParseError::Parse { .. } => {}
+            other => panic!("unexpected error: {other}"),
+        }
+    }
+
+    fn parse_err(contents: &str) -> IoParseError {
+        let path = std::env::temp_dir().join(format!("rsophus_io_{}.g2o", rand::random::<u64>()));
+        std::fs::write(&path, contents).unwrap();
+        let res = parse_to_solver(path.to_str().unwrap());
+        let _ = std::fs::remove_file(&path);
+        match res {
+            Ok(_) => panic!("expected parse error"),
+            Err(err) => err,
+        }
+    }
+
+    #[test]
+    fn parse_rejects_extra_field() {
+        let err = parse_err("VERTEX_SE2 0 0 0 0 1\n");
+        match err {
+            IoParseError::Parse { message, .. } => assert!(message.contains("extra token")),
+            other => panic!("unexpected error: {other}"),
+        }
+    }
+
+    #[test]
+    fn parse_rejects_bad_float() {
+        let err = parse_err("VERTEX_SE2 0 nope 0 0\n");
+        match err {
+            IoParseError::Parse { message, .. } => assert!(message.contains("bad float")),
+            other => panic!("unexpected error: {other}"),
+        }
+    }
+
+    #[test]
+    fn parse_rejects_unknown_tag() {
+        let err = parse_err("VERTEX_UNKNOWN 0 1 2 3\n");
+        match err {
+            IoParseError::Parse { message, .. } => assert!(message.contains("unknown tag")),
+            other => panic!("unexpected error: {other}"),
+        }
+    }
+
+    #[test]
+    fn parse_rejects_duplicate_id() {
+        let err = parse_err("VERTEX_SE2 0 0 0 0\nVERTEX_SE2 0 1 0 0\n");
+        match err {
+            IoParseError::Graph { source, .. } => {
+                assert!(matches!(source, GraphError::DuplicateVertex { id: 0 }))
+            }
+            other => panic!("unexpected error: {other}"),
+        }
+    }
+
+    #[test]
+    fn parse_rejects_missing_vertex_ref() {
+        let err = parse_err("VERTEX_SE2 0 0 0 0\nEDGE_SE2 0 1 0 0 0 1 0 0 1 0 1\n");
+        match err {
+            IoParseError::Graph { source, .. } => {
+                assert!(matches!(source, GraphError::MissingVertex { .. }))
+            }
+            other => panic!("unexpected error: {other}"),
+        }
+    }
+
+    #[test]
+    fn parse_rejects_truncated_edge() {
+        let err = parse_err("VERTEX_SE2 0 0 0 0\nEDGE_SE2 0 0\n");
+        match err {
+            IoParseError::Parse { message, .. } => assert!(message.contains("missing")),
+            other => panic!("unexpected error: {other}"),
+        }
+    }
+
+    #[test]
+    fn parse_rejects_bad_info_size_extra_token() {
+        // valid SE2 edge has 2 ids + 3 meas + 6 info = 11 values after tag; add one extra
+        let err = parse_err(
+            "VERTEX_SE2 0 0 0 0\nVERTEX_SE2 1 1 0 0\nEDGE_SE2 0 1 0 0 0 1 0 0 1 0 1 999\n",
+        );
+        match err {
+            IoParseError::Parse { message, .. } => assert!(message.contains("extra token")),
             other => panic!("unexpected error: {other}"),
         }
     }

@@ -23,6 +23,29 @@ pub struct CameraIntrinsics {
     pub baseline: f64,
 }
 
+impl CameraIntrinsics {
+    /// Validates camera intrinsics for projection.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error message when any field is non-finite or when `fx`/`fy`
+    /// are zero.
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.fx.is_finite()
+            || !self.fy.is_finite()
+            || !self.cx.is_finite()
+            || !self.cy.is_finite()
+            || !self.baseline.is_finite()
+        {
+            return Err("camera intrinsics must be finite".to_string());
+        }
+        if self.fx == 0.0 || self.fy == 0.0 {
+            return Err("camera intrinsics fx/fy must be non-zero".to_string());
+        }
+        Ok(())
+    }
+}
+
 #[derive(Default, PartialEq, Clone)]
 pub struct BaseVertex<T, Q, StorageT, MarkerT: Clone> {
     pub data: T,
