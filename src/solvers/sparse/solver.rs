@@ -286,6 +286,161 @@ impl SolverTraits<LM> for SparseSolver<'_> {
     }
 }
 
+impl SolverTraits<crate::solvers::solver_traits::Dogleg> for SparseSolver<'_> {
+    type Error = SparseSolverError;
+
+    fn solve(
+        &mut self,
+        opts: crate::solvers::solver_traits::DoglegOpts,
+    ) -> Result<SolveResult, Self::Error> {
+        let opts = opts.sanitized();
+        let generation = self.base.generation();
+        let mut assembler = SparseAssembler::try_new(self.base, self.ordering)?;
+        let mut curr_chi2 = self.base.chi2()?;
+        let mut radius = opts.radius_init;
+
+        for _ in 0..opts.max_iter {
+            let max_abs_gradient = assembler.linearize(self.base)?;
+            if crate::solvers::lm_policy::gradient_converged(max_abs_gradient, opts.grad_tol) {
+                return Ok(SolveResult {
+                    chi: curr_chi2,
+                    err: self.base.residual()?.norm(),
+                    stop_reason: StopReason::GradientThresh,
+                });
+            }
+
+            let b = assembler.gradient().clone(); // b = -g_f
+            let g = -&b; // g_f
+            let gg = g.dot(&g);
+            if !gg.is_finite() || gg <= 0.0 {
+                return Ok(SolveResult {
+                    chi: curr_chi2,
+                    err: self.base.residual()?.norm(),
+                    stop_reason: StopReason::GradientThresh,
+                });
+            }
+
+            let h_g = assembler.hessian_mul(&g);
+            let g_h_g = g.dot(&h_g);
+            let have_curvature = g_h_g.is_finite() && g_h_g > 0.0;
+            let alpha = if have_curvature { gg / g_h_g } else { 0.0 };
+            let delta_sd = if have_curvature {
+                &g * (-alpha)
+            } else {
+                // Negative/invalid curvature: follow steepest descent to trust boundary.
+                let n = gg.sqrt();
+                &g * (-(radius / n))
+            };
+
+            let delta_gn = assembler.solve(self.base, None)?;
+            let gn_norm = delta_gn.norm();
+            let sd_norm = delta_sd.norm();
+
+            let (delta, pred_f) = if gn_norm <= radius {
+                // Full Gauss-Newton step.
+                let pred = 0.5 * b.dot(&delta_gn); // = -0.5*g_f^T*delta_gn
+                (delta_gn, pred)
+            } else if sd_norm >= radius {
+                // Truncate Cauchy/steepest-descent step to trust radius.
+                let scale = if sd_norm > 0.0 { radius / sd_norm } else { 0.0 };
+                let d = &delta_sd * scale;
+                let tau = if gg > 0.0 { radius / gg.sqrt() } else { 0.0 };
+                let pred = if have_curvature {
+                    tau * gg - 0.5 * tau * tau * g_h_g
+                } else {
+                    tau * gg
+                };
+                (d, pred)
+            } else {
+                // Dogleg interpolation: delta = sd + beta*(gn-sd), ||delta|| = radius.
+                let dseg = &delta_gn - &delta_sd;
+                let a = dseg.dot(&dseg);
+                let bb = 2.0 * delta_sd.dot(&dseg);
+                let c = delta_sd.dot(&delta_sd) - radius * radius;
+                let disc = (bb * bb - 4.0 * a * c).max(0.0);
+                let beta = if a > 0.0 {
+                    ((-bb + disc.sqrt()) / (2.0 * a)).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let dstep = &delta_sd + &dseg * beta;
+                let pred = if have_curvature {
+                    // H*delta = -alpha*H*g + beta*(-g + alpha*H*g)
+                    let h_delta = &h_g * (-alpha) + (&(&g * (-1.0)) + &h_g * alpha) * beta;
+                    -g.dot(&dstep) - 0.5 * dstep.dot(&h_delta)
+                } else {
+                    -g.dot(&dstep)
+                };
+                (dstep, pred)
+            };
+
+            let step_norm = delta.norm();
+            if step_norm < opts.step_tol {
+                return Ok(SolveResult {
+                    chi: curr_chi2,
+                    err: self.base.residual()?.norm(),
+                    stop_reason: StopReason::ChiThresh,
+                });
+            }
+
+            let pred_chi2 = 2.0 * pred_f;
+            if !pred_chi2.is_finite() || pred_chi2 <= 0.0 {
+                radius *= opts.shrink;
+                if radius < opts.radius_min {
+                    return Ok(SolveResult {
+                        chi: curr_chi2,
+                        err: self.base.residual()?.norm(),
+                        stop_reason: StopReason::TrustRegionTooSmall,
+                    });
+                }
+                continue;
+            }
+
+            let saved = self.base.snapshot();
+            self.base.update_delta(&delta);
+            let new_chi2 = self.base.chi2()?;
+            let actual = curr_chi2 - new_chi2;
+            let rho = actual / pred_chi2;
+
+            if rho >= opts.eta && actual.is_finite() && actual > 0.0 {
+                let prev = curr_chi2;
+                curr_chi2 = new_chi2;
+                if gn_norm <= radius + 1e-12 || rho > 0.75 {
+                    radius = (radius * opts.grow).min(opts.radius_max);
+                }
+                if crate::solvers::lm_policy::chi2_converged(prev, curr_chi2, opts.chi2_tol) {
+                    return Ok(SolveResult {
+                        chi: curr_chi2,
+                        err: self.base.residual()?.norm(),
+                        stop_reason: StopReason::ChiThresh,
+                    });
+                }
+            } else {
+                self.base.restore(&saved);
+                radius *= opts.shrink;
+                if radius < opts.radius_min {
+                    return Ok(SolveResult {
+                        chi: curr_chi2,
+                        err: self.base.residual()?.norm(),
+                        stop_reason: StopReason::MaxLambda,
+                    });
+                }
+            }
+        }
+
+        debug_assert_eq!(
+            generation,
+            self.base.generation(),
+            "graph topology changed during solve"
+        );
+        Ok(SolveResult {
+            chi: curr_chi2,
+            err: self.base.residual()?.norm(),
+            stop_reason: StopReason::IterReached,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -397,5 +552,40 @@ mod tests {
             Err(err) => err,
         };
         assert_eq!(err, SparseSolverError::UnsupportedFactorKind { edge: 1 });
+    }
+
+    #[test]
+    fn dogleg_solves_simple_se2_problem() {
+        use crate::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
+        use crate::solvers::solver_traits::{Dogleg, DoglegOpts, SolverTraits};
+
+        let mut graph = Graph::default();
+        let v0 = graph
+            .add_vertex(SE2Vertex::new(
+                TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(),
+                false,
+            ))
+            .unwrap();
+        let v1 = graph
+            .add_vertex(SE2Vertex::new(
+                TangentW::<SE2>::na_new([0.8, 0.2, 0.1]).eexp(),
+                true,
+            ))
+            .unwrap();
+        let measurement = TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp();
+        let info = <SE2 as crate::lie_types::lie::LieTrait>::JacobianT::identity();
+        graph
+            .add_edge(BetweenSE2EdgeAnalytic::try_new(measurement, [v0, v1], info).unwrap())
+            .unwrap();
+
+        let chi_before = graph.chi2().unwrap();
+        let mut solver = SparseSolver::new(&mut graph).unwrap();
+        let result =
+            <SparseSolver<'_> as SolverTraits<Dogleg>>::solve(&mut solver, DoglegOpts::default())
+                .unwrap();
+        let chi_after = graph.chi2().unwrap();
+
+        assert!(chi_after < 1e-9, "chi_after={chi_after} result={result:?}");
+        assert!(chi_after <= chi_before);
     }
 }

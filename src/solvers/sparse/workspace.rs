@@ -383,6 +383,29 @@ impl SparseWorkspace {
         });
     }
 
+    /// Multiply symmetric matrix (stored as lower CSC) by vector.
+    pub(crate) fn sym_mul_lower(&self, x: &na::DVector<f64>) -> na::DVector<f64> {
+        debug_assert_eq!(x.len(), self.mat.nrows());
+        let mut y = na::DVector::<f64>::zeros(x.len());
+        let col_ptrs = self.mat.as_ref().col_ptr();
+        let row_indices = self.mat.as_ref().row_idx();
+        let vals = self.mat.val();
+        for j in 0..self.mat.ncols() {
+            let xj = x[j];
+            for p in col_ptrs[j]..col_ptrs[j + 1] {
+                let i = row_indices[p];
+                let v = vals[p];
+                if i == j {
+                    y[j] += v * xj;
+                } else {
+                    y[i] += v * xj;
+                    y[j] += v * x[i];
+                }
+            }
+        }
+        y
+    }
+
     /// Generic over the storage so a stack-matrix view can be inserted without
     /// materializing a dynamic matrix first.
     pub(crate) fn insert_matrix_lut<R: na::Dim, C: na::Dim, S>(

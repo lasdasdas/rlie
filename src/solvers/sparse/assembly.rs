@@ -409,6 +409,14 @@ impl SparseAssembler {
             .fold(0.0, f64::max))
     }
 
+    pub(crate) fn gradient(&self) -> &na::DVector<f64> {
+        &self.workspace.neg_grad
+    }
+
+    pub(crate) fn hessian_mul(&self, x: &na::DVector<f64>) -> na::DVector<f64> {
+        self.workspace.sym_mul_lower(x)
+    }
+
     /// Solve the assembled normal equations. `None` pins fixed vertices for a
     /// Gauss-Newton step; `Some(lambda)` adds Levenberg damping instead.
     pub(crate) fn solve(

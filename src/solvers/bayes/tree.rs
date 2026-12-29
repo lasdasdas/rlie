@@ -496,11 +496,11 @@ impl BayesTree {
         vars
     }
 
-    /// Applies the current conditionals to the graph.
-    pub(crate) fn apply_conditionals(
+    /// Computes per-variable deltas from current conditionals (without applying).
+    pub(crate) fn compute_deltas(
         &self,
-        graph: &mut Graph,
-    ) -> Result<f64, crate::solvers::graph::GraphError> {
+        graph: &Graph,
+    ) -> Result<HashMap<usize, na::DVector<f64>>, crate::solvers::graph::GraphError> {
         let mut deltas: HashMap<usize, na::DVector<f64>> = HashMap::new();
         for cond in self.conditionals.iter().rev() {
             let mut dims: HashMap<usize, usize> = HashMap::new();
@@ -514,6 +514,15 @@ impl BayesTree {
             let delta = cond.delta(&dims, &deltas);
             deltas.insert(cond.target_id, delta);
         }
+        Ok(deltas)
+    }
+
+    /// Applies the current conditionals to the graph.
+    pub(crate) fn apply_conditionals(
+        &self,
+        graph: &mut Graph,
+    ) -> Result<f64, crate::solvers::graph::GraphError> {
+        let deltas = self.compute_deltas(graph)?;
         Ok(graph.apply_deltas(&deltas))
     }
 

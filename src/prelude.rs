@@ -32,7 +32,8 @@ pub use crate::lie_types::vertex_data::VertexDataFamily;
 pub use crate::solvers::bayes_solver::{BayesSolver, BayesSolverConfig};
 pub use crate::solvers::graph::{Graph, GraphError};
 pub use crate::solvers::solver_traits::{
-    GN, GNOpts, LM, LMOpts, SolveResult, SolverAlgTrait, SolverTraits, StopReason,
+    Dogleg, DoglegOpts, GN, GNOpts, LM, LMOpts, SolveResult, SolverAlgTrait, SolverTraits,
+    StopReason,
 };
 pub use crate::solvers::sparse_solver::{SparseSolver, SparseSolverError};
 

@@ -7,6 +7,7 @@ pub enum StopReason {
     GradientThresh,
     MaxLambda,
     ChiThresh,
+    TrustRegionTooSmall,
 }
 
 /// Describes return summary of the optimization
@@ -141,10 +142,86 @@ pub struct GN;
 #[derive(Default, Debug, Copy, Clone)]
 pub struct LM;
 
+/// Powell dogleg trust-region solver marker.
+#[derive(Default, Debug, Copy, Clone)]
+pub struct Dogleg;
+
+/// Options for Powell dogleg optimization.
+#[derive(Clone, Debug)]
+pub struct DoglegOpts {
+    pub max_iter: usize,
+    pub radius_init: f64,
+    pub radius_min: f64,
+    pub radius_max: f64,
+    /// Accept step when rho = actual/predicted >= eta.
+    pub eta: f64,
+    pub shrink: f64,
+    pub grow: f64,
+    pub chi2_tol: f64,
+    pub step_tol: f64,
+    pub grad_tol: f64,
+}
+
+impl Default for DoglegOpts {
+    fn default() -> Self {
+        Self {
+            max_iter: 100,
+            radius_init: 1.0,
+            radius_min: 1e-12,
+            radius_max: 1e12,
+            eta: 0.125,
+            shrink: 0.25,
+            grow: 2.0,
+            chi2_tol: 1e-8,
+            step_tol: 1e-10,
+            grad_tol: 1e-8,
+        }
+    }
+}
+
+impl DoglegOpts {
+    #[must_use]
+    pub fn sanitized(mut self) -> Self {
+        if !self.radius_init.is_finite() || self.radius_init <= 0.0 {
+            self.radius_init = 1.0;
+        }
+        if !self.radius_min.is_finite() || self.radius_min <= 0.0 {
+            self.radius_min = 1e-12;
+        }
+        if !self.radius_max.is_finite() || self.radius_max < self.radius_min {
+            self.radius_max = self.radius_min.max(1e12);
+        }
+        self.radius_init = self.radius_init.clamp(self.radius_min, self.radius_max);
+        if !self.eta.is_finite() || !(0.0..1.0).contains(&self.eta) {
+            self.eta = 0.125;
+        }
+        if !self.shrink.is_finite() || self.shrink <= 0.0 || self.shrink >= 1.0 {
+            self.shrink = 0.25;
+        }
+        if !self.grow.is_finite() || self.grow <= 1.0 {
+            self.grow = 2.0;
+        }
+        if !self.chi2_tol.is_finite() || self.chi2_tol < 0.0 {
+            self.chi2_tol = 1e-8;
+        }
+        if !self.step_tol.is_finite() || self.step_tol < 0.0 {
+            self.step_tol = 1e-10;
+        }
+        if !self.grad_tol.is_finite() || self.grad_tol < 0.0 {
+            self.grad_tol = 1e-8;
+        }
+        self
+    }
+}
+
 impl SolverAlgTrait for GN {
     type Opts = GNOpts;
 }
 
 impl SolverAlgTrait for LM {
     type Opts = LMOpts;
+}
+
+impl SolverAlgTrait for Dogleg {
+    type Opts = DoglegOpts;
 }
