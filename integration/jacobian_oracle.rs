@@ -1,26 +1,25 @@
-#[cfg(test)]
 mod tests {
     use nalgebra as na;
 
-    use crate::edges::binary_lie_between::{
+    use rsophus::edges::binary_lie_between::{
         BetweenSE2EdgeAnalytic, BetweenSE3EdgeAnalytic, BetweenSE3EdgeAutodiff,
     };
-    use crate::edges::cam_edge::{PointCam3dEdgeAnalytic, PointCam3dEdgeAutodiff};
-    use crate::edges::cam_relative_edge::CamRelativeSE3EdgeAnalytic;
-    use crate::edges::cam_relative_scale_free_edge::{
+    use rsophus::edges::cam_edge::{PointCam3dEdgeAnalytic, PointCam3dEdgeAutodiff};
+    use rsophus::edges::cam_relative_edge::CamRelativeSE3EdgeAnalytic;
+    use rsophus::edges::cam_relative_scale_free_edge::{
         CamRelativeScaleFreeSE3EdgeAnalytic, CamRelativeScaleFreeSE3EdgeAutodiff,
     };
-    use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait};
-    use crate::edges::pt_lie::{
+    use rsophus::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait};
+    use rsophus::edges::pt_lie::{
         PointLieSE2EdgeAnalytic, PointLieSE2EdgeAutodiff, PointLieSE3EdgeAnalytic,
         PointLieSE3EdgeAutodiff,
     };
-    use crate::edges::unary_lie::{UnarySE2EdgeAnalytic, UnarySE3EdgeAnalytic};
-    use crate::lie_types::lie::{LieTrait, ManifoldW, TangentW};
-    use crate::lie_types::matrix::SqMatrixTrait;
-    use crate::lie_types::se2::SE2;
-    use crate::lie_types::se3::SE3;
-    use crate::vertices::vertex::{CamVertex, LieVertex, PointLieVertex, VertexTrait};
+    use rsophus::edges::unary_lie::{UnarySE2EdgeAnalytic, UnarySE3EdgeAnalytic};
+    use rsophus::lie_types::lie::{LieTrait, ManifoldW, TangentW};
+    use rsophus::lie_types::matrix::SqMatrixTrait;
+    use rsophus::lie_types::se2::SE2;
+    use rsophus::lie_types::se3::SE3;
+    use rsophus::vertices::vertex::{CamVertex, LieVertex, PointLieVertex, VertexTrait};
 
     const FD_EPS: f64 = 1e-6;
 
@@ -193,12 +192,12 @@ mod tests {
             true,
         )) as Box<dyn VertexTrait>;
         let v1 = Box::new(PointLieVertex::<SE2>::new(
-            crate::lie_types::lie::PointW::<SE2>::new(na::Vector2::new(1.0, 2.0)),
+            rsophus::lie_types::lie::PointW::<SE2>::new(na::Vector2::new(1.0, 2.0)),
             true,
         )) as Box<dyn VertexTrait>;
         let verts = vec![v0, v1];
         let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
-        let meas = crate::lie_types::lie::PointW::<SE2>::new(na::Vector2::new(0.7, 1.8));
+        let meas = rsophus::lie_types::lie::PointW::<SE2>::new(na::Vector2::new(0.7, 1.8));
         let info = na::Matrix2::<f64>::identity().into();
         let mut analytic = PointLieSE2EdgeAnalytic::try_new(meas, [0, 1], info).unwrap();
         let mut autodiff = PointLieSE2EdgeAutodiff::try_new(meas, [0, 1], info).unwrap();
@@ -232,12 +231,12 @@ mod tests {
             true,
         )) as Box<dyn VertexTrait>;
         let v1 = Box::new(PointLieVertex::<SE3>::new(
-            crate::lie_types::lie::PointW::<SE3>::new(na::Vector3::new(1.0, 2.0, 3.0)),
+            rsophus::lie_types::lie::PointW::<SE3>::new(na::Vector3::new(1.0, 2.0, 3.0)),
             true,
         )) as Box<dyn VertexTrait>;
         let verts = vec![v0, v1];
         let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
-        let meas = crate::lie_types::lie::PointW::<SE3>::new(na::Vector3::new(0.8, 2.2, 2.7));
+        let meas = rsophus::lie_types::lie::PointW::<SE3>::new(na::Vector3::new(0.8, 2.2, 2.7));
         let info = na::Matrix3::<f64>::identity().into();
         let mut analytic = PointLieSE3EdgeAnalytic::try_new(meas, [0, 1], info).unwrap();
         let mut autodiff = PointLieSE3EdgeAutodiff::try_new(meas, [0, 1], info).unwrap();
@@ -299,7 +298,7 @@ mod tests {
 
     #[test]
     fn point_cam_jacobians_match_oracle() {
-        let intr = crate::vertices::vertex::CameraIntrinsics {
+        let intr = rsophus::vertices::vertex::CameraIntrinsics {
             fx: 500.0,
             fy: 500.0,
             cx: 320.0,
@@ -309,12 +308,12 @@ mod tests {
         let cam = CamVertex::new_with_storage(ManifoldW::<SE3>::identity(), false, intr);
         let v_cam = Box::new(cam) as Box<dyn VertexTrait>;
         let v_pt = Box::new(PointLieVertex::<SE3>::new(
-            crate::lie_types::lie::PointW::<SE3>::new(na::Vector3::new(0.2, -0.1, 2.0)),
+            rsophus::lie_types::lie::PointW::<SE3>::new(na::Vector3::new(0.2, -0.1, 2.0)),
             true,
         )) as Box<dyn VertexTrait>;
         let verts = vec![v_pt, v_cam];
         let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
-        let meas = crate::lie_types::lie::PointW::<SE2>::new(na::Vector2::new(370.0, 215.0));
+        let meas = rsophus::lie_types::lie::PointW::<SE2>::new(na::Vector2::new(370.0, 215.0));
         let info = na::Matrix2::<f64>::identity();
         let mut analytic = PointCam3dEdgeAnalytic::try_new(meas, [0, 1], info).unwrap();
         let mut autodiff = PointCam3dEdgeAutodiff::try_new(meas, [0, 1], info).unwrap();
@@ -342,7 +341,7 @@ mod tests {
 
     #[test]
     fn cam_relative_se3_jacobian_matches_oracle() {
-        let intr = crate::vertices::vertex::CameraIntrinsics {
+        let intr = rsophus::vertices::vertex::CameraIntrinsics {
             fx: 500.0,
             fy: 500.0,
             cx: 320.0,
@@ -381,7 +380,7 @@ mod tests {
 
     #[test]
     fn cam_relative_scalefree_se3_jacobians_match_oracle() {
-        let intr = crate::vertices::vertex::CameraIntrinsics {
+        let intr = rsophus::vertices::vertex::CameraIntrinsics {
             fx: 500.0,
             fy: 500.0,
             cx: 320.0,
@@ -535,12 +534,12 @@ mod tests {
             );
             let v0 = Box::new(LieVertex::<SE3>::new(pose, true)) as Box<dyn VertexTrait>;
             let v1 = Box::new(PointLieVertex::<SE3>::new(
-                crate::lie_types::lie::PointW::<SE3>::new(p),
+                rsophus::lie_types::lie::PointW::<SE3>::new(p),
                 true,
             )) as Box<dyn VertexTrait>;
             let verts = vec![v0, v1];
             let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
-            let meas = crate::lie_types::lie::PointW::<SE3>::new(m);
+            let meas = rsophus::lie_types::lie::PointW::<SE3>::new(m);
             let info = na::Matrix3::<f64>::identity().into();
             let mut analytic = PointLieSE3EdgeAnalytic::try_new(meas, [0, 1], info).unwrap();
             let mut autodiff = PointLieSE3EdgeAutodiff::try_new(meas, [0, 1], info).unwrap();

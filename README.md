@@ -177,6 +177,7 @@ pub type SO3PtVertex = PointLieVertex<SO3>;
 # Building an edge from scratch
 
 Edges join multiple vertices and must provide:
+
 - A residual function.
 - Optionally an analytic Jacobian method (otherwise autodiff is used).
 
@@ -199,3 +200,15 @@ pub struct BaseEdge<
 - `VertexTypes`: tuple of expected vertex types (one per vertex slot), in vertex order.
 - `Mode`: Jacobian mode (`Analytic` or `Autodiff`).
 - `KindMarker`: edge-family marker type.
+
+# Solvers
+
+There are two solver implementations:
+
+- Bayes solver cheaper optimization on incremental edges, follows iSAM2.
+- Sparsesolver, uses faer as backed for sparse minimization.
+
+There are also several optimization methods:
+
+- Gauss-Newton
+- Levenberg-Maruadt.

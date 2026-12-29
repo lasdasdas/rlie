@@ -31,6 +31,10 @@ opt-level = 3
 [package.metadata.docs.rs]
 rustdoc-args = [ "--html-in-header", "markdown.html" ]
 
+[[test]]
+name = "jacobian_oracle"
+path = "integration/jacobian_oracle.rs"
+
 [features]
 # Enables python library
 pymodule = [
