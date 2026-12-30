@@ -9,6 +9,43 @@ use pyo3::prelude::*;
 use pyo3::types::PyAny;
 use pyo3::types::PyList;
 
+fn extract_fixed_matrix_rows(obj: &Bound<'_, PyAny>, er: usize, ec: usize) -> PyResult<Vec<f64>> {
+    let expected_len = er * ec;
+    if let Ok(mat) = obj.extract::<PyReadonlyArray2<f64>>() {
+        let arr = mat.as_array();
+        let shape = arr.shape();
+        if shape.len() != 2 || shape[0] != er || shape[1] != ec {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "expected shape ({er}, {ec}) (or length {expected_len}), got {shape:?}"
+            )));
+        }
+        if arr.iter().any(|v| !v.is_finite()) {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "input must contain only finite values",
+            ));
+        }
+        Ok(arr.iter().copied().collect())
+    } else if let Ok(mat) = obj.extract::<PyReadonlyArray1<f64>>() {
+        let arr = mat.as_array();
+        let shape = arr.shape();
+        if shape.len() != 1 || shape[0] != expected_len {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "expected length {expected_len} (or shape ({er}, {ec})), got {shape:?}"
+            )));
+        }
+        if arr.iter().any(|v| !v.is_finite()) {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "input must contain only finite values",
+            ));
+        }
+        Ok(arr.iter().copied().collect())
+    } else {
+        Err(pyo3::exceptions::PyTypeError::new_err(
+            "expected either a 1D or 2D numpy array of floats",
+        ))
+    }
+}
+
 use crate::edges::binary_lie_between::*;
 use crate::edges::edge::EdgeEvaluateTrait;
 use crate::lie_types::lie::*;
@@ -17,90 +54,55 @@ use crate::lie_types::se3::SE3;
 use crate::lie_types::so3::SO3;
 use crate::vertices::vertex::{SE2Vertex, SE3Vertex, SO3Vertex, VertexTrait};
 macro_rules! pyrophus_export_type {
-        ($pymodule: ident, $lie_t: ident, $wrapper_type: ident, $wrapper_postfix: ident) => {
-            // $lie_t: underlying lie type for impl: e.g. SE3, SO3
-            // Wrapper type: name of the type of the wrapper. e.g. Tangent, Manifold
-            // Wrapper postfix: depending on the wrapper type: T, M ...
-            paste! {
+    ($pymodule: ident, $lie_t: ident, $wrapper_type: ident, $wrapper_postfix: ident) => {
+        // $lie_t: underlying lie type for impl: e.g. SE3, SO3
+        // Wrapper type: name of the type of the wrapper. e.g. Tangent, Manifold
+        // Wrapper postfix: depending on the wrapper type: T, M ...
+        paste! {
 
-                    #[pyclass]
-                    pub struct [<Py $lie_t $wrapper_postfix >]([<$wrapper_type W>]<$lie_t>);
-                    $pymodule.add_class::< [<Py $lie_t $wrapper_postfix >] >()?;
+                #[pyclass]
+                pub struct [<Py $lie_t $wrapper_postfix >]([<$wrapper_type W>]<$lie_t>);
+                $pymodule.add_class::< [<Py $lie_t $wrapper_postfix >] >()?;
 
-                    #[pymethods]
-                    impl [<Py $lie_t $wrapper_postfix >] {
-                        #[new]
-                        fn new(obj: Bound<'_, PyAny>) -> PyResult<Self>{
-                            let expected = <$lie_t as LieTrait>::[<$wrapper_type T>]::zeros();
-                            let (er, ec) = (expected.nrows(), expected.ncols());
-                            let expected_len = er * ec;
-                            if let Ok(mat) = obj.extract::<PyReadonlyArray2<f64>>() {
-                                let arr = mat.as_array();
-                                let shape = arr.shape();
-                                if shape.len() != 2 || shape[0] != er || shape[1] != ec {
-                                    return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                                        "expected shape ({er}, {ec}) (or length {expected_len}), got {:?}",
-                                        shape
-                                    )));
-                                }
-                                if arr.iter().any(|v| !v.is_finite()) {
-                                    return Err(pyo3::exceptions::PyValueError::new_err(
-                                        "input must contain only finite values",
-                                    ));
-                                }
-                                let v = <$lie_t as LieTrait>::[<$wrapper_type T>]::from_row_iterator(arr.iter().cloned());
-                                Ok(Self([<$wrapper_type W>]::<$lie_t>::new(v)))
-                            } else if let Ok(mat) = obj.extract::<PyReadonlyArray1<f64>>() {
-                                let arr = mat.as_array();
-                                let shape = arr.shape();
-                                if shape.len() != 1 || shape[0] != expected_len {
-                                    return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                                        "expected length {expected_len} (or shape ({er}, {ec})), got {:?}",
-                                        shape
-                                    )));
-                                }
-                                if arr.iter().any(|v| !v.is_finite()) {
-                                    return Err(pyo3::exceptions::PyValueError::new_err(
-                                        "input must contain only finite values",
-                                    ));
-                                }
-                                let v = <$lie_t as LieTrait>::[<$wrapper_type T>]::from_row_iterator(arr.iter().cloned());
-                                Ok(Self([<$wrapper_type W>]::<$lie_t>::new(v)))
-                            } else {
-                                Err(pyo3::exceptions::PyTypeError::new_err(
-                                    "expected either a 1D or 2D numpy array of floats",
-                                ))
-                            }
-                        }
-
-                        fn __repr__(&self) -> String {
-                            format!("{}\n", self.0.as_inner())
-                        }
-
-                        #[getter]
-                        fn matrix<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
-                            self.0.as_inner().to_pyarray(py)
-                        }
-
-                        pub fn to_array<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
-                            self.0.as_inner().to_pyarray(py)
-                        }
+                #[pymethods]
+                impl [<Py $lie_t $wrapper_postfix >] {
+                    #[new]
+                    fn new(obj: Bound<'_, PyAny>) -> PyResult<Self> {
+                        let expected = <$lie_t as LieTrait>::[<$wrapper_type T>]::zeros();
+                        let (er, ec) = (expected.nrows(), expected.ncols());
+                        let data = extract_fixed_matrix_rows(&obj, er, ec)?;
+                        let v = <$lie_t as LieTrait>::[<$wrapper_type T>]::from_row_iterator(data);
+                        Ok(Self([<$wrapper_type W>]::<$lie_t>::new(v)))
                     }
 
-                    impl From<[<$wrapper_type W>]<$lie_t> > for [<Py $lie_t $wrapper_postfix >] {
-                        fn from(t: [<$wrapper_type W>]<$lie_t>) -> Self {
-                            Self(t)
-                        }
+                    fn __repr__(&self) -> String {
+                        format!("{}\n", self.0.as_inner())
                     }
 
-                    impl From<[<Py $lie_t $wrapper_postfix >] > for [<$wrapper_type W>]<$lie_t> {
-                        fn from(t: [<Py $lie_t $wrapper_postfix >]) -> Self {
-                            t.0
-                        }
+                    #[getter]
+                    fn matrix<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
+                        self.0.as_inner().to_pyarray(py)
                     }
-            }
-        };
-    }
+
+                    pub fn to_array<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
+                        self.0.as_inner().to_pyarray(py)
+                    }
+                }
+
+                impl From<[<$wrapper_type W>]<$lie_t> > for [<Py $lie_t $wrapper_postfix >] {
+                    fn from(t: [<$wrapper_type W>]<$lie_t>) -> Self {
+                        Self(t)
+                    }
+                }
+
+                impl From<[<Py $lie_t $wrapper_postfix >] > for [<$wrapper_type W>]<$lie_t> {
+                    fn from(t: [<Py $lie_t $wrapper_postfix >]) -> Self {
+                        t.0
+                    }
+                }
+        }
+    };
+}
 
 macro_rules! pyrophus_interface {
     ($lie_t: ident) => {
@@ -171,59 +173,27 @@ macro_rules! pyrophus_export_vertex {
     ($pymodule:ident, $vertex_type: ident, $lie_type: ident ) => {
         paste! {
 
-                #[pyclass (extends = PyVertex)]
-                pub struct [<Py $vertex_type >];
-                $pymodule.add_class::< [<Py $vertex_type >] >()?;
-                #[pymethods]
-                impl [<Py $vertex_type >] {
-                    #[new]
-                    fn new(obj: Bound<'_, PyAny>) -> PyResult<(Self, PyVertex)> {
-                        let expected = <$lie_type as LieTrait>::ManifoldT::zeros();
-                        let (er, ec) = (expected.nrows(), expected.ncols());
-                        let expected_len = er * ec;
-                        let man: ManifoldW<$lie_type> = if let Ok(mat) = obj.extract::<PyReadonlyArray2<f64>>() {
-                            let arr = mat.as_array();
-                            let shape = arr.shape();
-                            if shape.len() != 2 || shape[0] != er || shape[1] != ec {
-                                return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                                    "expected shape ({er}, {ec}) (or length {expected_len}), got {:?}",
-                                    shape
-                                )));
-                            }
-                            if arr.iter().any(|v| !v.is_finite()) {
-                                return Err(pyo3::exceptions::PyValueError::new_err(
-                                    "input must contain only finite values",
-                                ));
-                            }
-                            <$lie_type as LieTrait>::ManifoldT::from_row_iterator(arr.iter().cloned()).into()
-                        } else if let Ok(mat) = obj.extract::<PyReadonlyArray1<f64>>() {
-                            let arr = mat.as_array();
-                            let shape = arr.shape();
-                            if shape.len() != 1 || shape[0] != expected_len {
-                                return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                                    "expected length {expected_len} (or shape ({er}, {ec})), got {:?}",
-                                    shape
-                                )));
-                            }
-                            if arr.iter().any(|v| !v.is_finite()) {
-                                return Err(pyo3::exceptions::PyValueError::new_err(
-                                    "input must contain only finite values",
-                                ));
-                            }
-                            <$lie_type as LieTrait>::ManifoldT::from_row_iterator(arr.iter().cloned()).into()
-                        } else {
-                            return Err(pyo3::exceptions::PyTypeError::new_err(
-                                "expected either a 1D or 2D numpy array of floats",
-                            ));
-                        };
+            #[pyclass (extends = PyVertex)]
+            pub struct [<Py $vertex_type >];
+            $pymodule.add_class::< [<Py $vertex_type >] >()?;
+            #[pymethods]
+            impl [<Py $vertex_type >] {
+                #[new]
+                fn new(obj: Bound<'_, PyAny>) -> PyResult<(Self, PyVertex)> {
+                    let expected = <$lie_type as LieTrait>::ManifoldT::zeros();
+                    let (er, ec) = (expected.nrows(), expected.ncols());
+                    let data = extract_fixed_matrix_rows(&obj, er, ec)?;
+                    let man = ManifoldW::<$lie_type>::new(
+                        <$lie_type as LieTrait>::ManifoldT::from_row_iterator(data),
+                    );
 
-                        let e = $vertex_type::new(man, true);
-                        let b = Box::<$vertex_type>::new(e.clone());
-                        let pyv = PyVertex { inner: b };
-                        Ok((Self, pyv))
-                    }
+                    let e = $vertex_type::new(man, true);
+                    let b = Box::<$vertex_type>::new(e.clone());
+                    let pyv = PyVertex { inner: b };
+                    Ok((Self, pyv))
                 }
             }
+        }
     };
 }
 
@@ -241,42 +211,10 @@ macro_rules! pyrophus_export_edge {
             fn new(obj: Bound<'_, PyAny>) -> PyResult<Self> {
                 let expected = <$lie_type as LieTrait>::ManifoldT::zeros();
                 let (er, ec) = (expected.nrows(), expected.ncols());
-                let expected_len = er * ec;
-                let v: ManifoldW<$lie_type> = if let Ok(mat) = obj.extract::<PyReadonlyArray2<f64>>() {
-                    let arr = mat.as_array();
-                    let shape = arr.shape();
-                    if shape.len() != 2 || shape[0] != er || shape[1] != ec {
-                        return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                            "expected shape ({er}, {ec}) (or length {expected_len}), got {:?}",
-                            shape
-                        )));
-                    }
-                    if arr.iter().any(|v| !v.is_finite()) {
-                        return Err(pyo3::exceptions::PyValueError::new_err(
-                            "input must contain only finite values",
-                        ));
-                    }
-                    <$lie_type as LieTrait>::ManifoldT::from_row_iterator(arr.iter().cloned()).into()
-                } else if let Ok(mat) = obj.extract::<PyReadonlyArray1<f64>>() {
-                    let arr = mat.as_array();
-                    let shape = arr.shape();
-                    if shape.len() != 1 || shape[0] != expected_len {
-                        return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                            "expected length {expected_len} (or shape ({er}, {ec})), got {:?}",
-                            shape
-                        )));
-                    }
-                    if arr.iter().any(|v| !v.is_finite()) {
-                        return Err(pyo3::exceptions::PyValueError::new_err(
-                            "input must contain only finite values",
-                        ));
-                    }
-                    <$lie_type as LieTrait>::ManifoldT::from_row_iterator(arr.iter().cloned()).into()
-                } else {
-                    return Err(pyo3::exceptions::PyTypeError::new_err(
-                        "expected either a 1D or 2D numpy array of floats",
-                    ));
-                };
+                let data = extract_fixed_matrix_rows(&obj, er, ec)?;
+                let v = ManifoldW::<$lie_type>::new(
+                    <$lie_type as LieTrait>::ManifoldT::from_row_iterator(data),
+                );
 
                 let i = <$lie_type as LieTrait>::JacobianT::identity();
                 let edge = <$edge_type>::try_new_raw(v, [0; 2], i)

@@ -6,104 +6,75 @@ on:
   pull_request:
   workflow_dispatch:
 
-env: 
+env:
   CARGO_TERM_COLOR: always
 
-
-
-
 jobs:
-# -----------------------
   lint:
     name: lint
     runs-on: ubuntu-24.04
-
     steps:
       - uses: actions/checkout@v4
-      # - uses: actions/setup-node@v4
-      # - name: Install CLI for markdownlint
-      #   run: npm install markdownlint-cli2@0.14.0 --global
-      # - name: Lint Markdown files
-      #   run: markdownlint-cli2 "**/*.md"
-      - name: Lint Rust code
-        run: cargo fmt --check
-      - run: cargo clippy
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy (all targets)
+        run: cargo clippy --all-targets
 
-
-# -----------------------
   test:
-    name: testing
+    name: test (${{ matrix.mode }})
     runs-on: ubuntu-24.04
-
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [debug, release]
     steps:
       - uses: actions/checkout@v4
-      - run: cargo test --release
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Test (debug)
+        if: matrix.mode == 'debug'
+        run: cargo test --all-targets
+      - name: Test (release)
+        if: matrix.mode == 'release'
+        run: cargo test --all-targets --release
+      - name: Doctests
+        if: matrix.mode == 'debug'
+        run: cargo test --doc
 
-
-# -----------------------
-  cov:
-    name: coverage
-    if: github.event_name == 'workflow_dispatch'
+  msrv:
+    name: msrv (pinned)
     runs-on: ubuntu-24.04
-
     steps:
       - uses: actions/checkout@v4
-      - run: cargo test --release
-      - run: cargo install cargo-llvm-cov
-      - name: Calculate code coverage
-        run: cargo llvm-cov --summary-only # --all-features --ignore-filename-regex 'tests|benches' --output-format html
+      - uses: dtolnay/rust-toolchain@1.85.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Build + test (all targets)
+        run: cargo test --all-targets
 
-
-# -----------------------
   docu:
     name: documentation
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - run: RUSTDOCFLAGS="--html-in-header markdown.html" cargo doc --lib --no-deps
-
-
-# -----------------------
-  security:
-    if: github.event_name == 'workflow_dispatch'
-    name: security
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - run: cargo install --locked cargo-geiger
-      - run: cargo geiger
-
-
-# -----------------------
-  build:
-    name: build
-    runs-on: ubuntu-24.04
-    # test should be enough check compilation on MR
-    if: github.event_name == 'workflow_dispatch'
-    strategy:
-      matrix:
-        toolchain:
-          - stable
-          - beta
-          - nightly
-    steps:
-      - uses: actions/checkout@v4
-      - run: rustup update ${{ matrix.toolchain }} && rustup default ${{ matrix.toolchain }}
-      - run: cargo build --lib
-      - run: cargo build --bins
 
   python-env:
     name: python bindings Test
     runs-on: ubuntu-24.04
-
     steps:
       - uses: actions/checkout@v4
-
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12.3"
-
       - name: Install and run
         run: |
           python3 -m venv ./venv/
@@ -111,3 +82,28 @@ jobs:
           pip install maturin
           maturin develop
           python3 test/pipeline.py
+
+  cov:
+    name: coverage
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install cargo-llvm-cov
+      - name: Calculate code coverage
+        run: cargo llvm-cov --summary-only
+
+  security:
+    if: github.event_name == 'workflow_dispatch'
+    name: security
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install --locked cargo-geiger
+      - run: cargo geiger
