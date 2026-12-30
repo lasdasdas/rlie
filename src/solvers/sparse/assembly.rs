@@ -438,44 +438,98 @@ impl SparseAssembler {
     }
 
     /// Solve the assembled normal equations. `None` pins fixed vertices for a
-    /// Gauss-Newton step; `Some(lambda)` adds Levenberg damping instead.
+    /// Gauss-Newton step; `Some(lambda)` adds Marquardt-style damping
+    /// (`lambda * max(|H_ii|, 1e-6)`) to optimizable vertices and pins fixed ones.
+    ///
+    /// Diagonal modifications are restored after the solve so repeated solves do
+    /// not double-damp/pin the assembled Hessian.
     pub(crate) fn solve(
         &mut self,
         graph: &Graph,
         damping: Option<f64>,
     ) -> Result<na::DVector<f64>, SparseSolverError> {
         self.ensure_current(graph)?;
-        if let Some(lambda) = damping {
-            let hessian = &mut self.workspace.mat;
-            for i in 0..hessian.nrows() {
-                if let Some(element) = hessian.get_mut(i, i) {
-                    *element += lambda;
+        let mut diag_backup: Vec<(usize, f64)> = Vec::new();
+
+        match damping {
+            Some(lambda) => {
+                for (&id, &offset) in &self.vertex_map {
+                    let Some(vertex) = graph.vertex(id) else {
+                        return Err(SparseSolverError::MissingVertexMap {
+                            edge: usize::MAX,
+                            slot: 0,
+                            vertex: id,
+                        });
+                    };
+                    let dof = vertex.get_optim_size();
+                    if vertex.is_optimizable() {
+                        for k in 0..dof {
+                            let idx = offset + k;
+                            let v = self.workspace.mat.get_mut(idx, idx).ok_or(
+                                SparseSolverError::Invariant {
+                                    message: format!(
+                                        "missing diagonal entry for vertex {id} dof {k} during damping"
+                                    ),
+                                },
+                            )?;
+                            diag_backup.push((idx, *v));
+                            let scale = v.abs().max(1e-6);
+                            *v += lambda * scale;
+                        }
+                    } else {
+                        // Fixed vertices are pinned, not damped.
+                        for k in 0..dof {
+                            let idx = offset + k;
+                            let v = self.workspace.mat.get_mut(idx, idx).ok_or(
+                                SparseSolverError::Invariant {
+                                    message: format!(
+                                        "missing diagonal entry for fixed vertex {id} dof {k} during GN pinning"
+                                    ),
+                                },
+                            )?;
+                            diag_backup.push((idx, *v));
+                            *v = 1.0;
+                        }
+                    }
                 }
             }
-        } else {
-            for (id, vertex) in graph.vertices() {
-                if vertex.is_optimizable() {
-                    continue;
-                }
-                let offset = *self
-                    .vertex_map
-                    .get(&id)
-                    .ok_or(SparseSolverError::Invariant {
-                        message: format!("vertex {id} missing from layout during solve"),
-                    })?;
-                for k in 0..vertex.get_optim_size() {
-                    let v = self.workspace.mat.get_mut(offset + k, offset + k).ok_or(
-                        SparseSolverError::Invariant {
-                            message: format!(
-                                "missing diagonal entry for fixed vertex {id} dof {k} during GN pinning"
-                            ),
-                        },
-                    )?;
-                    *v = 1.0;
+            None => {
+                for (&id, &offset) in &self.vertex_map {
+                    let Some(vertex) = graph.vertex(id) else {
+                        return Err(SparseSolverError::MissingVertexMap {
+                            edge: usize::MAX,
+                            slot: 0,
+                            vertex: id,
+                        });
+                    };
+                    if vertex.is_optimizable() {
+                        continue;
+                    }
+                    let dof = vertex.get_optim_size();
+                    for k in 0..dof {
+                        let idx = offset + k;
+                        let v = self.workspace.mat.get_mut(idx, idx).ok_or(
+                            SparseSolverError::Invariant {
+                                message: format!(
+                                    "missing diagonal entry for fixed vertex {id} dof {k} during GN pinning"
+                                ),
+                            },
+                        )?;
+                        diag_backup.push((idx, *v));
+                        *v = 1.0;
+                    }
                 }
             }
         }
-        self.workspace.solve()?;
+
+        let solve_res = self.workspace.solve();
+        // Restore diagonal so repeated solves / next linearization see the original Hessian.
+        for (idx, old) in diag_backup {
+            if let Some(v) = self.workspace.mat.get_mut(idx, idx) {
+                *v = old;
+            }
+        }
+        solve_res?;
         Ok(self.workspace.neg_grad.clone())
     }
 }
