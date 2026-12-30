@@ -4,7 +4,7 @@ use faer::sparse::SymbolicSparseColMat;
 use nalgebra as na;
 
 use crate::solvers::graph::Graph;
-use crate::solvers::sparse::solver::SparseSolverError;
+use crate::solvers::sparse::error::SparseSolverError;
 use crate::solvers::sparse::workspace::{Ordering, SparseWorkspace};
 use crate::utils::SillyTimer;
 

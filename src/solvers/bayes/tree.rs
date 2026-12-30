@@ -311,15 +311,15 @@ impl BayesTree {
             var_to_clique.insert(target, i);
         }
 
-        // A clique's parent is the earliest-eliminated separator variable.
+        // A clique's parent is the earliest-eliminated separator variable
+        // (smallest clique index > i among separator variables).
         for (i, cond) in self.conditionals.iter().enumerate() {
-            let mut parent = None;
+            let mut parent: Option<usize> = None;
             for &s in &cond.neighbor_ids {
                 if let Some(&c) = var_to_clique.get(&s)
                     && c > i
                 {
-                    parent = Some(c);
-                    break;
+                    parent = Some(parent.map_or(c, |p| p.min(c)));
                 }
             }
             cliques.get_mut(&i).unwrap().parent = parent;
@@ -400,9 +400,9 @@ impl BayesTree {
         lambda: f64,
     ) -> Result<(), crate::solvers::graph::GraphError> {
         let affected_targets = self.subtree_targets(top);
-        let top_m_id = self.cliques[&top]
-            .parent
-            .and_then(|p| self.cliques[&p].marginal_edge_id);
+        // Boundary factor for subtree rooted at `top` is `top`'s own marginal
+        // (separator to its parent), not the parent's marginal.
+        let top_m_id = self.cliques[&top].marginal_edge_id;
 
         let subtree_vars: HashSet<usize> = affected_targets.iter().copied().collect();
         let extra: Vec<usize> = top_m_id.into_iter().collect();
@@ -418,11 +418,12 @@ impl BayesTree {
                 .iter()
                 .position(|&x| x == target)
                 .expect("target is in the tree order");
-            self.conditionals[pos] = new_conds[i].clone();
+            let cond = new_conds[i].clone();
+            self.conditionals[pos] = cond.clone();
             self.cliques
                 .get_mut(&self.var_to_clique[&target])
                 .expect("target has a clique")
-                .conditional = new_conds[i].clone();
+                .conditional = cond;
         }
 
         let top_target = self.cliques[&top].target;

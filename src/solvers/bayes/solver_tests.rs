@@ -542,3 +542,55 @@ fn dogleg_solves_simple_se2_chain() {
     assert!(after < 1e-4, "after={after} before={before} res={res:?}");
     assert!(after <= before + 1e-12);
 }
+
+#[test]
+fn b1_incremental_relinearize_preserves_top_marginal_boundary() {
+    use crate::edges::binary_lie_between::BetweenEdgeAnalytic;
+    use crate::edges::unary_lie::UnarySE2EdgeAnalytic;
+    use crate::lie_types::lie::LieTrait;
+    use crate::solvers::solver_traits::{LM, LMOpts, SolverTraits};
+
+    let mut g = Graph::default();
+    for (id, v) in perturbed_vertices(5) {
+        g.insert_vertex(id, v).unwrap();
+    }
+    for e in odometry_edges(5) {
+        g.insert_edge_boxed(e).unwrap();
+    }
+    // Strong prior on x0 (informative boundary).
+    let prior = UnarySE2EdgeAnalytic::try_new_raw(
+        TangentW::<SE2>::na_new([0.0; 3]).eexp(),
+        [0],
+        <SE2 as LieTrait>::JacobianT::identity() * 1e6,
+    )
+    .unwrap();
+    g.insert_edge_boxed(Box::new(prior)).unwrap();
+
+    let mut solver = BayesSolver::new(&mut g).unwrap();
+    <BayesSolver<'_> as SolverTraits<LM>>::solve_default(&mut solver).unwrap();
+
+    // Add a new factor touching the tail to force incremental relinearization.
+    let meas = TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp();
+    let e = BetweenEdgeAnalytic::<SE2>::try_new_raw(
+        meas,
+        [3, 4],
+        <SE2 as LieTrait>::JacobianT::identity() * 100.0,
+    )
+    .unwrap();
+    solver
+        .update_with_opts(Vec::new(), vec![Box::new(e)], LMOpts::default())
+        .unwrap();
+
+    let x0 = solver
+        .graph()
+        .vertex(0)
+        .unwrap()
+        .as_any()
+        .downcast_ref::<LieVertex<SE2>>()
+        .unwrap();
+    let err = x0.data.llog().to_dv().norm();
+    assert!(
+        err < 1e-3,
+        "strong prior on x0 should hold after incremental relinearize, err={err}"
+    );
+}

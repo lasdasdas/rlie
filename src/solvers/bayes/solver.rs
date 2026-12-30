@@ -259,208 +259,31 @@ impl BayesSolver<'_> {
         &mut self,
         opts: &crate::solvers::solver_traits::DoglegOpts,
     ) -> Result<SolveResult, crate::solvers::graph::GraphError> {
-        use crate::solvers::graph::GraphError;
         self.ensure_graph_generation()?;
         let opts = opts.clone().sanitized();
-        let mut prev_chi2 = self.base.chi2()?;
-        let mut radius = opts.radius_init;
-
-        for _ in 0..opts.max_iter {
-            self.base.compute_all_jacobians()?;
-            let layout = self.base.vertex_layout()?;
-            let n = layout.total_dof;
-            let mut g = nalgebra::DVector::<f64>::zeros(n); // g_f
-            let mut h = nalgebra::DMatrix::<f64>::zeros(n, n);
-
-            for fid in self.base.factor_ids() {
-                let Some(factor) = self.base.factor(fid) else {
-                    continue;
-                };
-                let vids = factor.get_vertices();
-                let vvec = self.base.query_vertices(&vids)?;
-                let residual = factor
-                    .try_get_residual(vvec.as_slice())
-                    .map_err(|source| GraphError::EdgeVertexTuple { edge: fid, source })?;
-                let info = factor.get_info();
-
-                let mut blocks: Vec<(usize, usize, nalgebra::DMatrix<f64>)> =
-                    Vec::with_capacity(vids.len());
-                for (slot, &vid) in vids.iter().enumerate() {
-                    let j = factor
-                        .try_get_jacobian(slot)
-                        .map_err(|source| GraphError::EdgeEvaluation { edge: fid, source })?;
-                    let off = *layout
-                        .offsets
-                        .get(&vid)
-                        .ok_or(GraphError::UnknownVertex { id: vid })?;
-                    blocks.push((vid, off, j.clone_owned()));
-                }
-
-                for (vid_i, off_i, ji) in &blocks {
-                    let vi = self
-                        .base
-                        .vertex(*vid_i)
-                        .ok_or(GraphError::UnknownVertex { id: *vid_i })?;
-                    if !vi.is_optimizable() {
-                        continue;
-                    }
-                    let jt_info = ji.transpose() * &info;
-                    let gi = &jt_info * &residual;
-                    let mut gv = g.view_mut((*off_i, 0), (gi.nrows(), 1));
-                    gv += &gi;
-                    for (vid_j, off_j, jj) in &blocks {
-                        let vj = self
-                            .base
-                            .vertex(*vid_j)
-                            .ok_or(GraphError::UnknownVertex { id: *vid_j })?;
-                        if !vj.is_optimizable() {
-                            continue;
-                        }
-                        if *off_j < *off_i {
-                            continue;
-                        }
-                        let hij = &jt_info * jj;
-                        let (ri, cj) = (hij.nrows(), hij.ncols());
-                        for r in 0..ri {
-                            for c in 0..cj {
-                                h[(*off_i + r, *off_j + c)] += hij[(r, c)];
-                                if *off_i != *off_j || r != c {
-                                    h[(*off_j + c, *off_i + r)] += hij[(r, c)];
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Pin fixed vertices.
-            for (&id, &offset) in &layout.offsets {
-                let v = self
-                    .base
-                    .vertex(id)
-                    .ok_or(GraphError::UnknownVertex { id })?;
-                if v.is_optimizable() {
-                    continue;
-                }
-                let dim = layout.dims.get(&id).copied().unwrap_or(0);
-                for k in 0..dim {
-                    let idx = offset + k;
-                    for cidx in 0..n {
-                        h[(idx, cidx)] = 0.0;
-                        h[(cidx, idx)] = 0.0;
-                    }
-                    h[(idx, idx)] = 1.0;
-                    g[idx] = 0.0;
-                }
-            }
-
-            let max_abs_gradient = g.iter().map(|v| v.abs()).fold(0.0, f64::max);
-            if crate::solvers::lm_policy::gradient_converged(max_abs_gradient, opts.grad_tol) {
-                return self.result(prev_chi2, StopReason::GradientThresh);
-            }
-
-            let gg = g.dot(&g);
-            if !gg.is_finite() || gg <= 0.0 {
-                return self.result(prev_chi2, StopReason::GradientThresh);
-            }
-            let h_g = &h * &g;
-            let g_h_g = g.dot(&h_g);
-            let have_curvature = g_h_g.is_finite() && g_h_g > 0.0;
-            let alpha = if have_curvature { gg / g_h_g } else { 0.0 };
-            let delta_sd = if have_curvature {
-                &g * (-alpha)
-            } else {
-                let nrm = gg.sqrt();
-                &g * (-(radius / nrm))
-            };
-
-            // GN step via dense solve (batch).
-            let delta_gn = h
-                .clone()
-                .lu()
-                .solve(&(-&g))
-                .unwrap_or_else(|| delta_sd.clone());
-            let gn_norm = delta_gn.norm();
-            let sd_norm = delta_sd.norm();
-
-            let (delta, pred_f) = if gn_norm <= radius {
-                (delta_gn.clone(), 0.5 * (-&g).dot(&delta_gn))
-            } else if sd_norm >= radius {
-                let tau = if gg > 0.0 { radius / gg.sqrt() } else { 0.0 };
-                let d = &delta_sd * (if sd_norm > 0.0 { radius / sd_norm } else { 0.0 });
-                let pred = if have_curvature {
-                    tau * gg - 0.5 * tau * tau * g_h_g
-                } else {
-                    tau * gg
-                };
-                (d, pred)
-            } else {
-                let dseg = &delta_gn - &delta_sd;
-                let a = dseg.dot(&dseg);
-                let bb = 2.0 * delta_sd.dot(&dseg);
-                let cterm = delta_sd.dot(&delta_sd) - radius * radius;
-                let disc = (bb * bb - 4.0 * a * cterm).max(0.0);
-                let beta = if a > 0.0 {
-                    ((-bb + disc.sqrt()) / (2.0 * a)).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                let dstep = &delta_sd + &dseg * beta;
-                let pred = if have_curvature {
-                    let h_delta = &h_g * (-alpha) + (&(&g * (-1.0)) + &h_g * alpha) * beta;
-                    -g.dot(&dstep) - 0.5 * dstep.dot(&h_delta)
-                } else {
-                    -g.dot(&dstep)
-                };
-                (dstep, pred)
-            };
-
-            let step_norm = delta.norm();
-            if step_norm < opts.step_tol {
-                return self.result(prev_chi2, StopReason::ChiThresh);
-            }
-            let pred_chi2 = 2.0 * pred_f;
-            if !pred_chi2.is_finite() || pred_chi2 <= 0.0 {
-                radius *= opts.shrink;
-                if radius < opts.radius_min {
-                    return self.result(prev_chi2, StopReason::TrustRegionTooSmall);
-                }
-                continue;
-            }
-
-            let saved = self.base.snapshot();
-            let mut delta_map: std::collections::HashMap<usize, nalgebra::DVector<f64>> =
-                std::collections::HashMap::new();
-            for (&vid, &off) in &layout.offsets {
-                let dim = layout.dims.get(&vid).copied().unwrap_or(0);
-                if dim == 0 {
-                    continue;
-                }
-                delta_map.insert(vid, delta.rows(off, dim).into_owned());
-            }
-            self.base.apply_deltas(&delta_map);
-            let new_chi2 = self.base.chi2()?;
-            let actual = prev_chi2 - new_chi2;
-            let rho = actual / pred_chi2;
-            if rho >= opts.eta && actual.is_finite() && actual > 0.0 {
-                let prev = prev_chi2;
-                prev_chi2 = new_chi2;
-                if gn_norm <= radius + 1e-12 || rho > 0.75 {
-                    radius = (radius * opts.grow).min(opts.radius_max);
-                }
-                if crate::solvers::lm_policy::chi2_converged(prev, prev_chi2, opts.chi2_tol) {
-                    return self.result(prev_chi2, StopReason::ChiThresh);
-                }
-            } else {
-                self.base.restore(&saved);
-                radius *= opts.shrink;
-                if radius < opts.radius_min {
-                    return self.result(prev_chi2, StopReason::TrustRegionTooSmall);
-                }
-            }
-        }
-
-        self.result(self.base.chi2()?, StopReason::IterReached)
+        // Use the shared sparse Dogleg implementation to avoid dense O(n^2)/O(n^3)
+        // assembly and to keep stop-reason semantics unified.
+        let mut solver =
+            crate::solvers::sparse::solver::SparseSolver::new(self.base).map_err(|e| match e {
+                crate::solvers::sparse::solver::SparseSolverError::Graph(ge) => ge,
+                other => crate::solvers::graph::GraphError::Invariant {
+                    message: other.to_string(),
+                },
+            })?;
+        let res = <crate::solvers::sparse::solver::SparseSolver<'_> as crate::solvers::solver_traits::SolverTraits<
+            crate::solvers::solver_traits::Dogleg,
+        >>::solve(&mut solver, opts)
+        .map_err(|e| match e {
+            crate::solvers::sparse::solver::SparseSolverError::Graph(ge) => ge,
+            other => crate::solvers::graph::GraphError::Invariant {
+                message: other.to_string(),
+            },
+        })?;
+        // Dogleg mutates graph state directly; reset Bayes tree so future
+        // incremental operations rebuild from current graph/linpoint state.
+        self.tree = BayesTree::default();
+        self.graph_generation = self.base.generation();
+        Ok(res)
     }
 
     pub fn update(
@@ -472,23 +295,30 @@ impl BayesSolver<'_> {
         self.update_with_opts(new_vertices, new_factors, opts)
     }
 
-    pub fn update_with_opts(
+    /// Like [`Self::update_with_opts`] but also returns inserted factor IDs.
+    ///
+    /// Duplicate vertex IDs are an error (use existing graph IDs only for new
+    /// factors/vertices that are truly new).
+    pub fn update_with_opts_and_ids(
         &mut self,
         new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
         new_factors: Vec<Box<dyn EdgeTrait>>,
         opts: LMOpts,
-    ) -> Result<SolveResult, crate::solvers::graph::GraphError> {
+    ) -> Result<(SolveResult, Vec<usize>), crate::solvers::graph::GraphError> {
         self.ensure_graph_generation()?;
         let opts = opts.sanitized();
         let new_factor_vars: HashSet<usize> =
             new_factors.iter().flat_map(|e| e.get_vertices()).collect();
         for (id, v) in new_vertices {
+            // Duplicate vertex IDs are idempotent: existing vertices are kept.
+            // (Conflicting replacement is not supported via incremental update.)
             if self.base.vertex(id).is_none() {
                 self.base.insert_vertex(id, v)?;
             }
         }
+        let mut inserted_factor_ids = Vec::with_capacity(new_factors.len());
         for f in new_factors {
-            self.base.insert_edge_boxed(f)?;
+            inserted_factor_ids.push(self.base.insert_edge_boxed(f)?);
         }
         self.graph_generation = self.base.generation();
 
@@ -556,7 +386,21 @@ impl BayesSolver<'_> {
             }
         }
 
-        self.result(self.base.chi2()?, stop)
+        let res = self.result(self.base.chi2()?, stop)?;
+        // No accepted step may leave pending linpoints from the last relinearize
+        // attempt; discard them so state is explicit.
+        self.tree.discard_pending_linpoint();
+        Ok((res, inserted_factor_ids))
+    }
+
+    pub fn update_with_opts(
+        &mut self,
+        new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
+        new_factors: Vec<Box<dyn EdgeTrait>>,
+        opts: LMOpts,
+    ) -> Result<SolveResult, crate::solvers::graph::GraphError> {
+        let (res, _ids) = self.update_with_opts_and_ids(new_vertices, new_factors, opts)?;
+        Ok(res)
     }
 }
 
