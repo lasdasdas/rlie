@@ -59,3 +59,17 @@ path = "integration/robot_sim.rs"
 [[test]]
 name = "robot_sim_inc"
 path = "integration/robot_sim_inc.rs"
+[[test]]
+name = "lie_group_axioms"
+path = "integration/lie_group_axioms.rs"
+
+[dev-dependencies]
+criterion = "0.5"
+
+[[bench]]
+name = "lie_ops"
+harness = false
+
+[[bench]]
+name = "solver_step"
+harness = false
