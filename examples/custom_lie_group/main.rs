@@ -51,6 +51,8 @@ impl<S: LieScalar> LieTrait for R6<S> {
     type PtDim = na::U6;
     type PtODim = na::U6;
 
+    const SHAPE_CONTRACT: () = rsophus::lie_types::lie::assert_lie_shapes::<Self>();
+
     fn log(a: &ManifoldW<Self>) -> AlgebraW<Self> {
         AlgebraW::<Self>::new(*a.as_inner())
     }

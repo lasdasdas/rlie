@@ -6,7 +6,9 @@
 //! `f64` metadata borrowed as-is by residual evaluation and never lifted.
 
 use crate::lie_types::lie::{LieTrait, ManifoldOf, ManifoldW, PointOf, PointW, TangentW};
+use crate::lie_types::matrix::ScalarMatrix;
 use crate::lie_types::scalar::{Dual, LieScalar};
+use crate::na::types::OVectorf;
 
 /// The optimizable data of a vertex, lifted and perturbed over any scalar.
 ///
@@ -20,6 +22,24 @@ pub trait VertexDataFamily {
 
     /// Right-perturb component `k` with a seeded dual.
     fn perturb(k: usize, x: &mut Self::Of<Dual>);
+}
+
+impl<const N: usize> VertexDataFamily for OVectorf<f64, N> {
+    type Of<S: LieScalar> = OVectorf<S, N>;
+    const OPTIM_SIZE: usize = N;
+
+    fn lift<S: LieScalar>(x: Self::Of<f64>) -> Self::Of<S> {
+        x.map_scalar(S::from_f64)
+    }
+
+    fn perturb(k: usize, x: &mut Self::Of<Dual>) {
+        assert!(
+            k < N,
+            "perturb index {k} out of range for Euclidean vertex data (len={N})"
+        );
+        // Euclidean perturbation: x_k += 1*eps (seeded dual lane).
+        x[k] += Dual::seed(0.0);
+    }
 }
 
 impl<T> VertexDataFamily for ManifoldW<T>

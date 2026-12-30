@@ -189,16 +189,57 @@ pub type DynEdgeId = EdgeId<()>;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NoneT;
 
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct CameraIntrinsics {
-    pub fx: f64,
-    pub fy: f64,
-    pub cx: f64,
-    pub cy: f64,
-    pub baseline: f64,
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CameraIntrinsics<S: crate::lie_types::scalar::LieScalar = f64> {
+    pub fx: S,
+    pub fy: S,
+    pub cx: S,
+    pub cy: S,
+    pub baseline: S,
 }
 
-impl CameraIntrinsics {
+impl Default for CameraIntrinsics<f64> {
+    fn default() -> Self {
+        Self {
+            fx: 0.0,
+            fy: 0.0,
+            cx: 0.0,
+            cy: 0.0,
+            baseline: 0.0,
+        }
+    }
+}
+
+impl<S: crate::lie_types::scalar::LieScalar> CameraIntrinsics<S> {
+    /// Lift f64 intrinsics into scalar `S` (constants / measurements).
+    #[must_use]
+    pub fn from_f64_intrinsics(v: &CameraIntrinsics<f64>) -> Self {
+        Self {
+            fx: S::from_f64(v.fx),
+            fy: S::from_f64(v.fy),
+            cx: S::from_f64(v.cx),
+            cy: S::from_f64(v.cy),
+            baseline: S::from_f64(v.baseline),
+        }
+    }
+
+    /// Map scalar values.
+    #[must_use]
+    pub fn map_scalar<S2: crate::lie_types::scalar::LieScalar, F: Fn(S) -> S2>(
+        &self,
+        f: F,
+    ) -> CameraIntrinsics<S2> {
+        CameraIntrinsics {
+            fx: f(self.fx),
+            fy: f(self.fy),
+            cx: f(self.cx),
+            cy: f(self.cy),
+            baseline: f(self.baseline),
+        }
+    }
+}
+
+impl CameraIntrinsics<f64> {
     /// Validates camera intrinsics for projection.
     ///
     /// # Errors
@@ -420,3 +461,32 @@ pub type SO3PtVertex = PointLieVertex<SO3>;
 
 pub type CamVertex = BaseVertex<ManifoldW<SE3>, TangentW<SE3>, CameraIntrinsics, SE3>;
 // pub type CamVertex = VertexCam<ManifoldW<SE3>, CameraIntrinsics>;
+
+/// Marker for a 4-DOF camera calibration vertex `(fx, fy, cx, cy)`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Calib4;
+
+/// Euclidean calibration vertex storing `(fx, fy, cx, cy)`.
+///
+/// This is a plain 4D optimizable parameter (not a Lie-group manifold). It is
+/// intended for differentiable calibration edges (see
+/// [`crate::edges::cam_edge::PointCamCalib3dEdgeAnalytic`]).
+pub type CamCalibVertex =
+    BaseVertex<na::SVector<f64, 4>, na::SVector<f64, 4>, PhantomData<NoneT>, Calib4>;
+
+impl CamCalibVertex {
+    /// Build a calibration vertex from camera intrinsics (baseline is ignored).
+    #[must_use]
+    pub fn from_intrinsics(intrinsics: CameraIntrinsics, optimizable: bool) -> Self {
+        Self::new(
+            na::SVector::<f64, 4>::new(intrinsics.fx, intrinsics.fy, intrinsics.cx, intrinsics.cy),
+            optimizable,
+        )
+    }
+
+    /// Read calibration as `(fx, fy, cx, cy)`.
+    #[must_use]
+    pub fn as_intrinsics(&self) -> (f64, f64, f64, f64) {
+        (self.data[0], self.data[1], self.data[2], self.data[3])
+    }
+}

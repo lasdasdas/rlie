@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use faer::sparse::SymbolicSparseColMat;
 use nalgebra as na;
@@ -15,6 +15,36 @@ struct Interval {
     end: usize,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LayoutSignature {
+    total_dof: usize,
+    /// (vertex id, offset, dof, optimizable) in ascending vertex-id order.
+    entries: Vec<(usize, usize, usize, bool)>,
+}
+
+impl LayoutSignature {
+    fn from_graph(graph: &Graph) -> Result<Self, SparseSolverError> {
+        let layout = graph.vertex_layout()?;
+        let mut entries = Vec::with_capacity(layout.ids.len());
+        for id in &layout.ids {
+            let vertex = graph.vertex_raw(*id).ok_or(SparseSolverError::Invariant {
+                message: format!("vertex {id} missing while building layout signature"),
+            })?;
+            let offset = *layout.offsets.get(id).ok_or(SparseSolverError::Invariant {
+                message: format!("vertex {id} missing offset while building layout signature"),
+            })?;
+            let dim = *layout.dims.get(id).ok_or(SparseSolverError::Invariant {
+                message: format!("vertex {id} missing dim while building layout signature"),
+            })?;
+            entries.push((*id, offset, dim, vertex.is_optimizable()));
+        }
+        Ok(Self {
+            total_dof: layout.total_dof,
+            entries,
+        })
+    }
+}
+
 /// Workspace and graph-to-matrix assembly for the sparse solver.
 ///
 /// The assembler owns the symbolic pattern, the sparsity lookup tables, and
@@ -26,6 +56,7 @@ pub(crate) struct SparseAssembler {
     workspace: SparseWorkspace,
     generation: u64,
     ordering: Ordering,
+    layout_sig: LayoutSignature,
 }
 
 impl SparseAssembler {
@@ -224,22 +255,185 @@ impl SparseAssembler {
 
         let symbolic = SymbolicSparseColMat::<usize>::new_checked(cols, cols, col_i, None, row_i);
         let workspace = SparseWorkspace::new_with_ordering(symbolic, ordering)?;
+        let layout_sig = LayoutSignature::from_graph(graph)?;
         let mut assembler = Self {
             vertex_map,
             jacobian_ws: JacobianWorkspace::default(),
             workspace,
             generation: graph.generation(),
             ordering,
+            layout_sig,
         };
         assembler.rebuild_jacobian_ws(graph)?;
         Ok(assembler)
     }
 
     pub(crate) fn ensure_current(&mut self, graph: &Graph) -> Result<(), SparseSolverError> {
-        if self.generation != graph.generation() {
-            *self = Self::try_new(graph, self.ordering)?;
+        if self.generation == graph.generation() {
+            return Ok(());
         }
+
+        let new_layout = LayoutSignature::from_graph(graph)?;
+        if new_layout != self.layout_sig {
+            // Vertex layout / optimizability / dimension changed: symbolic shape and
+            // ordering may be invalid, so do a full rebuild.
+            *self = Self::try_new(graph, self.ordering)?;
+            return Ok(());
+        }
+
+        // Layout unchanged: structural edit is an edge add/remove (or equivalent).
+        // Try an incremental symbolic/LUT update before falling back to full rebuild.
+        let new_factor_ids: HashSet<usize> = graph.factor_ids().into_iter().collect();
+        let old_factor_ids: HashSet<usize> = self.jacobian_ws.data.keys().copied().collect();
+
+        if new_factor_ids == old_factor_ids {
+            // Same layout and same edge-id set, but generation changed. This can
+            // happen with unchecked/test-only edge replacement; be conservative.
+            *self = Self::try_new(graph, self.ordering)?;
+            return Ok(());
+        }
+
+        // Removals: drop LUT entries. Existing symbolic pattern is a safe superset.
+        self.jacobian_ws
+            .data
+            .retain(|edge_id, _| new_factor_ids.contains(edge_id));
+
+        let mut added: Vec<usize> = new_factor_ids
+            .iter()
+            .copied()
+            .filter(|id| !self.jacobian_ws.data.contains_key(id))
+            .collect();
+        added.sort_unstable();
+
+        if !added.is_empty() {
+            let mut new_entries = Vec::with_capacity(added.len());
+            let mut needs_full_rebuild = false;
+            for edge_id in added {
+                match self.build_jacobian_lut_for_edge(graph, edge_id)? {
+                    IncrementalLut::Covered {
+                        entry,
+                        max_block,
+                        max_residual,
+                    } => new_entries.push((edge_id, entry, max_block, max_residual)),
+                    IncrementalLut::NeedsFullRebuild => {
+                        needs_full_rebuild = true;
+                        break;
+                    }
+                }
+            }
+
+            if needs_full_rebuild {
+                *self = Self::try_new(graph, self.ordering)?;
+                return Ok(());
+            }
+
+            for (edge_id, entry, max_block, max_residual) in new_entries {
+                self.jacobian_ws.max_block = self.jacobian_ws.max_block.max(max_block);
+                self.jacobian_ws.max_residual = self.jacobian_ws.max_residual.max(max_residual);
+                self.jacobian_ws.data.insert(edge_id, entry);
+            }
+        }
+
+        // Removals may leave max_block/max_residual overestimated; harmless.
+        self.generation = graph.generation();
+        self.layout_sig = new_layout;
         Ok(())
+    }
+
+    fn build_jacobian_lut_for_edge(
+        &self,
+        graph: &Graph,
+        edge_id: usize,
+    ) -> Result<IncrementalLut, SparseSolverError> {
+        let Some(edge) = graph.factor_raw(edge_id) else {
+            return Err(SparseSolverError::MissingFactor { edge: edge_id });
+        };
+        let ii = edge.get_vertices();
+        let vvec = graph.query_vertices(&ii).map_err(SparseSolverError::from)?;
+        let is_optimizable: Vec<bool> = vvec.iter().map(|v| v.is_optimizable()).collect();
+
+        let max_residual = edge.get_info().ncols();
+        let mut max_block = 0usize;
+        for i in 0..ii.len() {
+            let ncols = edge
+                .try_get_jacobian(i)
+                .map_err(|source| SparseSolverError::EdgeEvaluation {
+                    edge: edge_id,
+                    source,
+                })?
+                .ncols();
+            max_block = max_block.max(ncols);
+        }
+
+        let mut j_v_v = Vec::<(bool, Vec<usize>)>::default();
+        for i in 0..ii.len() {
+            if !is_optimizable[i] {
+                continue;
+            }
+            let offset_i =
+                *self
+                    .vertex_map
+                    .get(&ii[i])
+                    .ok_or(SparseSolverError::MissingVertexMap {
+                        edge: edge_id,
+                        slot: i,
+                        vertex: ii[i],
+                    })?;
+
+            for j in 0..ii.len() {
+                if !is_optimizable[j] {
+                    continue;
+                }
+                let j_at_j = edge.try_get_jacobian(j).map_err(|source| {
+                    SparseSolverError::EdgeEvaluation {
+                        edge: edge_id,
+                        source,
+                    }
+                })?;
+                let offset_j =
+                    *self
+                        .vertex_map
+                        .get(&ii[j])
+                        .ok_or(SparseSolverError::MissingVertexMap {
+                            edge: edge_id,
+                            slot: j,
+                            vertex: ii[j],
+                        })?;
+                let hessian_cols = j_at_j.ncols();
+
+                if offset_i == offset_j {
+                    let mut indices = Vec::with_capacity(hessian_cols);
+                    for j_idx in 0..hessian_cols {
+                        let Some(idx) = self
+                            .workspace
+                            .try_get_value_index_k(offset_i + j_idx, offset_j + j_idx)
+                        else {
+                            return Ok(IncrementalLut::NeedsFullRebuild);
+                        };
+                        indices.push(idx);
+                    }
+                    j_v_v.push((true, indices));
+                } else if offset_j < offset_i {
+                    let mut indices = Vec::with_capacity(hessian_cols);
+                    for j_idx in 0..hessian_cols {
+                        let Some(idx) = self
+                            .workspace
+                            .try_get_value_index_k(offset_i, offset_j + j_idx)
+                        else {
+                            return Ok(IncrementalLut::NeedsFullRebuild);
+                        };
+                        indices.push(idx);
+                    }
+                    j_v_v.push((false, indices));
+                }
+            }
+        }
+
+        Ok(IncrementalLut::Covered {
+            entry: JacobianElement { data_j_v: j_v_v },
+            max_block,
+            max_residual,
+        })
     }
 
     fn rebuild_jacobian_ws(&mut self, graph: &Graph) -> Result<(), SparseSolverError> {
@@ -332,6 +526,7 @@ impl SparseAssembler {
             workspace,
             generation: _,
             ordering: _,
+            layout_sig: _,
         } = self;
 
         // Scratch for the two per-block products, sized from the largest block
@@ -544,6 +739,16 @@ impl SparseAssembler {
         solve_res?;
         Ok(self.workspace.neg_grad.clone())
     }
+}
+
+enum IncrementalLut {
+    Covered {
+        entry: JacobianElement,
+        max_block: usize,
+        max_residual: usize,
+    },
+    /// A new edge requires sparse entries not present in the current symbolic pattern.
+    NeedsFullRebuild,
 }
 
 #[derive(Default, Debug, Clone)]

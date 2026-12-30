@@ -485,6 +485,75 @@ mod tests {
     use nalgebra as na;
 
     #[test]
+    fn assembler_incremental_structural_edits_keep_results() {
+        use crate::solvers::sparse::assembly::SparseAssembler;
+        use crate::solvers::sparse::workspace::Ordering;
+
+        fn add_between(g: &mut Graph, a: usize, b: usize, dx: f64, dy: f64, dtheta: f64) -> usize {
+            let e = BetweenSE2EdgeAnalytic::try_new_raw(
+                TangentW::<SE2>::na_new([dx, dy, dtheta]).eexp(),
+                [a, b],
+                <SE2 as LieTrait>::JacobianT::identity(),
+            )
+            .unwrap();
+            g.add_edge(e).unwrap().as_usize()
+        }
+
+        let mut g = Graph::default();
+        let v0 = g
+            .add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), false))
+            .unwrap()
+            .as_usize();
+        let v1 = g
+            .add_vertex(SE2Vertex::new(
+                TangentW::<SE2>::na_new([0.1, 0.0, 0.0]).eexp(),
+                true,
+            ))
+            .unwrap()
+            .as_usize();
+        let v2 = g
+            .add_vertex(SE2Vertex::new(
+                TangentW::<SE2>::na_new([0.2, 0.0, 0.0]).eexp(),
+                true,
+            ))
+            .unwrap()
+            .as_usize();
+
+        let _e01 = add_between(&mut g, v0, v1, 1.0, 0.0, 0.0);
+        let _e12 = add_between(&mut g, v1, v2, 1.0, 0.0, 0.0);
+
+        let mut assembler = SparseAssembler::try_new(&g, Ordering::Amd).unwrap();
+        let g0 = assembler_linearize_chi2(&mut g, &mut assembler);
+        assert!(g0.is_finite());
+
+        // Structural addition introducing a new block (0-2 not present before): full rebuild fallback.
+        let e02 = add_between(&mut g, v0, v2, 2.0, 0.0, 0.0);
+        let g1 = assembler_linearize_chi2(&mut g, &mut assembler);
+        assert!(g1.is_finite());
+
+        // Structural removal (layout unchanged): incremental LUT removal, symbolic kept as superset.
+        g.remove_edge_raw(e02).unwrap();
+        let g2 = assembler_linearize_chi2(&mut g, &mut assembler);
+        assert!(g2.is_finite());
+
+        // Structural addition with existing symbolic pattern covered (0-2 block existed before removal).
+        let _e02b = add_between(&mut g, v0, v2, 2.0, 0.0, 0.0);
+        let g3 = assembler_linearize_chi2(&mut g, &mut assembler);
+        assert!(g3.is_finite());
+    }
+
+    fn assembler_linearize_chi2(
+        g: &mut Graph,
+        assembler: &mut crate::solvers::sparse::assembly::SparseAssembler,
+    ) -> f64 {
+        let max_grad = assembler.linearize(g).unwrap();
+        assert!(max_grad.is_finite());
+        let delta = assembler.solve(g, None).unwrap();
+        assert!(delta.iter().all(|v| v.is_finite()));
+        g.chi2().unwrap()
+    }
+
+    #[test]
     fn try_new_rejects_missing_vertex() {
         let mut g = Graph::default();
         let edge = BetweenSE2EdgeAnalytic::try_new_raw(

@@ -86,6 +86,8 @@ impl<S: LieScalar> LieTrait for SO3<S> {
     type PtDim = nalgebra::Const<4>;
     type PtODim = nalgebra::Const<3>;
 
+    const SHAPE_CONTRACT: () = crate::lie_types::lie::assert_lie_shapes::<Self>();
+
     fn log(a: &ManifoldW<Self>) -> AlgebraW<Self> {
         let m = a.as_inner();
         let trace = m[(0, 0)] + m[(1, 1)] + m[(2, 2)];
@@ -209,14 +211,12 @@ impl<S: LieScalar> LieTrait for SO3<S> {
     }
 
     fn manifold_inverse(a: &ManifoldW<Self>) -> ManifoldW<Self> {
-        ManifoldW::new(crate::lie_types::matrix::SqMatrixTrait::inverse(
-            a.as_inner(),
-        ))
+        // SO(3) inverse is transpose (closed form; avoids generic Gauss-Jordan).
+        ManifoldW::new(a.as_inner().transpose())
     }
 }
 
 // Storage/shape metadata must match the actual nalgebra storage.
-const _: () = crate::lie_types::lie::assert_lie_shapes::<SO3<f64>>();
 const _: () = {
     // Matrix-group manifold representation is a 3x3 rotation matrix.
     assert!(<<SO3<f64> as LieTrait>::ManifoldT as ScalarMatrix>::NROWS == 3);
@@ -545,3 +545,5 @@ mod tests {
         }
     }
 }
+
+const _: () = <SO3<f64> as crate::lie_types::lie::LieTrait>::SHAPE_CONTRACT;

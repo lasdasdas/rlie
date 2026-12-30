@@ -51,21 +51,24 @@ pub(crate) struct SparseWorkspace {
 
 impl SparseWorkspace {
     #[inline]
-    pub(crate) fn get_value_index_k(&self, i: usize, j: usize) -> usize {
+    pub(crate) fn try_get_value_index_k(&self, i: usize, j: usize) -> Option<usize> {
         let col_ptrs = &self.mat.as_ref().col_ptr();
         let row_indices = &self.mat.as_ref().row_idx();
-
-        let col_start = col_ptrs[j];
-        let col_end = col_ptrs[j + 1];
-
-        // Row indices within a column are sorted, so this is a binary search
-        // rather than a scan: this runs once per block column when the
-        // jacobian workspace is filled.
-        let column = &row_indices[col_start..col_end];
+        let col_start = *col_ptrs.get(j)?;
+        let col_end = *col_ptrs.get(j + 1)?;
+        let column = row_indices.get(col_start..col_end)?;
         let pos = column.partition_point(|&row| row < i);
+        if column.get(pos) == Some(&i) {
+            Some(col_start + pos)
+        } else {
+            None
+        }
+    }
 
-        debug_assert_eq!(column.get(pos), Some(&i));
-        col_start + pos
+    #[inline]
+    pub(crate) fn get_value_index_k(&self, i: usize, j: usize) -> usize {
+        self.try_get_value_index_k(i, j)
+            .unwrap_or_else(|| panic!("missing sparse index ({i}, {j}) in symbolic pattern"))
     }
 
     pub(crate) fn solve(&mut self) -> Result<(), SparseSolverError> {

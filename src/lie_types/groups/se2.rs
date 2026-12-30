@@ -3,7 +3,7 @@ use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieTrait, ManifoldW, PointW,
     TangentW,
 };
-use crate::lie_types::matrix::{ScalarMatrix, SqMatrixTrait};
+use crate::lie_types::matrix::ScalarMatrix;
 use crate::lie_types::scalar::LieScalar;
 use crate::na::types::{OMatrixf, OVectorf};
 
@@ -39,6 +39,34 @@ fn get_v<S: LieScalar>(theta: S) -> OMatrixf<S, 2, 2> {
     i * (theta.sin() / theta) + x1 * ((S::one() - theta.cos()) / theta)
 }
 
+/// Closed-form inverse of [`get_v`].
+///
+/// `V = a*I + b*J` with `J=[[0,-1],[1,0]]` has inverse `(a*I - b*J)/(a^2+b^2)`.
+/// This avoids generic Gauss-Jordan and keeps the singularity check explicit.
+fn get_v_inv<S: LieScalar>(theta: S) -> OMatrixf<S, 2, 2> {
+    let i = OMatrixf::<S, 2, 2>::identity();
+    let x1 = skew_symmetric2(S::one());
+    let small = S::from_f64(SE2_SMALL_ANGLE_EPS_F64);
+
+    let (a, b) = if theta > -small && theta < small {
+        let theta2 = theta * theta;
+        let theta4 = theta2 * theta2;
+        (
+            S::one() - theta2 / S::from_f64(6.0) + theta4 / S::from_f64(120.0),
+            theta * (S::from_f64(0.5) - theta2 / S::from_f64(24.0) + theta4 / S::from_f64(720.0)),
+        )
+    } else {
+        (theta.sin() / theta, (S::one() - theta.cos()) / theta)
+    };
+    let det = a * a + b * b;
+    let det_re = det.real_f64().abs();
+    assert!(
+        det_re > 1e-14,
+        "singular SE2 V matrix in get_v_inv (|det|={det_re})"
+    );
+    i * (a / det) - x1 * (b / det)
+}
+
 impl<S: LieScalar> ManifoldW<SE2<S>> {
     #[must_use]
     pub fn get_rotation(&self) -> ActJacobianPointW<SE2<S>> {
@@ -69,6 +97,8 @@ impl<S: LieScalar> LieTrait for SE2<S> {
     type PtDim = nalgebra::Const<2>;
     type PtODim = nalgebra::Const<2>;
 
+    const SHAPE_CONTRACT: () = crate::lie_types::lie::assert_lie_shapes::<Self>();
+
     fn log(inpt: &ManifoldW<Self>) -> AlgebraW<Self> {
         let m = inpt.as_inner();
 
@@ -77,7 +107,7 @@ impl<S: LieScalar> LieTrait for SE2<S> {
 
         let theta = sin_th.atan2(cos_th);
 
-        let v_inv = get_v(theta).inverse();
+        let v_inv = get_v_inv(theta);
         let translation = OVectorf::<S, 2>::new(m[(0, 2)], m[(1, 2)]);
         let v_invp = v_inv * translation;
 
@@ -174,11 +204,20 @@ impl<S: LieScalar> LieTrait for SE2<S> {
     }
 
     fn left_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self> {
-        JacobianW::<Self>::new(Self::left_jacobian(a).into_inner().inverse())
+        let theta: S = a.as_inner()[2];
+        let jl = Self::left_jacobian(a).into_inner();
+        let v_inv = get_v_inv(theta);
+        let m_col = jl.fixed_view::<2, 1>(0, 2).into_owned();
+        let mut out = OMatrixf::<S, 3, 3>::zeros();
+        out.fixed_view_mut::<2, 2>(0, 0).copy_from(&v_inv);
+        out.fixed_view_mut::<2, 1>(0, 2)
+            .copy_from(&(-v_inv * m_col));
+        out[(2, 2)] = S::one();
+        JacobianW::<Self>::new(out)
     }
 
     fn right_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self> {
-        JacobianW::<Self>::new(Self::right_jacobian(a).into_inner().inverse())
+        Self::left_jacobian_inv(&-*a)
     }
 
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self> {
@@ -219,14 +258,17 @@ impl<S: LieScalar> LieTrait for SE2<S> {
     }
 
     fn manifold_inverse(a: &ManifoldW<Self>) -> ManifoldW<Self> {
-        ManifoldW::new(crate::lie_types::matrix::SqMatrixTrait::inverse(
-            a.as_inner(),
-        ))
+        let r = a.as_inner().fixed_view::<2, 2>(0, 0).into_owned();
+        let t = a.as_inner().fixed_view::<2, 1>(0, 2).into_owned();
+        let rt = r.transpose();
+        let mut out = OMatrixf::<S, 3, 3>::identity();
+        out.fixed_view_mut::<2, 2>(0, 0).copy_from(&rt);
+        out.fixed_view_mut::<2, 1>(0, 2).copy_from(&(-rt * t));
+        ManifoldW::new(out)
     }
 }
 
 // Storage/shape metadata must match the actual nalgebra storage.
-const _: () = crate::lie_types::lie::assert_lie_shapes::<SE2<f64>>();
 const _: () = {
     // Matrix-group manifold representation is a 3x3 homogeneous matrix.
     assert!(<<SE2<f64> as LieTrait>::ManifoldT as ScalarMatrix>::NROWS == 3);
@@ -452,3 +494,5 @@ mod test_se2 {
         dbg!(&ptfdm.as_inner());
     }
 }
+
+const _: () = <SE2<f64> as crate::lie_types::lie::LieTrait>::SHAPE_CONTRACT;

@@ -123,7 +123,8 @@ where
     // here; solver/IO code adds that bound only where needed.
     Self::ActJacobianManifoldT: ScalarMatrix<Scalar = Self::Scalar> + FromDMatrix,
     Self::ActJacobianPointT: SqScalarMatrix<Scalar = Self::Scalar> + FromDMatrix,
-    Self::AlgebraT: SqScalarMatrix<Scalar = Self::Scalar> + FromDMatrix,
+    // Algebra storage is representation-specific (matrix algebra or vector algebra).
+    Self::AlgebraT: ScalarMatrix<Scalar = Self::Scalar> + FromDMatrix,
     Self::JacobianT: SqScalarMatrix<Scalar = Self::Scalar> + FromDMatrix,
     // Manifold storage is representation-specific (matrix group or vector manifold).
     Self::ManifoldT: ScalarMatrix<Scalar = Self::Scalar> + FromDMatrix,
@@ -143,10 +144,9 @@ where
         + std::ops::Sub<Self::PointT, Output = Self::PointT>,
     Self::TangentT: std::ops::Neg<Output = Self::TangentT>,
     //
-    // Waranteed to be square
+    // Guaranteed to be square
     //
     Self::ActJacobianPointT: SqMatrixTrait,
-    Self::AlgebraT: SqMatrixTrait,
     Self::JacobianT: SqMatrixTrait,
 {
     /// Scalar of this group's storage.
@@ -161,7 +161,7 @@ where
             <<Self::ActJacobianManifoldT as ScalarMatrix>::Shape as ScalarMatrix>::With<S>,
         ActJacobianPointT =
             <<Self::ActJacobianPointT as SqScalarMatrix>::SqShape as SqScalarMatrix>::SqWith<S>,
-        AlgebraT = <<Self::AlgebraT as SqScalarMatrix>::SqShape as SqScalarMatrix>::SqWith<S>,
+        AlgebraT = <<Self::AlgebraT as ScalarMatrix>::Shape as ScalarMatrix>::With<S>,
         JacobianT = <<Self::JacobianT as SqScalarMatrix>::SqShape as SqScalarMatrix>::SqWith<S>,
         ManifoldT = <<Self::ManifoldT as ScalarMatrix>::Shape as ScalarMatrix>::With<S>,
         PointT = <<Self::PointT as ScalarMatrix>::Shape as ScalarMatrix>::With<S>,
@@ -199,6 +199,15 @@ where
     /// points carry a trailing padding entry).
     const PTOSIZE: usize = <Self::PtODim as na::DimName>::DIM;
 
+    /// Compile-time dimension/storage shape contract.
+    ///
+    /// Implementations must set this to `assert_lie_shapes::<Self>()` (typically
+    /// `const SHAPE_CONTRACT: () = assert_lie_shapes::<Self>();`). This ties
+    /// tangent/point/Jacobian/action-Jacobian shapes to `OSIZE`/`PTSIZE`/`PTOSIZE`
+    /// and validates manifold/algebra storage invariants, while allowing both
+    /// matrix-group and vector-manifold representations.
+    const SHAPE_CONTRACT: ();
+
     fn log(a: &ManifoldW<Self>) -> AlgebraW<Self>;
     fn exp(a: &AlgebraW<Self>) -> ManifoldW<Self>;
     fn vee(a: &AlgebraW<Self>) -> TangentW<Self>;
@@ -222,18 +231,18 @@ where
 
 /// Compile-time Lie dimension/storage contract.
 ///
-/// Ties the fixed storage shapes to the group size constants where the
-/// representation is unambiguous:
+/// Ties fixed storage shapes to group size constants where unambiguous, and
+/// validates the allowed representation shapes for manifold/algebra storage:
 /// - tangent is `OSIZE x 1`
 /// - point storage is `PTSIZE x 1`
 /// - Lie Jacobian / adjoint is `OSIZE x OSIZE`
 /// - point action Jacobian wrt point is `PTOSIZE x PTOSIZE`
 /// - point action Jacobian wrt manifold is `PTOSIZE x OSIZE`
+/// - manifold is either a vector manifold (`OSIZE x 1`) or a square matrix
+///   manifold (`N x N`), supporting both Euclidean/vector and matrix Lie groups
+/// - algebra is either a vector algebra (`OSIZE x 1`) or a square matrix algebra
 ///
-/// Manifold storage is intentionally *not* tied to a single shape here because
-/// valid representations differ (matrix groups use square matrices; vector
-/// manifolds may use `OSIZE x 1`). Use [`lie_shape_asserts!`] in each group
-/// implementation module to enforce this contract at compile time.
+/// Implementations enforce this via [`LieTrait::SHAPE_CONTRACT`].
 pub const fn assert_lie_shapes<G: LieTrait>() {
     assert!(G::OSIZE > 0);
     assert!(G::USIZE > 0);
@@ -241,23 +250,40 @@ pub const fn assert_lie_shapes<G: LieTrait>() {
     assert!(G::PTOSIZE > 0);
     assert!(G::PTOSIZE <= G::PTSIZE);
 
+    // Tangent is the optimizable perturbation vector.
     assert!(<G::TangentT as ScalarMatrix>::NROWS == G::OSIZE);
     assert!(<G::TangentT as ScalarMatrix>::NCOLS == 1);
 
+    // Point storage / optimizable point prefix.
     assert!(<G::PointT as ScalarMatrix>::NROWS == G::PTSIZE);
     assert!(<G::PointT as ScalarMatrix>::NCOLS == 1);
 
+    // Lie Jacobian / adjoint are square on the tangent space.
     assert!(<G::JacobianT as ScalarMatrix>::NROWS == G::OSIZE);
     assert!(<G::JacobianT as ScalarMatrix>::NCOLS == G::OSIZE);
 
+    // Point action Jacobians.
     assert!(<G::ActJacobianPointT as ScalarMatrix>::NROWS == G::PTOSIZE);
     assert!(<G::ActJacobianPointT as ScalarMatrix>::NCOLS == G::PTOSIZE);
 
     assert!(<G::ActJacobianManifoldT as ScalarMatrix>::NROWS == G::PTOSIZE);
     assert!(<G::ActJacobianManifoldT as ScalarMatrix>::NCOLS == G::OSIZE);
 
-    assert!(<G::ManifoldT as ScalarMatrix>::LEN > 0);
-    assert!(<G::AlgebraT as ScalarMatrix>::LEN > 0);
+    // Manifold storage is representation-specific.
+    let m_rows = <G::ManifoldT as ScalarMatrix>::NROWS;
+    let m_cols = <G::ManifoldT as ScalarMatrix>::NCOLS;
+    assert!(m_rows > 0 && m_cols > 0);
+    let is_vector_manifold = m_cols == 1 && m_rows == G::OSIZE;
+    let is_square_manifold = m_rows == m_cols;
+    assert!(is_vector_manifold || is_square_manifold);
+
+    // Algebra storage is representation-specific.
+    let a_rows = <G::AlgebraT as ScalarMatrix>::NROWS;
+    let a_cols = <G::AlgebraT as ScalarMatrix>::NCOLS;
+    assert!(a_rows > 0 && a_cols > 0);
+    let is_vector_algebra = a_cols == 1 && a_rows == G::OSIZE;
+    let is_square_algebra = a_rows == a_cols;
+    assert!(is_vector_algebra || is_square_algebra);
 }
 
 // ------------------------- Free functions API.
@@ -447,9 +473,9 @@ mod vector_manifold_contract_tests {
     use crate::lie_types::composition::CompositionAdditive;
     use crate::na::types::{OMatrixf, OVectorf};
 
-    /// Minimal Euclidean/vector-manifold group: manifold storage is a vector,
-    /// not a square matrix. This compiles only because `LieTrait` does not force
-    /// manifold storage to be `SqScalarMatrix`.
+    /// Minimal Euclidean/vector-manifold group: both manifold and algebra are
+    /// vectors (not square matrices). This compiles because `LieTrait` supports
+    /// vector-manifold/vector-algebra representations via shape contracts.
     #[derive(Debug, Copy, Clone)]
     struct R2<S: LieScalar = f64>(core::marker::PhantomData<fn() -> S>);
 
@@ -459,7 +485,7 @@ mod vector_manifold_contract_tests {
 
         type ActJacobianManifoldT = OMatrixf<S, 2, 2>;
         type ActJacobianPointT = OMatrixf<S, 2, 2>;
-        type AlgebraT = OMatrixf<S, 2, 2>;
+        type AlgebraT = OVectorf<S, 2>;
         type JacobianT = OMatrixf<S, 2, 2>;
         type ManifoldT = OVectorf<S, 2>;
         type PointT = OVectorf<S, 2>;
@@ -472,29 +498,19 @@ mod vector_manifold_contract_tests {
 
         type CompositionT = CompositionAdditive;
 
+        const SHAPE_CONTRACT: () = super::assert_lie_shapes::<Self>();
+
         fn log(a: &ManifoldW<Self>) -> AlgebraW<Self> {
-            let mut m = OMatrixf::<S, 2, 2>::zeros();
-            m[(0, 0)] = a.as_inner()[0];
-            m[(1, 1)] = a.as_inner()[1];
-            AlgebraW::new(m)
+            AlgebraW::new(*a.as_inner())
         }
         fn exp(a: &AlgebraW<Self>) -> ManifoldW<Self> {
-            ManifoldW::new(OVectorf::<S, 2>::new(
-                a.as_inner()[(0, 0)],
-                a.as_inner()[(1, 1)],
-            ))
+            ManifoldW::new(*a.as_inner())
         }
         fn vee(a: &AlgebraW<Self>) -> TangentW<Self> {
-            TangentW::new(OVectorf::<S, 2>::new(
-                a.as_inner()[(0, 0)],
-                a.as_inner()[(1, 1)],
-            ))
+            TangentW::new(*a.as_inner())
         }
         fn hat(a: &TangentW<Self>) -> AlgebraW<Self> {
-            let mut m = OMatrixf::<S, 2, 2>::zeros();
-            m[(0, 0)] = a.as_inner()[0];
-            m[(1, 1)] = a.as_inner()[1];
-            AlgebraW::new(m)
+            AlgebraW::new(*a.as_inner())
         }
         fn left_jacobian(_a: &TangentW<Self>) -> JacobianW<Self> {
             JacobianW::new(OMatrixf::<S, 2, 2>::identity())
@@ -523,7 +539,7 @@ mod vector_manifold_contract_tests {
         }
     }
 
-    const _: () = super::assert_lie_shapes::<R2<f64>>();
+    const _: () = <R2<f64> as super::LieTrait>::SHAPE_CONTRACT;
 
     #[test]
     fn vector_manifold_exp_log_roundtrip() {

@@ -8,9 +8,12 @@ use crate::na::types::OMatrixf;
 
 use nalgebra as na;
 
-/// Partial-pivot magnitude using scalar ordering (`Dual` orders by real part).
-fn abs_scalar<S: LieScalar>(x: S) -> S {
-    if x < S::zero() { -x } else { x }
+/// Absolute magnitude of the scalar's real part (used for pivoting/singularity).
+///
+/// Pivoting and singularity detection use the real part only: for `Dual` this is
+/// the value lane. Derivative lanes do not participate in pivot selection.
+fn abs_real<S: LieScalar>(x: S) -> f64 {
+    x.real_f64().abs()
 }
 
 impl<S: LieScalar, LieGroup, LiePart, const MZ: usize, const NZ: usize>
@@ -87,22 +90,33 @@ impl<S: LieScalar, const M: usize> SqMatrixTrait for OMatrixf<S, M, M> {
         Self::identity()
     }
 
-    /// Gauss-Jordan inverse. Panics on singular input.
+    /// Gauss-Jordan inverse. Panics on singular/ill-conditioned input.
+    ///
+    /// Pivot selection and singularity detection use the real-part magnitude of
+    /// scalars (for `Dual`, the value lane). A pivot is rejected when
+    /// `|re(pivot)| <= eps*scale + abs_tol`, which catches exact and near-singular
+    /// matrices without relying on derivative lanes.
     fn inverse(&self) -> Self {
         let mut a = *self;
         let mut inv = Self::identity();
+        let mut scale = 0.0f64;
+        for r in 0..M {
+            for c in 0..M {
+                scale = scale.max(abs_real(a[(r, c)]));
+            }
+        }
+        let tol = (f64::EPSILON * scale).mul_add(16.0, 1e-14);
         for col in 0..M {
             let mut pivot = col;
-            // Pivot choice uses scalar ordering only (for Dual, the real-part
-            // magnitude); the selected row keeps its derivative entries.
             for row in (col + 1)..M {
-                if abs_scalar(a[(row, col)]) > abs_scalar(a[(pivot, col)]) {
+                if abs_real(a[(row, col)]) > abs_real(a[(pivot, col)]) {
                     pivot = row;
                 }
             }
+            let pivot_abs = abs_real(a[(pivot, col)]);
             assert!(
-                a[(pivot, col)].is_invertible(),
-                "singular matrix in SqMatrixTrait::inverse (column {col})"
+                pivot_abs > tol,
+                "singular matrix in SqMatrixTrait::inverse (column {col}, pivot_abs={pivot_abs}, tol={tol}, scale={scale})"
             );
             if pivot != col {
                 for k in 0..M {

@@ -144,6 +144,8 @@ impl<S: LieScalar> LieTrait for SE3<S> {
 
     type CompositionT = CompositionSE3<S>;
 
+    const SHAPE_CONTRACT: () = crate::lie_types::lie::assert_lie_shapes::<Self>();
+
     fn log(inpt: &ManifoldW<Self>) -> AlgebraW<Self> {
         let m = inpt.as_inner();
         let rotation = m.fixed_view::<3, 3>(0, 0).into_owned();
@@ -288,14 +290,18 @@ impl<S: LieScalar> LieTrait for SE3<S> {
     }
 
     fn manifold_inverse(a: &ManifoldW<Self>) -> ManifoldW<Self> {
-        ManifoldW::new(crate::lie_types::matrix::SqMatrixTrait::inverse(
-            a.as_inner(),
-        ))
+        // SE(3) homogeneous inverse: [R^T, -R^T*t; 0, 1].
+        let r = a.as_inner().fixed_view::<3, 3>(0, 0).into_owned();
+        let t = a.as_inner().fixed_view::<3, 1>(0, 3).into_owned();
+        let rt = r.transpose();
+        let mut out = OMatrixf::<S, 4, 4>::identity();
+        out.fixed_view_mut::<3, 3>(0, 0).copy_from(&rt);
+        out.fixed_view_mut::<3, 1>(0, 3).copy_from(&(-rt * t));
+        ManifoldW::new(out)
     }
 }
 
 // Storage/shape metadata must match the actual nalgebra storage.
-const _: () = crate::lie_types::lie::assert_lie_shapes::<SE3<f64>>();
 const _: () = {
     // Matrix-group manifold representation is a 4x4 homogeneous matrix.
     assert!(<<SE3<f64> as LieTrait>::ManifoldT as ScalarMatrix>::NROWS == 4);
@@ -614,3 +620,5 @@ mod tests {
         assert!((ptr_us_inner[2] - ptr_na[2]).abs() < epsilon);
     }
 }
+
+const _: () = <SE3<f64> as crate::lie_types::lie::LieTrait>::SHAPE_CONTRACT;

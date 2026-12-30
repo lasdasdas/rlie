@@ -8,7 +8,7 @@ use crate::lie_types::lie::{LieScalar, PointW};
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
 use crate::na::types::OMatrixf;
-use crate::vertices::vertex::{CamVertex, CameraIntrinsics, PointLieVertex};
+use crate::vertices::vertex::{CamCalibVertex, CamVertex, CameraIntrinsics, PointLieVertex};
 
 pub type ActJacobianCamW = OMatrixf<f64, 2, 6>;
 pub type ActJacobianCamPointW = OMatrixf<f64, 2, 3>;
@@ -223,6 +223,150 @@ where
 /// in `storage` stay f64 and are lifted to `S` as constants at the point of use.
 pub type PointCam3dEdgeAutodiff =
     BaseEdge<PointW<SE2>, CamInfo, 2, JacobianTypes, VertexTypes, (Autodiff, PointCamKind)>;
+
+// -----------------------------------------------------------------------------
+// Calibration-differentiable camera edge (A11)
+// -----------------------------------------------------------------------------
+//
+// This variant treats camera intrinsics (fx, fy, cx, cy) as an optimizable 4D
+// Euclidean vertex instead of fixed f64 storage. Residual evaluation is written
+// over the generic scalar `S`, so autodiff propagates derivatives through
+// intrinsics as well as pose/point.
+
+pub type ActJacobianCamCalibW = OMatrixf<f64, 2, 4>;
+pub type JacobianTypesCalib = (ActJacobianCamPointW, ActJacobianCamW, ActJacobianCamCalibW);
+pub type VertexTypesCalib = (
+    PointLieVertex<SE3>,
+    crate::vertices::vertex::SE3Vertex,
+    CamCalibVertex,
+);
+
+/// Camera projection edge with differentiable calibration `(fx, fy, cx, cy)`.
+///
+/// Vertices: `(point, cam_pose, calib)`.
+/// - `point`: 3D point in world frame
+/// - `cam_pose`: camera pose (`SE3`, world-from-camera / pose as used by existing cam edge)
+/// - `calib`: Euclidean `[fx, fy, cx, cy]`
+///
+/// The measurement is a 2D pixel `[u, v]`.
+pub type PointCamCalib3dEdgeAnalytic = BaseEdge<
+    PointW<SE2>,
+    CamInfo,
+    3,
+    JacobianTypesCalib,
+    VertexTypesCalib,
+    (Analytic, PointCamKind),
+>;
+
+/// Dual/autodiff counterpart of [`PointCamCalib3dEdgeAnalytic`].
+pub type PointCamCalib3dEdgeAutodiff = BaseEdge<
+    PointW<SE2>,
+    CamInfo,
+    3,
+    JacobianTypesCalib,
+    VertexTypesCalib,
+    (Autodiff, PointCamKind),
+>;
+
+fn calib_is_valid<S: LieScalar>(calib: &na::SVector<S, 4>) -> bool {
+    let fx = calib[0].real_f64();
+    let fy = calib[1].real_f64();
+    let cx = calib[2].real_f64();
+    let cy = calib[3].real_f64();
+    fx.is_finite() && fy.is_finite() && cx.is_finite() && cy.is_finite() && fx != 0.0 && fy != 0.0
+}
+
+impl<Mode, Kind> TypedEdge<VertexTypesCalib>
+    for BaseEdge<PointW<SE2>, CamInfo, 3, JacobianTypesCalib, VertexTypesCalib, (Mode, Kind)>
+where
+    Mode: JacobianMode,
+    Kind: CamDepthPolicy,
+{
+    fn eval<S: LieScalar>(
+        &self,
+        (point, cam, calib): &(
+            PointW<SE3<S>>,
+            crate::lie_types::lie::ManifoldW<SE3<S>>,
+            na::SVector<S, 4>,
+        ),
+        _refs: &<VertexTypesCalib as VertexTuple>::RefTuple<'_>,
+    ) -> na::DVector<S> {
+        let p_cam = point_in_camera(cam, point);
+        if p_cam.z <= S::from_f64(Kind::MIN_DEPTH) {
+            return na::DVector::zeros(2);
+        }
+        // Real-part validation only; keeps branch deterministic for Dual values.
+        if !calib_is_valid(calib) {
+            return na::DVector::zeros(2);
+        }
+
+        let fx = calib[0];
+        let fy = calib[1];
+        let cx = calib[2];
+        let cy = calib[3];
+        let inv_z = S::one() / p_cam.z;
+        let u = fx * p_cam.x * inv_z + cx;
+        let v_img = fy * p_cam.y * inv_z + cy;
+
+        let meas = (*self.data()).map_scalar(S::from_f64).into_inner();
+        na::DVector::from_vec(vec![meas[0] - u, meas[1] - v_img])
+    }
+}
+
+impl<Kind> AnalyticJacobian<VertexTypesCalib>
+    for BaseEdge<PointW<SE2>, CamInfo, 3, JacobianTypesCalib, VertexTypesCalib, (Analytic, Kind)>
+where
+    Kind: CamDepthPolicy,
+{
+    fn compute_jacobians_typed(
+        &mut self,
+        (point, cam, calib): &(
+            PointW<SE3>,
+            crate::lie_types::lie::ManifoldW<SE3>,
+            na::SVector<f64, 4>,
+        ),
+        _refs: &<VertexTypesCalib as VertexTuple>::RefTuple<'_>,
+    ) {
+        let p_cam = point_in_camera(cam, point);
+        let fx = calib[0];
+        let fy = calib[1];
+        let calib_ok = fx.is_finite()
+            && fy.is_finite()
+            && calib[2].is_finite()
+            && calib[3].is_finite()
+            && fx != 0.0
+            && fy != 0.0;
+        if !depth_is_valid_with(p_cam.z, Kind::MIN_DEPTH) || !calib_ok {
+            let jacobians = self.jacobians_mut();
+            jacobians.0 = na::Matrix2x3::zeros();
+            jacobians.1 = na::Matrix2x6::zeros();
+            jacobians.2 = na::Matrix2x4::zeros();
+            return;
+        }
+
+        let x = p_cam.x;
+        let y = p_cam.y;
+        let z = p_cam.z;
+        let z2 = z * z;
+        let inv_z = 1.0 / z;
+
+        let mut j_proj_pcam = na::Matrix2x3::zeros();
+        j_proj_pcam[(0, 0)] = fx * inv_z;
+        j_proj_pcam[(0, 2)] = -fx * x / z2;
+        j_proj_pcam[(1, 1)] = fy * inv_z;
+        j_proj_pcam[(1, 2)] = -fy * y / z2;
+
+        let j_pcam_wrt_se3 = cam.point_jacobian_wrt_manifold(point).into_inner();
+        let jacobians = self.jacobians_mut();
+        jacobians.1 = -(j_proj_pcam * j_pcam_wrt_se3);
+
+        let r = cam.get_rotation();
+        jacobians.0 = -(j_proj_pcam * r.into_inner());
+
+        // residual = meas - [fx*x/z + cx, fy*y/z + cy]
+        jacobians.2 = na::Matrix2x4::new(-x * inv_z, 0.0, -1.0, 0.0, 0.0, -y * inv_z, 0.0, -1.0);
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -468,5 +612,61 @@ mod tests {
         VertexTypes::perturb(&mut data, 0, 0);
         let residual = edge.eval::<Dual>(&data, &typed);
         assert!(residual.iter().all(|d| d.re == 0.0 && d.eps == 0.0));
+    }
+
+    #[test]
+    fn calib_edge_autodiff_matches_analytic_including_intrinsics() {
+        use crate::lie_types::scalar::Dual;
+        use crate::vertices::vertex::{CamCalibVertex, SE3Vertex};
+
+        let cam_pose = SE3Vertex::new(SE3::from_xyzrpy(0.1, -0.05, 0.2, 0.02, -0.01, 0.03), true);
+        let point = PointLieVertex::<SE3>::new(
+            PointW::<SE3>::try_from_iterator(&[0.4, -0.2, 3.0]).unwrap(),
+            true,
+        );
+        let calib = CamCalibVertex::from_intrinsics(valid_intrinsics(), true);
+
+        let measurement = PointW::<SE2>::try_from_iterator(&[310.0, 245.0]).unwrap();
+        let info = na::Matrix2::<f64>::new(2.0, 0.1, 0.1, 1.5);
+
+        let mut analytic =
+            PointCamCalib3dEdgeAnalytic::try_new_raw(measurement, [0, 1, 2], info).unwrap();
+        let mut autodiff =
+            PointCamCalib3dEdgeAutodiff::try_new_raw(measurement, [0, 1, 2], info).unwrap();
+        let refs: [&dyn crate::vertices::vertex::VertexTrait; 3] = [&point, &cam_pose, &calib];
+
+        analytic.compute_jacobians(&refs);
+        autodiff.compute_jacobians(&refs);
+
+        // 0=point(3), 1=pose(6), 2=calib(4)
+        for idx in 0..3 {
+            let a = analytic.get_jacobian(idx);
+            let b = autodiff.get_jacobian(idx);
+            assert_eq!(a.nrows(), b.nrows());
+            assert_eq!(a.ncols(), b.ncols());
+            let mut max_abs = 0.0f64;
+            for r in 0..a.nrows() {
+                for c in 0..a.ncols() {
+                    max_abs = max_abs.max((a[(r, c)] - b[(r, c)]).abs());
+                }
+            }
+            assert!(max_abs < 5e-5, "jacobian {idx} max abs diff {max_abs}");
+        }
+
+        // Calibration block must be non-zero and match the closed form.
+        let j_calib = analytic.get_jacobian(2);
+        assert!(j_calib.norm() > 1e-6);
+        // d/d(cx) on u residual is -1, d/d(cy) on v residual is -1
+        assert!((j_calib[(0, 2)] - (-1.0)).abs() < 1e-9);
+        assert!((j_calib[(1, 3)] - (-1.0)).abs() < 1e-9);
+
+        // Prove differentiability: perturbing fx changes residual (dual lane non-zero).
+        let typed = <VertexTypesCalib as VertexTuple>::try_downcast(&refs).unwrap();
+        let mut data = VertexTypesCalib::lift_data::<Dual>(&typed);
+        // vi=2 is calib, k=0 is fx
+        VertexTypesCalib::perturb(&mut data, 2, 0);
+        let r = autodiff.eval::<Dual>(&data, &typed);
+        assert!(r[0].eps.abs() > 1e-6, "residual should depend on fx");
+        assert_eq!(r[1].eps, 0.0);
     }
 }

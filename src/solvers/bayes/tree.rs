@@ -24,6 +24,57 @@ struct Clique {
 }
 
 #[derive(Default)]
+struct EliminationScratch {
+    sorted_vars: Vec<usize>,
+    absorbed: Vec<usize>,
+    block_offsets: Vec<usize>,
+    optimized: Vec<bool>,
+    big_h: na::DMatrix<f64>,
+    big_b: na::DVector<f64>,
+    h_tt: na::DMatrix<f64>,
+    h_ts: na::DMatrix<f64>,
+    h_st: na::DMatrix<f64>,
+    h_ss: na::DMatrix<f64>,
+    b_t: na::DVector<f64>,
+    b_s: na::DVector<f64>,
+    h_damped: na::DMatrix<f64>,
+}
+
+impl EliminationScratch {
+    fn clear_small(&mut self) {
+        self.sorted_vars.clear();
+        self.absorbed.clear();
+        self.block_offsets.clear();
+        self.optimized.clear();
+    }
+
+    fn ensure_big(&mut self, total_dim: usize) {
+        if self.big_h.nrows() != total_dim || self.big_h.ncols() != total_dim {
+            self.big_h = na::DMatrix::zeros(total_dim, total_dim);
+        } else {
+            self.big_h.fill(0.0);
+        }
+        if self.big_b.nrows() != total_dim {
+            self.big_b = na::DVector::zeros(total_dim);
+        } else {
+            self.big_b.fill(0.0);
+        }
+    }
+
+    fn ensure_mat(m: &mut na::DMatrix<f64>, rows: usize, cols: usize) {
+        if m.nrows() != rows || m.ncols() != cols {
+            *m = na::DMatrix::zeros(rows, cols);
+        }
+    }
+
+    fn ensure_vec(v: &mut na::DVector<f64>, rows: usize) {
+        if v.nrows() != rows {
+            *v = na::DVector::zeros(rows);
+        }
+    }
+}
+
+#[derive(Default)]
 pub(crate) struct BayesTree {
     cliques: HashMap<usize, Clique>,
     var_to_clique: HashMap<usize, usize>,
@@ -32,6 +83,7 @@ pub(crate) struct BayesTree {
     linpoint: HashMap<usize, Box<dyn VertexTrait>>,
     relinearize_threshold: f64,
     pending_linpoint_vars: HashSet<usize>,
+    elim_scratch: EliminationScratch,
 }
 
 impl BayesTree {
@@ -408,9 +460,16 @@ impl BayesTree {
         let extra: Vec<usize> = top_m_id.into_iter().collect();
         let mut sub = graph.subgraph(&subtree_vars, &extra)?;
         sub.compute_all_jacobians()?;
-        let mut scratch = Self::default();
-        let marginals = scratch.eliminate_all(&mut sub, &affected_targets, lambda)?;
-        let new_conds = scratch.conditionals;
+        let mut new_conds: Vec<GaussianConditional> = Vec::with_capacity(affected_targets.len());
+        let mut scratch = std::mem::take(&mut self.elim_scratch);
+        let marginals = Self::eliminate_all_into(
+            &mut scratch,
+            &mut new_conds,
+            &mut sub,
+            &affected_targets,
+            lambda,
+        )?;
+        self.elim_scratch = scratch;
 
         for (i, &target) in affected_targets.iter().enumerate() {
             let pos = self
@@ -651,38 +710,43 @@ impl BayesTree {
     }
 
     /// Eliminates `curr_id` from `graph`, returning its separator factor and
-    /// appending its conditional to `self.conditionals`.
+    /// appending its conditional to `conditionals`.
+    ///
+    /// Reuses dense scratch buffers to avoid per-elimination allocations.
     #[allow(clippy::too_many_lines)]
     fn eliminate_one(
-        &mut self,
+        scratch: &mut EliminationScratch,
+        conditionals: &mut Vec<GaussianConditional>,
         graph: &Graph,
         curr_id: usize,
         lambda: f64,
     ) -> Result<Option<MarginalEdge>, crate::solvers::graph::GraphError> {
         let factor_ids = graph.factor_ids_touching_raw(curr_id);
-        let mut absorbed = Vec::new();
-        let mut sorted_vars: Vec<usize> = vec![curr_id];
+        scratch.clear_small();
+        scratch.sorted_vars.push(curr_id);
         for fid in &factor_ids {
             let Some(factor) = graph.factor_raw(*fid) else {
                 continue;
             };
             if !factor.is_linear_factor() {
-                absorbed.push(*fid);
+                scratch.absorbed.push(*fid);
             }
             for v in factor.get_vertices() {
                 if let Some(vertex) = graph.vertex_raw(v)
                     && vertex.is_optimizable()
                 {
-                    sorted_vars.push(v);
+                    scratch.sorted_vars.push(v);
                 }
             }
         }
-        sorted_vars.sort_unstable();
-        sorted_vars.dedup();
-        if let Some(pos) = sorted_vars.iter().position(|&x| x == curr_id) {
-            sorted_vars.swap(0, pos);
+        scratch.sorted_vars.sort_unstable();
+        scratch.sorted_vars.dedup();
+        if let Some(pos) = scratch.sorted_vars.iter().position(|&x| x == curr_id) {
+            scratch.sorted_vars.swap(0, pos);
         }
 
+        // Clone sorted vars for layout query (layout borrows ids).
+        let sorted_vars = scratch.sorted_vars.clone();
         let layout = graph.layout_for_ids(sorted_vars.iter().copied())?;
         let total_dim = layout.total_dof;
         let target_dim = layout
@@ -690,8 +754,7 @@ impl BayesTree {
             .ok_or(crate::solvers::graph::GraphError::UnknownVertex { id: curr_id })?;
         let separator_dim = total_dim - target_dim;
 
-        let mut big_h = na::DMatrix::zeros(total_dim, total_dim);
-        let mut big_b = na::DVector::zeros(total_dim);
+        scratch.ensure_big(total_dim);
 
         for fid in &factor_ids {
             let factor = graph
@@ -716,8 +779,10 @@ impl BayesTree {
             // Gradient/linear term already includes robust weighting.
             let linear = factor.is_linear_factor();
             let n = f_vars.len();
-            let mut block_offsets = Vec::with_capacity(n);
-            let mut optimized = Vec::with_capacity(n);
+            scratch.block_offsets.clear();
+            scratch.block_offsets.reserve(n);
+            scratch.optimized.clear();
+            scratch.optimized.reserve(n);
             let mut acc = 0usize;
             for (i, &vid) in f_vars.iter().enumerate() {
                 let vertex = graph
@@ -734,8 +799,8 @@ impl BayesTree {
                         })?
                         .ncols()
                 };
-                block_offsets.push(acc);
-                optimized.push(vertex.is_optimizable());
+                scratch.block_offsets.push(acc);
+                scratch.optimized.push(vertex.is_optimizable());
                 acc += dim;
             }
             if !hessian.is_square() {
@@ -767,7 +832,7 @@ impl BayesTree {
             }
 
             for i in 0..n {
-                if !optimized[i] {
+                if !scratch.optimized[i] {
                     continue;
                 }
                 let global_row = layout
@@ -777,7 +842,7 @@ impl BayesTree {
                     .dim(f_vars[i])
                     .ok_or(crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[i] })?;
                 for j in 0..n {
-                    if !optimized[j] {
+                    if !scratch.optimized[j] {
                         continue;
                     }
                     let global_col = layout.offset(f_vars[j]).ok_or(
@@ -786,44 +851,66 @@ impl BayesTree {
                     let col_dim = layout.dim(f_vars[j]).ok_or(
                         crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[j] },
                     )?;
-                    let mut dst = big_h.view_mut((global_row, global_col), (row_dim, col_dim));
-                    dst += &hessian.view((block_offsets[i], block_offsets[j]), (row_dim, col_dim));
+                    let mut dst = scratch
+                        .big_h
+                        .view_mut((global_row, global_col), (row_dim, col_dim));
+                    dst += &hessian.view(
+                        (scratch.block_offsets[i], scratch.block_offsets[j]),
+                        (row_dim, col_dim),
+                    );
                 }
-                let mut dst_b = big_b.rows_mut(global_row, row_dim);
-                dst_b += &gradient.rows(block_offsets[i], row_dim);
+                let mut dst_b = scratch.big_b.rows_mut(global_row, row_dim);
+                dst_b += &gradient.rows(scratch.block_offsets[i], row_dim);
             }
         }
 
-        let h_tt = big_h.view((0, 0), (target_dim, target_dim)).clone_owned();
-        let h_ts = big_h
-            .view((0, target_dim), (target_dim, separator_dim))
-            .clone_owned();
-        let h_st = big_h
-            .view((target_dim, 0), (separator_dim, target_dim))
-            .clone_owned();
-        let h_ss = big_h
-            .view((target_dim, target_dim), (separator_dim, separator_dim))
-            .clone_owned();
-        let b_t = big_b.rows(0, target_dim).clone_owned();
-        let b_s = big_b.rows(target_dim, separator_dim).clone_owned();
+        EliminationScratch::ensure_mat(&mut scratch.h_tt, target_dim, target_dim);
+        EliminationScratch::ensure_mat(&mut scratch.h_ts, target_dim, separator_dim);
+        EliminationScratch::ensure_mat(&mut scratch.h_st, separator_dim, target_dim);
+        EliminationScratch::ensure_mat(&mut scratch.h_ss, separator_dim, separator_dim);
+        EliminationScratch::ensure_vec(&mut scratch.b_t, target_dim);
+        EliminationScratch::ensure_vec(&mut scratch.b_s, separator_dim);
+        scratch
+            .h_tt
+            .copy_from(&scratch.big_h.view((0, 0), (target_dim, target_dim)));
+        scratch.h_ts.copy_from(
+            &scratch
+                .big_h
+                .view((0, target_dim), (target_dim, separator_dim)),
+        );
+        scratch.h_st.copy_from(
+            &scratch
+                .big_h
+                .view((target_dim, 0), (separator_dim, target_dim)),
+        );
+        scratch.h_ss.copy_from(
+            &scratch
+                .big_h
+                .view((target_dim, target_dim), (separator_dim, separator_dim)),
+        );
+        scratch.b_t.copy_from(&scratch.big_b.rows(0, target_dim));
+        scratch
+            .b_s
+            .copy_from(&scratch.big_b.rows(target_dim, separator_dim));
 
         let mut damping = if lambda > 0.0 && lambda.is_finite() {
             lambda
         } else {
-            let diag_max = h_tt.diagonal().max();
+            let diag_max = scratch.h_tt.diagonal().max();
             if diag_max.is_finite() && diag_max > 0.0 {
                 diag_max * 1e-12
             } else {
                 1e-12
             }
         };
-        let mut h_damped = h_tt.clone();
+        EliminationScratch::ensure_mat(&mut scratch.h_damped, target_dim, target_dim);
+        scratch.h_damped.copy_from(&scratch.h_tt);
         if lambda > 0.0 && lambda.is_finite() {
-            for k in 0..h_damped.nrows() {
-                h_damped[(k, k)] += lambda;
+            for k in 0..scratch.h_damped.nrows() {
+                scratch.h_damped[(k, k)] += lambda;
             }
         }
-        let mut chol = h_damped.cholesky();
+        let mut chol = scratch.h_damped.clone().cholesky();
         let mut attempts = 0usize;
         while chol.is_none() {
             attempts += 1;
@@ -834,25 +921,29 @@ impl BayesTree {
                     ),
                 });
             }
-            let mut hd = h_tt.clone();
-            for k in 0..hd.nrows() {
-                hd[(k, k)] += damping;
+            scratch.h_damped.copy_from(&scratch.h_tt);
+            for k in 0..scratch.h_damped.nrows() {
+                scratch.h_damped[(k, k)] += damping;
             }
-            chol = hd.cholesky();
+            chol = scratch.h_damped.clone().cholesky();
             damping *= 10.0;
         }
         let chol = chol.ok_or_else(|| crate::solvers::graph::GraphError::FactorizationFailed {
             message: format!("damped Hessian factorization failed for target variable {curr_id}"),
         })?;
 
-        let g = chol.solve(&b_t);
-        let gg = chol.solve(&h_ts);
+        let g = chol.solve(&scratch.b_t);
+        let gg = chol.solve(&scratch.h_ts);
 
-        let mut h_marginal = h_ss - (&h_st * &gg);
+        // h_ss/b_s become marginal outputs (owned). Keep them in scratch buffers but
+        // compute marginal values as owned clones for storage.
+        let mut h_marginal = &scratch.h_ss - (&scratch.h_st * &gg);
         h_marginal = (&h_marginal + h_marginal.transpose()) * 0.5;
-        let b_marginal = b_s - (&h_st * &g);
+        let b_marginal = &scratch.b_s - (&scratch.h_st * &g);
+
         let neighbor_ids: Vec<usize> = sorted_vars.into_iter().skip(1).collect();
         let neighbor_ids_for_cond = neighbor_ids.clone();
+        let absorbed = std::mem::take(&mut scratch.absorbed);
 
         let marginal = if neighbor_ids.is_empty() {
             None
@@ -864,7 +955,7 @@ impl BayesTree {
                 absorbed,
             ))
         };
-        self.conditionals.push(GaussianConditional {
+        conditionals.push(GaussianConditional {
             target_id: curr_id,
             neighbor_ids: neighbor_ids_for_cond,
             g,
@@ -881,11 +972,25 @@ impl BayesTree {
         order: &[usize],
         lambda: f64,
     ) -> Result<Vec<Option<MarginalEdge>>, crate::solvers::graph::GraphError> {
-        self.conditionals.clear();
-        self.conditionals.reserve(order.len());
+        let mut scratch = std::mem::take(&mut self.elim_scratch);
+        let res =
+            Self::eliminate_all_into(&mut scratch, &mut self.conditionals, graph, order, lambda);
+        self.elim_scratch = scratch;
+        res
+    }
+
+    fn eliminate_all_into(
+        scratch: &mut EliminationScratch,
+        conditionals: &mut Vec<GaussianConditional>,
+        graph: &mut Graph,
+        order: &[usize],
+        lambda: f64,
+    ) -> Result<Vec<Option<MarginalEdge>>, crate::solvers::graph::GraphError> {
+        conditionals.clear();
+        conditionals.reserve(order.len());
         let mut marginals = Vec::with_capacity(order.len());
         for &id in order {
-            let marginal = self.eliminate_one(graph, id, lambda)?;
+            let marginal = Self::eliminate_one(scratch, conditionals, graph, id, lambda)?;
             let stale: Vec<usize> = graph.factor_ids_touching_raw(id);
             for fid in stale {
                 graph.remove_edge_raw(fid)?;
