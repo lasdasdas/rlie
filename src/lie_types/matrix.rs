@@ -2,6 +2,9 @@
 //!
 //! These are shared by every Lie group storage type but kept out of `lie.rs`
 //! so that module only contains the wrapper types and the `LieTrait` contract.
+//!
+//! f64 interop (`ToDMatrix`/`FromDMatrix` and `DMatrixViewF64Dyn`) is a solver/IO
+//! boundary: generic Lie math/storage traits do not depend on it.
 
 use nalgebra as na;
 
@@ -112,6 +115,10 @@ pub trait ToDVector<S> {
 /// One blanket implementation covers every nalgebra `OMatrixf` (including
 /// `OVectorf`, which is a single-column `OMatrixf`), so all scalar-lifting,
 /// seeding, and vector extraction is shared across Lie groups.
+///
+/// f64 solver/IO interop is included because the current solver/edge boundary is
+/// f64-based; the interop is factored through [`RealLift`]/[`RealPart`]/[`F64View`]
+/// (not baked into [`LieScalar`] math) so scalar-generic math remains distinct.
 pub trait ScalarMatrix: LieTypeTrait + MatrixTrait + ToDMatrix + FromDMatrix {
     type Scalar: LieScalar;
     /// Number of rows in the fixed storage.

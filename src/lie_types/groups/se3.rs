@@ -321,8 +321,8 @@ mod tests {
     const CMP_E: f64 = 1e-5;
     const CMP_HIGH: f64 = 1e-3;
 
-    const EPS_DOUBLE: f64 = <SO3<f64> as LieTrait>::EPS * 2.0;
-    const EPS_HALF: f64 = <SO3<f64> as LieTrait>::EPS * 0.5;
+    const EPS_DOUBLE: f64 = crate::lie_types::scalar::LIE_EPS_F64 * 2.0;
+    const EPS_HALF: f64 = crate::lie_types::scalar::LIE_EPS_F64 * 0.5;
 
     fn test_log_exp_back_and_forth(t: TangentW<SE3>, tol: f64) {
         let _new_t = t.eexp().llog();
@@ -458,7 +458,7 @@ mod tests {
                 0.25 * mag,
             ]);
             let t_dual = TangentW::<SE3<Dual>>::new(OVectorf::<Dual, 6>::from_fn(|r, _| {
-                Dual::from_f64(t.as_inner()[r])
+                crate::lie_types::scalar::RealLift::from_f64(t.as_inner()[r])
             }));
             let jl = <SE3<Dual> as LieTrait>::left_jacobian(&t_dual);
             let jl_inv = <SE3<Dual> as LieTrait>::left_jacobian_inv(&t_dual);
@@ -578,7 +578,7 @@ mod tests {
 
         // f64 -> Dual -> f64 keeps the value...
         let x = SE3::from_xyzrpy(0.3, -0.2, 0.1, 0.02, -0.01, 0.03);
-        let lifted = x.map_scalar(Dual::from_f64);
+        let lifted = x.map_scalar(<Dual as crate::lie_types::scalar::RealLift>::from_f64);
         let back = lifted.map_scalar(|d: Dual| d.re);
         assert_matrices_approx_eq!(x.as_inner(), back.as_inner(), 1e-12);
 

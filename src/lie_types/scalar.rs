@@ -4,18 +4,62 @@
 //! path, [`Dual`] for automatic differentiation. A dual number carries a value
 //! plus one derivative, and the arithmetic below propagates it through the
 //! chain rule (`ε² = 0`), so a residual written over `S` differentiates itself.
+//!
+//! # f64 interop boundary
+//!
+//! [`LieScalar`] captures scalar-generic math needed by Lie formulas. f64-only
+//! interop (lifting real literals, and viewing storage as `f64` for the solver
+//! boundary) is split into small traits so generic math does not require a
+//! strided-f64 memory layout:
+//! - [`RealLift`] lifts an `f64` literal/measurement into the scalar (used by
+//!   generic formulas and by f64->scalar construction).
+//! - [`F64View`] exposes a borrowed `f64` view of scalar storage (used only by
+//!   solver/IO f64 conversion).
 
 use core::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 use num_traits::{One, Zero};
 
+/// Default small-angle threshold for f64 Lie formulas.
 pub const LIE_EPS_F64: f64 = 1e-8;
+
+/// Lift an `f64` real value into a scalar.
+///
+/// This is the explicit "real constant / measurement lift" boundary: generic Lie
+/// formulas use it to construct scalar constants, and f64 interop uses it to
+/// rebuild storage from dynamic `f64` data.
+pub trait RealLift: Copy {
+    fn from_f64(value: f64) -> Self;
+}
+
+/// Observe the real (`f64`) part of a scalar.
+///
+/// This is an f64-interop observation (used for norms/debug/validation), not a
+/// layout view of storage.
+pub trait RealPart: Copy {
+    fn real_f64(self) -> f64;
+}
+
+/// Borrow scalar storage as `f64` data for the solver/IO boundary.
+///
+/// Returns `(data, stride)` where `data[i * stride]` is the real part of value
+/// `i`. This is f64-layout interop and is intentionally *not* required for
+/// scalar-generic Lie math.
+pub trait F64View {
+    fn as_f64_strided(values: &[Self]) -> (&[f64], usize)
+    where
+        Self: Sized;
+}
 
 /// Scalar the Lie groups can be instantiated over.
 ///
-/// Only the handful of operations the generic Lie formulas use are required;
-/// `f64` and [`Dual`] both provide them.
+/// Only the operations generic Lie formulas use are required; `f64` and [`Dual`]
+/// both provide them. Layout/interop with `f64` lives in [`RealLift`] and
+/// [`F64View`].
 pub trait LieScalar:
-    Copy
+    RealLift
+    + RealPart
+    + F64View
+    + Copy
     + PartialOrd
     + core::fmt::Debug
     + 'static
@@ -34,15 +78,8 @@ pub trait LieScalar:
     + Send
     + Sync
 {
-    /// Lift an `f64` literal such as `0.5` or `π`.
-    fn from_f64(value: f64) -> Self;
-
     /// True when a reciprocal exists (for `Dual`, its real part is nonzero).
     fn is_invertible(self) -> bool;
-
-    /// Borrow a slice as `f64` data plus the row stride (in `f64` elements)
-    /// between consecutive entries of `values`.
-    fn as_f64_strided(values: &[Self]) -> (&[f64], usize);
 
     fn sin(self) -> Self;
     fn cos(self) -> Self;
@@ -71,15 +108,27 @@ pub trait LieScalar:
     }
 }
 
-impl LieScalar for f64 {
+impl RealLift for f64 {
     fn from_f64(value: f64) -> Self {
         value
     }
-    fn is_invertible(self) -> bool {
-        self != 0.0
+}
+
+impl RealPart for f64 {
+    fn real_f64(self) -> f64 {
+        self
     }
+}
+
+impl F64View for f64 {
     fn as_f64_strided(values: &[Self]) -> (&[f64], usize) {
         (values, 1)
+    }
+}
+
+impl LieScalar for f64 {
+    fn is_invertible(self) -> bool {
+        self != 0.0
     }
     fn sin(self) -> Self {
         f64::sin(self)
@@ -234,13 +283,19 @@ impl One for Dual {
     }
 }
 
-impl LieScalar for Dual {
+impl RealLift for Dual {
     fn from_f64(value: f64) -> Self {
         Self::constant(value)
     }
-    fn is_invertible(self) -> bool {
-        self.re != 0.0
+}
+
+impl RealPart for Dual {
+    fn real_f64(self) -> f64 {
+        self.re
     }
+}
+
+impl F64View for Dual {
     fn as_f64_strided(values: &[Self]) -> (&[f64], usize) {
         // SAFETY: `Dual` is `#[repr(C)]` with two `f64` fields, so its layout is
         // `[re, eps]` with alignment `align_of::<f64>()` and no padding.
@@ -249,6 +304,12 @@ impl LieScalar for Dual {
         let flat =
             unsafe { core::slice::from_raw_parts(values.as_ptr().cast::<f64>(), values.len() * 2) };
         (flat, 2)
+    }
+}
+
+impl LieScalar for Dual {
+    fn is_invertible(self) -> bool {
+        self.re != 0.0
     }
     fn sin(self) -> Self {
         Self::new(self.re.sin(), self.eps * self.re.cos())
@@ -433,7 +494,7 @@ mod tests {
     #[test]
     fn dual_as_f64_strided_exposes_real_parts() {
         let values = [Dual::new(1.0, 2.0), Dual::new(3.0, 4.0)];
-        let (flat, stride) = <Dual as LieScalar>::as_f64_strided(&values);
+        let (flat, stride) = <Dual as F64View>::as_f64_strided(&values);
         assert_eq!(stride, 2);
         assert_eq!(flat, &[1.0, 2.0, 3.0, 4.0]);
         // Real parts are at even indices.
@@ -444,8 +505,27 @@ mod tests {
     #[test]
     fn dual_as_f64_strided_empty() {
         let values: [Dual; 0] = [];
-        let (flat, stride) = <Dual as LieScalar>::as_f64_strided(&values);
+        let (flat, stride) = <Dual as F64View>::as_f64_strided(&values);
         assert_eq!(stride, 2);
         assert!(flat.is_empty());
+    }
+
+    #[test]
+    fn interop_traits_are_separable_bounds() {
+        fn lift<S: RealLift>(v: f64) -> S {
+            S::from_f64(v)
+        }
+        fn observe<S: RealPart>(v: S) -> f64 {
+            v.real_f64()
+        }
+        fn view<S: F64View>(values: &[S]) -> (&[f64], usize) {
+            S::as_f64_strided(values)
+        }
+
+        let d: Dual = lift(2.5);
+        assert_eq!(observe(d), 2.5);
+        let (flat, stride) = view(core::slice::from_ref(&d));
+        assert_eq!(stride, 2);
+        assert_eq!(flat[0], 2.5);
     }
 }

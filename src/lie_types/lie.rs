@@ -6,9 +6,9 @@ use std::marker::PhantomData;
 use nalgebra as na;
 
 use crate::lie_types::composition::CompositionTrait;
-use crate::lie_types::matrix::{ScalarMatrix, SqMatrixTrait, SqScalarMatrix};
+use crate::lie_types::matrix::{FromDMatrix, ScalarMatrix, SqMatrixTrait, SqScalarMatrix};
 use crate::lie_types::scalar::Dual;
-pub use crate::lie_types::scalar::LieScalar;
+pub use crate::lie_types::scalar::{F64View, LIE_EPS_F64, LieScalar, RealLift, RealPart};
 pub use crate::lie_types::vertex_data::VertexDataFamily;
 
 pub mod lie_part {
@@ -117,14 +117,18 @@ where
     //
     // Common traits for Underlying types
     //
-    Self::ActJacobianManifoldT: ScalarMatrix<Scalar = Self::Scalar>,
-    Self::ActJacobianPointT: SqScalarMatrix<Scalar = Self::Scalar>,
-    Self::AlgebraT: SqScalarMatrix<Scalar = Self::Scalar>,
-    Self::JacobianT: SqScalarMatrix<Scalar = Self::Scalar>,
+    // f64-interop boundary: storage can be rebuilt from dynamic f64 inputs
+    // (FromDMatrix; requires RealLift, which all LieScalars provide).
+    // Exporting as an f64 view (ToDMatrix/F64View) is intentionally NOT required
+    // here; solver/IO code adds that bound only where needed.
+    Self::ActJacobianManifoldT: ScalarMatrix<Scalar = Self::Scalar> + FromDMatrix,
+    Self::ActJacobianPointT: SqScalarMatrix<Scalar = Self::Scalar> + FromDMatrix,
+    Self::AlgebraT: SqScalarMatrix<Scalar = Self::Scalar> + FromDMatrix,
+    Self::JacobianT: SqScalarMatrix<Scalar = Self::Scalar> + FromDMatrix,
     // Manifold storage is representation-specific (matrix group or vector manifold).
-    Self::ManifoldT: ScalarMatrix<Scalar = Self::Scalar>,
-    Self::PointT: ScalarMatrix<Scalar = Self::Scalar>,
-    Self::TangentT: ScalarMatrix<Scalar = Self::Scalar>,
+    Self::ManifoldT: ScalarMatrix<Scalar = Self::Scalar> + FromDMatrix,
+    Self::PointT: ScalarMatrix<Scalar = Self::Scalar> + FromDMatrix,
+    Self::TangentT: ScalarMatrix<Scalar = Self::Scalar> + FromDMatrix,
     //
     // Operations
     //
@@ -173,10 +177,6 @@ where
     type TangentT;
 
     type CompositionT: CompositionTrait<Self>;
-
-    /// Shared default small-angle threshold; `LieScalar::eps()` derives from
-    /// the same `LIE_EPS_F64` constant so the f64 and scalar paths cannot drift.
-    const EPS: f64 = crate::lie_types::scalar::LIE_EPS_F64;
 
     /// Optimization/tangent dimension marker.
     type ODim: na::DimName;

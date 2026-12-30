@@ -3,7 +3,7 @@ use crate::lie_types::matrix::{
     DMatrixViewF64Dyn, FromDMatrix, MatrixTrait, ScalarMatrix, SqMatrixTrait, SqScalarMatrix,
     ToDMatrix, ToDVector,
 };
-use crate::lie_types::scalar::{Dual, LieScalar};
+use crate::lie_types::scalar::{Dual, F64View, LieScalar, RealLift};
 use crate::na::types::OMatrixf;
 
 use nalgebra as na;
@@ -52,7 +52,7 @@ where
     }
 }
 
-impl<S: LieScalar, const N: usize, const M: usize> FromDMatrix for OMatrixf<S, N, M> {
+impl<S: RealLift + na::Scalar, const N: usize, const M: usize> FromDMatrix for OMatrixf<S, N, M> {
     fn from_dm(dmatrix: na::DMatrix<f64>) -> Self {
         assert_eq!(dmatrix.shape(), (N, M));
         Self::from_fn(|r, c| S::from_f64(dmatrix[(r, c)]))
@@ -70,7 +70,7 @@ impl<S: LieScalar, const N: usize> ToDVector<S> for na::SVector<S, N> {
     }
 }
 
-impl<S: LieScalar, const N: usize, const M: usize> ToDMatrix for OMatrixf<S, N, M> {
+impl<S: F64View + na::Scalar, const N: usize, const M: usize> ToDMatrix for OMatrixf<S, N, M> {
     fn to_dm(&self) -> na::DMatrix<f64> {
         self.to_dmv().into_owned()
     }
@@ -147,7 +147,12 @@ impl<S: LieScalar, const M: usize, const N: usize> MatrixTrait for OMatrixf<S, M
         N
     }
     fn norm_f64(&self) -> f64 {
-        self.to_dmv().norm()
+        let mut sum = 0.0f64;
+        for v in self.as_slice() {
+            let r = v.real_f64();
+            sum += r * r;
+        }
+        sum.sqrt()
     }
 }
 /// Blanket implementation for any na\:\:\SMatrix over a Lie scalar.

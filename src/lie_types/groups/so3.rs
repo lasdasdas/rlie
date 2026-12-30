@@ -46,7 +46,7 @@ impl TangentW<SO3<f64>> {
         let v = self.as_inner();
         let theta = v.norm();
 
-        if theta.abs() < <SO3<f64> as LieTrait>::EPS {
+        if theta.abs() < crate::lie_types::scalar::LIE_EPS_F64 {
             na::UnitQuaternion::identity()
         } else {
             let htheta = 0.5 * theta;
@@ -262,8 +262,8 @@ mod tests {
     const CMP_E: f64 = 1e-5;
     const CMP_HIGH: f64 = 1e-3;
 
-    const EPS_DOUBLE: f64 = <SO3<f64> as LieTrait>::EPS * 2.0;
-    const EPS_HALF: f64 = <SO3<f64> as LieTrait>::EPS * 0.5;
+    const EPS_DOUBLE: f64 = crate::lie_types::scalar::LIE_EPS_F64 * 2.0;
+    const EPS_HALF: f64 = crate::lie_types::scalar::LIE_EPS_F64 * 0.5;
     fn test_log_exp(t: TangentW<SO3>, tol: f64) {
         let R = t.eexp();
         let t_back = R.llog();
