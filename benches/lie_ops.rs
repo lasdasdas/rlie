@@ -1,4 +1,4 @@
-use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use criterion::{Criterion, black_box, criterion_group, criterion_main};
 
 use rsophus::lie_types::lie::{ManifoldW, TangentW};
 use rsophus::lie_types::se3::SE3;
@@ -13,7 +13,9 @@ fn bench_so3(c: &mut Criterion) {
     c.bench_function("so3_log", |b| b.iter(|| black_box(g).llog()));
     c.bench_function("so3_compose", |b| b.iter(|| black_box(g) * black_box(g2)));
     c.bench_function("so3_adjoint", |b| b.iter(|| black_box(g).adjoint()));
-    c.bench_function("so3_left_jacobian", |b| b.iter(|| black_box(t).left_jacobian()));
+    c.bench_function("so3_left_jacobian", |b| {
+        b.iter(|| black_box(t).left_jacobian())
+    });
 }
 
 fn bench_se3(c: &mut Criterion) {
@@ -25,7 +27,9 @@ fn bench_se3(c: &mut Criterion) {
     c.bench_function("se3_log", |b| b.iter(|| black_box(g).llog()));
     c.bench_function("se3_compose", |b| b.iter(|| black_box(g) * black_box(g2)));
     c.bench_function("se3_adjoint", |b| b.iter(|| black_box(g).adjoint()));
-    c.bench_function("se3_left_jacobian", |b| b.iter(|| black_box(t).left_jacobian()));
+    c.bench_function("se3_left_jacobian", |b| {
+        b.iter(|| black_box(t).left_jacobian())
+    });
 }
 
 criterion_group!(benches, bench_so3, bench_se3);

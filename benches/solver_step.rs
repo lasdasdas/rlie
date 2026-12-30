@@ -1,4 +1,4 @@
-use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use criterion::{Criterion, black_box, criterion_group, criterion_main};
 
 use rsophus::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
 use rsophus::lie_types::lie::{LieTrait, ManifoldW, TangentW};

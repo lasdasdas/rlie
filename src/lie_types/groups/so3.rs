@@ -1,5 +1,5 @@
+// SO3 math uses conventional upper/lower-case variable names.
 #![allow(non_snake_case)]
-#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 use core::f64;
 

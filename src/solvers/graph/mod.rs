@@ -3,8 +3,8 @@
 //! This module only depends on the edge/vertex/lie-type layer; solvers build
 //! their own logic on top of [`Graph`].
 
-#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
-#![allow(clippy::similar_names, clippy::pedantic)]
+// Targeted allows: graph APIs intentionally return boxed trait objects; variable names follow math notation.
+#![allow(clippy::similar_names)]
 #![allow(clippy::unnecessary_box_returns)]
 
 mod error;

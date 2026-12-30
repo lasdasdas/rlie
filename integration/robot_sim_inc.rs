@@ -1,3 +1,4 @@
+// Test fixture/driver; some fields/helpers are exercised indirectly.
 #![allow(dead_code)]
 
 use std::cell::RefCell;

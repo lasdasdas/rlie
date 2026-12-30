@@ -1,5 +1,3 @@
-#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
-
 use crate::lie_types::lie::{LieTrait, Wrapper};
 use crate::lie_types::matrix::{
     DMatrixViewF64Dyn, FromDMatrix, MatrixTrait, ScalarMatrix, SqMatrixTrait, SqScalarMatrix,

@@ -1,3 +1,4 @@
+// Shared test fixture module; not all helpers are used by every test target.
 #![allow(dead_code)]
 // #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 

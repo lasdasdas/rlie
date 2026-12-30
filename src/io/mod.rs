@@ -1,5 +1,3 @@
-#![allow(unexpected_cfgs)]
-
 use std::fs::File;
 use std::io::{self, BufRead};
 use std::marker::PhantomData;

@@ -1,5 +1,5 @@
-#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
-#![allow(clippy::similar_names, clippy::pedantic, clippy::redundant_pub_crate)]
+// Targeted allows: math-variable names and crate-internal visibility are intentional.
+#![allow(clippy::similar_names, clippy::redundant_pub_crate)]
 
 use crate::solvers::graph::{Graph, GraphError};
 use crate::solvers::solver_traits::{

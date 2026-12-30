@@ -1,5 +1,3 @@
-#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
-
 /// Describes the reason for stopping on the Graph optimizers
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StopReason {

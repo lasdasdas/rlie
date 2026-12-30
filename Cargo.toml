@@ -4,6 +4,12 @@ version = "1.91.0"
 edition = "2024"
 exclude = ["testdata/**"]
 
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+cargo = { level = "warn", priority = -1 }
+
 [lib]
 name = "rsophus"
 crate-type = ["cdylib", "rlib"]

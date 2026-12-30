@@ -1,3 +1,4 @@
+// Legacy experimental module; kept for reference (see review C9).
 #![allow(non_snake_case)]
 
 use nalgebra as na;

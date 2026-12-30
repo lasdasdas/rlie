@@ -1,4 +1,4 @@
-#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
+// Targeted allow: crate-internal visibility is intentional.
 #![allow(clippy::redundant_pub_crate)]
 
 use nalgebra as na;

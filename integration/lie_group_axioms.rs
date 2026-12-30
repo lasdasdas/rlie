@@ -47,7 +47,6 @@ fn se3_tangent(t: na::Vector3<f64>, axis: na::Vector3<f64>, angle: f64) -> Tange
     ])
 }
 
-
 #[test]
 fn so3_exp_log_roundtrip_randomized() {
     let mut seed = 0x51A7_0001u64;
@@ -73,13 +72,25 @@ fn so3_exp_log_roundtrip_randomized() {
 
             let near_pi = (std::f64::consts::PI - angle.abs()).abs() < 1e-4;
             let err = (*t.as_inner() - *back.as_inner()).norm();
-            let tol = if angle.abs() < 1e-6 { 1e-9 } else if near_pi { 2e-5 } else { 2e-7 };
-            assert!(err <= tol, "SO3 Log(Exp(t)) err={err:e} tol={tol:e} angle={angle:e} axis={axis:?}");
+            let tol = if angle.abs() < 1e-6 {
+                1e-9
+            } else if near_pi {
+                2e-5
+            } else {
+                2e-7
+            };
+            assert!(
+                err <= tol,
+                "SO3 Log(Exp(t)) err={err:e} tol={tol:e} angle={angle:e} axis={axis:?}"
+            );
 
             let g2 = back.eexp();
             let errm = (g.inverse() * g2).llog().as_inner().norm();
             let mtol = if near_pi { 2e-6 } else { 2e-8 };
-            assert!(errm <= mtol, "SO3 Exp(Log(g)) err={errm:e} tol={mtol:e} angle={angle:e} axis={axis:?}");
+            assert!(
+                errm <= mtol,
+                "SO3 Exp(Log(g)) err={errm:e} tol={mtol:e} angle={angle:e} axis={axis:?}"
+            );
         }
     }
 }
@@ -88,7 +99,18 @@ fn so3_exp_log_roundtrip_randomized() {
 fn se2_exp_log_roundtrip_randomized() {
     let mut seed = 0x5E20_0002u64;
     // TODO(C1): avoid exact near-pi boundary; covered separately by existing parity tests.
-    let thetas = [0.0, 1e-12, 1e-10, 1e-8, 1e-6, 1e-4, 1e-2, 0.3, 1.2, std::f64::consts::PI - 1e-3];
+    let thetas = [
+        0.0,
+        1e-12,
+        1e-10,
+        1e-8,
+        1e-6,
+        1e-4,
+        1e-2,
+        0.3,
+        1.2,
+        std::f64::consts::PI - 1e-3,
+    ];
     for &th in &thetas {
         for _ in 0..100 {
             let x = ((lcg_next(&mut seed) >> 11) as f64 / ((1u64 << 53) as f64)) * 2.0 - 1.0;
@@ -98,7 +120,10 @@ fn se2_exp_log_roundtrip_randomized() {
             let back = g.llog();
             let err = (*t.as_inner() - *back.as_inner()).norm();
             let tol = if th.abs() < 1e-6 { 1e-9 } else { 1e-8 };
-            assert!(err <= tol, "SE2 Log(Exp(t)) err={err:e} tol={tol:e} theta={th:e} t=[{x},{y},{th}]");
+            assert!(
+                err <= tol,
+                "SE2 Log(Exp(t)) err={err:e} tol={tol:e} theta={th:e} t=[{x},{y},{th}]"
+            );
 
             let errm = (g.inverse() * back.eexp()).llog().as_inner().norm();
             assert!(errm <= 2e-8, "SE2 Exp(Log(g)) err={errm:e} theta={th:e}");
@@ -122,11 +147,21 @@ fn se3_exp_log_roundtrip_randomized() {
             let back = g.llog();
             let err = (*t.as_inner() - *back.as_inner()).norm();
             let tol = if angle.abs() < 1e-6 { 1e-8 } else { 2e-7 };
-            assert!(err <= tol, "SE3 Log(Exp(t)) err={err:e} tol={tol:e} angle={angle:e}");
+            assert!(
+                err <= tol,
+                "SE3 Log(Exp(t)) err={err:e} tol={tol:e} angle={angle:e}"
+            );
 
             let errm = (g.inverse() * back.eexp()).llog().as_inner().norm();
-            let mtol = if (std::f64::consts::PI - angle.abs()).abs() < 1e-5 { 2e-6 } else { 2e-8 };
-            assert!(errm <= mtol, "SE3 Exp(Log(g)) err={errm:e} tol={mtol:e} angle={angle:e}");
+            let mtol = if (std::f64::consts::PI - angle.abs()).abs() < 1e-5 {
+                2e-6
+            } else {
+                2e-8
+            };
+            assert!(
+                errm <= mtol,
+                "SE3 Exp(Log(g)) err={errm:e} tol={mtol:e} angle={angle:e}"
+            );
         }
     }
 }
@@ -138,14 +173,20 @@ fn so3_adjoint_identity_randomized() {
         for _ in 0..80 {
             let g = so3_tangent(unit_axis(&mut seed), angle).eexp();
             let dt = 1e-6;
-            let t = so3_tangent(unit_axis(&mut seed), 0.2 * ((lcg_next(&mut seed) >> 11) as f64 / ((1u64 << 53) as f64) + 0.1));
+            let t = so3_tangent(
+                unit_axis(&mut seed),
+                0.2 * ((lcg_next(&mut seed) >> 11) as f64 / ((1u64 << 53) as f64) + 0.1),
+            );
 
             let lhs = (g * t.eexp() * g.inverse()).llog();
             let ad = g.adjoint();
             let rhs_vec = *ad.as_inner() * *t.as_inner();
             let err = (*lhs.as_inner() - rhs_vec).norm();
             let _ = dt;
-            assert!(err <= 1e-8, "SO3 adjoint identity err={err:e} angle={angle:e}");
+            assert!(
+                err <= 1e-8,
+                "SO3 adjoint identity err={err:e} angle={angle:e}"
+            );
         }
     }
 }
@@ -155,12 +196,24 @@ fn se3_adjoint_identity_randomized() {
     let mut seed = 0xAD53_0005u64;
     for angle in [1e-8, 1e-4, 0.1, 1.0] {
         for _ in 0..60 {
-            let g = se3_tangent(na::Vector3::new(0.3, -0.2, 0.1), unit_axis(&mut seed), angle).eexp();
-            let t = se3_tangent(na::Vector3::new(0.05, 0.02, -0.03), unit_axis(&mut seed), 0.1);
+            let g = se3_tangent(
+                na::Vector3::new(0.3, -0.2, 0.1),
+                unit_axis(&mut seed),
+                angle,
+            )
+            .eexp();
+            let t = se3_tangent(
+                na::Vector3::new(0.05, 0.02, -0.03),
+                unit_axis(&mut seed),
+                0.1,
+            );
             let lhs = (g * t.eexp() * g.inverse()).llog();
             let rhs_vec = *g.adjoint().as_inner() * *t.as_inner();
             let err = (*lhs.as_inner() - rhs_vec).norm();
-            assert!(err <= 1e-8, "SE3 adjoint identity err={err:e} angle={angle:e}");
+            assert!(
+                err <= 1e-8,
+                "SE3 adjoint identity err={err:e} angle={angle:e}"
+            );
         }
     }
 }
@@ -180,7 +233,11 @@ fn so3_jacobian_identities_randomized() {
             let e_l = (*jl.as_inner() * *jli.as_inner() - i).norm();
             let e_r = (*jr.as_inner() * *jri.as_inner() - i).norm();
             // TODO(C1): SO3 small-angle Jacobian inverse is less stable near 1e-8.
-            let tol_inv = if angle > 0.0 && angle < 1e-3 { 2e-8 } else { 1e-10 };
+            let tol_inv = if angle > 0.0 && angle < 1e-3 {
+                2e-8
+            } else {
+                1e-10
+            };
             assert!(e_l <= tol_inv, "SO3 Jl*Jl_inv err={e_l:e} angle={angle:e}");
             assert!(e_r <= tol_inv, "SO3 Jr*Jr_inv err={e_r:e} angle={angle:e}");
 
@@ -188,7 +245,10 @@ fn so3_jacobian_identities_randomized() {
             let tneg = -t;
             let jl_neg = tneg.left_jacobian();
             let e_lr = (*jr.as_inner() - *jl_neg.as_inner()).norm();
-            assert!(e_lr <= 1e-10, "SO3 Jr(t)=Jl(-t) err={e_lr:e} angle={angle:e}");
+            assert!(
+                e_lr <= 1e-10,
+                "SO3 Jr(t)=Jl(-t) err={e_lr:e} angle={angle:e}"
+            );
 
             // Ad(Exp(t)) == Jl(t) * Jr_inv(t) (common convention)
             let g = t.eexp();
@@ -197,7 +257,10 @@ fn so3_jacobian_identities_randomized() {
             let e_ad = (*ad.as_inner() - jl_jri).norm();
             // allow looser near small angles / numerical
             let tol = if angle < 1e-3 { 2e-8 } else { 1e-8 }; // TODO(C1)
-            assert!(e_ad <= tol, "SO3 Ad(Exp(t))=Jl*Jr_inv err={e_ad:e} angle={angle:e}");
+            assert!(
+                e_ad <= tol,
+                "SO3 Ad(Exp(t))=Jl*Jr_inv err={e_ad:e} angle={angle:e}"
+            );
         }
     }
 }
@@ -217,20 +280,30 @@ fn se3_jacobian_identities_randomized() {
             let e_l = (*jl.as_inner() * *jli.as_inner() - i6).norm();
             let e_r = (*jr.as_inner() * *jri.as_inner() - i6).norm();
             // TODO(C1): SE3 small-angle Jacobian inverse is numerically unstable near 1e-8.
-            let tol_inv = if angle > 0.0 && angle < 1e-3 { 5e-7 } else { 1e-9 };
+            let tol_inv = if angle > 0.0 && angle < 1e-3 {
+                5e-7
+            } else {
+                1e-9
+            };
             assert!(e_l <= tol_inv, "SE3 Jl*Jl_inv err={e_l:e} angle={angle:e}");
             assert!(e_r <= tol_inv, "SE3 Jr*Jr_inv err={e_r:e} angle={angle:e}");
 
             let tneg = -t;
             let jl_neg = tneg.left_jacobian();
             let e_lr = (*jr.as_inner() - *jl_neg.as_inner()).norm();
-            assert!(e_lr <= 1e-10, "SE3 Jr(t)=Jl(-t) err={e_lr:e} angle={angle:e}");
+            assert!(
+                e_lr <= 1e-10,
+                "SE3 Jr(t)=Jl(-t) err={e_lr:e} angle={angle:e}"
+            );
 
             let ad = t.eexp().adjoint();
             let jl_jri = *jl.as_inner() * *jri.as_inner();
             let e_ad = (*ad.as_inner() - jl_jri).norm();
             let tol = if angle < 1e-3 { 5e-7 } else { 1e-8 }; // TODO(C1): tighten after small-angle fix
-            assert!(e_ad <= tol, "SE3 Ad(Exp(t))=Jl*Jr_inv err={e_ad:e} angle={angle:e}");
+            assert!(
+                e_ad <= tol,
+                "SE3 Ad(Exp(t))=Jl*Jr_inv err={e_ad:e} angle={angle:e}"
+            );
         }
     }
 }
@@ -281,11 +354,13 @@ fn so3_left_jacobian_finite_difference() {
             for k in 0..3 {
                 let mut dx = na::Vector3::<f64>::zeros();
                 dx[k] = eps;
-                let gx_plus = tangent_from_vec_so3(&(na::Vector3::new(
-                    x.as_inner()[(0, 0)] + dx[0],
-                    x.as_inner()[(1, 0)] + dx[1],
-                    x.as_inner()[(2, 0)] + dx[2],
-                )))
+                let gx_plus = tangent_from_vec_so3(
+                    &(na::Vector3::new(
+                        x.as_inner()[(0, 0)] + dx[0],
+                        x.as_inner()[(1, 0)] + dx[1],
+                        x.as_inner()[(2, 0)] + dx[2],
+                    )),
+                )
                 .eexp();
                 let y = (gx.inverse() * gx_plus).llog();
                 let predicted = *jl.as_inner() * y.as_inner();
@@ -310,11 +385,15 @@ fn se3_left_jacobian_finite_difference() {
                 let mut dx = na::DVector::<f64>::zeros(6);
                 dx[k] = eps;
                 let mut xv = na::DVector::<f64>::zeros(6);
-                for i in 0..6 { xv[i] = x.as_inner()[(i, 0)]; }
+                for i in 0..6 {
+                    xv[i] = x.as_inner()[(i, 0)];
+                }
                 let gx_plus = tangent_from_vec_se3(&(xv + dx.clone())).eexp();
                 let y = (gx.inverse() * gx_plus).llog();
                 let mut yv = na::DVector::<f64>::zeros(6);
-                for i in 0..6 { yv[i] = y.as_inner()[(i, 0)]; }
+                for i in 0..6 {
+                    yv[i] = y.as_inner()[(i, 0)];
+                }
                 let predicted = *jl.as_inner() * yv;
                 let err = (predicted - dx).norm();
                 assert!(err <= 5e-5, "SE3 Jl FD err={err:e} angle={angle:e} k={k}");

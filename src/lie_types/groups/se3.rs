@@ -1,5 +1,3 @@
-#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
-
 use crate::lie_types::composition::CompositionSE3;
 use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieTrait, ManifoldW, PointW,
@@ -301,9 +299,6 @@ impl SE3<f64> {
 
 #[cfg(test)]
 mod tests {
-
-    #![allow(unused_variables)]
-    #![allow(warnings)]
     use core::f64;
 
     use super::*;

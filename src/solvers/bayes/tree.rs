@@ -1,4 +1,4 @@
-#![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
+// Targeted allows: math-variable names and crate-internal visibility are intentional.
 #![allow(clippy::similar_names, clippy::redundant_pub_crate)]
 
 //! Bayes-tree container: clique bookkeeping, variable elimination and

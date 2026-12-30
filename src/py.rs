@@ -1,3 +1,4 @@
+// PyO3 binding surface includes generated names / Rust-side helpers not all used internally.
 #![allow(dead_code)]
 #![allow(non_snake_case)]
 
