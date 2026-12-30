@@ -136,6 +136,62 @@ pub trait IO {
         Self: Sized;
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub struct G2oParseOptions {
+    /// Skip unknown tags instead of returning a parse error.
+    pub skip_unknown_tags: bool,
+}
+
+enum IoLineError {
+    Parse(String),
+    Graph(GraphError),
+}
+
+type G2oLineHandler = fn(&str, &mut Graph) -> Result<(), IoLineError>;
+
+fn parse_vertex_line<T: IO + 'static>(line: &str, graph: &mut Graph) -> Result<(), IoLineError>
+where
+    T: crate::vertices::vertex::VertexTrait,
+{
+    let (id, v) = T::read(line).map_err(IoLineError::Parse)?;
+    graph.insert_vertex(id, v).map_err(IoLineError::Graph)?;
+    Ok(())
+}
+
+fn parse_edge_line<T: IO + 'static>(line: &str, graph: &mut Graph) -> Result<(), IoLineError>
+where
+    T: crate::edges::edge::EdgeTrait,
+{
+    let (_id, e) = T::read(line).map_err(IoLineError::Parse)?;
+    graph.add_edge(*e).map_err(IoLineError::Graph)?;
+    Ok(())
+}
+
+fn g2o_tag_registry() -> Vec<(&'static str, G2oLineHandler)> {
+    vec![
+        ("VERTEX_SE3:QUAT", parse_vertex_line::<SE3Vertex>),
+        ("VERTEX_SE2", parse_vertex_line::<SE2Vertex>),
+        ("VERTEX_XYZ", parse_vertex_line::<SE3PtVertex>),
+        ("VERTEX_POINTXYZ", parse_vertex_line::<SE3PtVertex>),
+        ("VERTEX_TRACKXYZ", parse_vertex_line::<SE3PtVertex>),
+        ("VERTEX_CAM", parse_vertex_line::<CamVertex>),
+        ("EDGE_SE3:QUAT", parse_edge_line::<BetweenSE3EdgeAnalytic>),
+        ("EDGE_SE2", parse_edge_line::<BetweenSE2EdgeAnalytic>),
+        (
+            "EDGE_PROJECT_P2MC",
+            parse_edge_line::<PointCam3dEdgeAnalytic>,
+        ),
+        (
+            "EDGE_PROJECT_XYZ2UVU:RECTIFIED",
+            parse_edge_line::<PointCam3dEdgeAnalytic>,
+        ),
+        (
+            "EDGE_PROJECT_XYZ2UVU",
+            parse_edge_line::<PointCam3dEdgeAnalytic>,
+        ),
+    ]
+}
+
 /// Parses a graph from a G2O-like file, returning contextual errors instead of
 /// panicking on IO or graph-structure failures.
 ///
@@ -145,6 +201,19 @@ pub trait IO {
 /// parsed by the existing `IO` readers, or the resulting graph insertion is
 /// invalid (duplicate id, missing vertex, vertex type mismatch, etc.).
 pub fn parse_to_solver(path: impl AsRef<Path>) -> Result<Graph, IoParseError> {
+    parse_to_solver_with_options(path, G2oParseOptions::default())
+}
+
+/// Parses a graph from a G2O-like file with configurable behavior.
+///
+/// # Errors
+///
+/// Returns [`IoParseError`] when the file cannot be read, a line cannot be
+/// parsed by a registered handler, or graph insertion is invalid.
+pub fn parse_to_solver_with_options(
+    path: impl AsRef<Path>,
+    options: G2oParseOptions,
+) -> Result<Graph, IoParseError> {
     let path_ref = path.as_ref();
     let path_str = path_ref.display().to_string();
     let lines = read_lines(path_ref).map_err(|source| IoParseError::Io {
@@ -154,6 +223,7 @@ pub fn parse_to_solver(path: impl AsRef<Path>) -> Result<Graph, IoParseError> {
 
     let mut s = Graph::default();
     let mut count = 0usize;
+    let registry = g2o_tag_registry();
 
     for line in lines {
         count += 1;
@@ -168,105 +238,29 @@ pub fn parse_to_solver(path: impl AsRef<Path>) -> Result<Graph, IoParseError> {
         }
 
         let tag = trimmed.split_whitespace().next().unwrap_or("");
-        let graph_result: Result<usize, IoParseError> = match tag {
-            "VERTEX_SE3:QUAT" => {
-                let (i, v) = SE3Vertex::read(trimmed).map_err(|message| IoParseError::Parse {
-                    path: path_str.clone(),
-                    line: count,
-                    message,
-                })?;
-                s.insert_vertex(i, v).map_err(|source| IoParseError::Graph {
-                    path: path_str.clone(),
-                    line: count,
-                    source,
-                })
+        let Some((_, handler)) = registry.iter().find(|(name, _)| *name == tag) else {
+            if options.skip_unknown_tags {
+                continue;
             }
-            "VERTEX_SE2" => {
-                let (i, v) = SE2Vertex::read(trimmed).map_err(|message| IoParseError::Parse {
-                    path: path_str.clone(),
-                    line: count,
-                    message,
-                })?;
-                s.insert_vertex(i, v).map_err(|source| IoParseError::Graph {
-                    path: path_str.clone(),
-                    line: count,
-                    source,
-                })
-            }
-            "VERTEX_XYZ" => {
-                let (i, v) = SE3PtVertex::read(trimmed).map_err(|message| IoParseError::Parse {
-                    path: path_str.clone(),
-                    line: count,
-                    message,
-                })?;
-                s.insert_vertex(i, v).map_err(|source| IoParseError::Graph {
-                    path: path_str.clone(),
-                    line: count,
-                    source,
-                })
-            }
-            "VERTEX_CAM" => {
-                let (i, v) = CamVertex::read(trimmed).map_err(|message| IoParseError::Parse {
-                    path: path_str.clone(),
-                    line: count,
-                    message,
-                })?;
-                s.insert_vertex(i, v).map_err(|source| IoParseError::Graph {
-                    path: path_str.clone(),
-                    line: count,
-                    source,
-                })
-            }
-            "EDGE_SE3:QUAT" => {
-                let (_i, e) = BetweenSE3EdgeAnalytic::read(trimmed).map_err(|message| {
-                    IoParseError::Parse {
-                        path: path_str.clone(),
-                        line: count,
-                        message,
-                    }
-                })?;
-                s.add_edge(*e).map_err(|source| IoParseError::Graph {
-                    path: path_str.clone(),
-                    line: count,
-                    source,
-                })
-            }
-            "EDGE_SE2" => {
-                let (_i, e) = BetweenSE2EdgeAnalytic::read(trimmed).map_err(|message| {
-                    IoParseError::Parse {
-                        path: path_str.clone(),
-                        line: count,
-                        message,
-                    }
-                })?;
-                s.add_edge(*e).map_err(|source| IoParseError::Graph {
-                    path: path_str.clone(),
-                    line: count,
-                    source,
-                })
-            }
-            "EDGE_PROJECT_P2MC" | "EDGE_PROJECT_XYZ2UVU:RECTIFIED" => {
-                let (_i, e) = PointCam3dEdgeAnalytic::read(trimmed).map_err(|message| {
-                    IoParseError::Parse {
-                        path: path_str.clone(),
-                        line: count,
-                        message,
-                    }
-                })?;
-                s.add_edge(*e).map_err(|source| IoParseError::Graph {
-                    path: path_str.clone(),
-                    line: count,
-                    source,
-                })
-            }
-            _ => Err(IoParseError::Parse {
+            return Err(IoParseError::Parse {
                 path: path_str.clone(),
                 line: count,
                 message: format!("io: unknown tag '{tag}'"),
-            }),
+            });
         };
 
-        graph_result?;
+        handler(trimmed, &mut s).map_err(|err| match err {
+            IoLineError::Parse(message) => IoParseError::Parse {
+                path: path_str.clone(),
+                line: count,
+                message,
+            },
+            IoLineError::Graph(source) => IoParseError::Graph {
+                path: path_str.clone(),
+                line: count,
+                source,
+            },
+        })?;
     }
     Ok(s)
 }

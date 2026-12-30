@@ -69,6 +69,34 @@ fn parse_rejects_unknown_tag() {
 }
 
 #[test]
+fn parse_skips_unknown_tag_when_enabled() {
+    use std::io::Write;
+    let mut path = std::env::temp_dir();
+    path.push(format!(
+        "rsophus_io_skip_unknown_{}_{}.g2o",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let mut file = std::fs::File::create(&path).unwrap();
+    writeln!(file, "VERTEX_UNKNOWN 0 1 2 3").unwrap();
+    writeln!(file, "VERTEX_SE2 0 0 0 0").unwrap();
+    drop(file);
+
+    let graph = super::parse_to_solver_with_options(
+        &path,
+        super::G2oParseOptions {
+            skip_unknown_tags: true,
+        },
+    )
+    .unwrap();
+    let _ = std::fs::remove_file(&path);
+    assert!(graph.vertex(0).is_some());
+}
+
+#[test]
 fn parse_rejects_duplicate_id() {
     let err = parse_err("VERTEX_SE2 0 0 0 0\nVERTEX_SE2 0 1 0 0\n");
     match err {
