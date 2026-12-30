@@ -10,7 +10,7 @@
 mod error;
 mod layout;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use nalgebra as na;
 
@@ -23,9 +23,9 @@ pub(crate) use layout::VertexLayout;
 
 #[derive(Clone)]
 pub struct Graph {
-    edges: HashMap<usize, Box<dyn EdgeTrait>>,
-    vertices: HashMap<usize, Box<dyn VertexTrait>>,
-    edges_by_vertex: HashMap<usize, Vec<usize>>,
+    edges: BTreeMap<usize, Box<dyn EdgeTrait>>,
+    vertices: BTreeMap<usize, Box<dyn VertexTrait>>,
+    edges_by_vertex: BTreeMap<usize, Vec<usize>>,
     next_vertex_id: usize,
     next_edge_id: usize,
     generation: u64,
@@ -34,9 +34,9 @@ pub struct Graph {
 impl Default for Graph {
     fn default() -> Self {
         Self {
-            edges: HashMap::new(),
-            vertices: HashMap::new(),
-            edges_by_vertex: HashMap::new(),
+            edges: BTreeMap::new(),
+            vertices: BTreeMap::new(),
+            edges_by_vertex: BTreeMap::new(),
             next_vertex_id: 1,
             next_edge_id: 1,
             generation: 0,
@@ -45,7 +45,12 @@ impl Default for Graph {
 }
 
 impl Graph {
-    /// Monotonic topology/state generation counter (incremented on structural mutations).
+    /// Monotonic structural generation counter.
+    ///
+    /// Incremented on structural mutations (vertex/edge insertion or removal).
+    /// Value-only changes (linpoint/delta updates, snapshot restore) intentionally
+    /// do not bump this counter, so solvers can avoid rebuilding symbolic structure
+    /// when only numeric state changed.
     #[must_use]
     pub const fn generation(&self) -> u64 {
         self.generation
@@ -215,16 +220,12 @@ impl Graph {
 
     #[must_use]
     pub(crate) fn variable_ids(&self) -> Vec<usize> {
-        let mut ids: Vec<usize> = self.vertices.keys().copied().collect();
-        ids.sort_unstable();
-        ids
+        self.vertices.keys().copied().collect()
     }
 
     #[must_use]
     pub(crate) fn factor_ids(&self) -> Vec<usize> {
-        let mut ids: Vec<usize> = self.edges.keys().copied().collect();
-        ids.sort_unstable();
-        ids
+        self.edges.keys().copied().collect()
     }
 
     #[must_use]
@@ -356,69 +357,89 @@ impl Graph {
     }
 
     /// Minimum-degree elimination order over optimizable variables.
+    ///
+    /// Builds the filled (elimination) graph over optimizable variables only and
+    /// selects the minimum-degree variable at each step, adding fill-in edges among
+    /// its remaining neighbors. Tie-breaks by smallest variable id for determinism.
     #[must_use]
     pub(crate) fn elimination_order(&self) -> Vec<usize> {
-        let mut order = Vec::new();
-        let mut remaining: HashSet<usize> = self
+        let optimizable: BTreeSet<usize> = self
             .vertices
             .iter()
             .filter(|(_, vertex)| vertex.is_optimizable())
             .map(|(id, _)| *id)
             .collect();
+        if optimizable.is_empty() {
+            return Vec::new();
+        }
 
-        let count_neighbors = |v_id: usize| {
-            let mut neighbors = HashSet::new();
-            for edge_id in self.edges_by_vertex.get(&v_id).into_iter().flatten() {
-                let Some(edge) = self.edges.get(edge_id) else {
-                    continue;
-                };
-                for v in edge.get_vertices() {
-                    if v != v_id {
-                        neighbors.insert(v);
-                    }
+        // Build adjacency over optimizable variables from current factor connectivity.
+        let mut adj: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+        for &v in &optimizable {
+            adj.entry(v).or_default();
+        }
+        for edge in self.edges.values() {
+            let vars: Vec<usize> = edge
+                .get_vertices()
+                .into_iter()
+                .filter(|v| optimizable.contains(v))
+                .collect();
+            for i in 0..vars.len() {
+                for j in (i + 1)..vars.len() {
+                    let a = vars[i];
+                    let b = vars[j];
+                    adj.entry(a).or_default().insert(b);
+                    adj.entry(b).or_default().insert(a);
                 }
             }
-            neighbors.len()
-        };
-        let mut degrees: HashMap<usize, usize> = remaining
-            .iter()
-            .map(|&id| (id, count_neighbors(id)))
-            .collect();
+        }
+
+        let mut remaining = optimizable;
+        let mut order = Vec::with_capacity(remaining.len());
 
         while !remaining.is_empty() {
+            // Pick minimum-degree variable among remaining (degree in filled graph).
             let mut best_var = *remaining.iter().next().expect("remaining is non-empty");
             let mut min_degree = usize::MAX;
             for &v_id in &remaining {
-                let degree = *degrees.get(&v_id).unwrap_or(&0);
+                let degree = adj
+                    .get(&v_id)
+                    .map(|nbrs| nbrs.iter().filter(|n| remaining.contains(*n)).count())
+                    .unwrap_or(0);
                 if degree < min_degree || (degree == min_degree && v_id < best_var) {
                     min_degree = degree;
                     best_var = v_id;
                 }
             }
 
-            order.push(best_var);
-            remaining.remove(&best_var);
-
-            let eliminated_neighbors: HashSet<usize> = {
-                let mut neighbors = HashSet::new();
-                for edge_id in self.edges_by_vertex.get(&best_var).into_iter().flatten() {
-                    let Some(edge) = self.edges.get(edge_id) else {
-                        continue;
-                    };
-                    for v in edge.get_vertices() {
-                        if v != best_var && remaining.contains(&v) {
-                            neighbors.insert(v);
-                        }
-                    }
-                }
-                neighbors
-            };
-            for v_id in eliminated_neighbors {
-                if let Some(degree) = degrees.get_mut(&v_id) {
-                    *degree -= 1;
+            // Eliminate best_var: connect its remaining neighbors (fill-in), then remove it.
+            let neighbors: Vec<usize> = adj
+                .get(&best_var)
+                .into_iter()
+                .flat_map(|nbrs| nbrs.iter().copied())
+                .filter(|n| remaining.contains(n))
+                .collect();
+            for i in 0..neighbors.len() {
+                for j in (i + 1)..neighbors.len() {
+                    let a = neighbors[i];
+                    let b = neighbors[j];
+                    adj.entry(a).or_default().insert(b);
+                    adj.entry(b).or_default().insert(a);
                 }
             }
+            if let Some(nbrs) = adj.get_mut(&best_var) {
+                nbrs.clear();
+            }
+            for &n in &neighbors {
+                if let Some(nbrs) = adj.get_mut(&n) {
+                    nbrs.remove(&best_var);
+                }
+            }
+
+            remaining.remove(&best_var);
+            order.push(best_var);
         }
+
         order
     }
 
@@ -509,9 +530,7 @@ impl Graph {
 
     /// Recompute every edge's Jacobians at the current vertex states.
     pub(crate) fn compute_all_jacobians(&mut self) -> Result<(), GraphError> {
-        let mut edge_ids: Vec<usize> = self.edges.keys().copied().collect();
-        edge_ids.sort_unstable();
-        for key in edge_ids {
+        for key in self.factor_ids() {
             let edge_vertices = self
                 .edges
                 .get(&key)
@@ -654,9 +673,9 @@ impl Graph {
         maxd
     }
 
-    /// Cheap copy of every vertex state, for LM rollback.
+    /// Copy every vertex state for LM/Dogleg rollback.
     #[must_use]
-    pub fn snapshot(&self) -> HashMap<usize, Box<dyn VertexTrait>> {
+    pub fn snapshot(&self) -> BTreeMap<usize, Box<dyn VertexTrait>> {
         self.vertices
             .iter()
             .map(|(&id, vertex)| (id, vertex.clone_as_box()))
@@ -664,10 +683,13 @@ impl Graph {
     }
 
     /// Restore vertex states from a [`Self::snapshot`].
-    pub(crate) fn restore(&mut self, snapshot: &HashMap<usize, Box<dyn VertexTrait>>) {
+    ///
+    /// This is a value-only mutation (structure unchanged), so it does not bump
+    /// the structural generation counter. Takes ownership to avoid a second clone.
+    pub(crate) fn restore(&mut self, snapshot: BTreeMap<usize, Box<dyn VertexTrait>>) {
         for (id, vertex) in snapshot {
-            if let Some(slot) = self.vertices.get_mut(id) {
-                *slot = vertex.clone_as_box();
+            if let Some(slot) = self.vertices.get_mut(&id) {
+                *slot = vertex;
             }
         }
     }
