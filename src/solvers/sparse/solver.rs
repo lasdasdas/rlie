@@ -11,6 +11,10 @@ use crate::utils::SillyTimer;
 
 pub use crate::solvers::sparse::error::SparseSolverError;
 
+/// Batch sparse solver (Gauss-Newton / LM / Dogleg).
+///
+/// Supports ordinary nonlinear factors only. Linear separator/marginal factors
+/// are rejected at construction (`UnsupportedFactorKind`).
 pub struct SparseSolver<'a> {
     base: &'a mut Graph,
     ordering: Ordering,

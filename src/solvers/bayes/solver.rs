@@ -29,6 +29,11 @@ impl Default for BayesSolverConfig {
     }
 }
 
+/// Incremental Bayes-tree solver (iSAM2-style), supporting GN/LM/Dogleg.
+///
+/// Supports ordinary nonlinear factors and linear separator/marginal factors
+/// produced by Bayes-tree elimination. Graph structure is validated at
+/// construction.
 pub struct BayesSolver<'a> {
     base: &'a mut Graph,
     tree: BayesTree,

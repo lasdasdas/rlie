@@ -203,10 +203,16 @@ pub struct BaseEdge<
 
 # Solvers
 
-There are two solver implementations:
+Two solver backends are available:
 
-- Bayes solver cheaper optimization on incremental edges, follows iSAM2.
-- Sparsesolver, uses faer as backed for sparse minimization.
+| Capability | `SparseSolver` (`rsophus::solvers::sparse_solver`) | `BayesSolver` (`rsophus::solvers::bayes_solver`) |
+|---|---|---|
+| Algorithms | Gauss-Newton, Levenberg-Marquardt, Dogleg (`SolverTraits`) | Gauss-Newton, Levenberg-Marquardt, Dogleg (`SolverTraits`) |
+| Factor kinds | Ordinary nonlinear factors only (linear/separator factors rejected) | Nonlinear factors + linear separator/marginal factors (iSAM2-style) |
+| Ordering | METIS (default) / AMD (2D convenience) | Bayes-tree elimination order (incremental) |
+| Best for | Batch/global solves on standard factor graphs | Incremental updates / relinearization |
+
+**Enforcement:** `SparseSolver` validates the graph and rejects unsupported linear factors at construction (`new`/`with_ordering`), not only at solve time. `BayesSolver` validates graph structure at construction and manages linear separator factors internally.
 
 There are also several optimization methods:
 
