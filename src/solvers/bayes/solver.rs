@@ -161,7 +161,7 @@ impl<'a> BayesSolver<'a> {
             let chi2 = self.base.chi2()?;
             if !chi2.is_finite() {
                 self.base.restore(&saved);
-                self.tree.discard_pending_linpoint();
+                tree.discard_pending_linpoint();
                 return Err(crate::solvers::graph::GraphError::Invariant {
                     message: format!("non-finite chi2 during solve step: {chi2}"),
                 });
@@ -181,7 +181,10 @@ impl<'a> BayesSolver<'a> {
                 } => {
                     prev_chi2 = chi2;
                     lambda = lambda_next;
-                    self.tree.commit_pending_linpoint(self.base);
+                    tree.commit_pending_linpoint(self.base);
+                    // Keep the accepted tree/linpoint so subsequent incremental
+                    // operations don't observe a stale solver tree.
+                    self.tree = tree;
                     if converged {
                         return self.result(prev_chi2, stop_reason);
                     }
@@ -191,7 +194,7 @@ impl<'a> BayesSolver<'a> {
                     lambda: lambda_next,
                 } => {
                     self.base.restore(&saved);
-                    self.tree.discard_pending_linpoint();
+                    tree.discard_pending_linpoint();
                     lambda = lambda_next;
                     if let Some(stop_reason) = stop_reason {
                         return self.result(prev_chi2, stop_reason);
