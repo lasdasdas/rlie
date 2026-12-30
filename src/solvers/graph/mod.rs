@@ -16,7 +16,7 @@ use nalgebra as na;
 
 use crate::assert_no_nan;
 use crate::edges::edge::EdgeTrait;
-use crate::vertices::vertex::{VertexId, VertexTrait};
+use crate::vertices::vertex::{EdgeId, VertexId, VertexTrait};
 
 pub use error::GraphError;
 pub(crate) use layout::VertexLayout;
@@ -61,6 +61,10 @@ impl Graph {
         self.vertices.get(&id).map(AsRef::as_ref)
     }
 
+    pub(crate) fn vertex_raw(&self, id: usize) -> Option<&dyn VertexTrait> {
+        self.vertex(id)
+    }
+
     /// Mutable access to a vertex by id.
     #[must_use]
     #[allow(clippy::option_if_let_else)]
@@ -70,6 +74,10 @@ impl Graph {
         } else {
             None
         }
+    }
+
+    pub(crate) fn vertex_mut_raw(&mut self, id: usize) -> Option<&mut dyn VertexTrait> {
+        self.vertex_mut(id)
     }
 
     /// Iterate over every vertex id and vertex.
@@ -87,12 +95,13 @@ impl Graph {
         vertex: T,
     ) -> Result<VertexId<T>, GraphError> {
         let id = self.next_vertex_id;
-        self.insert_vertex(id, Box::new(vertex))?;
+        self.insert_vertex_raw(id, Box::new(vertex))?;
         Ok(VertexId::new(id))
     }
 
-    pub fn add_edge<T: EdgeTrait>(&mut self, edge: T) -> Result<usize, GraphError> {
-        self.insert_edge_boxed(Box::new(edge))
+    pub fn add_edge<T: EdgeTrait>(&mut self, edge: T) -> Result<EdgeId<T>, GraphError> {
+        let id = self.insert_edge_boxed(Box::new(edge))?;
+        Ok(EdgeId::new(id))
     }
 
     pub(crate) fn insert_edge_boxed(
@@ -100,10 +109,18 @@ impl Graph {
         edge: Box<dyn EdgeTrait>,
     ) -> Result<usize, GraphError> {
         let id = self.next_edge_id;
-        self.insert_edge(id, edge)
+        self.insert_edge_raw(id, edge)
     }
 
     pub fn insert_vertex(
+        &mut self,
+        id: usize,
+        vertex: Box<dyn VertexTrait>,
+    ) -> Result<usize, GraphError> {
+        self.insert_vertex_raw(id, vertex)
+    }
+
+    pub(crate) fn insert_vertex_raw(
         &mut self,
         id: usize,
         vertex: Box<dyn VertexTrait>,
@@ -122,6 +139,14 @@ impl Graph {
         id: usize,
         edge: Box<dyn EdgeTrait>,
     ) -> Result<usize, GraphError> {
+        self.insert_edge_raw(id, edge)
+    }
+
+    pub(crate) fn insert_edge_raw(
+        &mut self,
+        id: usize,
+        edge: Box<dyn EdgeTrait>,
+    ) -> Result<usize, GraphError> {
         if self.edges.contains_key(&id) {
             return Err(GraphError::DuplicateEdge { id });
         }
@@ -135,7 +160,8 @@ impl Graph {
         Ok(id)
     }
 
-    pub(crate) fn remove_edge(&mut self, e_id: usize) -> Result<(), GraphError> {
+    pub(crate) fn remove_edge(&mut self, e_id: impl Into<usize>) -> Result<(), GraphError> {
+        let e_id = e_id.into();
         let Some(edge) = self.edges.get(&e_id) else {
             return Err(GraphError::UnknownEdge { id: e_id });
         };

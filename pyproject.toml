@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "rsophus"
-version = "0.0.1"
+dynamic = ["version"]
 description = "Python bindings for rsophus Lie-group/Jacobian experimentation."
 readme = "README.md"
 requires-python = ">=3.9"

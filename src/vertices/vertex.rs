@@ -16,7 +16,6 @@ use crate::utils::CastAsAny;
 /// Wraps a raw vertex id (`usize`) but carries the vertex type at compile time.
 /// Use [`Self::as_usize`] or `Into<usize>` when a raw id is needed.
 #[repr(transparent)]
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VertexId<V> {
     raw: usize,
     _pd: PhantomData<fn() -> V>,
@@ -28,14 +27,56 @@ impl<V> Clone for VertexId<V> {
         *self
     }
 }
+impl<V> std::fmt::Debug for VertexId<V> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("VertexId").field(&self.raw).finish()
+    }
+}
+impl<V> PartialEq for VertexId<V> {
+    fn eq(&self, other: &Self) -> bool {
+        self.raw == other.raw
+    }
+}
+impl<V> Eq for VertexId<V> {}
+impl<V> PartialEq<usize> for VertexId<V> {
+    fn eq(&self, other: &usize) -> bool {
+        self.raw == *other
+    }
+}
+impl<V> PartialEq<VertexId<V>> for usize {
+    fn eq(&self, other: &VertexId<V>) -> bool {
+        *self == other.raw
+    }
+}
+impl<V> PartialOrd for VertexId<V> {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl<V> Ord for VertexId<V> {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.raw.cmp(&other.raw)
+    }
+}
+impl<V> std::hash::Hash for VertexId<V> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.raw.hash(state);
+    }
+}
 
 impl<V> VertexId<V> {
     #[must_use]
-    pub const fn new(raw: usize) -> Self {
+    pub(crate) const fn new(raw: usize) -> Self {
         Self {
             raw,
             _pd: PhantomData,
         }
+    }
+
+    /// Explicit raw constructor (escape hatch). Prefer typed IDs from `Graph`.
+    #[must_use]
+    pub const fn from_raw(raw: usize) -> Self {
+        Self::new(raw)
     }
 
     #[must_use]
@@ -50,9 +91,80 @@ impl<V> From<VertexId<V>> for usize {
     }
 }
 
-impl<V> From<usize> for VertexId<V> {
-    fn from(raw: usize) -> Self {
+/// Typed edge handle returned by [`Graph`](crate::solvers::graph::Graph).
+#[repr(transparent)]
+pub struct EdgeId<E: ?Sized> {
+    raw: usize,
+    _pd: PhantomData<fn() -> E>,
+}
+
+impl<E: ?Sized> Copy for EdgeId<E> {}
+impl<E: ?Sized> Clone for EdgeId<E> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<E: ?Sized> std::fmt::Debug for EdgeId<E> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("EdgeId").field(&self.raw).finish()
+    }
+}
+impl<E: ?Sized> PartialEq for EdgeId<E> {
+    fn eq(&self, other: &Self) -> bool {
+        self.raw == other.raw
+    }
+}
+impl<E: ?Sized> Eq for EdgeId<E> {}
+impl<E: ?Sized> PartialEq<usize> for EdgeId<E> {
+    fn eq(&self, other: &usize) -> bool {
+        self.raw == *other
+    }
+}
+impl<E: ?Sized> PartialEq<EdgeId<E>> for usize {
+    fn eq(&self, other: &EdgeId<E>) -> bool {
+        *self == other.raw
+    }
+}
+impl<E: ?Sized> PartialOrd for EdgeId<E> {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl<E: ?Sized> Ord for EdgeId<E> {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.raw.cmp(&other.raw)
+    }
+}
+impl<E: ?Sized> std::hash::Hash for EdgeId<E> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.raw.hash(state);
+    }
+}
+
+impl<E: ?Sized> EdgeId<E> {
+    #[must_use]
+    pub(crate) const fn new(raw: usize) -> Self {
+        Self {
+            raw,
+            _pd: PhantomData,
+        }
+    }
+
+    /// Explicit raw constructor (escape hatch). Prefer typed IDs from `Graph`.
+    #[must_use]
+    pub const fn from_raw(raw: usize) -> Self {
         Self::new(raw)
+    }
+
+    #[must_use]
+    pub const fn as_usize(self) -> usize {
+        self.raw
+    }
+}
+
+impl<E: ?Sized> From<EdgeId<E>> for usize {
+    fn from(value: EdgeId<E>) -> Self {
+        value.raw
     }
 }
 

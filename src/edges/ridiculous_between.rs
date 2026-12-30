@@ -8,9 +8,9 @@ use crate::lie_types::matrix::{SqMatrixTrait, ToDVector};
 use crate::lie_types::scalar::LieScalar;
 use crate::lie_types::se3::SE3;
 use crate::na::types::OVectorf;
-use crate::vertices::vertex::LieVertex;
 #[cfg(test)]
 use crate::vertices::vertex::VertexTrait;
+use crate::vertices::vertex::{LieVertex, VertexId};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RidiculousBetweenKind;
@@ -82,7 +82,7 @@ mod tests {
 
         let mut edge = RidiculousBetweenSE3EdgeAutodiff::try_new(
             z,
-            (0usize.into(), 1usize.into()),
+            (VertexId::from_raw(0usize), VertexId::from_raw(1usize)),
             na::SMatrix::<f64, 6, 6>::identity(),
         )
         .unwrap();
@@ -152,12 +152,12 @@ mod tests {
 
         // Gauge pose fixed, the rest start from a perturbed guess.
         graph
-            .insert_vertex(0, Box::new(LieVertex::<SE3>::new(truths[0], false)))
+            .insert_vertex_raw(0, Box::new(LieVertex::<SE3>::new(truths[0], false)))
             .unwrap();
         for i in 1..n {
             let init = truths[i] * tangent([0.05, -0.02, 0.03, 0.02, 0.01, -0.02]);
             graph
-                .insert_vertex(i, Box::new(LieVertex::<SE3>::new(init, true)))
+                .insert_vertex_raw(i, Box::new(LieVertex::<SE3>::new(init, true)))
                 .unwrap();
         }
         for i in 1..n {
@@ -166,7 +166,7 @@ mod tests {
                 .add_edge(
                     RidiculousBetweenSE3EdgeAutodiff::try_new(
                         meas,
-                        ((i - 1).into(), i.into()),
+                        (VertexId::from_raw(i - 1), VertexId::from_raw(i)),
                         info,
                     )
                     .unwrap(),
@@ -208,12 +208,12 @@ mod tests {
         let info = na::SMatrix::<f64, 6, 6>::identity();
         let mut graph = Graph::default();
         graph
-            .insert_vertex(0, Box::new(LieVertex::<SE3>::new(truths[0], false)))
+            .insert_vertex_raw(0, Box::new(LieVertex::<SE3>::new(truths[0], false)))
             .unwrap();
         for i in 1..n {
             let init = truths[i] * tangent([0.05, -0.02, 0.03, 0.02, 0.01, -0.02]);
             graph
-                .insert_vertex(i, Box::new(LieVertex::<SE3>::new(init, true)))
+                .insert_vertex_raw(i, Box::new(LieVertex::<SE3>::new(init, true)))
                 .unwrap();
         }
 
@@ -224,8 +224,12 @@ mod tests {
             if i % 2 == 0 {
                 graph
                     .add_edge(
-                        BetweenSE3EdgeAnalytic::try_new(meas, ((i - 1).into(), i.into()), info)
-                            .unwrap(),
+                        BetweenSE3EdgeAnalytic::try_new(
+                            meas,
+                            (VertexId::from_raw(i - 1), VertexId::from_raw(i)),
+                            info,
+                        )
+                        .unwrap(),
                     )
                     .unwrap();
             } else {
@@ -233,7 +237,7 @@ mod tests {
                     .add_edge(
                         RidiculousBetweenSE3EdgeAutodiff::try_new(
                             meas,
-                            ((i - 1).into(), i.into()),
+                            (VertexId::from_raw(i - 1), VertexId::from_raw(i)),
                             info,
                         )
                         .unwrap(),
@@ -244,15 +248,19 @@ mod tests {
         let closure = truths[0].inverse() * truths[n - 1];
         graph
             .add_edge(
-                BetweenSE3EdgeAnalytic::try_new(closure, (0usize.into(), (n - 1).into()), info)
-                    .unwrap(),
+                BetweenSE3EdgeAnalytic::try_new(
+                    closure,
+                    (VertexId::from_raw(0usize), VertexId::from_raw(n - 1)),
+                    info,
+                )
+                .unwrap(),
             )
             .unwrap();
         graph
             .add_edge(
                 RidiculousBetweenSE3EdgeAutodiff::try_new(
                     closure,
-                    (0usize.into(), (n - 1).into()),
+                    (VertexId::from_raw(0usize), VertexId::from_raw(n - 1)),
                     info,
                 )
                 .unwrap(),

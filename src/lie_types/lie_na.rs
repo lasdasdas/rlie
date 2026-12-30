@@ -268,6 +268,13 @@ impl<S: LieScalar, const R: usize, const C: usize> ScalarMatrix for OMatrixf<S, 
     }
 
     fn seed_dual(k: usize) -> <OMatrixf<f64, R, C> as ScalarMatrix>::With<Dual> {
+        assert!(
+            k < R * C,
+            "seed_dual index {k} out of range for {}x{} matrix (len={})",
+            R,
+            C,
+            R * C
+        );
         OMatrixf::from_fn(|r, c| {
             if r + c * R == k {
                 Dual::seed(0.0)

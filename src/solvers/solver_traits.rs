@@ -10,10 +10,12 @@ pub enum StopReason {
     TrustRegionTooSmall,
 }
 
-/// Describes return summary of the optimization
+/// Describes return summary of the optimization.
 #[derive(Debug, PartialEq)]
 pub struct SolveResult {
+    /// Total robust cost: `sum 0.5 * rho(r_i^T * S_i * r_i)` over factors.
     pub chi: f64,
+    /// Unweighted L2 norm of the stacked residual vector (`||r||_2`), not the robust/weighted cost.
     pub err: f64,
     pub stop_reason: StopReason,
 }

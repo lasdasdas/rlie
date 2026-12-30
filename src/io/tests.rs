@@ -93,7 +93,7 @@ fn parse_skips_unknown_tag_when_enabled() {
     )
     .unwrap();
     let _ = std::fs::remove_file(&path);
-    assert!(graph.vertex(0).is_some());
+    assert!(graph.vertex_raw(0).is_some());
 }
 
 #[test]

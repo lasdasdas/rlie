@@ -72,13 +72,13 @@ impl<T, LieGroup, LiePart> Wrapper<T, LieGroup, LiePart> {
         &self.inner
     }
 
-    /// Mutable access to the underlying storage.
+    /// Mutable access to the underlying storage (crate-internal).
     ///
     /// Mutating through this accessor may transiently break Lie-group
     /// invariants (for example rotation orthogonality, homogeneous padding, or
     /// finite entries). Callers must restore a valid state before using group
     /// operations on the wrapper.
-    pub const fn as_inner_mut(&mut self) -> &mut T {
+    pub(crate) const fn as_inner_mut(&mut self) -> &mut T {
         &mut self.inner
     }
 }
@@ -272,8 +272,17 @@ impl<LieType: LieTrait> AlgebraW<LieType> {
 
 impl<LieType: LieTrait> TangentW<LieType> {
     /// Tangent seed: component `k` carries derivative one.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `k` is out of range for the optimizable tangent dimension.
     #[must_use]
     pub fn seed(k: usize) -> TangentOf<LieType, Dual> {
+        assert!(
+            k < LieType::OSIZE,
+            "TangentW::seed index {k} out of range (OSIZE={})",
+            LieType::OSIZE
+        );
         TangentW::new(<LieType::TangentT as ScalarMatrix>::seed_dual(k))
     }
 
@@ -336,8 +345,17 @@ impl<LieType: LieTrait> TangentW<LieType> {
 
 impl<LieType: LieTrait> PointW<LieType> {
     /// Additive point seed: component `k` carries derivative one, padding zero.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `k` is out of range for the optimizable point dimension.
     #[must_use]
     pub fn seed(k: usize) -> PointOf<LieType, Dual> {
+        assert!(
+            k < LieType::PTOSIZE,
+            "PointW::seed index {k} out of range (PTOSIZE={})",
+            LieType::PTOSIZE
+        );
         PointW::new(<LieType::PointT as ScalarMatrix>::seed_dual(k))
     }
 

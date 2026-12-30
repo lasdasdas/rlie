@@ -33,7 +33,7 @@ fn add_edge_rejects_missing_vertex() {
         .unwrap();
     let edge = BetweenSE2EdgeAnalytic::try_new(
         TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(),
-        (v0, 99usize.into()),
+        (v0, VertexId::from_raw(99usize)),
         <SE2 as LieTrait>::JacobianT::identity(),
     )
     .unwrap();
@@ -84,7 +84,7 @@ fn validate_reports_missing_vertex() {
     let mut g = Graph::default();
     let edge = UnaryEdgeAnalytic::<SE2>::try_new(
         ManifoldW::<SE2>::identity(),
-        (42usize.into(),),
+        (VertexId::from_raw(42usize),),
         <SE2 as LieTrait>::JacobianT::identity(),
     )
     .unwrap();
@@ -165,11 +165,14 @@ fn remove_edge_and_clone_keep_adjacency_consistent() {
             .unwrap(),
         )
         .unwrap();
-    assert_eq!(g.factor_ids_touching(v0.into()), vec![e0, e1]);
+    assert_eq!(
+        g.factor_ids_touching(v0.into()),
+        vec![e0.as_usize(), e1.as_usize()]
+    );
     g.remove_edge(e0);
-    assert_eq!(g.factor_ids_touching(v0.into()), vec![e1]);
+    assert_eq!(g.factor_ids_touching(v0.into()), vec![e1.as_usize()]);
     let copy = g.clone();
-    assert_eq!(copy.factor_ids_touching(v1.into()), vec![e1]);
+    assert_eq!(copy.factor_ids_touching(v1.into()), vec![e1.as_usize()]);
 }
 
 #[derive(Clone)]
@@ -261,7 +264,7 @@ fn subgraph_and_without_linear_factors_preserve_sparse_ids_and_adjacency() {
             Box::new(
                 BetweenSE2EdgeAnalytic::try_new(
                     TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp(),
-                    (v0.into(), v1.into()),
+                    (VertexId::from_raw(v0), VertexId::from_raw(v1)),
                     <SE2 as LieTrait>::JacobianT::identity(),
                 )
                 .unwrap(),
@@ -274,7 +277,7 @@ fn subgraph_and_without_linear_factors_preserve_sparse_ids_and_adjacency() {
             Box::new(
                 BetweenSE2EdgeAnalytic::try_new(
                     TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp(),
-                    (v1.into(), v2.into()),
+                    (VertexId::from_raw(v1), VertexId::from_raw(v2)),
                     <SE2 as LieTrait>::JacobianT::identity(),
                 )
                 .unwrap(),

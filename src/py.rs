@@ -1,3 +1,7 @@
+//! Python binding surface (`pymodule` feature).
+//!
+//! Scope: Lie-group / Jacobian experimentation and parity testing.
+//! This is not a full SLAM Python API (no Graph/solver/g2o bindings).
 // PyO3 binding surface includes generated names / Rust-side helpers not all used internally.
 #![allow(dead_code)]
 #![allow(non_snake_case)]

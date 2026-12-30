@@ -141,10 +141,15 @@ impl core::fmt::Display for Dual {
 }
 
 impl PartialOrd for Dual {
-    /// Compare values (`re`) only. Ordering must not depend on the tangent
-    /// seed; derivative information is carried separately in `eps`.
+    /// Lexicographic ordering over `(re, eps)` for consistency with `PartialEq`.
+    ///
+    /// Note: this is a mathematical convenience, not a total domain order for NaN.
+    /// Callers that need value-only comparison should compare `.re` explicitly.
     fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
-        self.re.partial_cmp(&other.re)
+        match self.re.partial_cmp(&other.re) {
+            Some(core::cmp::Ordering::Equal) => self.eps.partial_cmp(&other.eps),
+            other => other,
+        }
     }
 }
 
@@ -172,10 +177,10 @@ impl Mul for Dual {
 impl Div for Dual {
     type Output = Self;
     fn div(self, rhs: Self) -> Self {
-        debug_assert!(
-            rhs.re != 0.0,
-            "Dual::div undefined when denominator real part is zero"
-        );
+        if rhs.re == 0.0 {
+            // Preserve invalid-domain visibility in release (no silent finite result).
+            return Self::new(f64::NAN, f64::NAN);
+        }
         Self::new(
             self.re / rhs.re,
             (self.eps * rhs.re - self.re * rhs.eps) / (rhs.re * rhs.re),
@@ -263,15 +268,13 @@ impl LieScalar for Dual {
         }
     }
     fn acos(self) -> Self {
-        debug_assert!(
-            (-1.0..=1.0).contains(&self.re),
-            "Dual::acos undefined outside [-1, 1]"
-        );
+        if !(-1.0..=1.0).contains(&self.re) {
+            return Self::new(f64::NAN, f64::NAN);
+        }
         if 1.0 - self.re * self.re == 0.0 {
-            debug_assert!(
-                self.eps == 0.0,
-                "Dual::acos derivative undefined at |x| = 1"
-            );
+            if self.eps != 0.0 {
+                return Self::new(self.re.acos(), f64::NAN);
+            }
             return Self::constant(self.re.acos());
         }
         let denom = (1.0 - self.re * self.re).sqrt();
@@ -279,23 +282,31 @@ impl LieScalar for Dual {
     }
     fn atan2(self, x: Self) -> Self {
         let denom = x.re * x.re + self.re * self.re;
-        debug_assert!(denom != 0.0, "Dual::atan2 derivative undefined at (0, 0)");
+        if denom == 0.0 {
+            return Self::new(f64::NAN, f64::NAN);
+        }
         Self::new(
             self.re.atan2(x.re),
             (x.re * self.eps - self.re * x.eps) / denom,
         )
     }
     fn sqrt(self) -> Self {
-        debug_assert!(self.re >= 0.0, "Dual::sqrt undefined for negative values");
+        if self.re < 0.0 {
+            return Self::new(f64::NAN, f64::NAN);
+        }
         if self.re == 0.0 {
-            debug_assert!(self.eps == 0.0, "Dual::sqrt derivative undefined at zero");
+            if self.eps != 0.0 {
+                return Self::new(0.0, f64::NAN);
+            }
             return Self::constant(0.0);
         }
         let root = self.re.sqrt();
         Self::new(root, self.eps / (2.0 * root))
     }
     fn ln(self) -> Self {
-        debug_assert!(self.re > 0.0, "Dual::ln undefined at <=0");
+        if self.re <= 0.0 {
+            return Self::new(f64::NAN, f64::NAN);
+        }
         Self::new(self.re.ln(), self.eps / self.re)
     }
 }
@@ -354,11 +365,12 @@ mod tests {
     }
 
     #[test]
-    fn dual_ord_uses_value_only() {
+    fn dual_ord_is_consistent_with_partial_eq() {
         assert!(Dual::new(1.0, -5.0) < Dual::new(2.0, 100.0));
+        // Same real part but different epsilon: ordering is lexicographic (consistent with PartialEq).
         assert_eq!(
             Dual::new(1.0, 2.0).partial_cmp(&Dual::new(1.0, 3.0)),
-            Some(core::cmp::Ordering::Equal)
+            Some(core::cmp::Ordering::Less)
         );
     }
 
@@ -370,45 +382,52 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "Dual::sqrt derivative undefined at zero")]
-    fn dual_sqrt_seeded_zero_panics() {
-        let _ = Dual::sqrt(Dual::seed(0.0));
+    fn dual_sqrt_seeded_zero_returns_nan_derivative() {
+        let z = Dual::sqrt(Dual::seed(0.0));
+        assert_eq!(z.re, 0.0);
+        assert!(z.eps.is_nan());
     }
 
     #[test]
-    #[should_panic(expected = "Dual::sqrt undefined for negative values")]
-    fn dual_sqrt_negative_panics() {
-        let _ = Dual::sqrt(Dual::constant(-1.0));
+    fn dual_sqrt_negative_returns_nan() {
+        let z = Dual::sqrt(Dual::constant(-1.0));
+        assert!(z.re.is_nan());
+        assert!(z.eps.is_nan());
     }
 
     #[test]
-    #[should_panic(expected = "Dual::acos derivative undefined at |x| = 1")]
-    fn dual_acos_seeded_boundary_panics() {
-        let _ = Dual::acos(Dual::seed(-1.0));
+    fn dual_acos_seeded_boundary_returns_nan_derivative() {
+        let z = Dual::acos(Dual::seed(-1.0));
+        assert!((z.re - core::f64::consts::PI).abs() < 1e-12);
+        assert!(z.eps.is_nan());
     }
 
     #[test]
-    #[should_panic(expected = "Dual::acos undefined outside [-1, 1]")]
-    fn dual_acos_outside_domain_panics() {
-        let _ = Dual::acos(Dual::constant(1.5));
+    fn dual_acos_outside_domain_returns_nan() {
+        let z = Dual::acos(Dual::constant(1.5));
+        assert!(z.re.is_nan());
+        assert!(z.eps.is_nan());
     }
 
     #[test]
-    #[should_panic(expected = "Dual::ln undefined")]
-    fn dual_ln_nonpositive_panics() {
-        let _ = Dual::ln(Dual::constant(0.0));
+    fn dual_ln_nonpositive_returns_nan() {
+        let z = Dual::ln(Dual::constant(0.0));
+        assert!(z.re.is_nan());
+        assert!(z.eps.is_nan());
     }
 
     #[test]
-    #[should_panic(expected = "Dual::div undefined")]
-    fn dual_div_zero_panics() {
-        let _ = Dual::constant(1.0) / Dual::constant(0.0);
+    fn dual_div_zero_returns_nan() {
+        let z = Dual::constant(1.0) / Dual::constant(0.0);
+        assert!(z.re.is_nan());
+        assert!(z.eps.is_nan());
     }
 
     #[test]
-    #[should_panic(expected = "Dual::atan2 derivative undefined at (0, 0)")]
-    fn dual_atan2_origin_panics() {
-        let _ = Dual::constant(0.0).atan2(Dual::constant(0.0));
+    fn dual_atan2_origin_returns_nan() {
+        let z = Dual::constant(0.0).atan2(Dual::constant(0.0));
+        assert!(z.re.is_nan());
+        assert!(z.eps.is_nan());
     }
 
     #[test]
