@@ -1,3 +1,14 @@
+//! Minimal custom Lie-group example: a 6D Euclidean/additive group (`R^6`).
+//!
+//! This demonstrates the minimum pieces needed to plug a custom group into rsophus:
+//! - implement `LieTrait` for your scalar-generic group type
+//! - choose a `CompositionT` (here: additive)
+//! - use wrapper APIs (`ManifoldW`, `TangentW`) for exp/log/update operations
+//!
+//! Note: current `LieTrait` storage bounds are matrix-shaped (square matrices for
+//! manifold/algebra/jacobian storage). For this demo we store a 6D vector in the
+//! first column of a 6x6 matrix.
+
 use nalgebra as na;
 use rsophus::lie_types::composition::CompositionAdditive;
 use rsophus::lie_types::lie::{
@@ -7,10 +18,6 @@ use rsophus::lie_types::lie::{
 use rsophus::lie_types::scalar::LieScalar;
 
 /// Custom additive Lie group: R^6 (Euclidean vector space with +).
-///
-/// Note: current LieTrait bounds require square storage for Manifold/Algebra/Jacobian
-/// (and CompositionAdditive expects compatible Manifold/Point types), so this demo stores
-/// the 6D vector in the first column of 6x6 matrices.
 #[derive(Clone, Copy, Debug, Default)]
 struct R6<S: LieScalar = f64>(std::marker::PhantomData<S>);
 
@@ -78,6 +85,7 @@ impl<S: LieScalar> LieTrait for R6<S> {
 }
 
 fn main() {
+    // 1) Build manifold/tangent values using the wrapper API.
     let x = ManifoldW::<R6<f64>>::new(vec6_to_mat6(&na::SMatrix::<f64, 6, 1>::new(
         1.0, 2.0, 3.0, 0.1, 0.2, 0.3,
     )));
@@ -85,11 +93,18 @@ fn main() {
         0.5, -1.0, 0.0, 0.01, 0.02, 0.03,
     ));
 
+    // 2) Exp/log round-trip through algebra.
+    let a = dx.hat();
+    let back = a.vee();
+    assert!((back.as_inner() - dx.as_inner()).norm() < 1e-12);
+
+    // 3) On-manifold update: y = x ⊕ dx (for additive groups this is +).
     let mut y = x;
     y.delta_update(dx);
+    let y_vec = mat6_to_vec6(y.as_inner());
+    println!("custom R6 state after delta_update: {y_vec:?}");
 
-    println!("x      = {:?}", mat6_to_vec6(x.as_inner()).as_slice());
-    println!("dx     = {:?}", dx.as_inner().as_slice());
-    println!("y=x+dx = {:?}", mat6_to_vec6(y.as_inner()).as_slice());
-    println!("log(y) = {:?}", y.llog().as_inner().as_slice());
+    // 4) Composition is also available via group operators.
+    let y2 = x * dx.eexp();
+    assert!((mat6_to_vec6(y2.as_inner()) - y_vec).norm() < 1e-12);
 }

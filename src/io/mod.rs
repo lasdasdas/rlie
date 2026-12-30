@@ -126,7 +126,6 @@ impl std::error::Error for IoParseError {
 }
 
 pub trait IO {
-    fn write(&self, index: &usize) -> String;
     /// Parse one line into `(id, value)`.
     ///
     /// # Errors
@@ -281,10 +280,6 @@ where
     ManifoldW<T>: G2oParse,
     MarkerT: Copy,
 {
-    fn write(&self, _index: &usize) -> String {
-        unimplemented!();
-    }
-
     fn read(_s: &str) -> Result<(usize, Box<Self>), String> {
         let mut c = _s.split(" ").filter(|s| !s.is_empty());
         let _tag = c.next().ok_or_else(|| "io: missing tag".to_string())?;
@@ -316,10 +311,6 @@ where
     PointW<T>: G2oParse,
     MarkerT: Copy,
 {
-    fn write(&self, _index: &usize) -> String {
-        unimplemented!();
-    }
-
     fn read(_s: &str) -> Result<(usize, Box<Self>), String> {
         let mut c = _s.split(" ").filter(|s| !s.is_empty());
         let _tag = c.next().ok_or_else(|| "io: missing tag".to_string())?;
@@ -356,10 +347,6 @@ where
     Kind: Send + Sync + 'static,
     J: Copy + JacobianTuple + JacobianArity<V>,
 {
-    fn write(&self, _index: &usize) -> String {
-        unimplemented!();
-    }
-
     fn read(_s: &str) -> Result<(usize, Box<Self>), String> {
         let mut c = _s.split(" ").filter(|s| !s.is_empty());
         let _tag = c.next().ok_or_else(|| "io: missing tag".to_string())?;
@@ -419,45 +406,6 @@ where
 }
 
 impl IO for PointCam3dEdgeAnalytic {
-    fn write(&self, _index: &usize) -> String {
-        unimplemented!();
-        // Format: TAG VERTEX_IDS... MEAS_PARAMS... INFO_PARAMS...
-        // Vertices
-        // let vertex_part = self
-        //     .vertices()
-        //     .iter()
-        //     .map(|v| v.to_string())
-        //     .collect::<Vec<_>>()
-        //     .join(" ");
-        //
-        // // Measurement parameters
-        // let meas_part = self
-        //     .measurement()
-        //     .to_vector()
-        //     .iter()
-        //     .map(|p| p.to_string())
-        //     .collect::<Vec<_>>()
-        //     .join(" ");
-        //
-        // // Information matrix (upper triangular part)
-        // let info = self.information();
-        // let info_size = 3; // For SE2, it's 2x2 matrix, upper triangular has 3 elements
-        // let mut info_part = Vec::with_capacity(info_size);
-        // for i in 0..2 {
-        //     for j in i..2 {
-        //         info_part.push(info[(i, j)].to_string());
-        //     }
-        // }
-        //
-        // format!(
-        //     "{} {} {} {}",
-        //     Self::tag(),
-        //     vertex_part,
-        //     meas_part,
-        //     info_part.join(" ")
-        // )
-    }
-
     fn read(_s: &str) -> Result<(usize, Box<Self>), String> {
         let mut c = _s.split(" ").filter(|s| !s.is_empty());
         let _tag = c.next().ok_or_else(|| "io: missing tag".to_string())?;
@@ -517,10 +465,6 @@ impl IO for PointCam3dEdgeAnalytic {
 }
 
 impl IO for CamVertex {
-    fn write(&self, _index: &usize) -> String {
-        unimplemented!();
-    }
-
     fn read(s: &str) -> Result<(usize, Box<Self>), String> {
         let mut c = s.split_whitespace();
 

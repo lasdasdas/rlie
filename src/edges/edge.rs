@@ -1,5 +1,6 @@
 use std::any::Any;
 use std::marker::PhantomData;
+use std::sync::Arc;
 
 use nalgebra as na;
 
@@ -192,7 +193,7 @@ pub struct BaseEdge<
     jacobians: JacobianTypes,
     /// Set after `compute_jacobians` has run (even if blocks are intentionally zero).
     linearized: Option<()>,
-    kernel: Option<Box<dyn Kernel>>,
+    kernel: Option<Arc<dyn Kernel>>,
     _pd1: PhantomData<(VertexTypes, Marker)>,
 }
 
@@ -228,7 +229,7 @@ where
         d: T,
         v: VertexTypes::IdTuple,
         info: I,
-        kernel: Option<Box<dyn Kernel>>,
+        kernel: Option<Arc<dyn Kernel>>,
     ) -> Result<Self, EdgeError> {
         Self::try_new_with_kernel_raw(
             d,
@@ -250,7 +251,7 @@ where
         d: T,
         v: [usize; ARITY],
         info: I,
-        kernel: Option<Box<dyn Kernel>>,
+        kernel: Option<Arc<dyn Kernel>>,
     ) -> Result<Self, EdgeError> {
         let edge = Self {
             data: d,
@@ -324,7 +325,7 @@ where
         self.kernel.as_deref()
     }
 
-    pub fn set_kernel(&mut self, kernel: Option<Box<dyn Kernel>>) {
+    pub fn set_kernel(&mut self, kernel: Option<Arc<dyn Kernel>>) {
         self.kernel = kernel;
     }
 

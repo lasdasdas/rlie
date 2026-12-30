@@ -653,7 +653,6 @@ mod tests {
         use crate::kernels::huber::Huber;
         use crate::lie_types::lie::{LieTrait, TangentW};
         use crate::lie_types::se2::SE2;
-        use crate::solvers::solver_traits::SolverTraits;
         use crate::vertices::vertex::LieVertex;
 
         fn solve(use_huber: bool) -> f64 {
@@ -695,7 +694,7 @@ mod tests {
             )
             .unwrap();
             if use_huber {
-                outlier.set_kernel(Some(Box::new(Huber::try_new(1.0).unwrap())));
+                outlier.set_kernel(Some(std::sync::Arc::new(Huber::try_new(1.0).unwrap())));
             }
             g.add_edge(outlier).unwrap();
             let mut s = SparseSolver::new(&mut g).unwrap();

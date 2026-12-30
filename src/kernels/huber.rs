@@ -74,10 +74,6 @@ impl Kernel for Huber {
             2.0 * self.k * e - self.k * self.k
         }
     }
-
-    fn clone_box(&self) -> Box<dyn Kernel> {
-        Box::new(self.clone())
-    }
 }
 
 #[cfg(test)]
@@ -122,8 +118,8 @@ mod tests {
     }
 
     #[test]
-    fn clone_box_preserves_huber_behavior() {
-        let k: Box<dyn Kernel> = Box::new(Huber::try_new(1.0).unwrap());
+    fn arc_kernel_clone_preserves_huber_behavior() {
+        let k: std::sync::Arc<dyn Kernel> = std::sync::Arc::new(Huber::try_new(1.0).unwrap());
         let k2 = k.clone();
         assert_eq!(k2.weight(0.25), 1.0);
         assert!((k2.weight(9.0) - (1.0 / 3.0)).abs() < 1e-12);

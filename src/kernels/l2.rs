@@ -18,10 +18,6 @@ impl Kernel for L2 {
             chi2
         }
     }
-
-    fn clone_box(&self) -> Box<dyn Kernel> {
-        Box::new(self.clone())
-    }
 }
 
 #[cfg(test)]

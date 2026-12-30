@@ -68,12 +68,12 @@ ActJacobianManifoldT    : Jacobian of the group action w.r.t. a tangent-space pe
 ActJacobianPointT       : Jacobian of the group action w.r.t. a perturbation of the point.
 ```
 
-Once your types are assigned you define the group over the action. Typically you would use abelian or commutative for this. This has its own quirks with padding input
-the point group.
+Once your types are assigned you pick a composition strategy for the group action.
+For additive/Euclidean groups use `CompositionAdditive`; rigid groups use their
+dedicated composition types (e.g. `CompositionSE3`).
 
-```
-  type CompositionT
-
+```rust
+type CompositionT = CompositionAdditive;
 ```
 
 Now, although it is already inferred, you need to specify some extra constants for computation purposes:

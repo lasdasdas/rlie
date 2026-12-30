@@ -22,13 +22,6 @@ pub trait Kernel: Send + Sync {
     ///
     /// The graph/edge chi2 reports `0.5 * rho(chi2_unhalved)`.
     fn rho(&self, chi2: f64) -> f64;
-    fn clone_box(&self) -> Box<dyn Kernel>;
-}
-
-impl Clone for Box<dyn Kernel> {
-    fn clone(&self) -> Self {
-        self.clone_box()
-    }
 }
 
 #[cfg(test)]
@@ -41,8 +34,8 @@ mod tests {
     use crate::vertices::vertex::{LieVertex, VertexTrait};
 
     #[test]
-    fn clone_box_preserves_behavior() {
-        let k: Box<dyn Kernel> = Box::new(L2);
+    fn arc_kernel_clone_preserves_behavior() {
+        let k: std::sync::Arc<dyn Kernel> = std::sync::Arc::new(L2);
         let k2 = k.clone();
         assert_eq!(k2.weight(0.0), 1.0);
         assert_eq!(k2.weight(123.0), 1.0);
@@ -70,7 +63,7 @@ mod tests {
         assert!((chi2_reported - 0.5 * chi2_unhalved).abs() < 1e-12);
 
         let mut with_l2 = BetweenSE2EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
-        with_l2.set_kernel(Some(Box::new(L2)));
+        with_l2.set_kernel(Some(std::sync::Arc::new(L2)));
         with_l2.compute_jacobians(&verts);
         let b0 = no_kernel.try_get_linear_term(&verts).unwrap();
         let b_l2 = with_l2.try_get_linear_term(&verts).unwrap();
@@ -79,7 +72,7 @@ mod tests {
         // choose k so that e=sqrt(chi2_unhalved) > k (kernel active)
         let k = (chi2_unhalved.sqrt() * 0.5).max(1e-6);
         let mut with_huber = BetweenSE2EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
-        with_huber.set_kernel(Some(Box::new(Huber::try_new(k).unwrap())));
+        with_huber.set_kernel(Some(std::sync::Arc::new(Huber::try_new(k).unwrap())));
         with_huber.compute_jacobians(&verts);
         let b_h = with_huber.try_get_linear_term(&verts).unwrap();
 
@@ -91,7 +84,7 @@ mod tests {
         );
         // inside threshold => no downweight
         let mut huber_inside = BetweenSE2EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
-        huber_inside.set_kernel(Some(Box::new(
+        huber_inside.set_kernel(Some(std::sync::Arc::new(
             Huber::try_new(chi2_unhalved.sqrt() + 1.0).unwrap(),
         )));
         huber_inside.compute_jacobians(&verts);
