@@ -159,6 +159,13 @@ impl<'a> BayesSolver<'a> {
             let saved = self.base.snapshot();
             let maxd = tree.apply_conditionals(self.base)?;
             let chi2 = self.base.chi2()?;
+            if !chi2.is_finite() {
+                self.base.restore(&saved);
+                self.tree.discard_pending_linpoint();
+                return Err(crate::solvers::graph::GraphError::Invariant {
+                    message: format!("non-finite chi2 during solve step: {chi2}"),
+                });
+            }
             match crate::solvers::lm_policy::decide_lm_step(
                 prev_chi2,
                 chi2,

@@ -162,6 +162,18 @@ impl SolverTraits<GN> for SparseSolver<'_> {
             let saved = self.base.snapshot();
             self.base.update_delta(&delta);
             let new_chi2 = self.base.chi2()?;
+            if !new_chi2.is_finite() {
+                self.base.restore(&saved);
+                return Err(SparseSolverError::Invariant {
+                    message: format!("non-finite chi2 during solve step: {new_chi2}"),
+                });
+            }
+            if !new_chi2.is_finite() {
+                self.base.restore(&saved);
+                return Err(SparseSolverError::Invariant {
+                    message: format!("non-finite chi2 during LM: {new_chi2}"),
+                });
+            }
             match crate::solvers::lm_policy::decide_lm_step(
                 curr_chi2,
                 new_chi2,
@@ -253,6 +265,18 @@ impl SolverTraits<LM> for SparseSolver<'_> {
             let saved = self.base.snapshot();
             self.base.update_delta(&delta);
             let new_chi2 = self.base.chi2()?;
+            if !new_chi2.is_finite() {
+                self.base.restore(&saved);
+                return Err(SparseSolverError::Invariant {
+                    message: format!("non-finite chi2 during solve step: {new_chi2}"),
+                });
+            }
+            if !new_chi2.is_finite() {
+                self.base.restore(&saved);
+                return Err(SparseSolverError::Invariant {
+                    message: format!("non-finite chi2 during LM: {new_chi2}"),
+                });
+            }
             match crate::solvers::lm_policy::decide_lm_step(
                 curr_chi2,
                 new_chi2,
@@ -419,6 +443,18 @@ impl SolverTraits<crate::solvers::solver_traits::Dogleg> for SparseSolver<'_> {
             let saved = self.base.snapshot();
             self.base.update_delta(&delta);
             let new_chi2 = self.base.chi2()?;
+            if !new_chi2.is_finite() {
+                self.base.restore(&saved);
+                return Err(SparseSolverError::Invariant {
+                    message: format!("non-finite chi2 during solve step: {new_chi2}"),
+                });
+            }
+            if !new_chi2.is_finite() {
+                self.base.restore(&saved);
+                return Err(SparseSolverError::Invariant {
+                    message: format!("non-finite chi2 during LM: {new_chi2}"),
+                });
+            }
             let actual = curr_chi2 - new_chi2;
             let rho = actual / pred_chi2;
 

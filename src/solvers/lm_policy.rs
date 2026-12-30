@@ -44,32 +44,48 @@ pub(crate) fn decide_lm_step(
     gn_mode: bool,
 ) -> StepDecision {
     let chi2_conv = chi2_converged(prev_chi2, new_chi2, opts.chi2_tol);
-    let step_conv = max_step.is_some_and(|s| s < opts.step_tol);
+    let step_conv = max_step.is_some_and(|s| s.is_finite() && s < opts.step_tol);
+    let numerical_failure = !prev_chi2.is_finite() || !new_chi2.is_finite();
 
-    if new_chi2 < prev_chi2 {
+    if !numerical_failure && new_chi2 < prev_chi2 {
         let lambda_next = if gn_mode {
             0.0
         } else {
             lm_accept_lambda(lambda, opts)
         };
+        let converged = chi2_conv || step_conv;
+        let stop_reason = if step_conv && !chi2_conv {
+            StopReason::StepThresh
+        } else {
+            StopReason::ChiThresh
+        };
         StepDecision::Accept {
-            converged: chi2_conv || step_conv,
-            stop_reason: StopReason::ChiThresh,
+            converged,
+            stop_reason,
             lambda: lambda_next,
         }
-    } else if chi2_conv {
+    } else if !numerical_failure && chi2_conv {
         StepDecision::Reject {
-            stop_reason: Some(StopReason::ChiThresh),
+            stop_reason: Some(if step_conv {
+                StopReason::StepThresh
+            } else {
+                StopReason::ChiThresh
+            }),
             lambda,
         }
     } else if gn_mode {
         StepDecision::Reject {
-            stop_reason: Some(StopReason::IterReached),
+            stop_reason: Some(StopReason::NoImprovement),
             lambda,
         }
     } else {
         let lambda_next = lm_reject_lambda(lambda, opts);
-        let stop = (lambda_next > opts.lambda_max).then_some(StopReason::MaxLambda);
+        let stop = if numerical_failure || lambda_next > opts.lambda_max || !lambda_next.is_finite()
+        {
+            Some(StopReason::MaxLambda)
+        } else {
+            None
+        };
         StepDecision::Reject {
             stop_reason: stop,
             lambda: lambda_next,
@@ -130,11 +146,11 @@ mod tests {
     }
 
     #[test]
-    fn gn_rejects_without_lambda_growth() {
+    fn gn_rejects_without_improvement() {
         let d = decide_lm_step(1.0, 2.0, None, 0.0, &opts(), true);
         match d {
             StepDecision::Reject {
-                stop_reason: Some(StopReason::IterReached),
+                stop_reason: Some(StopReason::NoImprovement),
                 lambda,
             } => assert_eq!(lambda, 0.0),
             other => panic!("unexpected {other:?}"),

@@ -5,6 +5,8 @@ pub enum StopReason {
     GradientThresh,
     MaxLambda,
     ChiThresh,
+    StepThresh,
+    NoImprovement,
     TrustRegionTooSmall,
 }
 
