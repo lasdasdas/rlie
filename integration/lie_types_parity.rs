@@ -3,16 +3,14 @@
 //! (measurement, information, vertices) and checks residual + every Jacobian
 //! block against each other at identical vertex states.
 
-#![cfg(test)]
-
-use crate::io::G2oParse;
+use rsophus::io::G2oParse;
 use nalgebra as na;
 
-use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
-use crate::lie_types::lie::ManifoldW;
-use crate::lie_types::matrix::SqMatrixTrait;
-use crate::lie_types::se3::SE3;
-use crate::vertices::vertex::{LieVertex, VertexTrait};
+use rsophus::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
+use rsophus::lie_types::lie::ManifoldW;
+use rsophus::lie_types::matrix::SqMatrixTrait;
+use rsophus::lie_types::se3::SE3;
+use rsophus::vertices::vertex::{LieVertex, VertexTrait};
 
 /// Generate a test comparing an analytic edge against its dual-autodiff twin.
 macro_rules! compare_edge_impls {
@@ -58,13 +56,13 @@ macro_rules! compare_edge_impls {
 }
 
 fn se3(v: [f64; 6]) -> ManifoldW<SE3> {
-    crate::lie_types::lie::TangentW::<crate::lie_types::se3::SE3>::na_new(v).eexp()
+    rsophus::lie_types::lie::TangentW::<rsophus::lie_types::se3::SE3>::na_new(v).eexp()
 }
 
 compare_edge_impls!(
     se3_between_nontrivial,
-    analytic = crate::edges::binary_lie_between::BetweenSE3EdgeAnalytic,
-    dual = crate::edges::binary_lie_between::BetweenSE3EdgeAutodiff,
+    analytic = rsophus::edges::binary_lie_between::BetweenSE3EdgeAnalytic,
+    dual = rsophus::edges::binary_lie_between::BetweenSE3EdgeAutodiff,
     info = na::SMatrix::<f64, 6, 6>::identity(),
     measurement = se3([0.1, -0.2, 0.3, 0.02, 0.01, -0.03]),
     vertices = [
@@ -76,8 +74,8 @@ compare_edge_impls!(
 
 compare_edge_impls!(
     se3_between_identity,
-    analytic = crate::edges::binary_lie_between::BetweenSE3EdgeAnalytic,
-    dual = crate::edges::binary_lie_between::BetweenSE3EdgeAutodiff,
+    analytic = rsophus::edges::binary_lie_between::BetweenSE3EdgeAnalytic,
+    dual = rsophus::edges::binary_lie_between::BetweenSE3EdgeAutodiff,
     info = na::SMatrix::<f64, 6, 6>::identity(),
     measurement = ManifoldW::<SE3>::identity(),
     vertices = [
@@ -87,39 +85,39 @@ compare_edge_impls!(
     tol = 1e-6,
 );
 
-fn se3_pt(v: [f64; 3]) -> crate::lie_types::lie::PointW<SE3> {
-    crate::lie_types::lie::PointW::new(crate::na::types::OVectorf::<f64, 3>::new(v[0], v[1], v[2]))
+fn se3_pt(v: [f64; 3]) -> rsophus::lie_types::lie::PointW<SE3> {
+    rsophus::lie_types::lie::PointW::new(rsophus::na::types::OVectorf::<f64, 3>::new(v[0], v[1], v[2]))
 }
 
 compare_edge_impls!(
     point_lie_heterogeneous,
-    analytic = crate::edges::pt_lie::PointLieSE3EdgeAnalytic,
-    dual = crate::edges::pt_lie::PointLieSE3EdgeAutodiff,
-    info = crate::lie_types::lie::ActJacobianPointW::<SE3>::identity(),
+    analytic = rsophus::edges::pt_lie::PointLieSE3EdgeAnalytic,
+    dual = rsophus::edges::pt_lie::PointLieSE3EdgeAutodiff,
+    info = rsophus::lie_types::lie::ActJacobianPointW::<SE3>::identity(),
     measurement = se3_pt([0.2, 0.1, -0.3]),
     vertices = [
         LieVertex::<SE3>::new(se3([0.3, -0.2, 0.5, 0.1, -0.05, 0.07]), true),
-        crate::vertices::vertex::PointLieVertex::<SE3>::new(se3_pt([2.0, -1.5, 4.0]), true),
+        rsophus::vertices::vertex::PointLieVertex::<SE3>::new(se3_pt([2.0, -1.5, 4.0]), true),
     ],
     tol = 1e-6,
 );
 
 compare_edge_impls!(
     point_cam_storage_heterogeneous,
-    analytic = crate::edges::cam_edge::PointCam3dEdgeAnalytic,
-    dual = crate::edges::cam_edge::PointCam3dEdgeAutodiff,
+    analytic = rsophus::edges::cam_edge::PointCam3dEdgeAnalytic,
+    dual = rsophus::edges::cam_edge::PointCam3dEdgeAutodiff,
     info = na::Matrix2::identity(),
     measurement =
-        crate::lie_types::lie::PointW::<crate::lie_types::se2::SE2>::try_from_iterator(&[
+        rsophus::lie_types::lie::PointW::<rsophus::lie_types::se2::SE2>::try_from_iterator(&[
             220.0, 190.0
         ])
         .unwrap(),
     vertices = [
-        crate::vertices::vertex::PointLieVertex::<SE3>::new(se3_pt([1.0, 2.0, 6.0]), true),
-        crate::vertices::vertex::CamVertex::new_with_storage(
+        rsophus::vertices::vertex::PointLieVertex::<SE3>::new(se3_pt([1.0, 2.0, 6.0]), true),
+        rsophus::vertices::vertex::CamVertex::new_with_storage(
             se3([0.2, -0.1, 0.3, 0.05, -0.02, 0.03]),
             true,
-            crate::vertices::vertex::CameraIntrinsics {
+            rsophus::vertices::vertex::CameraIntrinsics {
                 fx: 500.0,
                 fy: 520.0,
                 cx: 320.0,
@@ -137,17 +135,17 @@ compare_edge_impls!(
 /// `VertexDataFamily`, `VertexSpec`, `VertexTuple`, the blanket `EdgeEvaluateTrait`
 /// and the `Autodiff` `ComputeJacobianTrait`.
 mod external_lie_type {
-    use crate::edges::edge::{
+    use rsophus::edges::edge::{
         Autodiff, BaseEdge, TypedEdge, VertexSpec, VertexTuple, dual_jacobian,
     };
-    use crate::lie_types::composition::CompositionAdditive;
-    use crate::lie_types::lie::{
+    use rsophus::lie_types::composition::CompositionAdditive;
+    use rsophus::lie_types::lie::{
         ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieScalar, LieTrait,
         ManifoldW, PointW, TangentW,
     };
-    use crate::lie_types::matrix::SqMatrixTrait;
-    use crate::na::types::{OMatrixf, OVectorf};
-    use crate::vertices::vertex::{LieVertex, VertexTrait};
+    use rsophus::lie_types::matrix::SqMatrixTrait;
+    use rsophus::na::types::{OMatrixf, OVectorf};
+    use rsophus::vertices::vertex::{LieVertex, VertexTrait};
     use nalgebra as na;
 
     #[derive(Clone, Copy, Debug, Default)]
@@ -207,7 +205,7 @@ mod external_lie_type {
     }
 
     // Comes for free from the blanket impls in rsophus:
-    fn assert_data<T: crate::lie_types::lie::VertexDataFamily>() {}
+    fn assert_data<T: rsophus::lie_types::lie::VertexDataFamily>() {}
     fn assert_spec<T: VertexSpec>() {}
     // `VertexTuple` is blanket-implemented for 1..=4 tuples of any VertexSpec:
     fn assert_tuple<T: VertexTuple>() {}
@@ -251,7 +249,7 @@ mod external_lie_type {
 
     #[test]
     fn so3_small_angle_exp_log_roundtrip() {
-        use crate::lie_types::so3::SO3;
+        use rsophus::lie_types::so3::SO3;
         for theta in [
             0.0,
             1e-12,
@@ -272,7 +270,7 @@ mod external_lie_type {
     #[test]
     fn se3_small_angle_exp_log_roundtrip() {
         for theta in [0.0, 1e-12, 1e-8, 1e-6, 1e-3] {
-            let t = crate::lie_types::lie::TangentW::<crate::lie_types::se3::SE3>::na_new([
+            let t = rsophus::lie_types::lie::TangentW::<rsophus::lie_types::se3::SE3>::na_new([
                 0.1, -0.2, 0.3, theta, 0.0, 0.0,
             ]);
             let g = t.eexp();
@@ -285,10 +283,10 @@ mod external_lie_type {
 
 #[test]
 fn lie_roundtrip_boundaries() {
-    use crate::lie_types::lie::TangentW;
-    use crate::lie_types::se2::SE2;
-    use crate::lie_types::se3::SE3;
-    use crate::lie_types::so3::SO3;
+    use rsophus::lie_types::lie::TangentW;
+    use rsophus::lie_types::se2::SE2;
+    use rsophus::lie_types::se3::SE3;
+    use rsophus::lie_types::so3::SO3;
     use nalgebra as na;
 
     fn check_so3(axis: [f64; 3], angle: f64) {

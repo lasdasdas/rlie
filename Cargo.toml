@@ -42,3 +42,19 @@ pymodule = [
     "dep:numpy",
     "dep:paste",
 ]
+
+[[test]]
+name = "lie_types_parity"
+path = "integration/lie_types_parity.rs"
+
+[[test]]
+name = "solver_g2o"
+path = "integration/solver_g2o.rs"
+
+[[test]]
+name = "robot_sim"
+path = "integration/robot_sim.rs"
+
+[[test]]
+name = "robot_sim_inc"
+path = "integration/robot_sim_inc.rs"

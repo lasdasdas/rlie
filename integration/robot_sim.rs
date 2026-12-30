@@ -7,18 +7,18 @@ use std::marker::PhantomData;
 use rand::Rng;
 use rand_distr::num_traits::Inv;
 
-use crate::edges::binary_lie_between::BetweenEdgeAnalytic;
-use crate::edges::pt_lie::*;
-use crate::edges::unary_lie::*;
-use crate::lie_types::lie::*;
-use crate::lie_types::matrix::*;
-use crate::lie_types::se2::SE2;
-use crate::lie_types::se3::SE3;
-use crate::lie_types::so3::SO3;
-use crate::na::types::*;
-use crate::solvers::graph::Graph;
-use crate::solvers::noise::try_sample_normal;
-use crate::vertices::vertex::{LieVertex, PointLieVertex};
+use rsophus::edges::binary_lie_between::BetweenEdgeAnalytic;
+use rsophus::edges::pt_lie::*;
+use rsophus::edges::unary_lie::*;
+use rsophus::lie_types::lie::*;
+use rsophus::lie_types::matrix::*;
+use rsophus::lie_types::se2::SE2;
+use rsophus::lie_types::se3::SE3;
+use rsophus::lie_types::so3::SO3;
+use rsophus::na::types::*;
+use rsophus::solvers::graph::Graph;
+use rsophus::solvers::noise::try_sample_normal;
+use rsophus::vertices::vertex::{LieVertex, PointLieVertex};
 
 pub trait RandTangentProvider<T: LieTrait> {
     fn rand_tangent_0(sigma_t: f64, sigma_r: f64) -> TangentW<T> {
@@ -145,11 +145,11 @@ where
     ManifoldW<LieType>: FromDMatrix,
     PointW<LieType>: FromDMatrix,
     TangentW<LieType>: FromDMatrix,
-    crate::vertices::vertex::LieVertex<LieType>: crate::edges::edge::VertexSpec,
-    crate::vertices::vertex::PointLieVertex<LieType>: crate::edges::edge::VertexSpec,
-    BetweenEdgeAnalytic<LieType>: crate::edges::edge::EdgeTrait,
-    crate::edges::unary_lie::UnaryEdgeAnalytic<LieType>: crate::edges::edge::EdgeTrait,
-    crate::edges::pt_lie::PointLieEdgeAnalytic<LieType>: crate::edges::edge::EdgeTrait,
+    rsophus::vertices::vertex::LieVertex<LieType>: rsophus::edges::edge::VertexSpec,
+    rsophus::vertices::vertex::PointLieVertex<LieType>: rsophus::edges::edge::VertexSpec,
+    BetweenEdgeAnalytic<LieType>: rsophus::edges::edge::EdgeTrait,
+    rsophus::edges::unary_lie::UnaryEdgeAnalytic<LieType>: rsophus::edges::edge::EdgeTrait,
+    rsophus::edges::pt_lie::PointLieEdgeAnalytic<LieType>: rsophus::edges::edge::EdgeTrait,
 {
     fn new_trajectory(num_poses: usize) -> Self {
         // type LieVertex<U> = BaseVertex<ManifoldW<U>, U>;
@@ -374,11 +374,11 @@ mod test_io {
     #![allow(unused_variables)]
 
     use super::*;
-    use crate::edges::edge::EdgeTrait;
-    use crate::solvers::bayes_solver::BayesSolver;
-    use crate::solvers::solver_traits::{GN, GNOpts, LM, SolverTraits};
-    use crate::solvers::sparse_solver::SparseSolver;
-    use crate::vertices::vertex::VertexTrait;
+    use rsophus::edges::edge::EdgeTrait;
+    use rsophus::solvers::bayes_solver::BayesSolver;
+    use rsophus::solvers::solver_traits::{GN, GNOpts, LM, SolverTraits};
+    use rsophus::solvers::sparse_solver::SparseSolver;
+    use rsophus::vertices::vertex::VertexTrait;
 
     #[test]
     fn robot_se3() {
@@ -484,7 +484,7 @@ mod test_io {
             let chi2 = {
                 let mut bayes_solver = BayesSolver::new(&mut graph).unwrap();
                 for _ in 0..20 {
-                    <BayesSolver as SolverTraits<GN>>::solve(
+                    let _ = <BayesSolver as SolverTraits<GN>>::solve(
                         &mut bayes_solver,
                         GNOpts {
                             chi2_tol: 1e-10,
@@ -574,7 +574,7 @@ mod test_io {
             let solved_vertices = {
                 let mut bayes_solver = BayesSolver::new(&mut graph_first_half).unwrap();
                 for _ in 0..10 {
-                    <BayesSolver as SolverTraits<GN>>::solve(
+                    let _ = <BayesSolver as SolverTraits<GN>>::solve(
                         &mut bayes_solver,
                         GNOpts {
                             chi2_tol: 1e-10,
@@ -583,7 +583,7 @@ mod test_io {
                     );
                 }
 
-                bayes_solver.update(
+                let _ = bayes_solver.update(
                     above_vertices,
                     above_edges.into_iter().map(|(_, e)| e).collect(),
                 );

@@ -5,20 +5,22 @@ use std::rc::Rc;
 
 use rand::Rng;
 
-use crate::edges::binary_lie_between::BetweenEdgeAnalytic;
-use crate::edges::edge::EdgeTrait;
-use crate::lie_types::lie::{LieTrait, ManifoldW, TangentW};
-use crate::lie_types::matrix::{FromDMatrix, SqMatrixTrait};
-use crate::lie_types::se2::SE2;
+use rsophus::edges::binary_lie_between::BetweenEdgeAnalytic;
+use rsophus::edges::edge::EdgeTrait;
+use rsophus::lie_types::lie::{LieTrait, ManifoldW, TangentW};
+use rsophus::lie_types::matrix::{FromDMatrix, SqMatrixTrait};
+use rsophus::lie_types::se2::SE2;
 #[cfg(test)]
-use crate::solvers::bayes_solver::BayesSolver;
-use crate::solvers::graph::Graph;
-use crate::solvers::robot_sim::RandTangentProvider;
+use rsophus::solvers::bayes_solver::BayesSolver;
+use rsophus::solvers::graph::Graph;
+#[path = "robot_sim.rs"]
+mod robot_sim;
+use robot_sim::RandTangentProvider;
 #[cfg(test)]
-use crate::solvers::solver_traits::{GN, GNOpts, LM, SolverTraits};
+use rsophus::solvers::solver_traits::{GN, GNOpts, LM, SolverTraits};
 #[cfg(test)]
-use crate::solvers::sparse_solver::SparseSolver;
-use crate::vertices::vertex::{LieVertex, VertexTrait};
+use rsophus::solvers::sparse_solver::SparseSolver;
+use rsophus::vertices::vertex::{LieVertex, VertexTrait};
 
 fn add_noise(rng: &mut rand::rngs::StdRng) -> ManifoldW<SE2> {
     TangentW::<SE2>::na_new([
@@ -47,7 +49,7 @@ where
     LieType: RandTangentProvider<LieType>,
     ManifoldW<LieType>: FromDMatrix,
     TangentW<LieType>: FromDMatrix,
-    crate::vertices::vertex::LieVertex<LieType>: crate::edges::edge::VertexSpec,
+    rsophus::vertices::vertex::LieVertex<LieType>: rsophus::edges::edge::VertexSpec,
     BetweenEdgeAnalytic<LieType>: EdgeTrait,
 {
     fn default() -> Self {
@@ -61,7 +63,7 @@ where
     LieType: RandTangentProvider<LieType>,
     ManifoldW<LieType>: FromDMatrix,
     TangentW<LieType>: FromDMatrix,
-    crate::vertices::vertex::LieVertex<LieType>: crate::edges::edge::VertexSpec,
+    rsophus::vertices::vertex::LieVertex<LieType>: rsophus::edges::edge::VertexSpec,
     BetweenEdgeAnalytic<LieType>: EdgeTrait,
 {
     pub fn new() -> Self {
@@ -123,14 +125,14 @@ fn test_incremental_steps() {
         let graph = sim.graph();
         let mut guard = graph.borrow_mut();
         let mut bayes_solver = BayesSolver::new(&mut guard).unwrap();
-        bayes_solver.update(vertices, edges);
+        let _ = bayes_solver.update(vertices, edges);
     }
 
     {
         let graph = sim.graph();
         let mut guard = graph.borrow_mut();
         let mut bayes = BayesSolver::new(&mut guard).unwrap();
-        <BayesSolver as SolverTraits<GN>>::solve(
+        let _ = <BayesSolver as SolverTraits<GN>>::solve(
             &mut bayes,
             GNOpts {
                 max_iter: 50,

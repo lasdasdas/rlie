@@ -103,7 +103,7 @@ impl Graph {
         self.insert_edge(id, edge)
     }
 
-    pub(crate) fn insert_vertex(
+    pub fn insert_vertex(
         &mut self,
         id: usize,
         vertex: Box<dyn VertexTrait>,
@@ -117,7 +117,7 @@ impl Graph {
         Ok(id)
     }
 
-    pub(crate) fn insert_edge(
+    pub fn insert_edge(
         &mut self,
         id: usize,
         edge: Box<dyn EdgeTrait>,
@@ -581,7 +581,7 @@ impl Graph {
 
     /// Cheap copy of every vertex state, for LM rollback.
     #[must_use]
-    pub(crate) fn snapshot(&self) -> HashMap<usize, Box<dyn VertexTrait>> {
+    pub fn snapshot(&self) -> HashMap<usize, Box<dyn VertexTrait>> {
         self.vertices
             .iter()
             .map(|(&id, vertex)| (id, vertex.clone_as_box()))

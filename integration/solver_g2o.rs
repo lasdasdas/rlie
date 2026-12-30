@@ -1,9 +1,9 @@
 use core::f64;
 
-use crate::io::*;
-use crate::solvers::graph::*;
-use crate::solvers::solver_traits::*;
-use crate::solvers::sparse_solver::*;
+use rsophus::io::*;
+use rsophus::solvers::graph::*;
+use rsophus::solvers::solver_traits::*;
+use rsophus::solvers::sparse_solver::*;
 
 #[allow(dead_code)]
 fn generic_test_exec<T: SolverAlgTrait>(path: String, chi_lt: f64, stop_reason: StopReason)

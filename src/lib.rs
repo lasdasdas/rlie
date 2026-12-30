@@ -7,8 +7,8 @@ pub mod prelude;
 pub mod edges {
     pub mod edge;
     pub mod jacobian_tuple;
-    #[path = "../../examples/ridiculous_edge/ridiculous_between.rs"]
-    pub(crate) mod ridiculous_between;
+    #[cfg(test)]
+    mod ridiculous_between;
     pub mod vertex_tuple;
 
     /// Concrete edge implementations.
@@ -63,29 +63,17 @@ pub mod na {
     pub mod types;
 }
 
-#[cfg(test)]
-#[path = "../integration/lie_types_parity.rs"]
-mod lie_types_test;
-
 pub mod solvers {
     pub(crate) mod bayes;
     pub mod bayes_solver;
     #[cfg(test)]
-    #[path = "../../integration/dense_parity.rs"]
     mod dense_parity_test;
     pub mod graph;
     pub(crate) mod lm_policy;
     pub mod noise;
-    #[path = "../../examples/robot_sim/robot_sim.rs"]
-    pub(crate) mod robot_sim;
-    #[path = "../../examples/robot_sim/robot_sim_inc.rs"]
-    pub(crate) mod robot_sim_inc;
     pub mod solver_traits;
     pub(crate) mod sparse;
     pub mod sparse_solver;
-    #[cfg(test)]
-    #[path = "../../integration/solver_g2o.rs"]
-    mod test;
 }
 
 pub mod io;
