@@ -146,7 +146,7 @@ impl SparseWorkspace {
     pub(crate) fn new_with_ordering(
         spmap: SymbolicSparseColMat<usize>,
         ordering: Ordering,
-    ) -> Self {
+    ) -> Result<Self, SparseSolverError> {
         // Size constants
         let rows = spmap.ncols();
         let dim = spmap.nrows();
@@ -218,28 +218,37 @@ impl SparseWorkspace {
         } else {
             None
         };
-        let perm = metis_perm.unwrap_or_else(|| {
-            let mut perm = vec![0usize; dim];
-            let mut perm_inv = vec![0usize; dim];
+        let perm =
+            match metis_perm {
+                Some(p) => p,
+                None => {
+                    let mut perm = vec![0usize; dim];
+                    let mut perm_inv = vec![0usize; dim];
 
-            let mut mem = MemBuffer::try_new(amd::order_scratch::<usize>(dim, nnz)).unwrap();
-            amd::order(
-                &mut perm,
-                &mut perm_inv,
-                smat.symbolic(),
-                amd::Control::default(),
-                MemStack::new(&mut mem),
-            )
-            .unwrap();
+                    let mut mem = MemBuffer::try_new(amd::order_scratch::<usize>(dim, nnz))
+                        .map_err(|_| SparseSolverError::Invariant {
+                            message: "failed to allocate AMD scratch buffer".to_string(),
+                        })?;
+                    amd::order(
+                        &mut perm,
+                        &mut perm_inv,
+                        smat.symbolic(),
+                        amd::Control::default(),
+                        MemStack::new(&mut mem),
+                    )
+                    .map_err(|_| SparseSolverError::Invariant {
+                        message: "AMD ordering failed".to_string(),
+                    })?;
 
-            // SAFETY: `amd::order` writes a valid permutation and its inverse for [0, dim).
-            unsafe {
-                faer::perm::Perm::new_unchecked(
-                    perm.into_boxed_slice(),
-                    perm_inv.into_boxed_slice(),
-                )
-            }
-        });
+                    // SAFETY: `amd::order` writes a valid permutation and its inverse for [0, dim).
+                    unsafe {
+                        faer::perm::Perm::new_unchecked(
+                            perm.into_boxed_slice(),
+                            perm_inv.into_boxed_slice(),
+                        )
+                    }
+                }
+            };
 
         let mut perm_col_ptrs = vec![0; dim + 1];
         let mut perm_row_indices = vec![0usize; nnz];
@@ -249,7 +258,9 @@ impl SparseWorkspace {
             let mut mem = MemBuffer::try_new(faer::sparse::utils::permute_self_adjoint_scratch::<
                 usize,
             >(dim))
-            .unwrap();
+            .map_err(|_| SparseSolverError::Invariant {
+                message: "failed to allocate permutation scratch buffer".to_string(),
+            })?;
 
             faer::sparse::utils::permute_self_adjoint_to_unsorted(
                 &mut perm_values,
@@ -289,7 +300,9 @@ impl SparseWorkspace {
                 simplicial::prefactorize_symbolic_cholesky_scratch::<usize>(dim, nnz),
                 supernodal::factorize_supernodal_symbolic_cholesky_scratch::<usize>(dim),
             ]))
-            .unwrap();
+            .map_err(|_| SparseSolverError::Invariant {
+                message: "failed to allocate symbolic factorization scratch buffer".to_string(),
+            })?;
             let stack = MemStack::new(&mut mem);
 
             let mut etree = vec![0isize; dim];
@@ -311,7 +324,9 @@ impl SparseWorkspace {
                     relax: Some(&[(usize::MAX, 1.0)]),
                 },
             )
-            .unwrap()
+            .map_err(|_| SparseSolverError::Invariant {
+                message: "symbolic supernodal Cholesky factorization failed".to_string(),
+            })?
         };
 
         // Allocate memory for working buffers
@@ -334,22 +349,25 @@ impl SparseWorkspace {
             faer::perm::permute_rows_in_place_scratch::<usize, f64>(dim, 1),
             symbolic.solve_in_place_scratch::<f64>(dim, faer::Par::Seq),
         ]))
-        .unwrap();
+        .map_err(|_| SparseSolverError::Invariant {
+            message: "failed to allocate solve scratch buffer".to_string(),
+        })?;
 
         let perm_mem = MemBuffer::try_new(
             faer::sparse::utils::permute_self_adjoint_scratch::<usize>(dim),
         )
-        .unwrap();
+        .map_err(|_| SparseSolverError::Invariant {
+            message: "failed to allocate permutation scratch buffer".to_string(),
+        })?;
 
         // Rest of allocations
         // Grab back the row and col vector to use as permutation memory
         let (sym_part, val_part) = mat_perm_upper.into_parts();
         let (_, _, out_col_ptrs, _, out_row_indices) = sym_part.into_parts();
 
-        // Chunk of memory to allocate permuted values
-        // TODO: review if this size is correct
+        // Chunk of memory to allocate factorized values.
         let l_values = vec![0.0; symbolic.len_val()];
-        SparseWorkspace {
+        Ok(Self {
             mat: smat,
             neg_grad: na::DVector::zeros(rows),
             sym_cho: symbolic,
@@ -360,7 +378,7 @@ impl SparseWorkspace {
             l_values,
             solve_memory_buffer: solve_mem,
             perm_memory_buffer: perm_mem,
-        }
+        })
     }
 
     // Clear cache after LM loop

@@ -210,9 +210,9 @@ impl Graph {
     /// id order.
     pub(crate) fn validate(&self) -> Result<(), GraphError> {
         for edge_id in self.factor_ids() {
-            let edge = self
-                .factor(edge_id)
-                .expect("edge id disappeared during validation");
+            let edge = self.factor(edge_id).ok_or(GraphError::Invariant {
+                message: format!("edge id {edge_id} disappeared during validation"),
+            })?;
             self.validate_edge_vertices(edge_id, edge)?;
         }
         Ok(())
@@ -545,12 +545,21 @@ impl Graph {
     }
 
     /// Apply a flat delta vector to all optimizable vertices in id order.
-    pub(crate) fn update_delta(&mut self, delta: &na::DVector<f64>) {
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError::Invariant`] if the vertex map is inconsistent.
+    pub(crate) fn update_delta(&mut self, delta: &na::DVector<f64>) -> Result<(), GraphError> {
         let mut ids: Vec<usize> = self.vertices.keys().copied().collect();
         ids.sort_unstable();
         let mut offset = 0usize;
         for id in ids {
-            let vertex = self.vertices.get_mut(&id).expect("vertex id must exist");
+            let vertex = self
+                .vertices
+                .get_mut(&id)
+                .ok_or_else(|| GraphError::Invariant {
+                    message: format!("vertex id {id} disappeared during delta update"),
+                })?;
             let vtx_size = vertex.get_optim_size();
             if vertex.is_optimizable() {
                 let mut curr = na::DVector::<f64>::zeros(vtx_size);
@@ -560,6 +569,7 @@ impl Graph {
             }
             offset += vtx_size;
         }
+        Ok(())
     }
 
     /// Apply per-variable increments and return the largest displacement.

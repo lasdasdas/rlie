@@ -160,7 +160,7 @@ impl SolverTraits<GN> for SparseSolver<'_> {
 
             let delta = assembler.solve(self.base, None)?;
             let saved = self.base.snapshot();
-            self.base.update_delta(&delta);
+            self.base.update_delta(&delta)?;
             let new_chi2 = self.base.chi2()?;
             if !new_chi2.is_finite() {
                 self.base.restore(&saved);
@@ -210,11 +210,11 @@ impl SolverTraits<GN> for SparseSolver<'_> {
             }
         }
 
-        debug_assert_eq!(
-            generation,
-            self.base.generation(),
-            "graph topology changed during solve"
-        );
+        if generation != self.base.generation() {
+            return Err(SparseSolverError::Invariant {
+                message: "graph topology changed during solve".to_string(),
+            });
+        }
         Ok(SolveResult {
             chi: curr_chi2,
             err: self.base.residual()?.norm(),
@@ -263,7 +263,7 @@ impl SolverTraits<LM> for SparseSolver<'_> {
                 Err(e) => return Err(e),
             };
             let saved = self.base.snapshot();
-            self.base.update_delta(&delta);
+            self.base.update_delta(&delta)?;
             let new_chi2 = self.base.chi2()?;
             if !new_chi2.is_finite() {
                 self.base.restore(&saved);
@@ -317,11 +317,11 @@ impl SolverTraits<LM> for SparseSolver<'_> {
             }
         }
 
-        debug_assert_eq!(
-            generation,
-            self.base.generation(),
-            "graph topology changed during solve"
-        );
+        if generation != self.base.generation() {
+            return Err(SparseSolverError::Invariant {
+                message: "graph topology changed during solve".to_string(),
+            });
+        }
         Ok(SolveResult {
             chi: curr_chi2,
             err: self.base.residual()?.norm(),
@@ -441,7 +441,7 @@ impl SolverTraits<crate::solvers::solver_traits::Dogleg> for SparseSolver<'_> {
             }
 
             let saved = self.base.snapshot();
-            self.base.update_delta(&delta);
+            self.base.update_delta(&delta)?;
             let new_chi2 = self.base.chi2()?;
             if !new_chi2.is_finite() {
                 self.base.restore(&saved);
@@ -484,11 +484,11 @@ impl SolverTraits<crate::solvers::solver_traits::Dogleg> for SparseSolver<'_> {
             }
         }
 
-        debug_assert_eq!(
-            generation,
-            self.base.generation(),
-            "graph topology changed during solve"
-        );
+        if generation != self.base.generation() {
+            return Err(SparseSolverError::Invariant {
+                message: "graph topology changed during solve".to_string(),
+            });
+        }
         Ok(SolveResult {
             chi: curr_chi2,
             err: self.base.residual()?.norm(),

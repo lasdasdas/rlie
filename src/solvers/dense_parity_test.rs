@@ -78,7 +78,7 @@ mod tests {
     fn run_dense_gn(graph: &mut Graph, max_iter: usize) {
         for _ in 0..max_iter {
             let delta = dense_solve_step(graph);
-            graph.update_delta(&delta);
+            graph.update_delta(&delta).unwrap();
         }
     }
 

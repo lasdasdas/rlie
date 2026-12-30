@@ -159,10 +159,8 @@ impl SparseAssembler {
         // missing entry leaves a structurally zero pivot.
         for (&v_id, &offset) in &vertex_map {
             let Some(vertex) = graph.vertex(v_id) else {
-                return Err(SparseSolverError::MissingVertexMap {
-                    edge: usize::MAX,
-                    slot: 0,
-                    vertex: v_id,
+                return Err(SparseSolverError::Invariant {
+                    message: format!("vertex {v_id} missing from graph during sparse assembly"),
                 });
             };
             let dof = vertex.get_optim_size();
@@ -225,7 +223,7 @@ impl SparseAssembler {
         t.now_and_reset("pt3: merge and emit");
 
         let symbolic = SymbolicSparseColMat::<usize>::new_checked(cols, cols, col_i, None, row_i);
-        let workspace = SparseWorkspace::new_with_ordering(symbolic, ordering);
+        let workspace = SparseWorkspace::new_with_ordering(symbolic, ordering)?;
         let mut assembler = Self {
             vertex_map,
             jacobian_ws: JacobianWorkspace::default(),
@@ -419,7 +417,14 @@ impl SparseAssembler {
                     count += 1;
                 }
             }
-            debug_assert_eq!(count, jac_lut.data_j_v.len());
+            if count != jac_lut.data_j_v.len() {
+                return Err(SparseSolverError::Invariant {
+                    message: format!(
+                        "jacobian LUT count mismatch for edge {key}: wrote {count}, expected {}",
+                        jac_lut.data_j_v.len()
+                    ),
+                });
+            }
         }
 
         Ok(workspace
@@ -455,10 +460,10 @@ impl SparseAssembler {
             Some(lambda) => {
                 for (&id, &offset) in &self.vertex_map {
                     let Some(vertex) = graph.vertex(id) else {
-                        return Err(SparseSolverError::MissingVertexMap {
-                            edge: usize::MAX,
-                            slot: 0,
-                            vertex: id,
+                        return Err(SparseSolverError::Invariant {
+                            message: format!(
+                                "vertex {id} missing from graph during sparse assembly"
+                            ),
                         });
                     };
                     let dof = vertex.get_optim_size();
@@ -496,10 +501,10 @@ impl SparseAssembler {
             None => {
                 for (&id, &offset) in &self.vertex_map {
                     let Some(vertex) = graph.vertex(id) else {
-                        return Err(SparseSolverError::MissingVertexMap {
-                            edge: usize::MAX,
-                            slot: 0,
-                            vertex: id,
+                        return Err(SparseSolverError::Invariant {
+                            message: format!(
+                                "vertex {id} missing from graph during sparse assembly"
+                            ),
                         });
                     };
                     if vertex.is_optimizable() {
