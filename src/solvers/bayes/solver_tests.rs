@@ -522,26 +522,23 @@ fn elimination_step_matches_dense_gn() {
     }
 }
 
-    #[test]
-    fn dogleg_solves_simple_se2_chain() {
-        use crate::solvers::solver_traits::{Dogleg, DoglegOpts, SolverTraits};
+#[test]
+fn dogleg_solves_simple_se2_chain() {
+    use crate::solvers::solver_traits::{Dogleg, DoglegOpts, SolverTraits};
 
-        let n = 5;
-        let mut g = Graph::default();
-        for (id, v) in perturbed_vertices(n) {
-            g.insert_vertex(id, v).unwrap();
-        }
-        for e in odometry_edges(n) {
-            g.insert_edge_boxed(e).unwrap();
-        }
-        let before = g.chi2().unwrap();
-        let mut solver = BayesSolver::new(&mut g).unwrap();
-        let res = <BayesSolver<'_> as SolverTraits<Dogleg>>::solve(
-            &mut solver,
-            DoglegOpts::default(),
-        )
-        .unwrap();
-        let after = solver.graph().chi2().unwrap();
-        assert!(after < 1e-4, "after={after} before={before} res={res:?}");
-        assert!(after <= before + 1e-12);
+    let n = 5;
+    let mut g = Graph::default();
+    for (id, v) in perturbed_vertices(n) {
+        g.insert_vertex(id, v).unwrap();
     }
+    for e in odometry_edges(n) {
+        g.insert_edge_boxed(e).unwrap();
+    }
+    let before = g.chi2().unwrap();
+    let mut solver = BayesSolver::new(&mut g).unwrap();
+    let res = <BayesSolver<'_> as SolverTraits<Dogleg>>::solve(&mut solver, DoglegOpts::default())
+        .unwrap();
+    let after = solver.graph().chi2().unwrap();
+    assert!(after < 1e-4, "after={after} before={before} res={res:?}");
+    assert!(after <= before + 1e-12);
+}

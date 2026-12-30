@@ -251,34 +251,52 @@ impl BayesSolver<'_> {
             let mut h = nalgebra::DMatrix::<f64>::zeros(n, n);
 
             for fid in self.base.factor_ids() {
-                let Some(factor) = self.base.factor(fid) else { continue; };
+                let Some(factor) = self.base.factor(fid) else {
+                    continue;
+                };
                 let vids = factor.get_vertices();
                 let vvec = self.base.query_vertices(&vids)?;
-                let residual = factor.try_get_residual(vvec.as_slice()).map_err(|source| {
-                    GraphError::EdgeVertexTuple { edge: fid, source }
-                })?;
+                let residual = factor
+                    .try_get_residual(vvec.as_slice())
+                    .map_err(|source| GraphError::EdgeVertexTuple { edge: fid, source })?;
                 let info = factor.get_info();
 
-                let mut blocks: Vec<(usize, usize, nalgebra::DMatrix<f64>)> = Vec::with_capacity(vids.len());
+                let mut blocks: Vec<(usize, usize, nalgebra::DMatrix<f64>)> =
+                    Vec::with_capacity(vids.len());
                 for (slot, &vid) in vids.iter().enumerate() {
-                    let j = factor.try_get_jacobian(slot).map_err(|source| {
-                        GraphError::EdgeEvaluation { edge: fid, source }
-                    })?;
-                    let off = *layout.offsets.get(&vid).ok_or(GraphError::UnknownVertex { id: vid })?;
+                    let j = factor
+                        .try_get_jacobian(slot)
+                        .map_err(|source| GraphError::EdgeEvaluation { edge: fid, source })?;
+                    let off = *layout
+                        .offsets
+                        .get(&vid)
+                        .ok_or(GraphError::UnknownVertex { id: vid })?;
                     blocks.push((vid, off, j.clone_owned()));
                 }
 
                 for (vid_i, off_i, ji) in &blocks {
-                    let vi = self.base.vertex(*vid_i).ok_or(GraphError::UnknownVertex { id: *vid_i })?;
-                    if !vi.is_optimizable() { continue; }
+                    let vi = self
+                        .base
+                        .vertex(*vid_i)
+                        .ok_or(GraphError::UnknownVertex { id: *vid_i })?;
+                    if !vi.is_optimizable() {
+                        continue;
+                    }
                     let jt_info = ji.transpose() * &info;
                     let gi = &jt_info * &residual;
                     let mut gv = g.view_mut((*off_i, 0), (gi.nrows(), 1));
                     gv += &gi;
                     for (vid_j, off_j, jj) in &blocks {
-                        let vj = self.base.vertex(*vid_j).ok_or(GraphError::UnknownVertex { id: *vid_j })?;
-                        if !vj.is_optimizable() { continue; }
-                        if *off_j < *off_i { continue; }
+                        let vj = self
+                            .base
+                            .vertex(*vid_j)
+                            .ok_or(GraphError::UnknownVertex { id: *vid_j })?;
+                        if !vj.is_optimizable() {
+                            continue;
+                        }
+                        if *off_j < *off_i {
+                            continue;
+                        }
                         let hij = &jt_info * jj;
                         let (ri, cj) = (hij.nrows(), hij.ncols());
                         for r in 0..ri {
@@ -295,12 +313,20 @@ impl BayesSolver<'_> {
 
             // Pin fixed vertices.
             for (&id, &offset) in &layout.offsets {
-                let v = self.base.vertex(id).ok_or(GraphError::UnknownVertex { id })?;
-                if v.is_optimizable() { continue; }
+                let v = self
+                    .base
+                    .vertex(id)
+                    .ok_or(GraphError::UnknownVertex { id })?;
+                if v.is_optimizable() {
+                    continue;
+                }
                 let dim = layout.dims.get(&id).copied().unwrap_or(0);
                 for k in 0..dim {
                     let idx = offset + k;
-                    for cidx in 0..n { h[(idx, cidx)] = 0.0; h[(cidx, idx)] = 0.0; }
+                    for cidx in 0..n {
+                        h[(idx, cidx)] = 0.0;
+                        h[(cidx, idx)] = 0.0;
+                    }
                     h[(idx, idx)] = 1.0;
                     g[idx] = 0.0;
                 }
@@ -327,7 +353,11 @@ impl BayesSolver<'_> {
             };
 
             // GN step via dense solve (batch).
-            let delta_gn = h.clone().lu().solve(&(-&g)).unwrap_or_else(|| delta_sd.clone());
+            let delta_gn = h
+                .clone()
+                .lu()
+                .solve(&(-&g))
+                .unwrap_or_else(|| delta_sd.clone());
             let gn_norm = delta_gn.norm();
             let sd_norm = delta_sd.norm();
 
@@ -336,7 +366,11 @@ impl BayesSolver<'_> {
             } else if sd_norm >= radius {
                 let tau = if gg > 0.0 { radius / gg.sqrt() } else { 0.0 };
                 let d = &delta_sd * (if sd_norm > 0.0 { radius / sd_norm } else { 0.0 });
-                let pred = if have_curvature { tau * gg - 0.5 * tau * tau * g_h_g } else { tau * gg };
+                let pred = if have_curvature {
+                    tau * gg - 0.5 * tau * tau * g_h_g
+                } else {
+                    tau * gg
+                };
                 (d, pred)
             } else {
                 let dseg = &delta_gn - &delta_sd;
@@ -344,7 +378,11 @@ impl BayesSolver<'_> {
                 let bb = 2.0 * delta_sd.dot(&dseg);
                 let cterm = delta_sd.dot(&delta_sd) - radius * radius;
                 let disc = (bb * bb - 4.0 * a * cterm).max(0.0);
-                let beta = if a > 0.0 { ((-bb + disc.sqrt()) / (2.0 * a)).clamp(0.0, 1.0) } else { 0.0 };
+                let beta = if a > 0.0 {
+                    ((-bb + disc.sqrt()) / (2.0 * a)).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
                 let dstep = &delta_sd + &dseg * beta;
                 let pred = if have_curvature {
                     let h_delta = &h_g * (-alpha) + (&(&g * (-1.0)) + &h_g * alpha) * beta;
@@ -369,10 +407,13 @@ impl BayesSolver<'_> {
             }
 
             let saved = self.base.snapshot();
-            let mut delta_map: std::collections::HashMap<usize, nalgebra::DVector<f64>> = std::collections::HashMap::new();
+            let mut delta_map: std::collections::HashMap<usize, nalgebra::DVector<f64>> =
+                std::collections::HashMap::new();
             for (&vid, &off) in &layout.offsets {
                 let dim = layout.dims.get(&vid).copied().unwrap_or(0);
-                if dim == 0 { continue; }
+                if dim == 0 {
+                    continue;
+                }
                 delta_map.insert(vid, delta.rows(off, dim).into_owned());
             }
             self.base.apply_deltas(&delta_map);
