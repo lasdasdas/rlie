@@ -3,8 +3,9 @@ use nalgebra as na;
 use crate::edges::edge::{
     Analytic, AnalyticJacobian, Autodiff, BaseEdge, JacobianMode, TypedEdge, VertexTuple,
 };
-use crate::lie_types::lie::{JacobianW, LieScalar, LieTrait, ManifoldOf, ManifoldW};
-use crate::lie_types::matrix::SqMatrixTrait;
+use crate::lie_types::lie::{
+    JacobianW, LieScalar, LieTrait, ManifoldOf, ManifoldW, RealLift, RealPart,
+};
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::LieVertex;
@@ -57,9 +58,30 @@ impl<T, Mode> TypedEdge<VertexTypes<T>>
     for BaseEdge<ManifoldW<T>, InfoMat<T>, 2, JacobianTypes<T>, VertexTypes<T>, (Mode, BetweenKind)>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64>,
+    T::ActJacobianManifoldT: crate::lie_types::matrix::ToDMatrix,
+    T::ActJacobianPointT: crate::lie_types::matrix::ToDMatrix,
+    T::AlgebraT: crate::lie_types::matrix::ToDMatrix,
+    T::JacobianT: crate::lie_types::matrix::ToDMatrix,
+    T::ManifoldT: crate::lie_types::matrix::ToDMatrix,
+    T::PointT: crate::lie_types::matrix::ToDMatrix,
+    T::TangentT: crate::lie_types::matrix::ToDMatrix,
+    T::ActJacobianManifoldT: crate::lie_types::matrix::ToDMatrix,
+    T::ActJacobianPointT: crate::lie_types::matrix::ToDMatrix,
+    T::AlgebraT: crate::lie_types::matrix::ToDMatrix,
+    T::JacobianT: crate::lie_types::matrix::ToDMatrix,
+    T::ManifoldT: crate::lie_types::matrix::ToDMatrix,
+    T::PointT: crate::lie_types::matrix::ToDMatrix,
+    T::TangentT: crate::lie_types::matrix::ToDMatrix,
+    T::ActJacobianManifoldT: crate::lie_types::matrix::ToDMatrix,
+    T::ActJacobianPointT: crate::lie_types::matrix::ToDMatrix,
+    T::AlgebraT: crate::lie_types::matrix::ToDMatrix,
+    T::JacobianT: crate::lie_types::matrix::ToDMatrix,
+    T::ManifoldT: crate::lie_types::matrix::ToDMatrix,
+    T::PointT: crate::lie_types::matrix::ToDMatrix,
+    T::TangentT: crate::lie_types::matrix::ToDMatrix,
     Mode: JacobianMode,
 {
-    fn eval<S: LieScalar>(
+    fn eval<S: LieScalar + RealLift + RealPart>(
         &self,
         (xi, xj): &(ManifoldOf<T, S>, ManifoldOf<T, S>),
         _refs: &<VertexTypes<T> as VertexTuple>::RefTuple<'_>,
@@ -72,6 +94,13 @@ where
 impl<T> AnalyticJacobian<VertexTypes<T>> for BetweenEdgeAnalytic<T>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64>,
+    T::ActJacobianManifoldT: crate::lie_types::matrix::ToDMatrix,
+    T::ActJacobianPointT: crate::lie_types::matrix::ToDMatrix,
+    T::AlgebraT: crate::lie_types::matrix::ToDMatrix,
+    T::JacobianT: crate::lie_types::matrix::ToDMatrix,
+    T::ManifoldT: crate::lie_types::matrix::ToDMatrix,
+    T::PointT: crate::lie_types::matrix::ToDMatrix,
+    T::TangentT: crate::lie_types::matrix::ToDMatrix,
 {
     fn compute_jacobians_typed(
         &mut self,

@@ -4,7 +4,7 @@ use nalgebra as na;
 use crate::edges::edge::{
     Analytic, AnalyticJacobian, Autodiff, BaseEdge, JacobianMode, TypedEdge, VertexTuple,
 };
-use crate::lie_types::lie::{LieScalar, PointW};
+use crate::lie_types::lie::{LieScalar, PointW, RealLift, RealPart};
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
 use crate::na::types::OMatrixf;
@@ -60,7 +60,7 @@ fn intrinsics_are_valid(intrinsics: &CameraIntrinsics) -> bool {
     intrinsics.validate().is_ok()
 }
 
-fn point_in_camera<S: LieScalar>(
+fn point_in_camera<S: LieScalar + RealLift + RealPart>(
     cam: &crate::lie_types::lie::ManifoldW<SE3<S>>,
     point: &PointW<SE3<S>>,
 ) -> na::Vector3<S> {
@@ -148,7 +148,7 @@ where
     Mode: JacobianMode,
     Kind: CamDepthPolicy,
 {
-    fn eval<S: LieScalar>(
+    fn eval<S: LieScalar + RealLift + RealPart>(
         &self,
         (point, cam): &(PointW<SE3<S>>, crate::lie_types::lie::ManifoldW<SE3<S>>),
         refs: &<VertexTypes as VertexTuple>::RefTuple<'_>,
@@ -268,7 +268,7 @@ pub type PointCamCalib3dEdgeAutodiff = BaseEdge<
     (Autodiff, PointCamKind),
 >;
 
-fn calib_is_valid<S: LieScalar>(calib: &na::SVector<S, 4>) -> bool {
+fn calib_is_valid<S: LieScalar + RealPart>(calib: &na::SVector<S, 4>) -> bool {
     let fx = calib[0].real_f64();
     let fy = calib[1].real_f64();
     let cx = calib[2].real_f64();
@@ -282,7 +282,7 @@ where
     Mode: JacobianMode,
     Kind: CamDepthPolicy,
 {
-    fn eval<S: LieScalar>(
+    fn eval<S: LieScalar + RealLift + RealPart>(
         &self,
         (point, cam, calib): &(
             PointW<SE3<S>>,

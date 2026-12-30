@@ -6,7 +6,9 @@ use std::marker::PhantomData;
 use nalgebra as na;
 
 use crate::lie_types::composition::CompositionTrait;
-use crate::lie_types::matrix::{FromDMatrix, ScalarMatrix, SqMatrixTrait, SqScalarMatrix};
+use crate::lie_types::matrix::{
+    FromDMatrix, RealNorm, ScalarMatrix, SqMatrixTrait, SqScalarMatrix,
+};
 use crate::lie_types::scalar::Dual;
 pub use crate::lie_types::scalar::{F64View, LIE_EPS_F64, LieScalar, RealLift, RealPart};
 pub use crate::lie_types::vertex_data::VertexDataFamily;
@@ -115,21 +117,21 @@ pub use crate::lie_types::force_into::{ForceInto, ForceIntoRef};
 pub trait LieTrait: Sized + Copy + Clone + 'static + Send + Sync
 where
     //
-    // Common traits for Underlying types
+    // Common traits for underlying storage types.
     //
-    // f64-interop boundary: storage can be rebuilt from dynamic f64 inputs
-    // (FromDMatrix; requires RealLift, which all LieScalars provide).
-    // Exporting as an f64 view (ToDMatrix/F64View) is intentionally NOT required
-    // here; solver/IO code adds that bound only where needed.
-    Self::ActJacobianManifoldT: ScalarMatrix<Scalar = Self::Scalar> + FromDMatrix,
-    Self::ActJacobianPointT: SqScalarMatrix<Scalar = Self::Scalar> + FromDMatrix,
+    // Storage is scalar-generic for Lie math (`ScalarMatrix` no longer requires
+    // f64 view/conversion traits). `FromDMatrix`/`RealNorm` are explicit f64
+    // construction/observation boundaries used by vertex/IO/solver-adjacent code;
+    // solver/edge extraction uses `ToDMatrix`/`F64View` at its own boundary.
+    Self::ActJacobianManifoldT: ScalarMatrix<Scalar = Self::Scalar> + FromDMatrix + RealNorm,
+    Self::ActJacobianPointT: SqScalarMatrix<Scalar = Self::Scalar> + FromDMatrix + RealNorm,
     // Algebra storage is representation-specific (matrix algebra or vector algebra).
-    Self::AlgebraT: ScalarMatrix<Scalar = Self::Scalar> + FromDMatrix,
-    Self::JacobianT: SqScalarMatrix<Scalar = Self::Scalar> + FromDMatrix,
+    Self::AlgebraT: ScalarMatrix<Scalar = Self::Scalar> + FromDMatrix + RealNorm,
+    Self::JacobianT: SqScalarMatrix<Scalar = Self::Scalar> + FromDMatrix + RealNorm,
     // Manifold storage is representation-specific (matrix group or vector manifold).
-    Self::ManifoldT: ScalarMatrix<Scalar = Self::Scalar> + FromDMatrix,
-    Self::PointT: ScalarMatrix<Scalar = Self::Scalar> + FromDMatrix,
-    Self::TangentT: ScalarMatrix<Scalar = Self::Scalar> + FromDMatrix,
+    Self::ManifoldT: ScalarMatrix<Scalar = Self::Scalar> + FromDMatrix + RealNorm,
+    Self::PointT: ScalarMatrix<Scalar = Self::Scalar> + FromDMatrix + RealNorm,
+    Self::TangentT: ScalarMatrix<Scalar = Self::Scalar> + FromDMatrix + RealNorm,
     //
     // Operations
     //
@@ -150,12 +152,18 @@ where
     Self::JacobianT: SqMatrixTrait,
 {
     /// Scalar of this group's storage.
-    type Scalar: LieScalar;
+    ///
+    /// `RealLift` is required for constant lifting in formulas; `RealPart` is
+    /// required for real-part norm/validation at boundaries. Strided f64 memory
+    /// views (`F64View`) are NOT required here.
+    type Scalar: LieScalar + RealLift + RealPart;
 
     /// The same group over any scalar: `<SE3 as LieTrait>::Of<Dual>` is
     /// `SE3<Dual>`, the differentiable instantiation of the production type.
     /// Its storage is the scalar-lifted version of `Self`'s storage.
-    type Of<S: LieScalar>: LieTrait<
+    ///
+    /// `S: RealLift` is required because Lie formulas lift real constants.
+    type Of<S: LieScalar + RealLift + RealPart>: LieTrait<
         Scalar = S,
         ActJacobianManifoldT =
             <<Self::ActJacobianManifoldT as ScalarMatrix>::Shape as ScalarMatrix>::With<S>,
@@ -294,7 +302,7 @@ pub const fn assert_lie_shapes<G: LieTrait>() {
 //
 impl<LieType: LieTrait> ManifoldW<LieType> {
     #[must_use]
-    pub fn map_scalar<S2: LieScalar>(
+    pub fn map_scalar<S2: LieScalar + RealLift + RealPart>(
         &self,
         f: impl Fn(LieType::Scalar) -> S2,
     ) -> ManifoldOf<LieType, S2> {
@@ -362,7 +370,7 @@ impl<LieType: LieTrait> TangentW<LieType> {
     }
 
     #[must_use]
-    pub fn map_scalar<S2: LieScalar>(
+    pub fn map_scalar<S2: LieScalar + RealLift + RealPart>(
         &self,
         f: impl Fn(LieType::Scalar) -> S2,
     ) -> TangentOf<LieType, S2> {
@@ -435,7 +443,7 @@ impl<LieType: LieTrait> PointW<LieType> {
     }
 
     #[must_use]
-    pub fn map_scalar<S2: LieScalar>(
+    pub fn map_scalar<S2: LieScalar + RealLift + RealPart>(
         &self,
         f: impl Fn(LieType::Scalar) -> S2,
     ) -> PointOf<LieType, S2> {
@@ -477,11 +485,11 @@ mod vector_manifold_contract_tests {
     /// vectors (not square matrices). This compiles because `LieTrait` supports
     /// vector-manifold/vector-algebra representations via shape contracts.
     #[derive(Debug, Copy, Clone)]
-    struct R2<S: LieScalar = f64>(core::marker::PhantomData<fn() -> S>);
+    struct R2<S: LieScalar + RealLift + RealPart = f64>(core::marker::PhantomData<fn() -> S>);
 
-    impl<S: LieScalar> LieTrait for R2<S> {
+    impl<S: LieScalar + RealLift + RealPart> LieTrait for R2<S> {
         type Scalar = S;
-        type Of<S2: LieScalar> = R2<S2>;
+        type Of<S2: LieScalar + RealLift + RealPart> = R2<S2>;
 
         type ActJacobianManifoldT = OMatrixf<S, 2, 2>;
         type ActJacobianPointT = OMatrixf<S, 2, 2>;

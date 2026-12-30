@@ -9,7 +9,7 @@
 use nalgebra as na;
 
 use crate::lie_types::lie::Wrapper;
-use crate::lie_types::scalar::{Dual, LieScalar};
+use crate::lie_types::scalar::{Dual, LieScalar, RealPart};
 
 /// Common non-math bounds shared by Lie-group storage and wrapper types.
 pub trait LieTypeTrait:
@@ -25,13 +25,11 @@ impl<T> LieTypeTrait for T where
 // Matrix properties that we will need.
 //
 // M: Matrix type itself.
-/// Minimal rectangular matrix metadata and a real-part norm.
+/// Minimal rectangular matrix metadata.
 pub trait MatrixTrait {
     fn zeros() -> Self;
     fn nrows() -> usize;
     fn ncols() -> usize;
-    /// Norm using scalar real parts (drops dual derivative lanes).
-    fn norm_f64(&self) -> f64;
 }
 
 impl<T, LieGroup, LiePart> MatrixTrait for Wrapper<T, LieGroup, LiePart>
@@ -47,6 +45,18 @@ where
     fn ncols() -> usize {
         T::ncols()
     }
+}
+
+/// Real-part norm observation for f64-boundary code (diagnostics/validation).
+pub trait RealNorm {
+    /// Norm using scalar real parts (drops dual derivative lanes).
+    fn norm_f64(&self) -> f64;
+}
+
+impl<T, LieGroup, LiePart> RealNorm for Wrapper<T, LieGroup, LiePart>
+where
+    T: RealNorm,
+{
     fn norm_f64(&self) -> f64 {
         self.as_inner().norm_f64()
     }
@@ -116,10 +126,11 @@ pub trait ToDVector<S> {
 /// `OVectorf`, which is a single-column `OMatrixf`), so all scalar-lifting,
 /// seeding, and vector extraction is shared across Lie groups.
 ///
-/// f64 solver/IO interop is included because the current solver/edge boundary is
-/// f64-based; the interop is factored through [`RealLift`]/[`RealPart`]/[`F64View`]
-/// (not baked into [`LieScalar`] math) so scalar-generic math remains distinct.
-pub trait ScalarMatrix: LieTypeTrait + MatrixTrait + ToDMatrix + FromDMatrix {
+/// f64 solver/IO interop is *not* required here: [`ToDMatrix`]/[`FromDMatrix`]
+/// are separate boundary traits implemented for storage whose scalar supports
+/// [`F64View`]/[`RealLift`]. This keeps scalar-generic Lie/storage math free of
+/// f64-layout coupling.
+pub trait ScalarMatrix: LieTypeTrait + MatrixTrait {
     type Scalar: LieScalar;
     /// Number of rows in the fixed storage.
     const NROWS: usize;
@@ -150,12 +161,12 @@ pub trait ScalarMatrix: LieTypeTrait + MatrixTrait + ToDMatrix + FromDMatrix {
 /// Square [`ScalarMatrix`] storage, lifted with square-matrix operations intact.
 pub trait SqScalarMatrix: ScalarMatrix {
     type SqShape: SqScalarMatrix<Scalar = f64, SqShape = Self::SqShape>;
-    type SqWith<S2: LieScalar>: SqScalarMatrix<Scalar = S2, SqShape = Self::SqShape>
+    type SqWith<S2: LieScalar + RealPart>: SqScalarMatrix<Scalar = S2, SqShape = Self::SqShape>
         + SqMatrixTrait
         + core::ops::Mul<Self::SqWith<S2>, Output = Self::SqWith<S2>>
         + core::ops::MulAssign<Self::SqWith<S2>>;
 
-    fn map_sq_scalar<S2: LieScalar, F: Fn(Self::Scalar) -> S2>(
+    fn map_sq_scalar<S2: LieScalar + RealPart, F: Fn(Self::Scalar) -> S2>(
         &self,
         f: F,
     ) -> <Self::SqShape as SqScalarMatrix>::SqWith<S2>;

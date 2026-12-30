@@ -2,8 +2,8 @@
 use nalgebra as na;
 
 use crate::edges::edge::{Analytic, AnalyticJacobian, Autodiff, BaseEdge, TypedEdge, VertexTuple};
-use crate::lie_types::lie::{JacobianW, LieScalar, ManifoldW};
-use crate::lie_types::matrix::{SqMatrixTrait, ToDVector};
+use crate::lie_types::lie::{JacobianW, LieScalar, ManifoldW, RealLift, RealPart};
+use crate::lie_types::matrix::ToDVector;
 use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::CamVertex;
 
@@ -35,7 +35,7 @@ impl<Mode> TypedEdge<VertexTypes>
 where
     Mode: crate::edges::edge::JacobianMode,
 {
-    fn eval<S: LieScalar>(
+    fn eval<S: LieScalar + RealLift + RealPart>(
         &self,
         (xi, xj): &(ManifoldW<SE3<S>>, ManifoldW<SE3<S>>),
         _refs: &<VertexTypes as VertexTuple>::RefTuple<'_>,

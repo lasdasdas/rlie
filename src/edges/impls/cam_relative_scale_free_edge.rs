@@ -4,7 +4,7 @@ use nalgebra as na;
 use crate::edges::edge::{
     Analytic, AnalyticJacobian, Autodiff, BaseEdge, JacobianMode, TypedEdge, VertexTuple,
 };
-use crate::lie_types::lie::{JacobianW, LieScalar, ManifoldW};
+use crate::lie_types::lie::{JacobianW, LieScalar, ManifoldW, RealLift, RealPart};
 use crate::lie_types::matrix::{SqMatrixTrait, ToDVector};
 use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::CamVertex;
@@ -82,15 +82,20 @@ pub type CamRelativeScaleFreeSE3EdgeAutodiff = BaseEdge<
     (Autodiff, CamRelativeScaleFreeKind),
 >;
 
-fn translation_s<S: LieScalar>(pose: &ManifoldW<SE3<S>>) -> na::SVector<S, 3> {
+fn translation_s<S: LieScalar + RealLift + RealPart>(
+    pose: &ManifoldW<SE3<S>>,
+) -> na::SVector<S, 3> {
     pose.as_inner().fixed_view::<3, 1>(0, 3).into_owned()
 }
 
-fn norm_s<S: LieScalar>(v: &na::SVector<S, 3>) -> S {
+fn norm_s<S: LieScalar + RealLift + RealPart>(v: &na::SVector<S, 3>) -> S {
     (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
 }
 
-fn project_perp<S: LieScalar>(d: &na::SVector<S, 3>, v: &na::SVector<S, 3>) -> na::SVector<S, 3> {
+fn project_perp<S: LieScalar + RealLift + RealPart>(
+    d: &na::SVector<S, 3>,
+    v: &na::SVector<S, 3>,
+) -> na::SVector<S, 3> {
     let dot = d[0] * v[0] + d[1] * v[1] + d[2] * v[2];
     na::SVector::<S, 3>::new(v[0] - d[0] * dot, v[1] - d[1] * dot, v[2] - d[2] * dot)
 }
@@ -107,7 +112,7 @@ impl<Mode> TypedEdge<VertexTypes>
 where
     Mode: JacobianMode,
 {
-    fn eval<S: LieScalar>(
+    fn eval<S: LieScalar + RealLift + RealPart>(
         &self,
         (xi, xj): &(ManifoldW<SE3<S>>, ManifoldW<SE3<S>>),
         _refs: &<VertexTypes as VertexTuple>::RefTuple<'_>,

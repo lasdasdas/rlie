@@ -1,7 +1,7 @@
 use nalgebra as na;
 
 use crate::lie_types::lie::VertexDataFamily;
-use crate::lie_types::scalar::{Dual, LieScalar};
+use crate::lie_types::scalar::{Dual, LieScalar, RealLift, RealPart};
 
 use crate::vertices::vertex::{BaseVertex, VertexTrait};
 
@@ -86,7 +86,7 @@ impl std::error::Error for VertexTupleError {
 pub trait VertexTuple: 'static + Send + Sync {
     const LEN: usize;
     type RefTuple<'a>;
-    type DataTuple<S: LieScalar>;
+    type DataTuple<S: LieScalar + RealLift + RealPart>;
 
     fn type_id_at(idx: usize) -> Option<std::any::TypeId>;
     fn type_name_at(idx: usize) -> Option<&'static str>;
@@ -95,7 +95,9 @@ pub trait VertexTuple: 'static + Send + Sync {
         v: &'s [&'v dyn VertexTrait],
     ) -> Result<Self::RefTuple<'v>, VertexTupleError>;
 
-    fn lift_data<S: LieScalar>(refs: &Self::RefTuple<'_>) -> Self::DataTuple<S>;
+    fn lift_data<S: LieScalar + RealLift + RealPart>(
+        refs: &Self::RefTuple<'_>,
+    ) -> Self::DataTuple<S>;
     fn perturb(data: &mut Self::DataTuple<Dual>, vi: usize, k: usize);
 }
 
@@ -126,7 +128,7 @@ macro_rules! impl_vertex_tuple {
         impl<$($V: $crate::edges::vertex_tuple::VertexSpec),+> $crate::edges::vertex_tuple::VertexTuple for ($($V,)+) {
             const LEN: usize = $len;
             type RefTuple<'a> = ($(&'a $V,)+);
-            type DataTuple<S: $crate::lie_types::scalar::LieScalar> = ($(<$V::Data as $crate::lie_types::lie::VertexDataFamily>::Of<S>,)+);
+            type DataTuple<S: $crate::lie_types::scalar::LieScalar + $crate::lie_types::scalar::RealLift + $crate::lie_types::scalar::RealPart> = ($(<$V::Data as $crate::lie_types::lie::VertexDataFamily>::Of<S>,)+);
 
             fn type_id_at(idx: usize) -> Option<std::any::TypeId> {
                 match idx {
@@ -168,7 +170,7 @@ macro_rules! impl_vertex_tuple {
                 )+))
             }
 
-            fn lift_data<S: $crate::lie_types::scalar::LieScalar>(refs: &Self::RefTuple<'_>) -> Self::DataTuple<S> {
+            fn lift_data<S: $crate::lie_types::scalar::LieScalar + $crate::lie_types::scalar::RealLift + $crate::lie_types::scalar::RealPart>(refs: &Self::RefTuple<'_>) -> Self::DataTuple<S> {
                 ($(
                     <$V::Data as $crate::lie_types::lie::VertexDataFamily>::lift::<S>(refs.$idx.data()),
                 )+)
@@ -195,7 +197,7 @@ impl_vertex_tuple!(0: V0, 1: V1, 2: V2, 3: V3, 4: V4, 5: V5, 6: V6, 7: V7 ; 8);
 
 /// A residual formula written once over any scalar of the edge's vertex types.
 pub trait TypedEdge<VertexTypes: VertexTuple> {
-    fn eval<S: LieScalar>(
+    fn eval<S: LieScalar + RealLift + RealPart>(
         &self,
         data: &VertexTypes::DataTuple<S>,
         refs: &VertexTypes::RefTuple<'_>,

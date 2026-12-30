@@ -8,13 +8,17 @@
 //! # f64 interop boundary
 //!
 //! [`LieScalar`] captures scalar-generic math needed by Lie formulas. f64-only
-//! interop (lifting real literals, and viewing storage as `f64` for the solver
-//! boundary) is split into small traits so generic math does not require a
-//! strided-f64 memory layout:
+//! interop is split into small traits so generic math does not require an
+//! f64-literal or strided-f64 memory layout:
 //! - [`RealLift`] lifts an `f64` literal/measurement into the scalar (used by
 //!   generic formulas and by f64->scalar construction).
+//! - [`RealPart`] observes the real (`f64`) part of a scalar (used for
+//!   norms/debug/validation at boundaries).
 //! - [`F64View`] exposes a borrowed `f64` view of scalar storage (used only by
 //!   solver/IO f64 conversion).
+//!
+//! [`LieScalar`] intentionally does not require these interop traits; callers
+//! add them only at the boundaries that need them.
 
 use core::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 use num_traits::{One, Zero};
@@ -53,13 +57,16 @@ pub trait F64View {
 /// Scalar the Lie groups can be instantiated over.
 ///
 /// Only the operations generic Lie formulas use are required; `f64` and [`Dual`]
-/// both provide them. Layout/interop with `f64` lives in [`RealLift`] and
-/// [`F64View`].
+/// both provide them. f64 interop is intentionally *not* part of this trait:
+/// - [`RealLift`] lifts an `f64` constant/measurement into the scalar
+/// - [`RealPart`] observes the real part as `f64`
+/// - [`F64View`] exposes a borrowed strided `f64` view (solver/IO boundary)
+///
+/// Generic Lie formulas that need real constants should bound on
+/// `LieScalar + RealLift + RealPart`; solver/IO boundaries additionally bound on
+/// `RealPart`/`F64View` as needed.
 pub trait LieScalar:
-    RealLift
-    + RealPart
-    + F64View
-    + Copy
+    Copy
     + PartialOrd
     + core::fmt::Debug
     + 'static
@@ -89,7 +96,10 @@ pub trait LieScalar:
     fn ln(self) -> Self;
 
     /// Threshold under which angle-based formulas switch to their series.
-    fn eps() -> Self {
+    fn eps() -> Self
+    where
+        Self: RealLift,
+    {
         Self::from_f64(LIE_EPS_F64)
     }
 

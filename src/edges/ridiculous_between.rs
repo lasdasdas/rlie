@@ -5,7 +5,7 @@ use crate::edges::binary_lie_between::{JacobianTypes, VertexTypes};
 use crate::edges::edge::{Autodiff, BaseEdge, TypedEdge, VertexTuple};
 use crate::lie_types::lie::ManifoldW;
 use crate::lie_types::matrix::{SqMatrixTrait, ToDVector};
-use crate::lie_types::scalar::LieScalar;
+use crate::lie_types::scalar::{LieScalar, RealLift, RealPart};
 use crate::lie_types::se3::SE3;
 use crate::na::types::OVectorf;
 #[cfg(test)]
@@ -36,7 +36,7 @@ pub type RidiculousBetweenSE3EdgeAutodiff = BaseEdge<
 /// and a saturating cubic, so the analytic Jacobian would be a page of chain
 /// rule for no reason. Written over any scalar, so the dual instantiation
 /// differentiates it automatically.
-fn ridiculous<S: LieScalar>(r: &OVectorf<S, 6>) -> OVectorf<S, 6> {
+fn ridiculous<S: LieScalar + RealLift + RealPart>(r: &OVectorf<S, 6>) -> OVectorf<S, 6> {
     OVectorf::<S, 6>::from_fn(|i, _| {
         let a = r[i];
         let b = r[(i + 1) % 6];
@@ -49,7 +49,7 @@ fn ridiculous<S: LieScalar>(r: &OVectorf<S, 6>) -> OVectorf<S, 6> {
 /// One residual formula for the whole family: the f64 instantiation feeds the
 /// solver, the dual one gives the Jacobian.
 impl TypedEdge<(LieVertex<SE3>, LieVertex<SE3>)> for RidiculousBetweenSE3EdgeAutodiff {
-    fn eval<S: LieScalar>(
+    fn eval<S: LieScalar + RealLift + RealPart>(
         &self,
         (xi, xj): &(ManifoldW<SE3<S>>, ManifoldW<SE3<S>>),
         _refs: &<(LieVertex<SE3>, LieVertex<SE3>) as VertexTuple>::RefTuple<'_>,

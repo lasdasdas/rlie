@@ -1,9 +1,9 @@
 use crate::lie_types::lie::Wrapper;
 use crate::lie_types::matrix::{
-    DMatrixViewF64Dyn, FromDMatrix, MatrixTrait, ScalarMatrix, SqMatrixTrait, SqScalarMatrix,
-    ToDMatrix, ToDVector,
+    DMatrixViewF64Dyn, FromDMatrix, MatrixTrait, RealNorm, ScalarMatrix, SqMatrixTrait,
+    SqScalarMatrix, ToDMatrix, ToDVector,
 };
-use crate::lie_types::scalar::{Dual, F64View, LieScalar, RealLift};
+use crate::lie_types::scalar::{Dual, F64View, LieScalar, RealLift, RealPart};
 use crate::na::types::OMatrixf;
 
 use nalgebra as na;
@@ -12,7 +12,7 @@ use nalgebra as na;
 ///
 /// Pivoting and singularity detection use the real part only: for `Dual` this is
 /// the value lane. Derivative lanes do not participate in pivot selection.
-fn abs_real<S: LieScalar>(x: S) -> f64 {
+fn abs_real<S: LieScalar + RealPart>(x: S) -> f64 {
     x.real_f64().abs()
 }
 
@@ -85,7 +85,7 @@ impl<S: F64View + na::Scalar, const N: usize, const M: usize> ToDMatrix for OMat
 }
 
 /// Blanket implementation for any square na\:\:\SMatrix over a Lie scalar.
-impl<S: LieScalar, const M: usize> SqMatrixTrait for OMatrixf<S, M, M> {
+impl<S: LieScalar + RealPart, const M: usize> SqMatrixTrait for OMatrixf<S, M, M> {
     fn identity() -> Self {
         Self::identity()
     }
@@ -160,6 +160,11 @@ impl<S: LieScalar, const M: usize, const N: usize> MatrixTrait for OMatrixf<S, M
     fn ncols() -> usize {
         N
     }
+}
+
+impl<S: LieScalar + crate::lie_types::scalar::RealPart, const M: usize, const N: usize> RealNorm
+    for OMatrixf<S, M, N>
+{
     fn norm_f64(&self) -> f64 {
         let mut sum = 0.0f64;
         for v in self.as_slice() {
@@ -307,9 +312,9 @@ impl<S: LieScalar, const R: usize, const C: usize> ScalarMatrix for OMatrixf<S, 
 
 impl<S: LieScalar, const M: usize> SqScalarMatrix for OMatrixf<S, M, M> {
     type SqShape = OMatrixf<f64, M, M>;
-    type SqWith<S2: LieScalar> = OMatrixf<S2, M, M>;
+    type SqWith<S2: LieScalar + RealPart> = OMatrixf<S2, M, M>;
 
-    fn map_sq_scalar<S2: LieScalar, F: Fn(S) -> S2>(
+    fn map_sq_scalar<S2: LieScalar + RealPart, F: Fn(S) -> S2>(
         &self,
         f: F,
     ) -> <OMatrixf<f64, M, M> as SqScalarMatrix>::SqWith<S2> {

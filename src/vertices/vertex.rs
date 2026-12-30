@@ -3,7 +3,7 @@ use std::marker::PhantomData;
 use nalgebra as na;
 
 use crate::lie_types::lie::{LieTrait, ManifoldW, PointW, TangentW};
-use crate::lie_types::matrix::{FromDMatrix, MatrixTrait, SqMatrixTrait};
+use crate::lie_types::matrix::{FromDMatrix, RealNorm};
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
 use crate::lie_types::so3::SO3;
@@ -210,7 +210,9 @@ impl Default for CameraIntrinsics<f64> {
     }
 }
 
-impl<S: crate::lie_types::scalar::LieScalar> CameraIntrinsics<S> {
+impl<S: crate::lie_types::scalar::LieScalar + crate::lie_types::scalar::RealLift>
+    CameraIntrinsics<S>
+{
     /// Lift f64 intrinsics into scalar `S` (constants / measurements).
     #[must_use]
     pub fn from_f64_intrinsics(v: &CameraIntrinsics<f64>) -> Self {
@@ -225,7 +227,12 @@ impl<S: crate::lie_types::scalar::LieScalar> CameraIntrinsics<S> {
 
     /// Map scalar values.
     #[must_use]
-    pub fn map_scalar<S2: crate::lie_types::scalar::LieScalar, F: Fn(S) -> S2>(
+    pub fn map_scalar<
+        S2: crate::lie_types::scalar::LieScalar
+            + crate::lie_types::scalar::RealLift
+            + crate::lie_types::scalar::RealPart,
+        F: Fn(S) -> S2,
+    >(
         &self,
         f: F,
     ) -> CameraIntrinsics<S2> {
@@ -380,7 +387,7 @@ impl<LieType, MarkerT, StorageT> VertexTrait
 where
     MarkerT: 'static + Clone + Send + Sync,
     LieType: LieTrait + Send + Sync,
-    PointW<LieType>: FromDMatrix + crate::lie_types::lie::VertexDataFamily,
+    PointW<LieType>: FromDMatrix + crate::lie_types::lie::VertexDataFamily + RealNorm,
     StorageT: 'static + Clone + Send + Sync + Default,
 {
     fn get_optim_size(&self) -> usize {
@@ -414,6 +421,7 @@ where
     LieType: LieTrait,
     ManifoldW<LieType>: FromDMatrix + crate::lie_types::lie::VertexDataFamily,
     TangentW<LieType>: FromDMatrix,
+    crate::lie_types::lie::AlgebraW<LieType>: RealNorm,
     MarkerT: 'static + Clone + Send + Sync,
     StorageT: 'static + Clone + Send + Sync + Default,
 {

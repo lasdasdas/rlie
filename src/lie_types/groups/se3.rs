@@ -4,20 +4,20 @@ use crate::lie_types::lie::{
     TangentW,
 };
 use crate::lie_types::matrix::ScalarMatrix;
-use crate::lie_types::scalar::LieScalar;
+use crate::lie_types::scalar::{LieScalar, RealLift, RealPart};
 use crate::lie_types::so3::SO3;
 use crate::na::types::{OMatrixf, OVectorf};
 
 #[derive(Debug, Copy, Clone)]
-pub struct SE3<S: LieScalar = f64>(core::marker::PhantomData<fn() -> S>);
+pub struct SE3<S: LieScalar + RealLift + RealPart = f64>(core::marker::PhantomData<fn() -> S>);
 
-impl<S: LieScalar> SE3<S> {
+impl<S: LieScalar + RealLift + RealPart> SE3<S> {
     fn skew3(v: OVectorf<S, 3>) -> OMatrixf<S, 3, 3> {
         TangentW::<SO3<S>>::new(v).hat().into_inner()
     }
 }
 
-impl<S: LieScalar> ManifoldW<SE3<S>> {
+impl<S: LieScalar + RealLift + RealPart> ManifoldW<SE3<S>> {
     #[must_use]
     pub fn get_rotation(&self) -> ActJacobianPointW<SE3<S>> {
         ActJacobianPointW::<SE3<S>>::new(self.as_inner().fixed_view::<3, 3>(0, 0).into_owned())
@@ -72,7 +72,7 @@ impl crate::io::G2oParse for ManifoldW<SE3> {
     }
 }
 
-impl<S: LieScalar> SE3<S> {
+impl<S: LieScalar + RealLift + RealPart> SE3<S> {
     /// The `Q` block of the SE3 left Jacobian.
     #[allow(clippy::useless_let_if_seq)]
     fn get_q(inpt: &OVectorf<S, 6>) -> OMatrixf<S, 3, 3> {
@@ -124,9 +124,9 @@ impl<S: LieScalar> SE3<S> {
     }
 }
 
-impl<S: LieScalar> LieTrait for SE3<S> {
+impl<S: LieScalar + RealLift + RealPart> LieTrait for SE3<S> {
     type Scalar = S;
-    type Of<S2: LieScalar> = SE3<S2>;
+    type Of<S2: LieScalar + RealLift + RealPart> = SE3<S2>;
 
     type ActJacobianManifoldT = OMatrixf<S, 3, 6>;
     type ActJacobianPointT = OMatrixf<S, 3, 3>;

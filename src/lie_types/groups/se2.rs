@@ -4,14 +4,14 @@ use crate::lie_types::lie::{
     TangentW,
 };
 use crate::lie_types::matrix::ScalarMatrix;
-use crate::lie_types::scalar::LieScalar;
+use crate::lie_types::scalar::{LieScalar, RealLift, RealPart};
 use crate::na::types::{OMatrixf, OVectorf};
 
 #[derive(Debug, Copy, Clone)]
-pub struct SE2<S: LieScalar = f64>(core::marker::PhantomData<fn() -> S>);
+pub struct SE2<S: LieScalar + RealLift + RealPart = f64>(core::marker::PhantomData<fn() -> S>);
 
 /// Skew-symmetric 2x2 of a scalar, over any scalar.
-pub fn skew_symmetric2<S: LieScalar>(th: S) -> OMatrixf<S, 2, 2> {
+pub fn skew_symmetric2<S: LieScalar + RealLift + RealPart>(th: S) -> OMatrixf<S, 2, 2> {
     OMatrixf::<S, 2, 2>::new(S::zero(), -th, th, S::zero())
 }
 
@@ -22,7 +22,7 @@ pub fn skew_symmetric2<S: LieScalar>(th: S) -> OMatrixf<S, 2, 2> {
 const SE2_SMALL_ANGLE_EPS_F64: f64 = 1.0e-3;
 
 /// The SE2 `V` matrix `exp(θ ẑ)`, over any scalar.
-fn get_v<S: LieScalar>(theta: S) -> OMatrixf<S, 2, 2> {
+fn get_v<S: LieScalar + RealLift + RealPart>(theta: S) -> OMatrixf<S, 2, 2> {
     let i = OMatrixf::<S, 2, 2>::identity();
     let x1 = skew_symmetric2(S::one());
     let small = S::from_f64(SE2_SMALL_ANGLE_EPS_F64);
@@ -43,7 +43,7 @@ fn get_v<S: LieScalar>(theta: S) -> OMatrixf<S, 2, 2> {
 ///
 /// `V = a*I + b*J` with `J=[[0,-1],[1,0]]` has inverse `(a*I - b*J)/(a^2+b^2)`.
 /// This avoids generic Gauss-Jordan and keeps the singularity check explicit.
-fn get_v_inv<S: LieScalar>(theta: S) -> OMatrixf<S, 2, 2> {
+fn get_v_inv<S: LieScalar + RealLift + RealPart>(theta: S) -> OMatrixf<S, 2, 2> {
     let i = OMatrixf::<S, 2, 2>::identity();
     let x1 = skew_symmetric2(S::one());
     let small = S::from_f64(SE2_SMALL_ANGLE_EPS_F64);
@@ -67,7 +67,7 @@ fn get_v_inv<S: LieScalar>(theta: S) -> OMatrixf<S, 2, 2> {
     i * (a / det) - x1 * (b / det)
 }
 
-impl<S: LieScalar> ManifoldW<SE2<S>> {
+impl<S: LieScalar + RealLift + RealPart> ManifoldW<SE2<S>> {
     #[must_use]
     pub fn get_rotation(&self) -> ActJacobianPointW<SE2<S>> {
         ActJacobianPointW::<SE2<S>>::new(self.as_inner().fixed_view::<2, 2>(0, 0).into_owned())
@@ -79,9 +79,9 @@ impl<S: LieScalar> ManifoldW<SE2<S>> {
     }
 }
 
-impl<S: LieScalar> LieTrait for SE2<S> {
+impl<S: LieScalar + RealLift + RealPart> LieTrait for SE2<S> {
     type Scalar = S;
-    type Of<S2: LieScalar> = SE2<S2>;
+    type Of<S2: LieScalar + RealLift + RealPart> = SE2<S2>;
 
     type ActJacobianManifoldT = OMatrixf<S, 2, 3>;
     type ActJacobianPointT = OMatrixf<S, 2, 2>;

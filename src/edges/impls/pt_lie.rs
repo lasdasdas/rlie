@@ -5,7 +5,7 @@ use crate::edges::edge::{
 };
 use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, LieScalar, LieTrait, ManifoldOf, ManifoldW, PointOf,
-    PointW,
+    PointW, RealLift, RealPart,
 };
 use crate::lie_types::matrix::SqMatrixTrait;
 use crate::lie_types::se2::SE2;
@@ -71,9 +71,23 @@ impl<T, Mode> TypedEdge<VertexTypes<T>>
     >
 where
     T: LieTrait<Of<f64> = T, Scalar = f64>,
+    T::ActJacobianManifoldT: crate::lie_types::matrix::ToDMatrix,
+    T::ActJacobianPointT: crate::lie_types::matrix::ToDMatrix,
+    T::AlgebraT: crate::lie_types::matrix::ToDMatrix,
+    T::JacobianT: crate::lie_types::matrix::ToDMatrix,
+    T::ManifoldT: crate::lie_types::matrix::ToDMatrix,
+    T::PointT: crate::lie_types::matrix::ToDMatrix,
+    T::TangentT: crate::lie_types::matrix::ToDMatrix,
+    T::ActJacobianManifoldT: crate::lie_types::matrix::ToDMatrix,
+    T::ActJacobianPointT: crate::lie_types::matrix::ToDMatrix,
+    T::AlgebraT: crate::lie_types::matrix::ToDMatrix,
+    T::JacobianT: crate::lie_types::matrix::ToDMatrix,
+    T::ManifoldT: crate::lie_types::matrix::ToDMatrix,
+    T::PointT: crate::lie_types::matrix::ToDMatrix,
+    T::TangentT: crate::lie_types::matrix::ToDMatrix,
     Mode: JacobianMode,
 {
-    fn eval<S: LieScalar>(
+    fn eval<S: LieScalar + RealLift + RealPart>(
         &self,
         (pose, point): &(ManifoldOf<T, S>, PointOf<T, S>),
         _refs: &<VertexTypes<T> as VertexTuple>::RefTuple<'_>,
@@ -86,6 +100,13 @@ where
 impl<T> AnalyticJacobian<VertexTypes<T>> for PointLieEdgeAnalytic<T>
 where
     T: PointLieAnalyticSupported,
+    T::ActJacobianManifoldT: crate::lie_types::matrix::ToDMatrix,
+    T::ActJacobianPointT: crate::lie_types::matrix::ToDMatrix,
+    T::AlgebraT: crate::lie_types::matrix::ToDMatrix,
+    T::JacobianT: crate::lie_types::matrix::ToDMatrix,
+    T::ManifoldT: crate::lie_types::matrix::ToDMatrix,
+    T::PointT: crate::lie_types::matrix::ToDMatrix,
+    T::TangentT: crate::lie_types::matrix::ToDMatrix,
 {
     fn compute_jacobians_typed(
         &mut self,

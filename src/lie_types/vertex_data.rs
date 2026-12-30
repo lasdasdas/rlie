@@ -7,7 +7,7 @@
 
 use crate::lie_types::lie::{LieTrait, ManifoldOf, ManifoldW, PointOf, PointW, TangentW};
 use crate::lie_types::matrix::ScalarMatrix;
-use crate::lie_types::scalar::{Dual, LieScalar};
+use crate::lie_types::scalar::{Dual, LieScalar, RealLift, RealPart};
 use crate::na::types::OVectorf;
 
 /// The optimizable data of a vertex, lifted and perturbed over any scalar.
@@ -15,20 +15,20 @@ use crate::na::types::OVectorf;
 /// This deliberately excludes vertex *storage* (e.g. camera intrinsics):
 /// storage is f64 metadata, borrowed as-is by the residual and never lifted.
 pub trait VertexDataFamily {
-    type Of<S: LieScalar>: Copy;
+    type Of<S: LieScalar + RealLift + RealPart>: Copy;
     const OPTIM_SIZE: usize;
 
-    fn lift<S: LieScalar>(x: Self::Of<f64>) -> Self::Of<S>;
+    fn lift<S: LieScalar + RealLift + RealPart>(x: Self::Of<f64>) -> Self::Of<S>;
 
     /// Right-perturb component `k` with a seeded dual.
     fn perturb(k: usize, x: &mut Self::Of<Dual>);
 }
 
 impl<const N: usize> VertexDataFamily for OVectorf<f64, N> {
-    type Of<S: LieScalar> = OVectorf<S, N>;
+    type Of<S: LieScalar + RealLift + RealPart> = OVectorf<S, N>;
     const OPTIM_SIZE: usize = N;
 
-    fn lift<S: LieScalar>(x: Self::Of<f64>) -> Self::Of<S> {
+    fn lift<S: LieScalar + RealLift + RealPart>(x: Self::Of<f64>) -> Self::Of<S> {
         x.map_scalar(S::from_f64)
     }
 
@@ -46,10 +46,10 @@ impl<T> VertexDataFamily for ManifoldW<T>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64>,
 {
-    type Of<S: LieScalar> = ManifoldW<T::Of<S>>;
+    type Of<S: LieScalar + RealLift + RealPart> = ManifoldW<T::Of<S>>;
     const OPTIM_SIZE: usize = T::OSIZE;
 
-    fn lift<S: LieScalar>(x: ManifoldW<T>) -> ManifoldOf<T, S> {
+    fn lift<S: LieScalar + RealLift + RealPart>(x: ManifoldW<T>) -> ManifoldOf<T, S> {
         x.map_scalar(S::from_f64)
     }
 
@@ -62,10 +62,10 @@ impl<T> VertexDataFamily for PointW<T>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64>,
 {
-    type Of<S: LieScalar> = PointW<T::Of<S>>;
+    type Of<S: LieScalar + RealLift + RealPart> = PointW<T::Of<S>>;
     const OPTIM_SIZE: usize = T::PTOSIZE;
 
-    fn lift<S: LieScalar>(x: PointW<T>) -> PointOf<T, S> {
+    fn lift<S: LieScalar + RealLift + RealPart>(x: PointW<T>) -> PointOf<T, S> {
         x.map_scalar(S::from_f64)
     }
 
