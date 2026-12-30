@@ -39,6 +39,8 @@ pub enum SparseSolverError {
         edge: usize,
         source: crate::edges::edge::EdgeError,
     },
+    /// Sparse linear system factorization failed (e.g. rank-deficient/indefinite/NaN-contaminated Hessian).
+    FactorizationFailed { message: String },
     /// Internal solver/workspace invariant was violated.
     Invariant { message: String },
 }
@@ -69,6 +71,9 @@ impl std::fmt::Display for SparseSolverError {
             ),
             Self::EdgeEvaluation { edge, source } => {
                 write!(f, "edge {edge} evaluation failed: {source}")
+            }
+            Self::FactorizationFailed { message } => {
+                write!(f, "sparse factorization failed: {message}")
             }
             Self::Invariant { message } => {
                 write!(f, "sparse solver invariant violated: {message}")
@@ -229,7 +234,22 @@ impl SolverTraits<LM> for SparseSolver<'_> {
                 });
             }
 
-            let delta = assembler.solve(self.base, Some(lambda))?;
+            let delta = match assembler.solve(self.base, Some(lambda)) {
+                Ok(d) => d,
+                Err(SparseSolverError::FactorizationFailed { .. }) => {
+                    // Damping recovery: increase lambda and retry instead of aborting.
+                    lambda *= lm.lambda_factor.max(2.0);
+                    if lambda > lm.lambda_max {
+                        return Ok(SolveResult {
+                            chi: curr_chi2,
+                            err: self.base.residual()?.norm(),
+                            stop_reason: StopReason::MaxLambda,
+                        });
+                    }
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
             let saved = self.base.snapshot();
             self.base.update_delta(&delta);
             let new_chi2 = self.base.chi2()?;

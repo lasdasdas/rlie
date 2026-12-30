@@ -142,7 +142,19 @@ impl<'a> BayesSolver<'a> {
             let mut scratch = self.base.without_linear_factors()?;
             let order = scratch.elimination_order();
             let mut tree = BayesTree::default();
-            let _ = tree.eliminate_all(&mut scratch, &order, lambda)?;
+            if let Err(e) = tree.eliminate_all(&mut scratch, &order, lambda) {
+                match e {
+                    crate::solvers::graph::GraphError::FactorizationFailed { .. } if !gn => {
+                        // Damping recovery: increase lambda and retry instead of aborting.
+                        lambda *= opts.lambda_factor.max(2.0);
+                        if lambda > opts.lambda_max {
+                            return self.result(prev_chi2, StopReason::MaxLambda);
+                        }
+                        continue;
+                    }
+                    other => return Err(other),
+                }
+            }
 
             let saved = self.base.snapshot();
             let maxd = tree.apply_conditionals(self.base)?;

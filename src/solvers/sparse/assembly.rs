@@ -450,7 +450,7 @@ impl SparseAssembler {
                 }
             }
         }
-        self.workspace.solve();
+        self.workspace.solve()?;
         Ok(self.workspace.neg_grad.clone())
     }
 }

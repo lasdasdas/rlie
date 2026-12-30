@@ -1,5 +1,5 @@
 //! Pure numeric sparse Cholesky workspace and fill-reducing ordering.
-//! This module deliberately imports no graph or solver types.
+//! This module imports sparse solver error types but no graph/solver driver types.
 
 use faer::dyn_stack::{MemBuffer, MemStack, StackReq};
 use faer::linalg::cholesky::llt::factor::LltRegularization;
@@ -11,6 +11,7 @@ use faer::sparse::linalg::cholesky::*;
 
 use nalgebra as na;
 
+use crate::solvers::sparse::solver::SparseSolverError;
 use crate::utils::SillyTimer;
 
 /// Fill-reducing ordering for the sparse Cholesky.
@@ -67,7 +68,7 @@ impl SparseWorkspace {
         col_start + pos
     }
 
-    pub(crate) fn solve(&mut self) {
+    pub(crate) fn solve(&mut self) -> Result<(), SparseSolverError> {
         let mut s = SillyTimer::new("in_solve_iter");
         let dim = self.neg_grad.nrows();
 
@@ -116,7 +117,9 @@ impl SparseWorkspace {
                 stack,
                 Default::default(),
             )
-            .expect("numerical factorization failed");
+            .map_err(|_| SparseSolverError::FactorizationFailed {
+                message: "supernodal LLT numerical factorization failed (matrix may be rank-deficient, indefinite, or NaN-contaminated)".to_string(),
+            })?;
 
             let llt =
                 supernodal::SupernodalLltRef::<'_, usize, f64>::new(&self.sym_cho, &self.l_values);
@@ -134,6 +137,7 @@ impl SparseWorkspace {
             );
         }
         s.now_and_reset("solve_block");
+        Ok(())
     }
 
     // This operation runs once before starting the LM loop.

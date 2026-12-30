@@ -807,22 +807,38 @@ impl BayesTree {
         let b_t = big_b.rows(0, target_dim).clone_owned();
         let b_s = big_b.rows(target_dim, separator_dim).clone_owned();
 
-        let mut damping = if lambda > 0.0 {
+        let mut damping = if lambda > 0.0 && lambda.is_finite() {
             lambda
         } else {
-            h_tt.diagonal().max() * 1e-12
+            let diag_max = h_tt.diagonal().max();
+            if diag_max.is_finite() && diag_max > 0.0 {
+                diag_max * 1e-12
+            } else {
+                1e-12
+            }
         };
         let mut h_damped = h_tt.clone();
-        if lambda > 0.0 {
+        if lambda > 0.0 && lambda.is_finite() {
             h_damped += na::DMatrix::identity(h_tt.nrows(), h_tt.ncols()) * lambda;
         }
         let mut chol = h_damped.cholesky();
+        let mut attempts = 0usize;
         while chol.is_none() {
-            damping *= 10.0;
+            attempts += 1;
+            if attempts > 50 || !damping.is_finite() || damping <= 0.0 {
+                return Err(crate::solvers::graph::GraphError::FactorizationFailed {
+                    message: format!(
+                        "damped Hessian factorization failed for target variable {curr_id} after {attempts} attempts (damping={damping})"
+                    ),
+                });
+            }
             h_damped = h_tt.clone() + na::DMatrix::identity(h_tt.nrows(), h_tt.ncols()) * damping;
             chol = h_damped.cholesky();
+            damping *= 10.0;
         }
-        let chol = chol.expect("damped Hessian must be factorizable");
+        let chol = chol.ok_or_else(|| crate::solvers::graph::GraphError::FactorizationFailed {
+            message: format!("damped Hessian factorization failed for target variable {curr_id}"),
+        })?;
 
         let g = chol.solve(&b_t);
         let gg = chol.solve(&h_ts);

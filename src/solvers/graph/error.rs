@@ -39,6 +39,8 @@ pub enum GraphError {
         edge: usize,
         source: crate::edges::edge::EdgeError,
     },
+    /// Numerical factorization failed (e.g. rank-deficient/indefinite/NaN-contaminated system).
+    FactorizationFailed { message: String },
     /// An internal graph invariant was violated.
     Invariant { message: String },
 }
@@ -77,6 +79,9 @@ impl std::fmt::Display for GraphError {
             }
             Self::EdgeEvaluation { edge, source } => {
                 write!(f, "edge {edge} evaluation failed: {source}")
+            }
+            Self::FactorizationFailed { message } => {
+                write!(f, "factorization failed: {message}")
             }
             Self::Invariant { message } => write!(f, "graph invariant violated: {message}"),
         }
