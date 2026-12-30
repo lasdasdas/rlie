@@ -198,7 +198,8 @@ mod tests {
         let verts = vec![v0, v1];
         let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
         let meas = rsophus::lie_types::lie::PointW::<SE2>::new(na::Vector2::new(0.7, 1.8));
-        let info = na::Matrix2::<f64>::identity().into();
+        let info =
+            rsophus::lie_types::lie::ActJacobianPointW::<SE2>::new(na::Matrix2::<f64>::identity());
         let mut analytic = PointLieSE2EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
         let mut autodiff = PointLieSE2EdgeAutodiff::try_new_raw(meas, [0, 1], info).unwrap();
         let j_num = numerical_jacobian(&analytic, &verts);
@@ -237,7 +238,8 @@ mod tests {
         let verts = vec![v0, v1];
         let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
         let meas = rsophus::lie_types::lie::PointW::<SE3>::new(na::Vector3::new(0.8, 2.2, 2.7));
-        let info = na::Matrix3::<f64>::identity().into();
+        let info =
+            rsophus::lie_types::lie::ActJacobianPointW::<SE3>::new(na::Matrix3::<f64>::identity());
         let mut analytic = PointLieSE3EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
         let mut autodiff = PointLieSE3EdgeAutodiff::try_new_raw(meas, [0, 1], info).unwrap();
         let j_num = numerical_jacobian(&analytic, &verts);
@@ -540,7 +542,9 @@ mod tests {
             let verts = vec![v0, v1];
             let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
             let meas = rsophus::lie_types::lie::PointW::<SE3>::new(m);
-            let info = na::Matrix3::<f64>::identity().into();
+            let info = rsophus::lie_types::lie::ActJacobianPointW::<SE3>::new(
+                na::Matrix3::<f64>::identity(),
+            );
             let mut analytic = PointLieSE3EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
             let mut autodiff = PointLieSE3EdgeAutodiff::try_new_raw(meas, [0, 1], info).unwrap();
             let j_num = numerical_jacobian(&analytic, &verts);

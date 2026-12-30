@@ -12,16 +12,26 @@ pub trait ForceInto<T>: Sized {
     fn finto(self) -> T;
 }
 
-impl<M1: LieTrait, M2: LieTrait, T, LiePart1, LiePart2> ForceInto<Wrapper<T, M1, LiePart1>>
-    for Wrapper<T, M2, LiePart2>
+impl<
+    M1: LieTrait,
+    M2: LieTrait,
+    T,
+    LiePart1: crate::lie_types::lie::lie_part::LiePartMarker,
+    LiePart2: crate::lie_types::lie::lie_part::LiePartMarker,
+> ForceInto<Wrapper<T, M1, LiePart1>> for Wrapper<T, M2, LiePart2>
 {
     fn finto(self) -> Wrapper<T, M1, LiePart1> {
-        self.into_inner().into()
+        Wrapper::new(self.into_inner())
     }
 }
 
-impl<M1: LieTrait, M2: LieTrait, T, LiePart1, LiePart2> ForceInto<Wrapper<T, M1, LiePart1>>
-    for &Wrapper<T, M2, LiePart2>
+impl<
+    M1: LieTrait,
+    M2: LieTrait,
+    T,
+    LiePart1: crate::lie_types::lie::lie_part::LiePartMarker,
+    LiePart2: crate::lie_types::lie::lie_part::LiePartMarker,
+> ForceInto<Wrapper<T, M1, LiePart1>> for &Wrapper<T, M2, LiePart2>
 where
     T: Copy,
 {
@@ -35,8 +45,14 @@ pub trait ForceIntoRef<'a, T>: Sized {
     fn finto(self) -> &'a T;
 }
 
-impl<'a, M1: LieTrait, M2: LieTrait, T, LiePart1, LiePart2>
-    ForceIntoRef<'a, Wrapper<T, M1, LiePart1>> for &'a Wrapper<T, M2, LiePart2>
+impl<
+    'a,
+    M1: LieTrait,
+    M2: LieTrait,
+    T,
+    LiePart1: crate::lie_types::lie::lie_part::LiePartMarker,
+    LiePart2: crate::lie_types::lie::lie_part::LiePartMarker,
+> ForceIntoRef<'a, Wrapper<T, M1, LiePart1>> for &'a Wrapper<T, M2, LiePart2>
 {
     fn finto(self) -> &'a Wrapper<T, M1, LiePart1> {
         // SAFETY:

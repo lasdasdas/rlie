@@ -20,12 +20,12 @@ impl<S: LieScalar> SE3<S> {
 impl<S: LieScalar> ManifoldW<SE3<S>> {
     #[must_use]
     pub fn get_rotation(&self) -> ActJacobianPointW<SE3<S>> {
-        self.as_inner().fixed_view::<3, 3>(0, 0).into_owned().into()
+        ActJacobianPointW::<SE3<S>>::new(self.as_inner().fixed_view::<3, 3>(0, 0).into_owned())
     }
 
     #[must_use]
     pub fn get_translation(&self) -> PointW<SE3<S>> {
-        self.as_inner().fixed_view::<3, 1>(0, 3).into_owned().into()
+        PointW::<SE3<S>>::new(self.as_inner().fixed_view::<3, 1>(0, 3).into_owned())
     }
 }
 
@@ -94,10 +94,17 @@ impl<S: LieScalar> SE3<S> {
         let b_arg;
         let c_arg;
         let d_arg;
-        if t_norm < S::eps() {
+        // Use series below ~1e-3 to avoid catastrophic cancellation in the
+        // closed-form coefficients (which subtract nearly-equal terms).
+        let small_theta = S::from_f64(1.0e-3);
+        if t_norm < small_theta {
+            // Taylor series in theta^2:
+            // b = 1/6 - theta^2/120 + ...
+            // c = 1/24 - theta^2/720 + ...  (matches closed-form c_arg)
+            // d = 1/120 - theta^2/2520 + ... (matches closed-form d_arg)
             b_arg = S::from_f64(1.0 / 6.0) - t2 / S::from_f64(120.0);
-            c_arg = -(S::from_f64(1.0 / 24.0) - t2 / S::from_f64(720.0));
-            d_arg = -(S::from_f64(1.0 / 120.0) - t2 / S::from_f64(5040.0));
+            c_arg = S::from_f64(1.0 / 24.0) - t2 / S::from_f64(720.0);
+            d_arg = S::from_f64(1.0 / 120.0) - t2 / S::from_f64(2520.0);
         } else {
             b_arg = (t_norm - t_norm.sin()) / t3;
             c_arg = -((S::one() - t2 / S::from_f64(2.0) - t_norm.cos()) / t4);
@@ -350,7 +357,7 @@ mod tests {
 
     #[test]
     fn test_around_0() {
-        let z: TangentW<SE3> = <SE3 as LieTrait>::TangentT::zeros().into();
+        let z: TangentW<SE3> = TangentW::new(<SE3 as LieTrait>::TangentT::zeros());
         test_log_exp(z, 3, CMP_E);
         test_log_exp(z, 4, CMP_E);
         test_log_exp(z, 5, CMP_E);
@@ -377,6 +384,83 @@ mod tests {
         let t = TangentW::<SE3>::na_new([1.0, 1.0, 2.0, 3.0, 0.1, 0.2]);
         assert!((t.as_inner()[0] - 1.0).abs() < 1e-12);
         assert!((t.as_inner()[5] - 0.2).abs() < 1e-12);
+    }
+
+    #[test]
+    fn se3_small_angle_jacobians() {
+        // Covers the get_q small-angle series/closed-form boundary (C1).
+        let mags = [1e-10, 1e-8, 1e-6, 1e-4, 1e-3, 2e-3, 1e-2];
+        for &mag in &mags {
+            let t = TangentW::<SE3>::na_new([
+                0.2 * mag,
+                -0.3 * mag,
+                0.1 * mag,
+                mag,
+                -0.5 * mag,
+                0.25 * mag,
+            ]);
+            let jl = <SE3 as LieTrait>::left_jacobian(&t);
+            let jl_inv = <SE3 as LieTrait>::left_jacobian_inv(&t);
+            let jr = <SE3 as LieTrait>::right_jacobian(&t);
+            let jr_inv = <SE3 as LieTrait>::right_jacobian_inv(&t);
+            let i = <SE3 as LieTrait>::JacobianT::identity();
+            let jl_jl_inv = jl.as_inner() * jl_inv.as_inner();
+            let jr_jr_inv = jr.as_inner() * jr_inv.as_inner();
+            let jl_neg = <SE3 as LieTrait>::left_jacobian(&(-t));
+            assert_matrices_approx_eq!(jl_jl_inv, i, 1e-8);
+            assert_matrices_approx_eq!(jr_jr_inv, i, 1e-8);
+            assert_matrices_approx_eq!(jr.as_inner(), jl_neg.as_inner(), 1e-10);
+
+            // Adjoint/Jacobian consistency: Jl = Ad(Exp(t)) * Jr
+            let ad = t.eexp().adjoint();
+            let ad_jr = ad.as_inner() * jr.as_inner();
+            assert_matrices_approx_eq!(jl.as_inner(), ad_jr, 1e-8);
+
+            // Finite-difference right Jacobian:
+            // (Exp(t)^-1 * Exp(t + h*e_k)).log() / h ~= Jr(t) * e_k
+            let inv_exp_t = t.eexp().inverse();
+            let h = 1e-7_f64.max(mag * 1e-3);
+            for k in 0..6 {
+                let mut delta = [0.0_f64; 6];
+                delta[k] = h;
+                let t_plus =
+                    TangentW::<SE3>::new(t.as_inner() + OVectorf::<f64, 6>::from_row_slice(&delta));
+                let dlog = (inv_exp_t * t_plus.eexp()).llog();
+                let num_col = *dlog.as_inner() / h;
+                for r in 0..6 {
+                    assert!(
+                        (num_col[r] - jr.as_inner()[(r, k)]).abs() < 1e-4,
+                        "jr fd mismatch mag={mag} ({r},{k}): num={} ana={}",
+                        num_col[r],
+                        jr.as_inner()[(r, k)]
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn se3_small_angle_jacobians_dual() {
+        use crate::lie_types::scalar::Dual;
+        let mags = [1e-10, 1e-6, 1e-4, 1e-3, 1e-2];
+        for &mag in &mags {
+            let t = TangentW::<SE3>::na_new([
+                0.2 * mag,
+                -0.3 * mag,
+                0.1 * mag,
+                mag,
+                -0.5 * mag,
+                0.25 * mag,
+            ]);
+            let t_dual = TangentW::<SE3<Dual>>::new(OVectorf::<Dual, 6>::from_fn(|r, _| {
+                Dual::from_f64(t.as_inner()[r])
+            }));
+            let jl = <SE3<Dual> as LieTrait>::left_jacobian(&t_dual);
+            let jl_inv = <SE3<Dual> as LieTrait>::left_jacobian_inv(&t_dual);
+            let prod = jl.as_inner().map(|v| v.re) * jl_inv.as_inner().map(|v| v.re);
+            let i = <SE3 as LieTrait>::JacobianT::identity();
+            assert_matrices_approx_eq!(prod, i, 1e-8);
+        }
     }
 
     #[test]

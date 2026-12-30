@@ -42,12 +42,12 @@ fn get_v<S: LieScalar>(theta: S) -> OMatrixf<S, 2, 2> {
 impl<S: LieScalar> ManifoldW<SE2<S>> {
     #[must_use]
     pub fn get_rotation(&self) -> ActJacobianPointW<SE2<S>> {
-        self.as_inner().fixed_view::<2, 2>(0, 0).into_owned().into()
+        ActJacobianPointW::<SE2<S>>::new(self.as_inner().fixed_view::<2, 2>(0, 0).into_owned())
     }
 
     #[must_use]
     pub fn get_translation(&self) -> PointW<SE2<S>> {
-        self.as_inner().fixed_view::<2, 1>(0, 2).into_owned().into()
+        PointW::<SE2<S>>::new(self.as_inner().fixed_view::<2, 1>(0, 2).into_owned())
     }
 }
 
@@ -194,7 +194,7 @@ impl<S: LieScalar> LieTrait for SE2<S> {
 
         ret[(2, 2)] = S::one();
 
-        ret.into()
+        JacobianW::<SE2<S>>::new(ret)
     }
 
     fn point_jacobian_wrt_manifold(

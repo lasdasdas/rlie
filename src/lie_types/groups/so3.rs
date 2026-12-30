@@ -195,14 +195,17 @@ impl<S: LieScalar> LieTrait for SO3<S> {
     }
 
     fn point_jacobian_wrt_manifold(
-        _a: &ManifoldW<Self>,
-        _pt: &PointW<Self>,
+        a: &ManifoldW<Self>,
+        pt: &PointW<Self>,
     ) -> ActJacobianManifoldW<Self> {
-        unimplemented!("This functionality is still not needed");
+        let r = *a.as_inner();
+        let p = OVectorf::<S, 3>::new(pt.as_inner()[0], pt.as_inner()[1], pt.as_inner()[2]);
+        let sk = Self::hat(&TangentW::<Self>::new(p)).into_inner();
+        ActJacobianManifoldW::<Self>::new(-r * sk)
     }
 
-    fn point_jacobian_wrt_point(_a: &ManifoldW<Self>) -> ActJacobianPointW<Self> {
-        unimplemented!("This functionality is still not needed");
+    fn point_jacobian_wrt_point(a: &ManifoldW<Self>) -> ActJacobianPointW<Self> {
+        ActJacobianPointW::<Self>::new(*a.as_inner())
     }
 }
 
@@ -275,7 +278,7 @@ mod tests {
     fn axis_angle(axis: [f64; 3], theta: f64) -> TangentW<SO3> {
         let theta_c = theta % (2.0 * f64::consts::PI);
         let v = na::Vector3::from(axis).normalize() * theta_c;
-        v.into()
+        TangentW::<SO3>::new(OVectorf::<f64, 3>::new(v.x, v.y, v.z))
     }
 
     // Variants of log exp round trip at 0
@@ -507,5 +510,33 @@ mod tests {
         // let R_view: &ManifoldW<SO3> = (&R_underlying).into();
 
         // assert_matrices_approx_eq!(R_above.as_inner(), R_pi.as_inner(), CMP_E);
+    }
+
+    #[test]
+    fn so3_point_jacobians() {
+        let t: TangentW<SO3> = TangentW::na_new([0.2, -0.1, 0.3]);
+        let g = t.eexp();
+        let pt: PointW<SO3> = PointW::na_new([1.0, 2.0, 3.0, 1.0]);
+
+        let j_manifold = g.point_jacobian_wrt_manifold(&pt);
+        let j_point = g.point_jacobian_wrt_point();
+        assert_matrices_approx_eq!(j_point.as_inner(), g.as_inner(), 1e-12);
+
+        let base = g * pt;
+        let eps = 1e-7;
+        for k in 0..3 {
+            let mut delta = [0.0_f64; 3];
+            delta[k] = eps;
+            let tau = TangentW::<SO3>::na_new(delta);
+            let g_pert = g * tau.eexp();
+            let p_pert = g_pert * pt;
+            let num = (*p_pert.as_inner() - *base.as_inner()) / eps;
+            for r in 0..3 {
+                assert!(
+                    (num[r] - j_manifold.as_inner()[(r, k)]).abs() < 1e-5,
+                    "so3 manifold jacobian mismatch at ({r},{k})"
+                );
+            }
+        }
     }
 }

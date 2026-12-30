@@ -221,8 +221,7 @@ mod external_lie_type {
         1,
         (JacobianW<R1>,),
         (LieVertex<R1>,),
-        Autodiff,
-        ExtKind,
+        (Autodiff, ExtKind),
     >;
 
     struct NonlinearR1Edge;

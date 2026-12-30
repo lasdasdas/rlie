@@ -13,26 +13,30 @@ pub use crate::lie_types::scalar::LieScalar;
 pub use crate::lie_types::vertex_data::VertexDataFamily;
 
 pub mod lie_part {
-    #[derive(Default, Clone, Copy)]
-    pub struct ACTJACOBIANMANIFOLD;
+    use super::LieTrait;
 
-    #[derive(Default, Clone, Copy)]
-    pub struct ACTJACOBIANPOINT;
+    /// Maps a Lie-part marker to the corresponding storage type for a group.
+    pub trait LiePartMarker: 'static {
+        type Storage<G: LieTrait>;
+    }
 
-    #[derive(Default, Clone, Copy)]
-    pub struct ALGEBRA;
+    macro_rules! impl_lie_part_marker {
+        ($name:ident, $assoc:ident) => {
+            #[derive(Default, Clone, Copy, Debug)]
+            pub struct $name;
+            impl LiePartMarker for $name {
+                type Storage<G: LieTrait> = G::$assoc;
+            }
+        };
+    }
 
-    #[derive(Default, Clone, Copy)]
-    pub struct JACOBIAN;
-
-    #[derive(Default, Clone, Copy)]
-    pub struct MANIFOLD;
-
-    #[derive(Default, Clone, Copy)]
-    pub struct POINT;
-
-    #[derive(Default, Clone, Copy)]
-    pub struct TANGENT;
+    impl_lie_part_marker!(ACTJACOBIANMANIFOLD, ActJacobianManifoldT);
+    impl_lie_part_marker!(ACTJACOBIANPOINT, ActJacobianPointT);
+    impl_lie_part_marker!(ALGEBRA, AlgebraT);
+    impl_lie_part_marker!(JACOBIAN, JacobianT);
+    impl_lie_part_marker!(MANIFOLD, ManifoldT);
+    impl_lie_part_marker!(POINT, PointT);
+    impl_lie_part_marker!(TANGENT, TangentT);
 }
 
 #[repr(transparent)]
@@ -98,14 +102,8 @@ pub type ManifoldOf<T, S> = ManifoldW<<T as LieTrait>::Of<S>>;
 pub type TangentOf<T, S> = TangentW<<T as LieTrait>::Of<S>>;
 pub type PointOf<T, S> = PointW<<T as LieTrait>::Of<S>>;
 
-impl<LieGroup: LieTrait, T, LiePart> From<T> for Wrapper<T, LieGroup, LiePart> {
-    fn from(value: T) -> Self {
-        Self {
-            inner: value,
-            _pd1: PhantomData,
-        }
-    }
-}
+// Intentionally no blanket `From<T>`: raw matrices must be wrapped explicitly
+// via `Wrapper::new` / typed constructors so Lie markers are not acquired unchecked.
 
 pub use crate::lie_types::force_into::{ForceInto, ForceIntoRef};
 

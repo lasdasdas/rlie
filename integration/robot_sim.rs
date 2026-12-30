@@ -32,23 +32,21 @@ pub trait RandTangentProvider<T: LieTrait> {
 }
 impl RandTangentProvider<SE3> for SE3 {
     fn rand_tangent(mean_t: f64, mean_r: f64, sigma_t: f64, sigma_r: f64) -> TangentW<Self> {
-        OMatrixf::<f64, 6, 1>::new(
+        TangentW::<Self>::new(OMatrixf::<f64, 6, 1>::new(
             try_sample_normal(mean_t, sigma_t).unwrap(),
             try_sample_normal(mean_t, sigma_t).unwrap(),
             try_sample_normal(mean_t, sigma_t).unwrap(),
             try_sample_normal(mean_r, sigma_r).unwrap(),
             try_sample_normal(mean_r, sigma_r).unwrap(),
             try_sample_normal(mean_r, sigma_r).unwrap(),
-        )
-        .into()
+        ))
     }
     fn rand_pt(mean_t: f64, sigma_t: f64) -> PointW<Self> {
-        OMatrixf::<f64, 3, 1>::new(
+        PointW::<Self>::new(OMatrixf::<f64, 3, 1>::new(
             try_sample_normal(mean_t, sigma_t).unwrap(),
             try_sample_normal(mean_t, sigma_t).unwrap(),
             try_sample_normal(mean_t, sigma_t).unwrap(),
-        )
-        .into()
+        ))
     }
 
     fn info(sigma_t: f64, sigma_r: f64) -> <Self as LieTrait>::JacobianT {
@@ -66,25 +64,23 @@ impl RandTangentProvider<SE3> for SE3 {
         let diagonal_elements =
             OVectorf::<f64, 3>::new(sigma_t.inv(), sigma_t.inv(), sigma_t.inv());
         let diagonal_matrix = OMatrixf::<f64, 3, 3>::from_diagonal(&diagonal_elements);
-        diagonal_matrix.into()
+        ActJacobianPointW::<Self>::new(diagonal_matrix)
     }
 }
 
 impl RandTangentProvider<SE2> for SE2 {
     fn rand_tangent(mean_t: f64, mean_r: f64, sigma_t: f64, sigma_r: f64) -> TangentW<Self> {
-        OMatrixf::<f64, 3, 1>::new(
+        TangentW::<Self>::new(OMatrixf::<f64, 3, 1>::new(
             try_sample_normal(mean_t, sigma_t).unwrap(),
             try_sample_normal(mean_t, sigma_t).unwrap(),
             try_sample_normal(mean_r, sigma_r).unwrap(),
-        )
-        .into()
+        ))
     }
     fn rand_pt(mean_t: f64, sigma_t: f64) -> PointW<Self> {
-        OMatrixf::<f64, 2, 1>::new(
+        PointW::<Self>::new(OMatrixf::<f64, 2, 1>::new(
             try_sample_normal(mean_t, sigma_t).unwrap(),
             try_sample_normal(mean_t, sigma_t).unwrap(),
-        )
-        .into()
+        ))
     }
     fn info(sigma_t: f64, sigma_r: f64) -> <Self as LieTrait>::JacobianT {
         let diagonal_elements =
@@ -94,27 +90,25 @@ impl RandTangentProvider<SE2> for SE2 {
     fn info_pt(sigma_t: f64, _sigma_r: f64) -> ActJacobianPointW<Self> {
         let diagonal_elements = OVectorf::<f64, 2>::new(sigma_t.inv(), sigma_t.inv());
         let diagonal_matrix = OMatrixf::<f64, 2, 2>::from_diagonal(&diagonal_elements);
-        diagonal_matrix.into()
+        ActJacobianPointW::<Self>::new(diagonal_matrix)
     }
 }
 
 impl RandTangentProvider<SO3> for SO3 {
     fn rand_tangent(_mean_t: f64, mean_r: f64, _sigma_t: f64, sigma_r: f64) -> TangentW<Self> {
-        OMatrixf::<f64, 3, 1>::new(
+        TangentW::<Self>::new(OMatrixf::<f64, 3, 1>::new(
             try_sample_normal(mean_r, sigma_r).unwrap(),
             try_sample_normal(mean_r, sigma_r).unwrap(),
             try_sample_normal(mean_r, sigma_r).unwrap(),
-        )
-        .into()
+        ))
     }
     fn rand_pt(mean_t: f64, sigma_t: f64) -> PointW<Self> {
-        OMatrixf::<f64, 4, 1>::new(
+        PointW::<Self>::new(OMatrixf::<f64, 4, 1>::new(
             try_sample_normal(mean_t, sigma_t).unwrap(),
             try_sample_normal(mean_t, sigma_t).unwrap(),
             try_sample_normal(mean_t, sigma_t).unwrap(),
             1.0,
-        )
-        .into()
+        ))
     }
     fn info(_sigma_t: f64, sigma_r: f64) -> <Self as LieTrait>::JacobianT {
         let diagonal_elements =
@@ -125,7 +119,7 @@ impl RandTangentProvider<SO3> for SO3 {
         let diagonal_elements =
             OVectorf::<f64, 3>::new(sigma_t.inv(), sigma_t.inv(), sigma_t.inv());
         let diagonal_matrix = OMatrixf::<f64, 3, 3>::from_diagonal(&diagonal_elements);
-        diagonal_matrix.into()
+        ActJacobianPointW::<Self>::new(diagonal_matrix)
     }
 }
 

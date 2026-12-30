@@ -27,6 +27,7 @@ pub type VertexTypes<T> = (LieVertex<T>, PointLieVertex<T>);
 pub trait PointLieAnalyticSupported: LieTrait<Of<f64> = Self, Scalar = f64> {}
 impl PointLieAnalyticSupported for SE2 {}
 impl PointLieAnalyticSupported for SE3 {}
+impl PointLieAnalyticSupported for crate::lie_types::so3::SO3 {}
 
 pub type PointLieSE3EdgeAnalytic = PointLieEdgeAnalytic<SE3>;
 pub type PointLieSE2EdgeAnalytic = PointLieEdgeAnalytic<SE2>;
@@ -93,7 +94,7 @@ where
     ) {
         let data = *self.data();
         let jacobian_0 = -pose.point_jacobian_wrt_manifold(&data);
-        let jacobian_1 = T::ActJacobianPointT::identity().into();
+        let jacobian_1 = ActJacobianPointW::<T>::new(T::ActJacobianPointT::identity());
         let jacobians = self.jacobians_mut();
         jacobians.0 = jacobian_0;
         jacobians.1 = jacobian_1;
@@ -159,7 +160,7 @@ mod tests {
         let v1 = PointLieVertex::<SO3>::new(point, true);
         let vs: [&dyn VertexTrait; 2] = [&v0, &v1];
 
-        let info = <SO3 as LieTrait>::ActJacobianPointT::identity().into();
+        let info = ActJacobianPointW::<SO3>::new(<SO3 as LieTrait>::ActJacobianPointT::identity());
         let mut autodiff = PointLieEdgeAutodiff::<SO3>::try_new_raw(offset, [0, 1], info).unwrap();
         autodiff.compute_jacobians(&vs);
 
