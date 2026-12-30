@@ -699,9 +699,16 @@ impl BayesTree {
                 .ok_or(crate::solvers::graph::GraphError::UnknownEdge { id: *fid })?;
             let f_vars = factor.get_vertices();
             let vvec = graph.query_vertices(&f_vars)?;
+            let residual = factor.try_get_residual(vvec.as_slice()).map_err(|source| {
+                crate::solvers::graph::GraphError::EdgeVertexTuple { edge: *fid, source }
+            })?;
+            let info_view = factor.get_info();
+            let chi2_unhalved = residual.dot(&(info_view * &residual));
+            let w = factor.robust_weight(chi2_unhalved);
             let hessian = factor.try_get_hessian().map_err(|source| {
                 crate::solvers::graph::GraphError::EdgeEvaluation { edge: *fid, source }
-            })?;
+            })? * w;
+            // Gradient already includes robust weighting via try_get_linear_term().
             let gradient = factor
                 .try_get_linear_term(vvec.as_slice())
                 .map_err(

@@ -1,7 +1,6 @@
 #![allow(clippy::type_repetition_in_bounds)]
 
 use core::fmt;
-use std::convert::From;
 use std::marker::PhantomData;
 
 use nalgebra as na;

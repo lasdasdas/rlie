@@ -63,6 +63,18 @@ impl Kernel for Huber {
         if e <= self.k { 1.0 } else { self.k / e }
     }
 
+    fn rho(&self, chi2: f64) -> f64 {
+        if !Self::is_valid_k(self.k) || !chi2.is_finite() || chi2 < 0.0 {
+            return chi2.max(0.0);
+        }
+        let e = chi2.sqrt();
+        if e <= self.k {
+            chi2
+        } else {
+            2.0 * self.k * e - self.k * self.k
+        }
+    }
+
     fn clone_box(&self) -> Box<dyn Kernel> {
         Box::new(self.clone())
     }

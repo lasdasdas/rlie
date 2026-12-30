@@ -352,7 +352,10 @@ impl SparseAssembler {
                     source,
                 })
             })?;
-            let info = edge.get_info();
+            let info_view = edge.get_info();
+            let chi2_unhalved = residual.dot(&(info_view * &residual));
+            let w = edge.robust_weight(chi2_unhalved);
+            let info = info_view * w;
 
             let jac_lut =
                 jacobian_ws

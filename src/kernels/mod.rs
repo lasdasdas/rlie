@@ -12,12 +12,16 @@ pub mod l2;
 ///
 /// Implementations must be deterministic and non-panicking for arbitrary `f64`
 /// inputs. For invalid inputs (`chi2` non-finite or negative) implementations
-/// should return a safe fallback weight of `1.0` to avoid NaN propagation.
+/// should return a safe fallback weight/cost of the neutral L2 case (`1.0` / `chi2`).
 pub trait Kernel: Send + Sync {
     /// Returns the residual weight for a squared Mahalanobis error.
     ///
     /// `chi2` uses the edge convention `r^T * S * r` (without `0.5`).
     fn weight(&self, chi2: f64) -> f64;
+    /// Returns the robust cost in the same `r^T*S*r` units as `chi2`.
+    ///
+    /// The graph/edge chi2 reports `0.5 * rho(chi2_unhalved)`.
+    fn rho(&self, chi2: f64) -> f64;
     fn clone_box(&self) -> Box<dyn Kernel>;
 }
 

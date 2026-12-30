@@ -644,4 +644,83 @@ mod tests {
         assert!(chi_after < 1e-9, "chi_after={chi_after} result={result:?}");
         assert!(chi_after <= chi_before);
     }
+
+    #[test]
+    fn huber_kernel_downweights_outlier_end_to_end() {
+        use crate::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
+        use crate::edges::unary_lie::UnarySE2EdgeAnalytic;
+        use crate::edges::vertex_tuple::VertexSpec;
+        use crate::kernels::huber::Huber;
+        use crate::lie_types::lie::{LieTrait, TangentW};
+        use crate::lie_types::se2::SE2;
+        use crate::solvers::solver_traits::SolverTraits;
+        use crate::vertices::vertex::LieVertex;
+
+        fn solve(use_huber: bool) -> f64 {
+            let mut g = Graph::default();
+            let x0 = g
+                .add_vertex(LieVertex::<SE2>::new(
+                    TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(),
+                    true,
+                ))
+                .unwrap();
+            let x1 = g
+                .add_vertex(LieVertex::<SE2>::new(
+                    TangentW::<SE2>::na_new([0.5, 0.0, 0.0]).eexp(),
+                    true,
+                ))
+                .unwrap();
+            g.add_edge(
+                UnarySE2EdgeAnalytic::try_new_raw(
+                    TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(),
+                    [x0.into()],
+                    <SE2 as LieTrait>::JacobianT::identity() * 100.0,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+            g.add_edge(
+                BetweenSE2EdgeAnalytic::try_new_raw(
+                    TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp(),
+                    [x0.into(), x1.into()],
+                    <SE2 as LieTrait>::JacobianT::identity() * 100.0,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+            let mut outlier = BetweenSE2EdgeAnalytic::try_new_raw(
+                TangentW::<SE2>::na_new([10.0, 0.0, 0.0]).eexp(),
+                [x0.into(), x1.into()],
+                <SE2 as LieTrait>::JacobianT::identity() * 100.0,
+            )
+            .unwrap();
+            if use_huber {
+                outlier.set_kernel(Some(Box::new(Huber::try_new(1.0).unwrap())));
+            }
+            g.add_edge(outlier).unwrap();
+            let mut s = SparseSolver::new(&mut g).unwrap();
+            <SparseSolver<'_> as crate::solvers::solver_traits::SolverTraits<
+                crate::solvers::solver_traits::LM,
+            >>::solve_default(&mut s)
+            .unwrap();
+            let v = g
+                .vertex(x1.into())
+                .unwrap()
+                .as_any()
+                .downcast_ref::<LieVertex<SE2>>()
+                .unwrap();
+            v.data().llog().as_inner()[0]
+        }
+
+        let t_l2 = solve(false);
+        let t_huber = solve(true);
+        assert!(
+            t_huber < t_l2 - 0.5,
+            "huber should downweight outlier: l2={t_l2} huber={t_huber}"
+        );
+        assert!(
+            (t_huber - 1.0).abs() < 0.2,
+            "huber should stay near inlier: {t_huber}"
+        );
+    }
 }

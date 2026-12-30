@@ -11,6 +11,14 @@ impl Kernel for L2 {
         1.0
     }
 
+    fn rho(&self, chi2: f64) -> f64 {
+        if !chi2.is_finite() || chi2 < 0.0 {
+            0.0
+        } else {
+            chi2
+        }
+    }
+
     fn clone_box(&self) -> Box<dyn Kernel> {
         Box::new(self.clone())
     }

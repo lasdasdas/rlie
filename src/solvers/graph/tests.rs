@@ -71,7 +71,10 @@ fn add_edge_rejects_wrong_vertex_type() {
             slot: 0,
             vertex,
             ..
-        } if vertex == v0.into() => {}
+        } if vertex == {
+            let id: usize = v0.into();
+            id
+        } => {}
         other => panic!("unexpected error: {other:?}"),
     }
 }

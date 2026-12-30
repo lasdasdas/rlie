@@ -332,6 +332,10 @@ where
         self.kernel.as_ref().map_or(1.0, |k| k.weight(chi2))
     }
 
+    pub fn robust_rho(&self, chi2: f64) -> f64 {
+        self.kernel.as_ref().map_or(chi2, |k| k.rho(chi2))
+    }
+
     pub const fn is_linearized(&self) -> bool {
         self.linearized.is_some()
     }
@@ -635,11 +639,15 @@ pub trait EdgeEvaluateTrait: EdgeTraitBase + Send + Sync {
         1.0
     }
 
+    fn robust_rho(&self, chi2: f64) -> f64 {
+        chi2
+    }
+
     fn get_chi2(&self, v: &[&dyn VertexTrait]) -> f64 {
         let info = self.get_info();
         let r = self.get_residual(v);
         let chi2 = r.dot(&(info * &r));
-        0.5 * chi2
+        0.5 * self.robust_rho(chi2)
     }
 
     /// Fallible chi2 evaluation.
@@ -654,7 +662,7 @@ pub trait EdgeEvaluateTrait: EdgeTraitBase + Send + Sync {
         let info = self.get_info();
         let r = self.try_get_residual(v)?;
         let chi2 = r.dot(&(info * &r));
-        Ok(0.5 * chi2)
+        Ok(0.5 * self.robust_rho(chi2))
     }
 
     /// Fallible residual evaluation.
@@ -833,6 +841,10 @@ where
 
     fn robust_weight(&self, chi2: f64) -> f64 {
         Self::robust_weight(self, chi2)
+    }
+
+    fn robust_rho(&self, chi2: f64) -> f64 {
+        Self::robust_rho(self, chi2)
     }
 }
 
