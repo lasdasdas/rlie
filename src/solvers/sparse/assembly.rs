@@ -6,7 +6,7 @@ use nalgebra as na;
 use crate::solvers::graph::Graph;
 use crate::solvers::sparse::error::SparseSolverError;
 use crate::solvers::sparse::workspace::{Ordering, SparseWorkspace};
-use crate::utils::SillyTimer;
+use crate::utils::Timer;
 
 #[derive(Clone, Copy, Debug)]
 struct Interval {
@@ -68,7 +68,7 @@ impl SparseAssembler {
             }
         }
 
-        let mut t = SillyTimer::new("create_symbolic");
+        let mut t = Timer::new("create_symbolic");
         // Capacity estimate: factor blocks + per-vertex diagonal blocks.
         let mut intervals = Vec::with_capacity(factor_ids.len().saturating_mul(16) + cols);
         for &edge_id in &factor_ids {

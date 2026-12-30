@@ -20,6 +20,20 @@ pub struct SolveResult {
     pub stop_reason: StopReason,
 }
 
+/// Validation error for solver options.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OptValidationError {
+    pub message: String,
+}
+
+impl std::fmt::Display for OptValidationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "invalid solver options: {}", self.message)
+    }
+}
+
+impl std::error::Error for OptValidationError {}
+
 /// `SolverAlgTrait` is a getter-like type for the options of the
 /// graph solver
 pub trait SolverAlgTrait {
@@ -78,6 +92,50 @@ impl Default for LMOpts {
 }
 
 impl LMOpts {
+    /// Validates solver options.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OptValidationError`] when any option is non-finite or out of range.
+    pub fn validate(&self) -> Result<(), OptValidationError> {
+        if self.lambda_factor <= 1.0 || !self.lambda_factor.is_finite() {
+            return Err(OptValidationError {
+                message: "lambda_factor must be finite and > 1.0".to_string(),
+            });
+        }
+        if !self.lambda_init.is_finite() || self.lambda_init < 0.0 {
+            return Err(OptValidationError {
+                message: "lambda_init must be finite and >= 0.0".to_string(),
+            });
+        }
+        if !self.lambda_min.is_finite() || self.lambda_min <= 0.0 {
+            return Err(OptValidationError {
+                message: "lambda_min must be finite and > 0.0".to_string(),
+            });
+        }
+        if !self.lambda_max.is_finite() || self.lambda_max < self.lambda_min {
+            return Err(OptValidationError {
+                message: "lambda_max must be finite and >= lambda_min".to_string(),
+            });
+        }
+        if !self.chi2_tol.is_finite() || self.chi2_tol < 0.0 {
+            return Err(OptValidationError {
+                message: "chi2_tol must be finite and >= 0.0".to_string(),
+            });
+        }
+        if !self.step_tol.is_finite() || self.step_tol < 0.0 {
+            return Err(OptValidationError {
+                message: "step_tol must be finite and >= 0.0".to_string(),
+            });
+        }
+        if !self.grad_tol.is_finite() || self.grad_tol < 0.0 {
+            return Err(OptValidationError {
+                message: "grad_tol must be finite and >= 0.0".to_string(),
+            });
+        }
+        Ok(())
+    }
+
     #[must_use]
     pub fn sanitized(mut self) -> Self {
         if self.lambda_factor <= 1.0 || !self.lambda_factor.is_finite() {
@@ -106,6 +164,25 @@ impl LMOpts {
 }
 
 impl GNOpts {
+    /// Validates solver options.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OptValidationError`] when any option is non-finite or out of range.
+    pub fn validate(&self) -> Result<(), OptValidationError> {
+        if !self.grad_tol.is_finite() || self.grad_tol < 0.0 {
+            return Err(OptValidationError {
+                message: "grad_tol must be finite and >= 0.0".to_string(),
+            });
+        }
+        if !self.chi2_tol.is_finite() || self.chi2_tol < 0.0 {
+            return Err(OptValidationError {
+                message: "chi2_tol must be finite and >= 0.0".to_string(),
+            });
+        }
+        Ok(())
+    }
+
     #[must_use]
     pub fn sanitized(mut self) -> Self {
         if !self.grad_tol.is_finite() || self.grad_tol < 0.0 {
@@ -182,6 +259,65 @@ impl Default for DoglegOpts {
 }
 
 impl DoglegOpts {
+    /// Validates solver options.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OptValidationError`] when any option is non-finite or out of range.
+    pub fn validate(&self) -> Result<(), OptValidationError> {
+        if !self.radius_init.is_finite() || self.radius_init <= 0.0 {
+            return Err(OptValidationError {
+                message: "radius_init must be finite and > 0.0".to_string(),
+            });
+        }
+        if !self.radius_min.is_finite() || self.radius_min <= 0.0 {
+            return Err(OptValidationError {
+                message: "radius_min must be finite and > 0.0".to_string(),
+            });
+        }
+        if !self.radius_max.is_finite() || self.radius_max < self.radius_min {
+            return Err(OptValidationError {
+                message: "radius_max must be finite and >= radius_min".to_string(),
+            });
+        }
+        if self.radius_init < self.radius_min || self.radius_init > self.radius_max {
+            return Err(OptValidationError {
+                message: "radius_init must be within [radius_min, radius_max]".to_string(),
+            });
+        }
+        if !self.eta.is_finite() || !(0.0..1.0).contains(&self.eta) {
+            return Err(OptValidationError {
+                message: "eta must be finite and in [0.0, 1.0)".to_string(),
+            });
+        }
+        if !self.shrink.is_finite() || self.shrink <= 0.0 || self.shrink >= 1.0 {
+            return Err(OptValidationError {
+                message: "shrink must be finite and in (0.0, 1.0)".to_string(),
+            });
+        }
+        if !self.grow.is_finite() || self.grow <= 1.0 {
+            return Err(OptValidationError {
+                message: "grow must be finite and > 1.0".to_string(),
+            });
+        }
+        if !self.chi2_tol.is_finite() || self.chi2_tol < 0.0 {
+            return Err(OptValidationError {
+                message: "chi2_tol must be finite and >= 0.0".to_string(),
+            });
+        }
+        if !self.step_tol.is_finite() || self.step_tol < 0.0 {
+            return Err(OptValidationError {
+                message: "step_tol must be finite and >= 0.0".to_string(),
+            });
+        }
+        if !self.grad_tol.is_finite() || self.grad_tol < 0.0 {
+            return Err(OptValidationError {
+                message: "grad_tol must be finite and >= 0.0".to_string(),
+            });
+        }
+        Ok(())
+    }
+
     #[must_use]
     pub fn sanitized(mut self) -> Self {
         if !self.radius_init.is_finite() || self.radius_init <= 0.0 {

@@ -7,7 +7,7 @@ use crate::solvers::solver_traits::{
 };
 use crate::solvers::sparse::assembly::SparseAssembler;
 use crate::solvers::sparse::workspace::Ordering;
-use crate::utils::SillyTimer;
+use crate::utils::Timer;
 use crate::vertices::vertex::EdgeId;
 
 pub use crate::solvers::sparse::error::SparseSolverError;
@@ -108,7 +108,8 @@ impl SolverTraits<GN> for SparseSolver<'_> {
     type Error = SparseSolverError;
 
     fn solve(&mut self, opts: GNOpts) -> Result<SolveResult, Self::Error> {
-        let gn = opts.sanitized();
+        opts.validate()?;
+        let gn = opts;
         let generation = self.base.generation();
         let lm = LMOpts {
             max_iter: gn.max_iter,
@@ -117,7 +118,7 @@ impl SolverTraits<GN> for SparseSolver<'_> {
             ..LMOpts::default()
         };
 
-        let mut t = SillyTimer::new("gn_setup");
+        let mut t = Timer::new("gn_setup");
         let mut assembler = SparseAssembler::try_new(self.base, self.ordering)?;
         t.now_and_reset("build_ws");
         let mut curr_chi2 = self.base.chi2()?;
@@ -201,11 +202,12 @@ impl SolverTraits<LM> for SparseSolver<'_> {
     type Error = SparseSolverError;
 
     fn solve(&mut self, opts: LMOpts) -> Result<SolveResult, Self::Error> {
-        let lm = opts.sanitized();
+        opts.validate()?;
+        let lm = opts;
         let generation = self.base.generation();
         let mut lambda = lm.lambda_init.max(lm.lambda_min);
 
-        let mut t = SillyTimer::new("gn_setup");
+        let mut t = Timer::new("gn_setup");
         let mut assembler = SparseAssembler::try_new(self.base, self.ordering)?;
         t.now_and_reset("build_ws");
         let mut curr_chi2 = self.base.chi2()?;
@@ -311,7 +313,7 @@ impl SolverTraits<crate::solvers::solver_traits::Dogleg> for SparseSolver<'_> {
         &mut self,
         opts: crate::solvers::solver_traits::DoglegOpts,
     ) -> Result<SolveResult, Self::Error> {
-        let opts = opts.sanitized();
+        opts.validate()?;
         let generation = self.base.generation();
         let mut assembler = SparseAssembler::try_new(self.base, self.ordering)?;
         let mut curr_chi2 = self.base.chi2()?;

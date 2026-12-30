@@ -293,13 +293,7 @@ where
         if info_view.iter().any(|v| !v.is_finite()) {
             return Err(EdgeError::NonFiniteInformation);
         }
-        let mut max_abs_diff = 0.0f64;
-        for r in 0..info_view.nrows() {
-            for c in 0..r {
-                max_abs_diff = max_abs_diff.max((info_view[(r, c)] - info_view[(c, r)]).abs());
-            }
-        }
-        if max_abs_diff > 1e-9 {
+        if !crate::utils::is_symmetric_dmv(&info_view) {
             return Err(EdgeError::NonSymmetricInformation);
         }
         if <JacobianTypes as JacobianTuple>::LEN != ARITY {
@@ -386,13 +380,7 @@ where
             if view.iter().any(|v| !v.is_finite()) {
                 return Err(EdgeError::NonFiniteInformation);
             }
-            let mut max_abs_diff = 0.0f64;
-            for r in 0..view.nrows() {
-                for c in 0..r {
-                    max_abs_diff = max_abs_diff.max((view[(r, c)] - view[(c, r)]).abs());
-                }
-            }
-            if max_abs_diff > 1e-9 {
+            if !crate::utils::is_symmetric_dmv(&view) {
                 return Err(EdgeError::NonSymmetricInformation);
             }
             view.nrows()
@@ -733,10 +721,6 @@ pub trait EdgeEvaluateTrait: EdgeTraitBase + Send + Sync {
 
     fn get_weighted_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         let info = self.get_info();
-        debug_assert!(
-            crate::utils::is_symetric_dmv(&info),
-            "edge information matrix must be symmetric"
-        );
         let r = self.get_residual(v);
         let chi2 = r.dot(&(info * &r));
         let w = self.robust_weight(chi2);

@@ -1,8 +1,7 @@
 use std::any::Any;
-use std::time::SystemTime;
+use std::time::Instant;
 
 #[macro_export]
-#[cfg(debug_assertions)]
 macro_rules! assert_matrices_approx_eq {
     ($matrix_a:expr, $matrix_b:expr, $threshold:expr) => {{
         let a = &$matrix_a;
@@ -35,34 +34,6 @@ macro_rules! assert_matrices_approx_eq {
             are_equal
         }
     }};
-}
-#[macro_export]
-#[cfg(not(debug_assertions))]
-macro_rules! assert_matrices_approx_eq {
-    ($matrix_a:expr, $matrix_b:expr, $threshold:expr) => {{}};
-}
-
-#[macro_export]
-#[cfg(debug_assertions)]
-macro_rules! assert_no_nan {
-    ($matrix:expr) => {{
-        let mat_ref = &$matrix;
-        let contains_nan = mat_ref.iter().any(|&x| x.is_nan());
-
-        if contains_nan {
-            panic!(
-                "Assertion failed: Matrix '{}' has NaN values \n{}\n",
-                stringify!($matrix),
-                mat_ref
-            );
-        }
-    }};
-}
-
-#[macro_export]
-#[cfg(not(debug_assertions))]
-macro_rules! assert_no_nan {
-    ($matrix:expr) => {{}};
 }
 
 pub trait CastAsAny {
@@ -100,73 +71,52 @@ pub fn try_downcast_vertex<T: 'static>(v: &dyn Any) -> Result<&T, VertexCastErro
     })
 }
 
-pub(crate) struct SillyTimer {
-    t: std::time::Duration,
-    tag: String,
-}
-fn timers_enabled() -> bool {
-    std::env::var_os("RSOPHUS_TIMERS").is_some()
+/// Minimal non-stdout timer for internal profiling hooks.
+///
+/// It intentionally does not print on drop and does not panic.
+#[derive(Debug, Clone)]
+pub(crate) struct Timer {
+    t: Instant,
+    _tag: &'static str,
 }
 
-impl SillyTimer {
-    pub fn new(tag_in: &str) -> Self {
-        SillyTimer {
-            t: SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap(),
-            tag: tag_in.to_string(),
+impl Timer {
+    pub(crate) fn new(tag: &'static str) -> Self {
+        Self {
+            t: Instant::now(),
+            _tag: tag,
         }
     }
 
-    pub fn now(&self, tag_in: &str) {
-        let t2 = SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap();
-        if timers_enabled() {
-            println!(
-                "Timer: {} in tag {} : {:.4} ms",
-                self.tag,
-                tag_in,
-                (t2 - self.t).as_micros() as f64 / 1000.0
-            );
-        }
-    }
-    pub fn now_and_reset(&mut self, tag_in: &str) {
-        self.now(tag_in);
+    pub(crate) fn now(&self, _label: &str) {}
+
+    pub(crate) fn now_and_reset(&mut self, _label: &str) {
         self.reset();
     }
 
-    pub fn reset(&mut self) {
-        self.t = SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap();
+    pub(crate) fn reset(&mut self) {
+        self.t = Instant::now();
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn elapsed(&self) -> std::time::Duration {
+        self.t.elapsed()
     }
 }
 
-impl Drop for SillyTimer {
-    // Required method
-    fn drop(&mut self) {
-        let t2 = SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap();
-        if timers_enabled() {
-            println!(
-                "Timer: {} in : {:.4} ms",
-                self.tag,
-                (t2 - self.t).as_micros() as f64 / 1000.0
-            );
-        }
-    }
-}
+pub(crate) const INFO_SYMMETRY_REL_TOL: f64 = 1e-9;
 
 #[inline(always)]
-pub(crate) fn is_symetric_dmv(m: &crate::lie_types::matrix::DMatrixViewF64Dyn<'_>) -> bool {
+pub(crate) fn is_symmetric_dmv(m: &crate::lie_types::matrix::DMatrixViewF64Dyn<'_>) -> bool {
     if m.nrows() != m.ncols() {
         return false;
     }
     for r in 0..m.nrows() {
         for c in (r + 1)..m.ncols() {
-            if (m[(r, c)] - m[(c, r)]).abs() >= 1e-4 {
+            let a = m[(r, c)];
+            let b = m[(c, r)];
+            let scale = a.abs().max(b.abs()).max(1.0);
+            if (a - b).abs() > INFO_SYMMETRY_REL_TOL * scale {
                 return false;
             }
         }

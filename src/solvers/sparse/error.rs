@@ -34,6 +34,8 @@ pub enum SparseSolverError {
     FactorizationFailed { message: String },
     /// Internal solver/workspace invariant was violated.
     Invariant { message: String },
+    /// Solver options were invalid.
+    InvalidOptions { message: String },
 }
 
 impl std::fmt::Display for SparseSolverError {
@@ -69,6 +71,9 @@ impl std::fmt::Display for SparseSolverError {
             Self::Invariant { message } => {
                 write!(f, "sparse solver invariant violated: {message}")
             }
+            Self::InvalidOptions { message } => {
+                write!(f, "invalid solver options: {message}")
+            }
         }
     }
 }
@@ -83,7 +88,8 @@ impl std::error::Error for SparseSolverError {
             | Self::MissingFactor { .. }
             | Self::Topology { .. }
             | Self::FactorizationFailed { .. }
-            | Self::Invariant { .. } => None,
+            | Self::Invariant { .. }
+            | Self::InvalidOptions { .. } => None,
         }
     }
 }
@@ -91,5 +97,13 @@ impl std::error::Error for SparseSolverError {
 impl From<GraphError> for SparseSolverError {
     fn from(value: GraphError) -> Self {
         Self::Graph(value)
+    }
+}
+
+impl From<crate::solvers::solver_traits::OptValidationError> for SparseSolverError {
+    fn from(value: crate::solvers::solver_traits::OptValidationError) -> Self {
+        Self::InvalidOptions {
+            message: value.message,
+        }
     }
 }

@@ -61,6 +61,7 @@ impl<'a> BayesSolver<'a> {
         config: BayesSolverConfig,
     ) -> Result<Self, crate::solvers::graph::GraphError> {
         base.validate()?;
+        config.default_update_opts.validate()?;
         let mut tree = BayesTree::default();
         tree.try_set_relinearize_threshold(config.relinearize_threshold)?;
         let graph_generation = base.generation();
@@ -71,7 +72,7 @@ impl<'a> BayesSolver<'a> {
             graph_generation,
             config: BayesSolverConfig {
                 relinearize_threshold,
-                default_update_opts: config.default_update_opts.sanitized(),
+                default_update_opts: config.default_update_opts,
             },
         })
     }
@@ -170,7 +171,7 @@ impl<'a> BayesSolver<'a> {
         } else {
             opts.clone()
         };
-        let opts = opts.sanitized();
+        opts.validate()?;
         let mut prev_chi2 = self.base.chi2()?;
         let mut lambda = if gn {
             0.0
@@ -264,7 +265,7 @@ impl SolverTraits<GN> for BayesSolver<'_> {
     type Error = crate::solvers::graph::GraphError;
 
     fn solve(&mut self, opts: GNOpts) -> Result<SolveResult, Self::Error> {
-        let opts = opts.sanitized();
+        opts.validate()?;
         let lm = LMOpts {
             max_iter: opts.max_iter,
             chi2_tol: opts.chi2_tol,
@@ -279,7 +280,7 @@ impl SolverTraits<LM> for BayesSolver<'_> {
     type Error = crate::solvers::graph::GraphError;
 
     fn solve(&mut self, opts: LMOpts) -> Result<SolveResult, Self::Error> {
-        let opts = opts.sanitized();
+        opts.validate()?;
         self.run_lm(&opts, false)
     }
 }
@@ -301,7 +302,8 @@ impl BayesSolver<'_> {
         opts: &crate::solvers::solver_traits::DoglegOpts,
     ) -> Result<SolveResult, crate::solvers::graph::GraphError> {
         self.ensure_graph_generation()?;
-        let opts = opts.clone().sanitized();
+        opts.validate()?;
+        let opts = opts.clone();
         // Use the shared sparse Dogleg implementation to avoid dense O(n^2)/O(n^3)
         // assembly and to keep stop-reason semantics unified.
         let mut solver =
@@ -347,7 +349,7 @@ impl BayesSolver<'_> {
         opts: LMOpts,
     ) -> Result<(SolveResult, Vec<usize>), crate::solvers::graph::GraphError> {
         self.ensure_graph_generation()?;
-        let opts = opts.sanitized();
+        opts.validate()?;
         let new_factor_vars: HashSet<usize> =
             new_factors.iter().flat_map(|e| e.get_vertices()).collect();
         for (id, v) in new_vertices {

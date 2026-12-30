@@ -12,7 +12,7 @@ use faer::sparse::linalg::cholesky::*;
 use nalgebra as na;
 
 use crate::solvers::sparse::solver::SparseSolverError;
-use crate::utils::SillyTimer;
+use crate::utils::Timer;
 
 /// Fill-reducing ordering for the sparse Cholesky.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,7 +69,7 @@ impl SparseWorkspace {
     }
 
     pub(crate) fn solve(&mut self) -> Result<(), SparseSolverError> {
-        let mut s = SillyTimer::new("in_solve_iter");
+        let mut s = Timer::new("in_solve_iter");
         let dim = self.neg_grad.nrows();
 
         let smat = self.mat.as_ref();

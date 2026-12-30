@@ -14,7 +14,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use nalgebra as na;
 
-use crate::assert_no_nan;
 use crate::edges::edge::EdgeTrait;
 use crate::vertices::vertex::{DynEdgeId, DynVertexId, EdgeId, VertexId, VertexTrait};
 
@@ -620,7 +619,11 @@ impl Graph {
             let residual = edge
                 .try_get_residual(vvec.as_slice())
                 .map_err(|source| GraphError::EdgeVertexTuple { edge: id, source })?;
-            assert_no_nan!(residual);
+            if residual.iter().any(|v| !v.is_finite()) {
+                return Err(GraphError::Invariant {
+                    message: format!("edge {id} produced non-finite residual"),
+                });
+            }
             let n = residual.len();
             ret.view_mut((offset, 0), (n, 1)).copy_from(&residual);
             offset += n;
@@ -648,7 +651,11 @@ impl Graph {
             if vertex.is_optimizable() {
                 let mut curr = na::DVector::<f64>::zeros(vtx_size);
                 curr.copy_from(&delta.view((offset, 0), (vtx_size, 1)));
-                assert_no_nan!(curr);
+                if curr.iter().any(|v| !v.is_finite()) {
+                    return Err(GraphError::Invariant {
+                        message: format!("non-finite delta for vertex {id}"),
+                    });
+                }
                 vertex.delta_update(&curr);
             }
             offset += vtx_size;

@@ -43,6 +43,8 @@ pub enum GraphError {
     FactorizationFailed { message: String },
     /// An internal graph invariant was violated.
     Invariant { message: String },
+    /// Solver options were invalid.
+    InvalidOptions { message: String },
 }
 
 impl std::fmt::Display for GraphError {
@@ -84,6 +86,7 @@ impl std::fmt::Display for GraphError {
                 write!(f, "factorization failed: {message}")
             }
             Self::Invariant { message } => write!(f, "graph invariant violated: {message}"),
+            Self::InvalidOptions { message } => write!(f, "invalid solver options: {message}"),
         }
     }
 }
@@ -101,7 +104,16 @@ impl std::error::Error for GraphError {
             | Self::UnknownVertex { .. }
             | Self::UnknownEdge { .. }
             | Self::FactorizationFailed { .. }
-            | Self::Invariant { .. } => None,
+            | Self::Invariant { .. }
+            | Self::InvalidOptions { .. } => None,
+        }
+    }
+}
+
+impl From<crate::solvers::solver_traits::OptValidationError> for GraphError {
+    fn from(value: crate::solvers::solver_traits::OptValidationError) -> Self {
+        Self::InvalidOptions {
+            message: value.message,
         }
     }
 }
