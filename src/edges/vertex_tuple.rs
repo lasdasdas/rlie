@@ -211,23 +211,32 @@ pub trait AnalyticJacobian<VertexTypes: VertexTuple> {
     );
 }
 
-/// Generic Jacobian blocks by forward-mode dual numbers.
+/// Generic Jacobian blocks and base residual by forward-mode dual numbers.
+///
+/// Evaluates the residual once per optimizable tangent/point component (one
+/// dual lane per component), plus one base `f64` residual evaluation used for
+/// residual-size discovery and caching. The base vertex data is lifted to
+/// `Dual` once and copied per perturbation to avoid repeated `f64 -> Dual`
+/// storage conversions.
 pub fn dual_jacobian<E, VertexTypes, const V: usize>(
     edge: &E,
     refs: &VertexTypes::RefTuple<'_>,
-) -> [na::DMatrix<f64>; V]
+) -> (na::DVector<f64>, [na::DMatrix<f64>; V])
 where
     VertexTypes: VertexTuple,
+    VertexTypes::DataTuple<Dual>: Copy,
     E: TypedEdge<VertexTypes>,
 {
     let mut blocks: [na::DMatrix<f64>; V] = core::array::from_fn(|_| na::DMatrix::zeros(0, 0));
-    let base_data = VertexTypes::lift_data::<f64>(refs);
-    let residual_len = edge.eval::<f64>(&base_data, refs).len();
+    let base_f64 = VertexTypes::lift_data::<f64>(refs);
+    let residual = edge.eval::<f64>(&base_f64, refs);
+    let residual_len = residual.len();
+    let base_dual = VertexTypes::lift_data::<Dual>(refs);
     for (vi, block) in blocks.iter_mut().enumerate() {
         let dim = VertexTypes::optim_size_at(vi);
         *block = na::DMatrix::zeros(residual_len, dim);
         for k in 0..dim {
-            let mut data = VertexTypes::lift_data::<Dual>(refs);
+            let mut data = base_dual;
             VertexTypes::perturb(&mut data, vi, k);
             let r = edge.eval::<Dual>(&data, refs);
             assert_eq!(
@@ -241,5 +250,5 @@ where
             }
         }
     }
-    blocks
+    (residual, blocks)
 }

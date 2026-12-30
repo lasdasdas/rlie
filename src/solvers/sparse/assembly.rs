@@ -346,12 +346,16 @@ impl SparseAssembler {
             };
             let ii = edge.get_vertices();
             let vvec = graph.query_vertices(&ii).map_err(SparseSolverError::from)?;
-            let residual = edge.try_get_residual(vvec.as_slice()).map_err(|source| {
-                SparseSolverError::Graph(crate::solvers::graph::GraphError::EdgeVertexTuple {
-                    edge: key,
-                    source,
-                })
-            })?;
+            let residual = if let Some(r) = edge.cached_residual() {
+                r.clone()
+            } else {
+                edge.try_get_residual(vvec.as_slice()).map_err(|source| {
+                    SparseSolverError::Graph(crate::solvers::graph::GraphError::EdgeVertexTuple {
+                        edge: key,
+                        source,
+                    })
+                })?
+            };
             let info_view = edge.get_info();
             let chi2_unhalved = residual.dot(&(info_view * &residual));
             let w = edge.robust_weight(chi2_unhalved);

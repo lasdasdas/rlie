@@ -108,6 +108,26 @@ pub(crate) struct EdgeVertexBinding {
 }
 
 impl EdgeVertexBinding {
+    /// Build a binding from precomputed per-vertex optimization dimensions.
+    ///
+    /// This avoids runtime downcasting/type checks when the caller already
+    /// knows the typed edge layout (e.g. from `VertexTuple::optim_size_at`).
+    #[must_use]
+    pub(crate) fn from_dims(dims: impl IntoIterator<Item = usize>) -> Self {
+        let dims: Vec<usize> = dims.into_iter().collect();
+        let mut offsets = Vec::with_capacity(dims.len());
+        let mut total_dof = 0usize;
+        for &dim in &dims {
+            offsets.push(total_dof);
+            total_dof += dim;
+        }
+        Self {
+            dims,
+            offsets,
+            total_dof,
+        }
+    }
+
     /// Validate slice length/types and precompute local block layout.
     ///
     /// # Errors
@@ -206,9 +226,13 @@ pub struct BaseEdge<
     data: T,
     info: I,
     vertices: [usize; ARITY],
+    /// Precomputed per-slot optimization dimensions (from `VertexTypes`).
+    slot_dims: [usize; ARITY],
     jacobians: JacobianTypes,
     /// Set after `compute_jacobians` has run (even if blocks are intentionally zero).
     linearized: Option<()>,
+    /// Residual cached at the last successful linearization point.
+    cached_residual: Option<na::DVector<f64>>,
     kernel: Option<Arc<dyn Kernel>>,
     _pd1: PhantomData<(VertexTypes, Marker)>,
 }
@@ -269,12 +293,15 @@ where
         info: I,
         kernel: Option<Arc<dyn Kernel>>,
     ) -> Result<Self, EdgeError> {
+        let slot_dims = core::array::from_fn(VertexTypes::optim_size_at);
         let edge = Self {
             data: d,
             info,
             vertices: v,
+            slot_dims,
             jacobians: <JacobianTypes as JacobianTuple>::new_empty(),
             linearized: None,
+            cached_residual: None,
             kernel,
             _pd1: PhantomData,
         };
@@ -351,8 +378,9 @@ where
         self.linearized.is_some()
     }
 
-    const fn invalidate(&mut self) {
+    fn invalidate(&mut self) {
         self.linearized = None;
+        self.cached_residual = None;
     }
 
     /// Replace the measurement; any cached Jacobians become stale.
@@ -401,7 +429,7 @@ where
     }
 
     /// Replace the edge's vertex ids and invalidate the linearization.
-    pub const fn set_vertices(&mut self, vertices: [usize; ARITY]) {
+    pub fn set_vertices(&mut self, vertices: [usize; ARITY]) {
         self.vertices = vertices;
         self.invalidate();
     }
@@ -460,7 +488,7 @@ where
 
     /// Internal access for edge implementations writing freshly computed
     /// Jacobians; invalidates the cached linearization state.
-    pub(crate) const fn jacobians_mut(&mut self) -> &mut JacobianTypes {
+    pub(crate) fn jacobians_mut(&mut self) -> &mut JacobianTypes {
         self.invalidate();
         &mut self.jacobians
     }
@@ -547,6 +575,11 @@ pub trait EdgeTraitBase: Any + CastAsAny {
     /// Factor ids whose cost this linear factor already represents.
     fn subsumed_factors(&self) -> &[usize] {
         &[]
+    }
+
+    /// Residual cached during the last linearization, if available.
+    fn cached_residual(&self) -> Option<&na::DVector<f64>> {
+        None
     }
 
     /// True if `compute_jacobians` has run.
@@ -658,6 +691,10 @@ where
             })
     }
 
+    fn cached_residual(&self) -> Option<&na::DVector<f64>> {
+        self.cached_residual.as_ref()
+    }
+
     fn is_linearized(&self) -> bool {
         self.linearized.is_some()
     }
@@ -709,6 +746,24 @@ pub trait EdgeEvaluateTrait: EdgeTraitBase + Send + Sync {
         Ok(self.get_residual(v))
     }
 
+    /// Evaluate residual and linear term with a single downcast/evaluation pass.
+    ///
+    /// Returns `(residual, linear_term)`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`VertexTupleError`] when the vertex slice length/order/types do
+    /// not match the edge's typed vertex tuple.
+    fn try_get_residual_and_linear_term(
+        &self,
+        v: &[&dyn VertexTrait],
+    ) -> Result<(na::DVector<f64>, na::DVector<f64>), crate::edges::vertex_tuple::VertexTupleError>
+    {
+        let residual = self.try_get_residual(v)?;
+        let linear_term = self.try_get_linear_term(v)?;
+        Ok((residual, linear_term))
+    }
+
     /// Evaluate the residual for the edge's vertices.
     ///
     /// `v` must contain exactly [`EdgeTraitBase::get_vertices_size`] vertices
@@ -754,9 +809,8 @@ pub trait EdgeEvaluateTrait: EdgeTraitBase + Send + Sync {
     }
 
     fn get_linear_term(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        let binding = EdgeVertexBinding::try_new(self, v).unwrap_or_else(|err| panic!("{err}"));
-        let weighted_residual = self.get_weighted_residual(v);
-        assemble_linear_term(self, &binding, &weighted_residual)
+        self.try_get_linear_term(v)
+            .unwrap_or_else(|err| panic!("{err}"))
     }
 }
 
@@ -834,13 +888,27 @@ where
         &self,
         v: &[&dyn VertexTrait],
     ) -> Result<na::DVector<f64>, crate::edges::vertex_tuple::VertexTupleError> {
-        let binding = EdgeVertexBinding::try_new(self, v)?;
+        let (_, linear_term) = self.try_get_residual_and_linear_term(v)?;
+        Ok(linear_term)
+    }
+
+    fn try_get_residual_and_linear_term(
+        &self,
+        v: &[&dyn VertexTrait],
+    ) -> Result<(na::DVector<f64>, na::DVector<f64>), crate::edges::vertex_tuple::VertexTupleError>
+    {
+        // Single downcast + single residual evaluation. Binding/layout comes from
+        // compile-time vertex tuple metadata (no runtime type-id scan).
+        let refs = VertexTypes::try_downcast(v)?;
+        let binding = EdgeVertexBinding::from_dims(self.slot_dims);
+        let data = VertexTypes::lift_data::<f64>(&refs);
+        let r = self.eval::<f64>(&data, &refs);
         let info = self.get_info();
-        let r = self.try_get_residual(v)?;
         let chi2 = r.dot(&(info * &r));
         let w = self.robust_weight(chi2);
-        let weighted_residual = info * (r * w);
-        Ok(assemble_linear_term(self, &binding, &weighted_residual))
+        let weighted_residual = info * (&r * w);
+        let linear_term = assemble_linear_term(self, &binding, &weighted_residual);
+        Ok((r, linear_term))
     }
 
     fn robust_weight(&self, chi2: f64) -> f64 {
@@ -857,10 +925,10 @@ impl<T, I, JacobianTypes, VertexTypes, Kind, const ARITY: usize> ComputeJacobian
 where
     Kind: Send + Sync + 'static,
     T: Send + Sync + 'static,
-    I: Send + Sync + 'static,
+    I: ToDMatrix + SqMatrixTrait + Send + Sync + 'static,
     JacobianTypes: Copy + Send + Sync + 'static + JacobianTuple + JacobianArity<ARITY>,
     VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>,
-    Self: EdgeTraitBase + AnalyticJacobian<VertexTypes>,
+    Self: EdgeTraitBase + AnalyticJacobian<VertexTypes> + TypedEdge<VertexTypes>,
 {
     fn try_compute_jacobians(
         &mut self,
@@ -868,7 +936,9 @@ where
     ) -> Result<(), crate::edges::vertex_tuple::VertexTupleError> {
         let refs = VertexTypes::try_downcast(v)?;
         let data = VertexTypes::lift_data::<f64>(&refs);
+        let residual = self.eval::<f64>(&data, &refs);
         self.compute_jacobians_typed(&data, &refs);
+        self.cached_residual = Some(residual);
         self.linearized = Some(());
         Ok(())
     }
@@ -887,6 +957,7 @@ where
     I: ToDMatrix + SqMatrixTrait + Send + Sync + 'static,
     JacobianTypes: Copy + Send + Sync + 'static + JacobianTuple + JacobianArity<ARITY>,
     VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>,
+    VertexTypes::DataTuple<crate::lie_types::scalar::Dual>: Copy,
     Self: EdgeTraitBase + TypedEdge<VertexTypes>,
 {
     fn try_compute_jacobians(
@@ -894,11 +965,12 @@ where
         v: &[&dyn VertexTrait],
     ) -> Result<(), crate::edges::vertex_tuple::VertexTupleError> {
         let refs = VertexTypes::try_downcast(v)?;
-        let blocks = dual_jacobian::<Self, VertexTypes, ARITY>(self, &refs);
+        let (residual, blocks) = dual_jacobian::<Self, VertexTypes, ARITY>(self, &refs);
         let jacobians = self.jacobians_mut();
         for (i, block) in blocks.iter().enumerate() {
             jacobians.set_jacobian(i, block);
         }
+        self.cached_residual = Some(residual);
         self.linearized = Some(());
         Ok(())
     }
