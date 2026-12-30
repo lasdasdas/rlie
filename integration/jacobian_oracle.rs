@@ -309,8 +309,10 @@ mod tests {
         let meas = TangentW::<SE3>::na_new([0.18, 0.02, -0.12, 0.09, -0.04, 0.18]).eexp();
         let info = <SE3 as LieTrait>::JacobianT::identity();
         let mut analytic = UnarySE3EdgeAnalytic::try_new_raw(meas, [0], info).unwrap();
-        let mut autodiff =
-            rsophus::edges::unary_lie::UnarySE3EdgeAutodiff::try_new_raw(meas, [0], info).unwrap();
+        let mut autodiff = rsophus::edges::unary_lie::UnaryEdgeAutodiff::<
+            rsophus::lie_types::groups::se3::SE3,
+        >::try_new_raw(meas, [0], info)
+        .unwrap();
         analytic.compute_jacobians(&vrefs);
         autodiff.compute_jacobians(&vrefs);
         let j_a = vec![dm(analytic.jacobians().0.as_inner())];
@@ -329,8 +331,10 @@ mod tests {
         let meas = TangentW::<SE2>::na_new([0.18, -0.08, 0.28]).eexp();
         let info = <SE2 as LieTrait>::JacobianT::identity();
         let mut analytic = UnarySE2EdgeAnalytic::try_new_raw(meas, [0], info).unwrap();
-        let mut autodiff =
-            rsophus::edges::unary_lie::UnarySE2EdgeAutodiff::try_new_raw(meas, [0], info).unwrap();
+        let mut autodiff = rsophus::edges::unary_lie::UnaryEdgeAutodiff::<
+            rsophus::lie_types::groups::se2::SE2,
+        >::try_new_raw(meas, [0], info)
+        .unwrap();
         analytic.compute_jacobians(&vrefs);
         autodiff.compute_jacobians(&vrefs);
         let j_a = vec![dm(analytic.jacobians().0.as_inner())];

@@ -9,7 +9,7 @@ use rand::Rng;
 use rsophus::edges::binary_lie_between::BetweenEdgeAnalytic;
 use rsophus::edges::edge::EdgeTrait;
 use rsophus::lie_types::lie::{LieTrait, ManifoldW, TangentW};
-use rsophus::lie_types::matrix::{FromDMatrix, SqMatrixTrait};
+use rsophus::lie_types::matrix::{FromDMatrix, SqMatrixTrait, ToDMatrix};
 use rsophus::lie_types::se2::SE2;
 #[cfg(test)]
 use rsophus::solvers::bayes_solver::BayesSolver;
@@ -21,6 +21,7 @@ use robot_sim::RandTangentProvider;
 use rsophus::solvers::solver_traits::{GN, GNOpts, LM, SolverTraits};
 #[cfg(test)]
 use rsophus::solvers::sparse_solver::SparseSolver;
+use rsophus::vertices::vertex::{EdgeId, VertexId};
 use rsophus::vertices::vertex::{LieVertex, VertexTrait};
 
 fn add_noise(rng: &mut rand::rngs::StdRng) -> ManifoldW<SE2> {
@@ -50,6 +51,8 @@ where
     LieType: RandTangentProvider<LieType>,
     ManifoldW<LieType>: FromDMatrix,
     TangentW<LieType>: FromDMatrix,
+    <LieType as LieTrait>::ManifoldT: SqMatrixTrait,
+    <LieType as LieTrait>::JacobianT: ToDMatrix,
     rsophus::vertices::vertex::LieVertex<LieType>: rsophus::edges::edge::VertexSpec,
     BetweenEdgeAnalytic<LieType>: EdgeTrait,
 {
@@ -64,6 +67,8 @@ where
     LieType: RandTangentProvider<LieType>,
     ManifoldW<LieType>: FromDMatrix,
     TangentW<LieType>: FromDMatrix,
+    <LieType as LieTrait>::ManifoldT: SqMatrixTrait,
+    <LieType as LieTrait>::JacobianT: ToDMatrix,
     rsophus::vertices::vertex::LieVertex<LieType>: rsophus::edges::edge::VertexSpec,
     BetweenEdgeAnalytic<LieType>: EdgeTrait,
 {
@@ -72,7 +77,10 @@ where
         let x0 = ManifoldW::<LieType>::identity();
         graph
             .borrow_mut()
-            .insert_vertex(0, Box::new(LieVertex::new(x0, false)))
+            .insert_vertex(
+                VertexId::<LieVertex<LieType>>::from_raw(0),
+                Box::new(LieVertex::new(x0, false)),
+            )
             .unwrap();
         RobotSimInc {
             graph,
@@ -94,13 +102,16 @@ where
         let vertex = LieVertex::new(self.state, true);
         self.graph
             .borrow_mut()
-            .insert_vertex(new_id, Box::new(vertex.clone()))
+            .insert_vertex(
+                VertexId::<LieVertex<LieType>>::from_raw(new_id),
+                Box::new(vertex.clone()),
+            )
             .unwrap();
         let x_meas = x_true * LieType::rand_tangent_0(1e-10, 1e-10).eexp();
         let info = <LieType as LieTrait>::JacobianT::identity();
         let edge = BetweenEdgeAnalytic::<LieType>::try_new(
             x_meas,
-            (self.prev_id.into(), new_id.into()),
+            (VertexId::from_raw(self.prev_id), VertexId::from_raw(new_id)),
             info,
         )
         .unwrap();
@@ -108,7 +119,7 @@ where
         self.prev_id = new_id;
         StepResult {
             new_vertices: vec![(new_id, Box::new(vertex))],
-            new_edges: vec![(edge_id, Box::new(edge))],
+            new_edges: vec![(edge_id.as_usize(), Box::new(edge))],
         }
     }
 }
@@ -158,7 +169,7 @@ fn test_incremental_steps() {
     }
     for (i, e) in original_edges.iter().enumerate() {
         graph_for_sparse
-            .insert_edge(i, e.clone_as_box_edge())
+            .insert_edge(EdgeId::<()>::from_raw(i), e.clone_as_box_edge())
             .unwrap();
     }
     let gauge_min = guard.vertices().map(|(id, _)| id).min().unwrap();

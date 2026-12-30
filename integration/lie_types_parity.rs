@@ -147,15 +147,16 @@ mod external_lie_type {
         ManifoldW, PointW, TangentW,
     };
     use rsophus::lie_types::matrix::SqMatrixTrait;
+    use rsophus::lie_types::scalar::{RealLift, RealPart};
     use rsophus::na::types::{OMatrixf, OVectorf};
     use rsophus::vertices::vertex::{LieVertex, VertexTrait};
 
     #[derive(Clone, Copy, Debug, Default)]
-    pub struct R1<S: LieScalar = f64>(core::marker::PhantomData<fn() -> S>);
+    pub struct R1<S: LieScalar + RealLift + RealPart = f64>(core::marker::PhantomData<fn() -> S>);
 
-    impl<S: LieScalar> LieTrait for R1<S> {
+    impl<S: LieScalar + RealLift + RealPart> LieTrait for R1<S> {
         type Scalar = S;
-        type Of<S2: LieScalar> = R1<S2>;
+        type Of<S2: LieScalar + RealLift + RealPart> = R1<S2>;
         type ActJacobianManifoldT = OMatrixf<S, 1, 1>;
         type ActJacobianPointT = OMatrixf<S, 1, 1>;
         type AlgebraT = OMatrixf<S, 1, 1>;
@@ -206,6 +207,10 @@ mod external_lie_type {
         fn point_jacobian_wrt_point(_: &ManifoldW<Self>) -> ActJacobianPointW<Self> {
             ActJacobianPointW::new(OMatrixf::identity())
         }
+
+        fn manifold_inverse(m: &ManifoldW<Self>) -> ManifoldW<Self> {
+            ManifoldW::new(-*m.as_inner())
+        }
     }
 
     // Comes for free from the blanket impls in rsophus:
@@ -228,7 +233,7 @@ mod external_lie_type {
 
     struct NonlinearR1Edge;
     impl TypedEdge<(LieVertex<R1>,)> for NonlinearR1Edge {
-        fn eval<S: LieScalar>(
+        fn eval<S: LieScalar + RealLift + RealPart>(
             &self,
             (x,): &(ManifoldW<R1<S>>,),
             _refs: &<(LieVertex<R1>,) as VertexTuple>::RefTuple<'_>,
@@ -246,7 +251,12 @@ mod external_lie_type {
         let v = LieVertex::<R1>::new(ManifoldW::<R1>::new(OMatrixf::<f64, 1, 1>::new(2.0)), true);
         let vs: [&dyn VertexTrait; 1] = [&v];
         let refs = <(LieVertex<R1>,) as VertexTuple>::try_downcast(&vs).unwrap();
-        let blocks = dual_jacobian::<NonlinearR1Edge, (LieVertex<R1>,), 1>(&NonlinearR1Edge, &refs);
+        let mut blocks = [nalgebra::DMatrix::<f64>::zeros(1, 1)];
+        let _res = dual_jacobian::<NonlinearR1Edge, (LieVertex<R1>,), 1>(
+            &NonlinearR1Edge,
+            &refs,
+            &mut blocks,
+        );
         assert!((blocks[0][(0, 0)] - 12.0).abs() < 1e-12); // d/dx x^3 at x=2
     }
 

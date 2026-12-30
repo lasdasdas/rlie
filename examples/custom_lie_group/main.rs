@@ -17,11 +17,11 @@ use rsophus::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieTrait, ManifoldW, PointW,
     TangentW,
 };
-use rsophus::lie_types::scalar::LieScalar;
+use rsophus::lie_types::scalar::{LieScalar, RealLift, RealPart};
 
 /// Custom additive Lie group: R^6 (Euclidean vector space with +).
 #[derive(Clone, Copy, Debug, Default)]
-struct R6<S: LieScalar = f64>(std::marker::PhantomData<S>);
+struct R6<S: LieScalar + RealLift + RealPart = f64>(std::marker::PhantomData<S>);
 
 fn vec6_to_mat6<S: LieScalar>(v: &na::SMatrix<S, 6, 1>) -> na::SMatrix<S, 6, 6> {
     let mut m = na::SMatrix::<S, 6, 6>::zeros();
@@ -32,9 +32,9 @@ fn mat6_to_vec6<S: LieScalar>(m: &na::SMatrix<S, 6, 6>) -> na::SMatrix<S, 6, 1> 
     m.fixed_view::<6, 1>(0, 0).into_owned()
 }
 
-impl<S: LieScalar> LieTrait for R6<S> {
+impl<S: LieScalar + RealLift + RealPart> LieTrait for R6<S> {
     type Scalar = S;
-    type Of<T: LieScalar> = R6<T>;
+    type Of<T: LieScalar + RealLift + RealPart> = R6<T>;
 
     type ActJacobianManifoldT = na::SMatrix<S, 6, 6>;
     type ActJacobianPointT = na::SMatrix<S, 6, 6>;

@@ -19,7 +19,7 @@ use rsophus::lie_types::so3::SO3;
 use rsophus::na::types::*;
 use rsophus::solvers::graph::Graph;
 use rsophus::solvers::noise::try_sample_normal;
-use rsophus::vertices::vertex::{LieVertex, PointLieVertex};
+use rsophus::vertices::vertex::{EdgeId, LieVertex, PointLieVertex, VertexId};
 
 pub trait RandTangentProvider<T: LieTrait> {
     fn rand_tangent_0(sigma_t: f64, sigma_r: f64) -> TangentW<T> {
@@ -140,6 +140,10 @@ where
     ManifoldW<LieType>: FromDMatrix,
     PointW<LieType>: FromDMatrix,
     TangentW<LieType>: FromDMatrix,
+    <LieType as LieTrait>::ManifoldT: SqMatrixTrait,
+    <LieType as LieTrait>::JacobianT: ToDMatrix,
+    <LieType as LieTrait>::ActJacobianManifoldT: ToDMatrix,
+    <LieType as LieTrait>::ActJacobianPointT: ToDMatrix,
     rsophus::vertices::vertex::LieVertex<LieType>: rsophus::edges::edge::VertexSpec,
     rsophus::vertices::vertex::PointLieVertex<LieType>: rsophus::edges::edge::VertexSpec,
     BetweenEdgeAnalytic<LieType>: rsophus::edges::edge::EdgeTrait,
@@ -175,7 +179,7 @@ where
             s.add_vertex(LieVertex::new(state_s, true)).unwrap();
             let be = BetweenEdgeAnalytic::<LieType>::try_new(
                 x_meas,
-                ((i - 1).into(), i.into()),
+                (VertexId::from_raw(i - 1), VertexId::from_raw(i)),
                 LieType::JacobianT::identity(),
             )
             .unwrap();
@@ -196,7 +200,12 @@ where
 
         let mut rng = rand::rng();
 
-        let vertex_ids: Vec<usize> = self.sc.sbr.vertices().map(|(id, _)| id).collect();
+        let vertex_ids: Vec<usize> = self
+            .sc
+            .sbr
+            .vertices()
+            .map(|(id, _)| id.as_usize())
+            .collect();
         let n_vertices = vertex_ids.len();
 
         assert!(n_vertices > 2 * num_loop_closures);
@@ -219,7 +228,7 @@ where
             let pose_a = self
                 .sc
                 .sbr
-                .vertex(idx_a)
+                .vertex(VertexId::<LieVertex<LieType>>::from_raw(idx_a))
                 .unwrap()
                 .as_any()
                 .downcast_ref::<LieVertex<LieType>>()
@@ -228,7 +237,7 @@ where
             let pose_b = self
                 .sc
                 .sbr
-                .vertex(idx_b)
+                .vertex(VertexId::<LieVertex<LieType>>::from_raw(idx_b))
                 .unwrap()
                 .as_any()
                 .downcast_ref::<LieVertex<LieType>>()
@@ -243,7 +252,7 @@ where
 
             let edge = BetweenEdgeAnalytic::try_new(
                 measurement,
-                (idx_a.into(), idx_b.into()),
+                (VertexId::from_raw(idx_a), VertexId::from_raw(idx_b)),
                 information,
             )
             .unwrap();
@@ -258,13 +267,18 @@ where
         let sigma_t = scale * 1e-1;
         let sigma_r = scale * 1e-2;
 
-        let vertex_ids: Vec<usize> = self.sc.sbr.vertices().map(|(id, _)| id).collect();
+        let vertex_ids: Vec<usize> = self
+            .sc
+            .sbr
+            .vertices()
+            .map(|(id, _)| id.as_usize())
+            .collect();
 
         for idx in vertex_ids {
             let true_pose = self
                 .sc
                 .sbr
-                .vertex(idx)
+                .vertex(VertexId::<LieVertex<LieType>>::from_raw(idx))
                 .expect("Vertex ID from keys must exist")
                 .as_any()
                 .downcast_ref::<LieVertex<LieType>>()
@@ -276,19 +290,26 @@ where
             let measurement = true_pose * noise_exp;
 
             let information = LieType::info(sigma_t, sigma_r);
-            let edge = UnaryEdgeAnalytic::try_new(measurement, (idx.into(),), information).unwrap();
+            let edge =
+                UnaryEdgeAnalytic::try_new(measurement, (VertexId::from_raw(idx),), information)
+                    .unwrap();
 
             self.sc.s.add_edge(edge).unwrap();
         }
     }
     fn get_pose_vertices(&self) -> Vec<usize> {
-        let all_vertices: Vec<usize> = self.sc.sbr.vertices().map(|(id, _)| id).collect();
+        let all_vertices: Vec<usize> = self
+            .sc
+            .sbr
+            .vertices()
+            .map(|(id, _)| id.as_usize())
+            .collect();
         let mut pose_vertices = Vec::<usize>::default();
         for idx in all_vertices {
             let v = self
                 .sc
                 .sbr
-                .vertex(idx)
+                .vertex(VertexId::<LieVertex<LieType>>::from_raw(idx))
                 .expect("Vertex ID from keys must exist")
                 .as_any()
                 .downcast_ref::<LieVertex<LieType>>();
@@ -302,7 +323,7 @@ where
     fn get_manifold(&self, id: usize) -> ManifoldW<LieType> {
         self.sc
             .sbr
-            .vertex(id)
+            .vertex(VertexId::<LieVertex<LieType>>::from_raw(id))
             .expect("Vertex ID from keys must exist")
             .as_any()
             .downcast_ref::<LieVertex<LieType>>()
@@ -352,7 +373,7 @@ where
 
                 let be = PointLieEdgeAnalytic::<LieType>::try_new(
                     pt_local_meas,
-                    (local_idx.into(), vertex_id),
+                    (VertexId::from_raw(local_idx), vertex_id),
                     information,
                 )
                 .unwrap();
@@ -428,14 +449,15 @@ mod test_io {
         let compare_graph = |name: &str, g: &Graph| {
             let mut total = 0.0;
             let mut max = 0.0;
-            let mut max_id = 0;
+            let mut max_id = 0usize;
             for (id, v) in g.vertices() {
+                let id_usize = id.as_usize();
                 if let Some(gt_v) = gt.vertex(id) {
                     let diff = gt_v.cmp(v);
                     total += diff;
                     if diff > max {
                         max = diff;
-                        max_id = id;
+                        max_id = id_usize;
                     }
                 }
             }
@@ -526,43 +548,51 @@ mod test_io {
         let (chi2_incremental_bayes, graph_incremental_bayes) = {
             let mut graph_split = sf.sc.s.clone();
             graph_split
-                .vertex_mut(gauge_vertex)
+                .vertex_mut(VertexId::<LieVertex<SE2>>::from_raw(
+                    gauge_vertex.as_usize(),
+                ))
                 .unwrap()
                 .optimizable(false);
 
             let below_edges: Vec<(usize, Box<dyn EdgeTrait>)> = graph_split
                 .factors()
                 .filter(|(_, e)| e.get_vertices().iter().all(|&v| v <= split_threshold))
-                .map(|(id, e)| (id, e.clone_as_box_edge()))
+                .map(|(id, e)| (id.as_usize(), e.clone_as_box_edge()))
                 .collect();
 
             let above_edges: Vec<(usize, Box<dyn EdgeTrait>)> = graph_split
                 .factors()
                 .filter(|(_, e)| e.get_vertices().iter().any(|&v| v > split_threshold))
-                .map(|(id, e)| (id, e.clone_as_box_edge()))
+                .map(|(id, e)| (id.as_usize(), e.clone_as_box_edge()))
                 .collect();
 
             let below_vertices: Vec<(usize, Box<dyn VertexTrait>)> = graph_split
                 .vertices()
-                .filter(|&(id, _)| id <= split_threshold)
-                .map(|(id, v)| (id, v.clone_as_box()))
+                .filter(|&(id, _)| id.as_usize() <= split_threshold)
+                .map(|(id, v)| (id.as_usize(), v.clone_as_box()))
                 .collect();
 
             let above_vertices: Vec<(usize, Box<dyn VertexTrait>)> = graph_split
                 .vertices()
-                .filter(|&(id, _)| id > split_threshold)
-                .map(|(id, v)| (id, v.clone_as_box()))
+                .filter(|&(id, _)| id.as_usize() > split_threshold)
+                .map(|(id, v)| (id.as_usize(), v.clone_as_box()))
                 .collect();
 
             let mut graph_first_half = Graph::default();
             for (id, v) in below_vertices {
-                graph_first_half.insert_vertex(id, v).unwrap();
+                graph_first_half
+                    .insert_vertex(VertexId::<LieVertex<SE2>>::from_raw(id), v)
+                    .unwrap();
             }
             for (id, e) in below_edges {
-                graph_first_half.insert_edge(id, e).unwrap();
+                graph_first_half
+                    .insert_edge(EdgeId::<()>::from_raw(id), e)
+                    .unwrap();
             }
             graph_first_half
-                .vertex_mut(gauge_vertex)
+                .vertex_mut(VertexId::<LieVertex<SE2>>::from_raw(
+                    gauge_vertex.as_usize(),
+                ))
                 .unwrap()
                 .optimizable(false);
 
@@ -588,12 +618,13 @@ mod test_io {
 
             let mut graph_rebuilt = Graph::default();
             for (id, v) in graph_split.vertices() {
-                let mut new_v = if let Some(solved) = solved_vertices.get(&id) {
+                let id_usize = id.as_usize();
+                let mut new_v = if let Some(solved) = solved_vertices.get(&id_usize) {
                     solved.clone()
                 } else {
                     v.clone_as_box()
                 };
-                if id == gauge_vertex {
+                if id_usize == gauge_vertex {
                     new_v.optimizable(false);
                 }
                 graph_rebuilt.insert_vertex(id, new_v).unwrap();
@@ -682,7 +713,7 @@ mod test_io {
                 total_vertex_diff += diff;
                 if diff > max_vertex_diff {
                     max_vertex_diff = diff;
-                    max_vertex_id = id;
+                    max_vertex_id = id.as_usize();
                 }
             }
         }

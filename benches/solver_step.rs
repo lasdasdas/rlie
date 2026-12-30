@@ -7,7 +7,7 @@ use rsophus::lie_types::se2::SE2;
 use rsophus::solvers::graph::Graph;
 use rsophus::solvers::solver_traits::{LM, LMOpts, SolveResult, SolverTraits};
 use rsophus::solvers::sparse_solver::SparseSolver;
-use rsophus::vertices::vertex::LieVertex;
+use rsophus::vertices::vertex::{LieVertex, VertexId};
 
 fn build_se2_chain(n: usize) -> Graph {
     let mut g = Graph::default();
@@ -19,12 +19,18 @@ fn build_se2_chain(n: usize) -> Graph {
         truth.push(p);
     }
 
-    g.insert_vertex(0, Box::new(LieVertex::<SE2>::new(truth[0], false)))
-        .unwrap();
+    g.insert_vertex(
+        VertexId::<LieVertex<SE2>>::from_raw(0),
+        Box::new(LieVertex::<SE2>::new(truth[0], false)),
+    )
+    .unwrap();
     for i in 1..n {
         let noisy = truth[i] * TangentW::<SE2>::na_new([0.2, -0.1, 0.15]).eexp();
-        g.insert_vertex(i, Box::new(LieVertex::<SE2>::new(noisy, true)))
-            .unwrap();
+        g.insert_vertex(
+            VertexId::<LieVertex<SE2>>::from_raw(i),
+            Box::new(LieVertex::<SE2>::new(noisy, true)),
+        )
+        .unwrap();
     }
 
     let info = <SE2 as LieTrait>::JacobianT::identity();
