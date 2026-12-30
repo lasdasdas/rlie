@@ -455,7 +455,7 @@ mod tests {
     #[test]
     fn try_new_rejects_missing_vertex() {
         let mut g = Graph::default();
-        let edge = BetweenSE2EdgeAnalytic::try_new(
+        let edge = BetweenSE2EdgeAnalytic::try_new_raw(
             TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(),
             [0, 1],
             <SE2 as LieTrait>::JacobianT::identity(),
@@ -541,7 +541,7 @@ mod tests {
             .add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), true))
             .unwrap();
         let factor = FakeLinearFactor {
-            vertices: vec![v0],
+            vertices: vec![v0.into()],
             hessian: na::DMatrix::identity(3, 3),
             jacobian: na::DMatrix::identity(3, 3),
         };
@@ -575,7 +575,7 @@ mod tests {
         let measurement = TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp();
         let info = <SE2 as crate::lie_types::lie::LieTrait>::JacobianT::identity();
         graph
-            .add_edge(BetweenSE2EdgeAnalytic::try_new(measurement, [v0, v1], info).unwrap())
+            .add_edge(BetweenSE2EdgeAnalytic::try_new(measurement, (v0, v1), info).unwrap())
             .unwrap();
 
         let chi_before = graph.chi2().unwrap();

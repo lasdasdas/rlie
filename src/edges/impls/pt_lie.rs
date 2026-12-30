@@ -131,8 +131,8 @@ mod tests {
         let vs: [&dyn VertexTrait; 2] = [&v0, &v1];
 
         let info = ActJacobianPointW::<SE3>::identity();
-        let mut analytic = PointLieSE3EdgeAnalytic::try_new(offset, [0, 1], info).unwrap();
-        let mut autodiff = PointLieSE3EdgeAutodiff::try_new(offset, [0, 1], info).unwrap();
+        let mut analytic = PointLieSE3EdgeAnalytic::try_new_raw(offset, [0, 1], info).unwrap();
+        let mut autodiff = PointLieSE3EdgeAutodiff::try_new_raw(offset, [0, 1], info).unwrap();
         analytic.compute_jacobians(&vs);
         autodiff.compute_jacobians(&vs);
 
@@ -164,7 +164,7 @@ mod tests {
         let vs: [&dyn VertexTrait; 2] = [&v0, &v1];
 
         let info = <SO3 as LieTrait>::ActJacobianPointT::identity().into();
-        let mut autodiff = PointLieEdgeAutodiff::<SO3>::try_new(offset, [0, 1], info).unwrap();
+        let mut autodiff = PointLieEdgeAutodiff::<SO3>::try_new_raw(offset, [0, 1], info).unwrap();
         autodiff.compute_jacobians(&vs);
 
         let r = autodiff.get_residual(&vs);

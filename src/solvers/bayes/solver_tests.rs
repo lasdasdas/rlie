@@ -28,10 +28,9 @@ fn odometry_edges(n: usize) -> Vec<Box<dyn EdgeTrait>> {
     for i in 1..n {
         let meas = TangentW::<SE2>::na_new([1.0 + 0.01, 0.0, 0.0]).eexp();
         let info = na::SMatrix::<f64, 3, 3>::identity();
-        edges.push(
-            Box::new(BetweenEdgeAnalytic::<SE2>::try_new(meas, [i - 1, i], info).unwrap())
-                as Box<dyn EdgeTrait>,
-        );
+        edges.push(Box::new(
+            BetweenEdgeAnalytic::<SE2>::try_new_raw(meas, [i - 1, i], info).unwrap(),
+        ) as Box<dyn EdgeTrait>);
     }
     edges
 }
@@ -39,7 +38,7 @@ fn odometry_edges(n: usize) -> Vec<Box<dyn EdgeTrait>> {
 fn loop_edge(n: usize) -> Box<dyn EdgeTrait> {
     let meas = TangentW::<SE2>::na_new([(n as f64) - 1.0 + 0.02, 0.0, 0.0]).eexp();
     let info = na::SMatrix::<f64, 3, 3>::identity();
-    Box::new(BetweenEdgeAnalytic::<SE2>::try_new(meas, [0, n - 1], info).unwrap())
+    Box::new(BetweenEdgeAnalytic::<SE2>::try_new_raw(meas, [0, n - 1], info).unwrap())
 }
 
 fn clone_verts(v: &[(usize, Box<dyn VertexTrait>)]) -> Vec<(usize, Box<dyn VertexTrait>)> {
@@ -260,14 +259,14 @@ fn incremental_insertion_impl(threshold: f64, n: usize, loop_every: usize) {
         let rel = truths[i - 1].inverse() * truths[i];
         let meas = rel * noise_tangent(&mut rng, 0.02);
         new_edges.push(Box::new(
-            BetweenEdgeAnalytic::<SE2>::try_new(meas, [i - 1, i], info).unwrap(),
+            BetweenEdgeAnalytic::<SE2>::try_new_raw(meas, [i - 1, i], info).unwrap(),
         ) as Box<dyn EdgeTrait>);
 
         if i % loop_every == 0 {
             let rel_l = truths[0].inverse() * truths[i];
             let meas_l = rel_l * noise_tangent(&mut rng, 0.1);
             new_edges.push(Box::new(
-                BetweenEdgeAnalytic::<SE2>::try_new(meas_l, [0, i], info).unwrap(),
+                BetweenEdgeAnalytic::<SE2>::try_new_raw(meas_l, [0, i], info).unwrap(),
             ) as Box<dyn EdgeTrait>);
         }
 
@@ -344,8 +343,9 @@ fn incremental_local_loop_closure() {
     for i in 1..n {
         let init = truths[i] * noise_tangent(&mut rng, 0.05);
         let meas = (truths[i - 1].inverse() * truths[i]) * noise_tangent(&mut rng, 0.02);
-        let edge = Box::new(BetweenEdgeAnalytic::<SE2>::try_new(meas, [i - 1, i], info).unwrap())
-            as Box<dyn EdgeTrait>;
+        let edge =
+            Box::new(BetweenEdgeAnalytic::<SE2>::try_new_raw(meas, [i - 1, i], info).unwrap())
+                as Box<dyn EdgeTrait>;
         fed_edges.push(edge.clone_as_box_edge());
         fed_vertices.push((i, Box::new(LieVertex::new(init, true))));
         incremental
@@ -359,7 +359,7 @@ fn incremental_local_loop_closure() {
     let rel_l = truths[0].inverse() * truths[n - k];
     let meas_l = rel_l * noise_tangent(&mut rng, 0.1);
     let loop_closure =
-        Box::new(BetweenEdgeAnalytic::<SE2>::try_new(meas_l, [0, n - k], info).unwrap())
+        Box::new(BetweenEdgeAnalytic::<SE2>::try_new_raw(meas_l, [0, n - k], info).unwrap())
             as Box<dyn EdgeTrait>;
     fed_edges.push(loop_closure.clone_as_box_edge());
     incremental.update(vec![], vec![loop_closure]).unwrap();
@@ -433,12 +433,12 @@ fn elimination_step_matches_dense_gn() {
                 0.05 + noise,
             ])
             .eexp();
-            g.add_edge(BetweenEdgeAnalytic::<SE3>::try_new(meas, [i - 1, i], info).unwrap())
+            g.add_edge(BetweenEdgeAnalytic::<SE3>::try_new_raw(meas, [i - 1, i], info).unwrap())
                 .unwrap();
         }
         let m = (n - 1) as f64;
         let meas = TangentW::<SE3>::na_new([0.1, 0.0, 0.0, m, 0.0, 0.05 * m + noise]).eexp();
-        g.add_edge(BetweenEdgeAnalytic::<SE3>::try_new(meas, [0, n - 1], info).unwrap())
+        g.add_edge(BetweenEdgeAnalytic::<SE3>::try_new_raw(meas, [0, n - 1], info).unwrap())
             .unwrap();
         g
     }

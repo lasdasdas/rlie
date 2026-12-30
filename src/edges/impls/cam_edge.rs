@@ -248,11 +248,11 @@ mod tests {
                 true,
             ))
             .unwrap();
-        (graph, cam, point)
+        (graph, cam.into(), point.into())
     }
 
     fn edge(point: usize, cam: usize) -> PointCam3dEdgeAnalytic {
-        PointCam3dEdgeAnalytic::try_new(
+        PointCam3dEdgeAnalytic::try_new_raw(
             PointW::<SE2>::try_from_iterator(&[100.0, 200.0]).unwrap(),
             [point, cam],
             na::Matrix2::identity(),
@@ -316,9 +316,9 @@ mod tests {
             PointW::<SE3>::try_from_iterator(&[0.95, 2.05, 6.02]).unwrap(),
             true,
         );
-        let mut analytic = edge(point, cam);
+        let mut analytic = edge(point.into(), cam.into());
         let mut dual =
-            PointCam3dEdgeAutodiff::try_new(*analytic.data(), [point, cam], *analytic.info_ref())
+            PointCam3dEdgeAutodiff::try_new(*analytic.data(), (point, cam), *analytic.info_ref())
                 .unwrap();
         let vs: [&dyn crate::vertices::vertex::VertexTrait; 2] = [&v_point, &v_cam];
         analytic.compute_jacobians(&vs);
@@ -427,11 +427,11 @@ mod tests {
         let info = na::Matrix2::identity();
         let refs: [&dyn crate::vertices::vertex::VertexTrait; 2] = [&point, &cam];
 
-        let default_edge = PointCam3dEdgeAnalytic::try_new(measurement, [0, 1], info).unwrap();
+        let default_edge = PointCam3dEdgeAnalytic::try_new_raw(measurement, [0, 1], info).unwrap();
         let default_residual = default_edge.get_residual(&refs);
         assert!(default_residual.norm() > 1.0);
 
-        let mut custom_edge = MinDepthTwoEdge::try_new(measurement, [0, 1], info).unwrap();
+        let mut custom_edge = MinDepthTwoEdge::try_new_raw(measurement, [0, 1], info).unwrap();
         custom_edge.compute_jacobians(&refs);
         assert_eq!(custom_edge.get_residual(&refs).norm(), 0.0);
         for idx in 0..2 {
@@ -448,7 +448,7 @@ mod tests {
         let typed = <VertexTypes as VertexTuple>::try_downcast(&refs).unwrap();
         let mut data = VertexTypes::lift_data::<Dual>(&typed);
         VertexTypes::perturb(&mut data, 0, 0);
-        let edge = PointCam3dEdgeAnalytic::try_new(
+        let edge = PointCam3dEdgeAnalytic::try_new_raw(
             PointW::<SE2>::try_from_iterator(&[100.0, 200.0]).unwrap(),
             [0, 1],
             na::Matrix2::identity(),

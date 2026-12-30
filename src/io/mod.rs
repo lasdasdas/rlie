@@ -350,7 +350,7 @@ where
 impl<T, J, VertexTypes, const V: usize, const R: usize, const S: usize, Mode, Kind> IO
     for BaseEdge<ManifoldW<T>, <T as LieTrait>::JacobianT, V, J, VertexTypes, Mode, Kind>
 where
-    VertexTypes: VertexTuple + VertexArity<V>,
+    VertexTypes: VertexTuple + VertexArity<V> + crate::edges::vertex_tuple::VertexTupleIds<V>,
     T: LieTrait<ManifoldT = OMatrixf<f64, S, S>, JacobianT = OMatrixf<f64, R, R>> + Copy,
     ManifoldW<T>: G2oParse,
     T::TangentT: std::fmt::Display,
@@ -413,7 +413,7 @@ where
         Ok((
             1,
             Box::<Self>::new(
-                Self::try_new(liemeas, vertices, info)
+                Self::try_new_raw(liemeas, vertices, info)
                     .map_err(|e| format!("io: invalid edge: {e}"))?,
             ),
         ))
@@ -511,7 +511,7 @@ impl IO for PointCam3dEdgeAnalytic {
         Ok((
             1,
             Box::<Self>::new(
-                Self::try_new(liemeas, vertices, info)
+                Self::try_new_raw(liemeas, vertices, info)
                     .map_err(|e| format!("io: invalid edge: {e}"))?,
             ),
         ))

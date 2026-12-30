@@ -278,7 +278,7 @@ macro_rules! pyrophus_export_edge {
                 };
 
                 let i = <$lie_type as LieTrait>::JacobianT::identity();
-                let edge = <$edge_type>::try_new(v, [0; 2], i)
+                let edge = <$edge_type>::try_new_raw(v, [0; 2], i)
                     .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
                 Ok(Self(edge))
             }

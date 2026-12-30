@@ -138,7 +138,7 @@ mod tests {
         let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
         let meas = TangentW::<SE2>::na_new([0.4, -0.1, 0.25]).eexp();
         let info = <SE2 as LieTrait>::JacobianT::identity();
-        let mut analytic = BetweenSE2EdgeAnalytic::try_new(meas, [0, 1], info).unwrap();
+        let mut analytic = BetweenSE2EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
         let j_num = numerical_jacobian(&analytic, &verts);
         analytic.compute_jacobians(&vrefs);
         let j_a = vec![
@@ -160,8 +160,8 @@ mod tests {
         let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
         let meas = TangentW::<SE3>::na_new([0.18, -0.12, 0.28, 0.04, -0.03, 0.09]).eexp();
         let info = <SE3 as LieTrait>::JacobianT::identity();
-        let mut analytic = BetweenSE3EdgeAnalytic::try_new(meas, [0, 1], info).unwrap();
-        let mut autodiff = BetweenSE3EdgeAutodiff::try_new(meas, [0, 1], info).unwrap();
+        let mut analytic = BetweenSE3EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
+        let mut autodiff = BetweenSE3EdgeAutodiff::try_new_raw(meas, [0, 1], info).unwrap();
         let j_num = numerical_jacobian(&analytic, &verts);
         analytic.compute_jacobians(&vrefs);
         autodiff.compute_jacobians(&vrefs);
@@ -199,8 +199,8 @@ mod tests {
         let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
         let meas = rsophus::lie_types::lie::PointW::<SE2>::new(na::Vector2::new(0.7, 1.8));
         let info = na::Matrix2::<f64>::identity().into();
-        let mut analytic = PointLieSE2EdgeAnalytic::try_new(meas, [0, 1], info).unwrap();
-        let mut autodiff = PointLieSE2EdgeAutodiff::try_new(meas, [0, 1], info).unwrap();
+        let mut analytic = PointLieSE2EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
+        let mut autodiff = PointLieSE2EdgeAutodiff::try_new_raw(meas, [0, 1], info).unwrap();
         let j_num = numerical_jacobian(&analytic, &verts);
         analytic.compute_jacobians(&vrefs);
         autodiff.compute_jacobians(&vrefs);
@@ -238,8 +238,8 @@ mod tests {
         let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
         let meas = rsophus::lie_types::lie::PointW::<SE3>::new(na::Vector3::new(0.8, 2.2, 2.7));
         let info = na::Matrix3::<f64>::identity().into();
-        let mut analytic = PointLieSE3EdgeAnalytic::try_new(meas, [0, 1], info).unwrap();
-        let mut autodiff = PointLieSE3EdgeAutodiff::try_new(meas, [0, 1], info).unwrap();
+        let mut analytic = PointLieSE3EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
+        let mut autodiff = PointLieSE3EdgeAutodiff::try_new_raw(meas, [0, 1], info).unwrap();
         let j_num = numerical_jacobian(&analytic, &verts);
         analytic.compute_jacobians(&vrefs);
         autodiff.compute_jacobians(&vrefs);
@@ -272,7 +272,7 @@ mod tests {
         let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
         let meas = TangentW::<SE3>::na_new([0.18, 0.02, -0.12, 0.09, -0.04, 0.18]).eexp();
         let info = <SE3 as LieTrait>::JacobianT::identity();
-        let mut analytic = UnarySE3EdgeAnalytic::try_new(meas, [0], info).unwrap();
+        let mut analytic = UnarySE3EdgeAnalytic::try_new_raw(meas, [0], info).unwrap();
         let j_num = numerical_jacobian(&analytic, &verts);
         analytic.compute_jacobians(&vrefs);
         let j_a = vec![dm(analytic.jacobians().0.as_inner())];
@@ -289,7 +289,7 @@ mod tests {
         let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
         let meas = TangentW::<SE2>::na_new([0.18, -0.08, 0.28]).eexp();
         let info = <SE2 as LieTrait>::JacobianT::identity();
-        let mut analytic = UnarySE2EdgeAnalytic::try_new(meas, [0], info).unwrap();
+        let mut analytic = UnarySE2EdgeAnalytic::try_new_raw(meas, [0], info).unwrap();
         let j_num = numerical_jacobian(&analytic, &verts);
         analytic.compute_jacobians(&vrefs);
         let j_a = vec![dm(analytic.jacobians().0.as_inner())];
@@ -315,8 +315,8 @@ mod tests {
         let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
         let meas = rsophus::lie_types::lie::PointW::<SE2>::new(na::Vector2::new(370.0, 215.0));
         let info = na::Matrix2::<f64>::identity();
-        let mut analytic = PointCam3dEdgeAnalytic::try_new(meas, [0, 1], info).unwrap();
-        let mut autodiff = PointCam3dEdgeAutodiff::try_new(meas, [0, 1], info).unwrap();
+        let mut analytic = PointCam3dEdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
+        let mut autodiff = PointCam3dEdgeAutodiff::try_new_raw(meas, [0, 1], info).unwrap();
         let j_num = numerical_jacobian(&analytic, &verts);
         analytic.compute_jacobians(&vrefs);
         autodiff.compute_jacobians(&vrefs);
@@ -362,7 +362,7 @@ mod tests {
         let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
         let meas = TangentW::<SE3>::na_new([0.18, -0.09, 0.39, 0.04, -0.02, 0.09]).eexp();
         let info = <SE3 as LieTrait>::JacobianT::identity();
-        let mut analytic = CamRelativeSE3EdgeAnalytic::try_new(meas, [0, 1], info).unwrap();
+        let mut analytic = CamRelativeSE3EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
         let j_num = numerical_jacobian(&analytic, &verts);
         analytic.compute_jacobians(&vrefs);
         let j_a = vec![
@@ -402,9 +402,9 @@ mod tests {
         let meas = TangentW::<SE3>::na_new([0.28, -0.12, 0.75, 0.02, -0.01, 0.05]).eexp();
         let info = <SE3 as LieTrait>::JacobianT::identity();
         let mut analytic =
-            CamRelativeScaleFreeSE3EdgeAnalytic::try_new(meas, [0, 1], info).unwrap();
+            CamRelativeScaleFreeSE3EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
         let mut autodiff =
-            CamRelativeScaleFreeSE3EdgeAutodiff::try_new(meas, [0, 1], info).unwrap();
+            CamRelativeScaleFreeSE3EdgeAutodiff::try_new_raw(meas, [0, 1], info).unwrap();
         let j_num = numerical_jacobian(&analytic, &verts);
         analytic.compute_jacobians(&vrefs);
         autodiff.compute_jacobians(&vrefs);
@@ -451,8 +451,8 @@ mod tests {
             let verts = vec![v0, v1];
             let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
             let info = <SE3 as LieTrait>::JacobianT::identity();
-            let mut analytic = BetweenSE3EdgeAnalytic::try_new(z, [0, 1], info).unwrap();
-            let mut autodiff = BetweenSE3EdgeAutodiff::try_new(z, [0, 1], info).unwrap();
+            let mut analytic = BetweenSE3EdgeAnalytic::try_new_raw(z, [0, 1], info).unwrap();
+            let mut autodiff = BetweenSE3EdgeAutodiff::try_new_raw(z, [0, 1], info).unwrap();
             let j_num = numerical_jacobian(&analytic, &verts);
             analytic.compute_jacobians(&vrefs);
             autodiff.compute_jacobians(&vrefs);
@@ -500,7 +500,7 @@ mod tests {
             let verts = vec![v0, v1];
             let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
             let info = <SE2 as LieTrait>::JacobianT::identity();
-            let mut analytic = BetweenSE2EdgeAnalytic::try_new(z, [0, 1], info).unwrap();
+            let mut analytic = BetweenSE2EdgeAnalytic::try_new_raw(z, [0, 1], info).unwrap();
             let j_num = numerical_jacobian(&analytic, &verts);
             analytic.compute_jacobians(&vrefs);
             let j_a = vec![
@@ -541,8 +541,8 @@ mod tests {
             let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
             let meas = rsophus::lie_types::lie::PointW::<SE3>::new(m);
             let info = na::Matrix3::<f64>::identity().into();
-            let mut analytic = PointLieSE3EdgeAnalytic::try_new(meas, [0, 1], info).unwrap();
-            let mut autodiff = PointLieSE3EdgeAutodiff::try_new(meas, [0, 1], info).unwrap();
+            let mut analytic = PointLieSE3EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
+            let mut autodiff = PointLieSE3EdgeAutodiff::try_new_raw(meas, [0, 1], info).unwrap();
             let j_num = numerical_jacobian(&analytic, &verts);
             analytic.compute_jacobians(&vrefs);
             autodiff.compute_jacobians(&vrefs);

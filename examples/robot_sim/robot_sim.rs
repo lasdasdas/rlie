@@ -162,7 +162,7 @@ where
         let mut state_s = x0;
         // Base reference
         let mut state_sbr = x0;
-        let start = s.add_vertex(LieVertex::new(x0, false)).unwrap() + 1;
+        let start = s.add_vertex(LieVertex::new(x0, false)).unwrap().as_usize() + 1;
         sbr.add_vertex(LieVertex::new(x0, false)).unwrap();
         for i in start..(num_poses + start) {
             //Produce a random step in the robot.
@@ -180,7 +180,7 @@ where
             s.add_vertex(LieVertex::new(state_s, true)).unwrap();
             let be = BetweenEdgeAnalytic::<LieType>::try_new(
                 x_meas,
-                [i - 1, i],
+                ((i - 1).into(), i.into()),
                 LieType::JacobianT::identity(),
             )
             .unwrap();
@@ -246,8 +246,12 @@ where
             let measurement = relative_pose_true * noise_exp;
             let information = LieType::info(sigma_t, sigma_r);
 
-            let edge =
-                BetweenEdgeAnalytic::try_new(measurement, [idx_a, idx_b], information).unwrap();
+            let edge = BetweenEdgeAnalytic::try_new(
+                measurement,
+                (idx_a.into(), idx_b.into()),
+                information,
+            )
+            .unwrap();
 
             self.sc.s.add_edge(edge).unwrap();
             inserted_lp_edges += 1;
@@ -277,7 +281,7 @@ where
             let measurement = true_pose * noise_exp;
 
             let information = LieType::info(sigma_t, sigma_r);
-            let edge = UnaryEdgeAnalytic::try_new(measurement, [idx], information).unwrap();
+            let edge = UnaryEdgeAnalytic::try_new(measurement, (idx.into(),), information).unwrap();
 
             self.sc.s.add_edge(edge).unwrap();
         }
@@ -353,7 +357,7 @@ where
 
                 let be = PointLieEdgeAnalytic::<LieType>::try_new(
                     pt_local_meas,
-                    [local_idx, vertex_id],
+                    (local_idx.into(), vertex_id),
                     information,
                 )
                 .unwrap();

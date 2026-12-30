@@ -84,7 +84,7 @@ mod tests {
 
         let mut edge = RidiculousBetweenSE3EdgeAutodiff::try_new(
             z,
-            [0, 1],
+            (0usize.into(), 1usize.into()),
             na::SMatrix::<f64, 6, 6>::identity(),
         )
         .unwrap();
@@ -166,7 +166,12 @@ mod tests {
             let meas = truths[i - 1].inverse() * truths[i];
             graph
                 .add_edge(
-                    RidiculousBetweenSE3EdgeAutodiff::try_new(meas, [i - 1, i], info).unwrap(),
+                    RidiculousBetweenSE3EdgeAutodiff::try_new(
+                        meas,
+                        ((i - 1).into(), i.into()),
+                        info,
+                    )
+                    .unwrap(),
                 )
                 .unwrap();
         }
@@ -220,22 +225,40 @@ mod tests {
             let meas = truths[i - 1].inverse() * truths[i];
             if i % 2 == 0 {
                 graph
-                    .add_edge(BetweenSE3EdgeAnalytic::try_new(meas, [i - 1, i], info).unwrap())
+                    .add_edge(
+                        BetweenSE3EdgeAnalytic::try_new(meas, ((i - 1).into(), i.into()), info)
+                            .unwrap(),
+                    )
                     .unwrap();
             } else {
                 graph
                     .add_edge(
-                        RidiculousBetweenSE3EdgeAutodiff::try_new(meas, [i - 1, i], info).unwrap(),
+                        RidiculousBetweenSE3EdgeAutodiff::try_new(
+                            meas,
+                            ((i - 1).into(), i.into()),
+                            info,
+                        )
+                        .unwrap(),
                     )
                     .unwrap();
             }
         }
         let closure = truths[0].inverse() * truths[n - 1];
         graph
-            .add_edge(BetweenSE3EdgeAnalytic::try_new(closure, [0, n - 1], info).unwrap())
+            .add_edge(
+                BetweenSE3EdgeAnalytic::try_new(closure, (0usize.into(), (n - 1).into()), info)
+                    .unwrap(),
+            )
             .unwrap();
         graph
-            .add_edge(RidiculousBetweenSE3EdgeAutodiff::try_new(closure, [0, n - 1], info).unwrap())
+            .add_edge(
+                RidiculousBetweenSE3EdgeAutodiff::try_new(
+                    closure,
+                    (0usize.into(), (n - 1).into()),
+                    info,
+                )
+                .unwrap(),
+            )
             .unwrap();
 
         let chi_before = graph.chi2().unwrap();

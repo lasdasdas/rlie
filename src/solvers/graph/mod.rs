@@ -16,7 +16,7 @@ use nalgebra as na;
 
 use crate::assert_no_nan;
 use crate::edges::edge::EdgeTrait;
-use crate::vertices::vertex::VertexTrait;
+use crate::vertices::vertex::{VertexId, VertexTrait};
 
 pub use error::GraphError;
 pub(crate) use layout::VertexLayout;
@@ -82,9 +82,13 @@ impl Graph {
         self.edges.iter().map(|(&id, e)| (id, e.as_ref()))
     }
 
-    pub fn add_vertex<T: VertexTrait + 'static>(&mut self, vertex: T) -> Result<usize, GraphError> {
+    pub fn add_vertex<T: VertexTrait + 'static>(
+        &mut self,
+        vertex: T,
+    ) -> Result<VertexId<T>, GraphError> {
         let id = self.next_vertex_id;
-        self.insert_vertex(id, Box::new(vertex))
+        self.insert_vertex(id, Box::new(vertex))?;
+        Ok(VertexId::new(id))
     }
 
     pub fn add_edge<T: EdgeTrait>(&mut self, edge: T) -> Result<usize, GraphError> {

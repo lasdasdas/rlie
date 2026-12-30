@@ -13,7 +13,7 @@ use crate::vertices::vertex::VertexTrait;
 pub use crate::edges::jacobian_tuple::{JacobianArity, JacobianEntry, JacobianTuple};
 pub use crate::edges::vertex_tuple::{
     AnalyticJacobian, TypedEdge, VertexArity, VertexSpec, VertexTuple, VertexTupleError,
-    dual_jacobian,
+    VertexTupleIds, dual_jacobian,
 };
 
 /// Structural validation failure raised while constructing a [`BaseEdge`].
@@ -182,7 +182,7 @@ pub struct BaseEdge<
     I,
     const ARITY: usize,
     JacobianTypes: Copy + JacobianTuple + JacobianArity<ARITY>,
-    VertexTypes: VertexTuple + VertexArity<ARITY>,
+    VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>,
     Mode: JacobianMode,
     KindMarker: Copy + Send + Sync + 'static,
 > {
@@ -203,7 +203,7 @@ impl<
     Mode: JacobianMode,
     KindMarker: Copy + Send + Sync + 'static,
     JacobianTypes: Copy + JacobianTuple + JacobianArity<ARITY>,
-    VertexTypes: VertexTuple + VertexArity<ARITY>,
+    VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>,
 > BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, Mode, KindMarker>
 where
     I: ToDMatrix + SqMatrixTrait,
@@ -215,7 +215,7 @@ where
     /// Returns [`EdgeError`] when the information matrix is not square, the
     /// Jacobian tuple arity disagrees with `ARITY`, or a cached Jacobian block's
     /// row count disagrees with the residual dimension.
-    pub fn try_new(d: T, v: [usize; ARITY], info: I) -> Result<Self, EdgeError> {
+    pub fn try_new(d: T, v: VertexTypes::IdTuple, info: I) -> Result<Self, EdgeError> {
         Self::try_new_with_kernel(d, v, info, None)
     }
 
@@ -226,6 +226,28 @@ where
     /// Returns [`EdgeError`] under the same shape-validation rules as
     /// [`Self::try_new`].
     pub fn try_new_with_kernel(
+        d: T,
+        v: VertexTypes::IdTuple,
+        info: I,
+        kernel: Option<Box<dyn Kernel>>,
+    ) -> Result<Self, EdgeError> {
+        Self::try_new_with_kernel_raw(
+            d,
+            <VertexTypes as VertexTupleIds<ARITY>>::into_usize_array(v),
+            info,
+            kernel,
+        )
+    }
+
+    /// Fallible constructor from raw vertex ids (unchecked type/slot typing at compile time).
+    ///
+    /// Prefer [`Self::try_new`] for typed construction.
+    pub fn try_new_raw(d: T, v: [usize; ARITY], info: I) -> Result<Self, EdgeError> {
+        Self::try_new_with_kernel_raw(d, v, info, None)
+    }
+
+    /// Fallible constructor from raw vertex ids with an optional robust kernel.
+    pub fn try_new_with_kernel_raw(
         d: T,
         v: [usize; ARITY],
         info: I,
@@ -506,7 +528,7 @@ pub trait EdgeTraitBase: Any + CastAsAny {
 impl<T, I, const ARITY: usize, JacobianTypes, VertexTypes, Mode, KindMarker> EdgeTraitBase
     for BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, Mode, KindMarker>
 where
-    VertexTypes: VertexTuple + VertexArity<ARITY>,
+    VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>,
     T: 'static,
     JacobianTypes: Copy + 'static + JacobianTuple + JacobianArity<ARITY>,
     I: ToDMatrix + SqMatrixTrait + 'static,
@@ -770,7 +792,7 @@ where
     T: Send + Sync + 'static,
     I: Send + Sync + 'static + ToDMatrix + SqMatrixTrait,
     JacobianTypes: Copy + Send + Sync + 'static + JacobianTuple + JacobianArity<ARITY>,
-    VertexTypes: VertexTuple + VertexArity<ARITY>,
+    VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>,
     Mode: JacobianMode,
     KindMarker: Copy + Send + Sync + 'static,
     Self: EdgeTraitBase + TypedEdge<VertexTypes>,
@@ -822,7 +844,7 @@ where
     T: Send + Sync + 'static,
     I: Send + Sync + 'static,
     JacobianTypes: Copy + Send + Sync + 'static + JacobianTuple + JacobianArity<ARITY>,
-    VertexTypes: VertexTuple + VertexArity<ARITY>,
+    VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>,
     Self: EdgeTraitBase + AnalyticJacobian<VertexTypes>,
 {
     fn try_compute_jacobians(
@@ -849,7 +871,7 @@ where
     T: Send + Sync + 'static,
     I: ToDMatrix + SqMatrixTrait + Send + Sync + 'static,
     JacobianTypes: Copy + Send + Sync + 'static + JacobianTuple + JacobianArity<ARITY>,
-    VertexTypes: VertexTuple + VertexArity<ARITY>,
+    VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>,
     Self: EdgeTraitBase + TypedEdge<VertexTypes>,
 {
     fn try_compute_jacobians(

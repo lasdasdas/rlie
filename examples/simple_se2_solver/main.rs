@@ -24,7 +24,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let info = <SE2 as LieTrait>::JacobianT::identity();
     graph.add_edge(BetweenSE2EdgeAnalytic::try_new(
         measurement,
-        [v0, v1],
+        (v0, v1),
         info,
     )?)?;
 

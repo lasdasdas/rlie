@@ -11,6 +11,51 @@ use crate::na::types::OVectorf;
 
 use crate::utils::CastAsAny;
 
+/// Typed vertex handle returned by [`Graph`](crate::solvers::graph::Graph).
+///
+/// Wraps a raw vertex id (`usize`) but carries the vertex type at compile time.
+/// Use [`Self::as_usize`] or `Into<usize>` when a raw id is needed.
+#[repr(transparent)]
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct VertexId<V> {
+    raw: usize,
+    _pd: PhantomData<fn() -> V>,
+}
+
+impl<V> Copy for VertexId<V> {}
+impl<V> Clone for VertexId<V> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<V> VertexId<V> {
+    #[must_use]
+    pub const fn new(raw: usize) -> Self {
+        Self {
+            raw,
+            _pd: PhantomData,
+        }
+    }
+
+    #[must_use]
+    pub const fn as_usize(self) -> usize {
+        self.raw
+    }
+}
+
+impl<V> From<VertexId<V>> for usize {
+    fn from(value: VertexId<V>) -> Self {
+        value.raw
+    }
+}
+
+impl<V> From<usize> for VertexId<V> {
+    fn from(raw: usize) -> Self {
+        Self::new(raw)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NoneT;
 

@@ -100,10 +100,26 @@ pub trait VertexTuple: 'static + Send + Sync {
 /// Compile-time marker tying a tuple type's arity to an edge's `V` const.
 pub trait VertexArity<const V: usize> {}
 
+/// Typed vertex-id tuple for edge construction.
+///
+/// Maps each vertex slot to a typed [`crate::vertices::vertex::VertexId`], preventing
+/// wrong vertex-type IDs at compile time.
+pub trait VertexTupleIds<const N: usize>: VertexTuple {
+    type IdTuple;
+    fn into_usize_array(ids: Self::IdTuple) -> [usize; N];
+}
+
 #[macro_export]
 macro_rules! impl_vertex_tuple {
     ($($idx:tt : $V:ident),+ ; $len:expr) => {
         impl<$($V),+> $crate::edges::vertex_tuple::VertexArity<$len> for ($($V,)+) {}
+
+        impl<$($V: $crate::edges::vertex_tuple::VertexSpec),+> $crate::edges::vertex_tuple::VertexTupleIds<$len> for ($($V,)+) {
+            type IdTuple = ($($crate::vertices::vertex::VertexId<$V>,)+);
+            fn into_usize_array(ids: Self::IdTuple) -> [usize; $len] {
+                [$(ids.$idx.into()),+]
+            }
+        }
 
         impl<$($V: $crate::edges::vertex_tuple::VertexSpec),+> $crate::edges::vertex_tuple::VertexTuple for ($($V,)+) {
             const LEN: usize = $len;

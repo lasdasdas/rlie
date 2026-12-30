@@ -58,14 +58,14 @@ mod tests {
         let meas = TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(); // large error relative to v1
         let info = <SE2 as LieTrait>::JacobianT::identity();
 
-        let mut no_kernel = BetweenSE2EdgeAnalytic::try_new(meas, [0, 1], info).unwrap();
+        let mut no_kernel = BetweenSE2EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
         no_kernel.compute_jacobians(&verts);
         let r = no_kernel.get_residual(&verts);
         let chi2_unhalved = r.dot(&(info * &r));
         let chi2_reported = no_kernel.get_chi2(&verts);
         assert!((chi2_reported - 0.5 * chi2_unhalved).abs() < 1e-12);
 
-        let mut with_l2 = BetweenSE2EdgeAnalytic::try_new(meas, [0, 1], info).unwrap();
+        let mut with_l2 = BetweenSE2EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
         with_l2.set_kernel(Some(Box::new(L2)));
         with_l2.compute_jacobians(&verts);
         let b0 = no_kernel.try_get_linear_term(&verts).unwrap();
@@ -74,7 +74,7 @@ mod tests {
 
         // choose k so that e=sqrt(chi2_unhalved) > k (kernel active)
         let k = (chi2_unhalved.sqrt() * 0.5).max(1e-6);
-        let mut with_huber = BetweenSE2EdgeAnalytic::try_new(meas, [0, 1], info).unwrap();
+        let mut with_huber = BetweenSE2EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
         with_huber.set_kernel(Some(Box::new(Huber::try_new(k).unwrap())));
         with_huber.compute_jacobians(&verts);
         let b_h = with_huber.try_get_linear_term(&verts).unwrap();
@@ -86,7 +86,7 @@ mod tests {
             "expected scaled norm"
         );
         // inside threshold => no downweight
-        let mut huber_inside = BetweenSE2EdgeAnalytic::try_new(meas, [0, 1], info).unwrap();
+        let mut huber_inside = BetweenSE2EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
         huber_inside.set_kernel(Some(Box::new(
             Huber::try_new(chi2_unhalved.sqrt() + 1.0).unwrap(),
         )));

@@ -33,7 +33,7 @@ fn add_edge_rejects_missing_vertex() {
         .unwrap();
     let edge = BetweenSE2EdgeAnalytic::try_new(
         TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(),
-        [v0, 99],
+        (v0, 99usize.into()),
         <SE2 as LieTrait>::JacobianT::identity(),
     )
     .unwrap();
@@ -57,9 +57,10 @@ fn add_edge_rejects_wrong_vertex_type() {
     let _v1 = g
         .add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), true))
         .unwrap();
-    let edge = UnaryEdgeAnalytic::<SE2>::try_new(
+    // Use raw constructor to intentionally build a wrong-typed edge for graph validation.
+    let edge = UnaryEdgeAnalytic::<SE2>::try_new_raw(
         ManifoldW::<SE2>::identity(),
-        [v0],
+        [v0.into()],
         <SE2 as LieTrait>::JacobianT::identity(),
     )
     .unwrap();
@@ -70,7 +71,7 @@ fn add_edge_rejects_wrong_vertex_type() {
             slot: 0,
             vertex,
             ..
-        } if vertex == v0 => {}
+        } if vertex == v0.into() => {}
         other => panic!("unexpected error: {other:?}"),
     }
 }
@@ -80,7 +81,7 @@ fn validate_reports_missing_vertex() {
     let mut g = Graph::default();
     let edge = UnaryEdgeAnalytic::<SE2>::try_new(
         ManifoldW::<SE2>::identity(),
-        [42],
+        (42usize.into(),),
         <SE2 as LieTrait>::JacobianT::identity(),
     )
     .unwrap();
@@ -145,7 +146,7 @@ fn remove_edge_and_clone_keep_adjacency_consistent() {
         .add_edge(
             BetweenSE2EdgeAnalytic::try_new(
                 TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp(),
-                [v0, v1],
+                (v0, v1),
                 <SE2 as LieTrait>::JacobianT::identity(),
             )
             .unwrap(),
@@ -155,17 +156,17 @@ fn remove_edge_and_clone_keep_adjacency_consistent() {
         .add_edge(
             BetweenSE2EdgeAnalytic::try_new(
                 TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp(),
-                [v0, v1],
+                (v0, v1),
                 <SE2 as LieTrait>::JacobianT::identity(),
             )
             .unwrap(),
         )
         .unwrap();
-    assert_eq!(g.factor_ids_touching(v0), vec![e0, e1]);
+    assert_eq!(g.factor_ids_touching(v0.into()), vec![e0, e1]);
     g.remove_edge(e0);
-    assert_eq!(g.factor_ids_touching(v0), vec![e1]);
+    assert_eq!(g.factor_ids_touching(v0.into()), vec![e1]);
     let copy = g.clone();
-    assert_eq!(copy.factor_ids_touching(v1), vec![e1]);
+    assert_eq!(copy.factor_ids_touching(v1.into()), vec![e1]);
 }
 
 #[derive(Clone)]
@@ -257,7 +258,7 @@ fn subgraph_and_without_linear_factors_preserve_sparse_ids_and_adjacency() {
             Box::new(
                 BetweenSE2EdgeAnalytic::try_new(
                     TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp(),
-                    [v0, v1],
+                    (v0.into(), v1.into()),
                     <SE2 as LieTrait>::JacobianT::identity(),
                 )
                 .unwrap(),
@@ -270,7 +271,7 @@ fn subgraph_and_without_linear_factors_preserve_sparse_ids_and_adjacency() {
             Box::new(
                 BetweenSE2EdgeAnalytic::try_new(
                     TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp(),
-                    [v1, v2],
+                    (v1.into(), v2.into()),
                     <SE2 as LieTrait>::JacobianT::identity(),
                 )
                 .unwrap(),

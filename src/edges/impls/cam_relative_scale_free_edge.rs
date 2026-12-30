@@ -225,7 +225,7 @@ mod tests {
     }
 
     fn edge(z: ManifoldW<SE3>) -> CamRelativeScaleFreeSE3EdgeAnalytic {
-        CamRelativeScaleFreeSE3EdgeAnalytic::try_new(
+        CamRelativeScaleFreeSE3EdgeAnalytic::try_new_raw(
             z,
             [0, 1],
             na::SMatrix::<f64, 6, 6>::identity(),
@@ -388,7 +388,7 @@ mod tests {
 
         let mut analytic = edge(z);
         analytic.compute_jacobians(&vs);
-        let mut autodiff = CamRelativeScaleFreeSE3EdgeAutodiff::try_new(
+        let mut autodiff = CamRelativeScaleFreeSE3EdgeAutodiff::try_new_raw(
             z,
             [0, 1],
             na::SMatrix::<f64, 6, 6>::identity(),
@@ -408,7 +408,7 @@ mod tests {
         // Also exercise the degenerate-branch dual path.
         let z_zero = ManifoldW::<SE3>::identity();
         let mut analytic = edge(z_zero);
-        let mut autodiff = CamRelativeScaleFreeSE3EdgeAutodiff::try_new(
+        let mut autodiff = CamRelativeScaleFreeSE3EdgeAutodiff::try_new_raw(
             z_zero,
             [0, 1],
             na::SMatrix::<f64, 6, 6>::identity(),

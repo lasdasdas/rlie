@@ -103,12 +103,12 @@ mod tests {
         let info = <SE2 as LieTrait>::JacobianT::identity();
         for i in 1..truth.len() {
             let meas = truth[i - 1].inverse() * truth[i];
-            g.add_edge(BetweenSE2EdgeAnalytic::try_new(meas, [i - 1, i], info).unwrap())
+            g.add_edge(BetweenSE2EdgeAnalytic::try_new_raw(meas, [i - 1, i], info).unwrap())
                 .unwrap();
         }
         // loop closure
         let loop_meas = truth[0].inverse() * truth[4];
-        g.add_edge(BetweenSE2EdgeAnalytic::try_new(loop_meas, [0, 4], info * 10.0).unwrap())
+        g.add_edge(BetweenSE2EdgeAnalytic::try_new_raw(loop_meas, [0, 4], info * 10.0).unwrap())
             .unwrap();
         g
     }
@@ -191,11 +191,11 @@ mod tests {
         let info = <SE3 as LieTrait>::JacobianT::identity();
         for i in 1..truth.len() {
             let meas = truth[i - 1].inverse() * truth[i];
-            g.add_edge(BetweenSE3EdgeAnalytic::try_new(meas, [i - 1, i], info).unwrap())
+            g.add_edge(BetweenSE3EdgeAnalytic::try_new_raw(meas, [i - 1, i], info).unwrap())
                 .unwrap();
         }
         let loop_meas = truth[0].inverse() * truth[3];
-        g.add_edge(BetweenSE3EdgeAnalytic::try_new(loop_meas, [0, 3], info).unwrap())
+        g.add_edge(BetweenSE3EdgeAnalytic::try_new_raw(loop_meas, [0, 3], info).unwrap())
             .unwrap();
         g
     }
