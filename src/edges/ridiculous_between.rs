@@ -29,8 +29,7 @@ pub type RidiculousBetweenSE3EdgeAutodiff = BaseEdge<
     2,
     JacobianTypes<SE3>,
     VertexTypes<SE3>,
-    Autodiff,
-    RidiculousBetweenKind,
+    (Autodiff, RidiculousBetweenKind),
 >;
 
 /// The invented error function: each component is mixed with its neighbours

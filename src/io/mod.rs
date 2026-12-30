@@ -346,14 +346,14 @@ where
 }
 
 impl<T, J, VertexTypes, const V: usize, const R: usize, const S: usize, Mode, Kind> IO
-    for BaseEdge<ManifoldW<T>, <T as LieTrait>::JacobianT, V, J, VertexTypes, Mode, Kind>
+    for BaseEdge<ManifoldW<T>, <T as LieTrait>::JacobianT, V, J, VertexTypes, (Mode, Kind)>
 where
     VertexTypes: VertexTuple + VertexArity<V> + crate::edges::vertex_tuple::VertexTupleIds<V>,
     T: LieTrait<ManifoldT = OMatrixf<f64, S, S>, JacobianT = OMatrixf<f64, R, R>> + Copy,
     ManifoldW<T>: G2oParse,
     T::TangentT: std::fmt::Display,
     Mode: crate::edges::edge::JacobianMode,
-    Kind: Copy + Send + Sync + 'static,
+    Kind: Send + Sync + 'static,
     J: Copy + JacobianTuple + JacobianArity<V>,
 {
     fn write(&self, _index: &usize) -> String {

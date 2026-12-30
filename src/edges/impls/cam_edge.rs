@@ -41,7 +41,7 @@ pub type VertexTypes = (PointLieVertex<SE3>, CamVertex);
 /// residual and jacobian are set to zero, so the observation does not move the solve. Use
 /// [`PointCam3dEdgeAnalytic::projects_point`] to reject such measurements up front.
 pub type PointCam3dEdgeAnalytic =
-    BaseEdge<PointW<SE2>, CamInfo, 2, JacobianTypes, VertexTypes, Analytic, PointCamKind>;
+    BaseEdge<PointW<SE2>, CamInfo, 2, JacobianTypes, VertexTypes, (Analytic, PointCamKind)>;
 
 /// Depth under which (and at which) the projection is singular.
 pub const MIN_DEPTH: f64 = 1e-6;
@@ -143,7 +143,7 @@ impl PointCam3dEdgeAnalytic {
 }
 
 impl<Mode, Kind> TypedEdge<VertexTypes>
-    for BaseEdge<PointW<SE2>, CamInfo, 2, JacobianTypes, VertexTypes, Mode, Kind>
+    for BaseEdge<PointW<SE2>, CamInfo, 2, JacobianTypes, VertexTypes, (Mode, Kind)>
 where
     Mode: JacobianMode,
     Kind: CamDepthPolicy,
@@ -173,7 +173,7 @@ where
 }
 
 impl<Kind> AnalyticJacobian<VertexTypes>
-    for BaseEdge<PointW<SE2>, CamInfo, 2, JacobianTypes, VertexTypes, Analytic, Kind>
+    for BaseEdge<PointW<SE2>, CamInfo, 2, JacobianTypes, VertexTypes, (Analytic, Kind)>
 where
     Kind: CamDepthPolicy,
 {
@@ -222,7 +222,7 @@ where
 /// The point and camera pose are lifted to `Dual`, while the camera intrinsics
 /// in `storage` stay f64 and are lifted to `S` as constants at the point of use.
 pub type PointCam3dEdgeAutodiff =
-    BaseEdge<PointW<SE2>, CamInfo, 2, JacobianTypes, VertexTypes, Autodiff, PointCamKind>;
+    BaseEdge<PointW<SE2>, CamInfo, 2, JacobianTypes, VertexTypes, (Autodiff, PointCamKind)>;
 
 #[cfg(test)]
 mod tests {
@@ -416,7 +416,7 @@ mod tests {
     }
 
     type MinDepthTwoEdge =
-        BaseEdge<PointW<SE2>, CamInfo, 2, JacobianTypes, VertexTypes, Analytic, MinDepthTwo>;
+        BaseEdge<PointW<SE2>, CamInfo, 2, JacobianTypes, VertexTypes, (Analytic, MinDepthTwo)>;
 
     #[test]
     fn camera_depth_policy_is_configurable_per_edge_kind() {

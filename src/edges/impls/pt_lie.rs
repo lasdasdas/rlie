@@ -42,8 +42,7 @@ pub type PointLieEdgeAnalytic<T> = BaseEdge<
     2,
     JacobianTypes<T>,
     VertexTypes<T>,
-    Analytic,
-    PointLieKind,
+    (Analytic, PointLieKind),
 >;
 
 /// Generic autodiff pose-point edge.
@@ -57,8 +56,7 @@ pub type PointLieEdgeAutodiff<T> = BaseEdge<
     2,
     JacobianTypes<T>,
     VertexTypes<T>,
-    Autodiff,
-    PointLieKind,
+    (Autodiff, PointLieKind),
 >;
 
 impl<T, Mode> TypedEdge<VertexTypes<T>>
@@ -68,8 +66,7 @@ impl<T, Mode> TypedEdge<VertexTypes<T>>
         2,
         JacobianTypes<T>,
         VertexTypes<T>,
-        Mode,
-        PointLieKind,
+        (Mode, PointLieKind),
     >
 where
     T: LieTrait<Of<f64> = T, Scalar = f64>,

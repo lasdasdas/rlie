@@ -5,25 +5,6 @@ use std::time::SystemTime;
 use std::any::Any;
 
 #[macro_export]
-macro_rules! py_create_interface {
-    ($name: ident, $wrapper_type: ident, $type: ident) => {
-        #[pyclass]
-        pub struct $name {
-            inner: $wrapper_type<$type>,
-        }
-        #[pymethods]
-        impl $name {
-            #[new]
-            pub fn new(data: $type) -> Self {
-                Self {
-                    inner: $wrapper_type { inner: data },
-                }
-            }
-        }
-    };
-}
-
-#[macro_export]
 macro_rules! assert_non_zero {
     ($matrix:expr) => {{
         let mut all_zero = true;

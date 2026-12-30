@@ -1,6 +1,8 @@
 use nalgebra as na;
 
-use crate::edges::edge::{Analytic, AnalyticJacobian, BaseEdge, TypedEdge, VertexTuple};
+use crate::edges::edge::{
+    Analytic, AnalyticJacobian, Autodiff, BaseEdge, JacobianMode, TypedEdge, VertexTuple,
+};
 use crate::lie_types::lie::{JacobianW, LieScalar, LieTrait, ManifoldOf, ManifoldW};
 use crate::lie_types::matrix::SqMatrixTrait;
 use crate::lie_types::se2::SE2;
@@ -15,9 +17,13 @@ pub type InfoMat<T> = <T as LieTrait>::JacobianT;
 pub type JacobianTypes<T> = (JacobianW<T>,);
 pub type VertexTypes<T> = (LieVertex<T>,);
 
-/// Represents the constraint a pose in N-space against its global position
+/// Represents the constraint a pose in N-space against its global position.
 pub type UnaryEdgeAnalytic<T> =
-    BaseEdge<ManifoldW<T>, InfoMat<T>, 1, JacobianTypes<T>, VertexTypes<T>, Analytic, UnaryKind>;
+    BaseEdge<ManifoldW<T>, InfoMat<T>, 1, JacobianTypes<T>, VertexTypes<T>, (Analytic, UnaryKind)>;
+
+/// Autodiff variant of [`UnaryEdgeAnalytic`].
+pub type UnaryEdgeAutodiff<T> =
+    BaseEdge<ManifoldW<T>, InfoMat<T>, 1, JacobianTypes<T>, VertexTypes<T>, (Autodiff, UnaryKind)>;
 
 /// SE3 unary edge constraint
 pub type UnarySE3EdgeAnalytic = UnaryEdgeAnalytic<SE3>;
@@ -25,9 +31,11 @@ pub type UnarySE3EdgeAnalytic = UnaryEdgeAnalytic<SE3>;
 /// SE2 unary edge constraint
 pub type UnarySE2EdgeAnalytic = UnaryEdgeAnalytic<SE2>;
 
-impl<T> TypedEdge<VertexTypes<T>> for UnaryEdgeAnalytic<T>
+impl<T, Mode> TypedEdge<VertexTypes<T>>
+    for BaseEdge<ManifoldW<T>, InfoMat<T>, 1, JacobianTypes<T>, VertexTypes<T>, (Mode, UnaryKind)>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64>,
+    Mode: crate::edges::edge::JacobianMode,
 {
     fn eval<S: LieScalar>(
         &self,

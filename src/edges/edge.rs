@@ -174,6 +174,9 @@ fn assemble_linear_term(
 }
 
 /// The base edge that has all the methods that are needed for every edge.
+///
+/// `Marker` bundles the Jacobian mode and edge kind as `(Mode, Kind)` to keep
+/// the generic surface compact while preserving distinct type identities.
 #[derive(Clone)]
 pub struct BaseEdge<
     T,
@@ -181,8 +184,7 @@ pub struct BaseEdge<
     const ARITY: usize,
     JacobianTypes: Copy + JacobianTuple + JacobianArity<ARITY>,
     VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>,
-    Mode: JacobianMode,
-    KindMarker: Copy + Send + Sync + 'static,
+    Marker: 'static,
 > {
     data: T,
     info: I,
@@ -191,18 +193,17 @@ pub struct BaseEdge<
     /// Set after `compute_jacobians` has run (even if blocks are intentionally zero).
     linearized: Option<()>,
     kernel: Option<Box<dyn Kernel>>,
-    _pd1: PhantomData<(VertexTypes, Mode, KindMarker)>,
+    _pd1: PhantomData<(VertexTypes, Marker)>,
 }
 
 impl<
     T,
     I,
     const ARITY: usize,
-    Mode: JacobianMode,
-    KindMarker: Copy + Send + Sync + 'static,
     JacobianTypes: Copy + JacobianTuple + JacobianArity<ARITY>,
     VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>,
-> BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, Mode, KindMarker>
+    Marker: 'static,
+> BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, Marker>
 where
     I: ToDMatrix + SqMatrixTrait,
 {
@@ -523,15 +524,15 @@ pub trait EdgeTraitBase: Any + CastAsAny {
     fn is_linearized(&self) -> bool;
 }
 
-impl<T, I, const ARITY: usize, JacobianTypes, VertexTypes, Mode, KindMarker> EdgeTraitBase
-    for BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, Mode, KindMarker>
+impl<T, I, const ARITY: usize, JacobianTypes, VertexTypes, Mode, Kind> EdgeTraitBase
+    for BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, (Mode, Kind)>
 where
     VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>,
     T: 'static,
     JacobianTypes: Copy + 'static + JacobianTuple + JacobianArity<ARITY>,
     I: ToDMatrix + SqMatrixTrait + 'static,
     Mode: JacobianMode,
-    KindMarker: Copy + Send + Sync + 'static,
+    Kind: Send + Sync + 'static,
 {
     #[allow(clippy::needless_range_loop)]
     fn get_hessian(&self) -> na::DMatrix<f64> {
@@ -784,15 +785,15 @@ impl JacobianMode for Analytic {}
 pub struct Autodiff;
 impl JacobianMode for Autodiff {}
 
-impl<T, I, const ARITY: usize, JacobianTypes, VertexTypes, Mode, KindMarker> EdgeEvaluateTrait
-    for BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, Mode, KindMarker>
+impl<T, I, const ARITY: usize, JacobianTypes, VertexTypes, Mode, Kind> EdgeEvaluateTrait
+    for BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, (Mode, Kind)>
 where
     T: Send + Sync + 'static,
     I: Send + Sync + 'static + ToDMatrix + SqMatrixTrait,
     JacobianTypes: Copy + Send + Sync + 'static + JacobianTuple + JacobianArity<ARITY>,
     VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>,
     Mode: JacobianMode,
-    KindMarker: Copy + Send + Sync + 'static,
+    Kind: Send + Sync + 'static,
     Self: EdgeTraitBase + TypedEdge<VertexTypes>,
 {
     fn try_get_residual(
@@ -835,10 +836,10 @@ where
     }
 }
 
-impl<T, I, JacobianTypes, VertexTypes, KindMarker, const ARITY: usize> ComputeJacobianTrait
-    for BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, Analytic, KindMarker>
+impl<T, I, JacobianTypes, VertexTypes, Kind, const ARITY: usize> ComputeJacobianTrait
+    for BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, (Analytic, Kind)>
 where
-    KindMarker: Copy + Send + Sync + 'static,
+    Kind: Send + Sync + 'static,
     T: Send + Sync + 'static,
     I: Send + Sync + 'static,
     JacobianTypes: Copy + Send + Sync + 'static + JacobianTuple + JacobianArity<ARITY>,
@@ -862,10 +863,10 @@ where
     }
 }
 
-impl<T, I, JacobianTypes, VertexTypes, KindMarker, const ARITY: usize> ComputeJacobianTrait
-    for BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, Autodiff, KindMarker>
+impl<T, I, JacobianTypes, VertexTypes, Kind, const ARITY: usize> ComputeJacobianTrait
+    for BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, (Autodiff, Kind)>
 where
-    KindMarker: Copy + Send + Sync + 'static,
+    Kind: Send + Sync + 'static,
     T: Send + Sync + 'static,
     I: ToDMatrix + SqMatrixTrait + Send + Sync + 'static,
     JacobianTypes: Copy + Send + Sync + 'static + JacobianTuple + JacobianArity<ARITY>,

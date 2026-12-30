@@ -18,8 +18,14 @@ pub type JacobianTypes<T> = (JacobianW<T>, JacobianW<T>);
 pub type VertexTypes<T> = (LieVertex<T>, LieVertex<T>);
 
 /// Represents Manifold-Manifold binary constraints.
-pub type BetweenEdgeAnalytic<T> =
-    BaseEdge<ManifoldW<T>, InfoMat<T>, 2, JacobianTypes<T>, VertexTypes<T>, Analytic, BetweenKind>;
+pub type BetweenEdgeAnalytic<T> = BaseEdge<
+    ManifoldW<T>,
+    InfoMat<T>,
+    2,
+    JacobianTypes<T>,
+    VertexTypes<T>,
+    (Analytic, BetweenKind),
+>;
 
 /// SE3-SE3 between edge constraint
 pub type BetweenSE3EdgeAnalytic = BetweenEdgeAnalytic<SE3>;
@@ -34,12 +40,11 @@ pub type BetweenSE3EdgeAutodiff = BaseEdge<
     2,
     JacobianTypes<SE3>,
     VertexTypes<SE3>,
-    Autodiff,
-    BetweenKind,
+    (Autodiff, BetweenKind),
 >;
 
 impl<T, Mode> TypedEdge<VertexTypes<T>>
-    for BaseEdge<ManifoldW<T>, InfoMat<T>, 2, JacobianTypes<T>, VertexTypes<T>, Mode, BetweenKind>
+    for BaseEdge<ManifoldW<T>, InfoMat<T>, 2, JacobianTypes<T>, VertexTypes<T>, (Mode, BetweenKind)>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64>,
     Mode: JacobianMode,

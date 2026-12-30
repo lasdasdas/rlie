@@ -1,7 +1,9 @@
 #![allow(clippy::many_single_char_names)]
 use nalgebra as na;
 
-use crate::edges::edge::{Analytic, AnalyticJacobian, BaseEdge, TypedEdge, VertexTuple};
+use crate::edges::edge::{
+    Analytic, AnalyticJacobian, Autodiff, BaseEdge, JacobianMode, TypedEdge, VertexTuple,
+};
 use crate::lie_types::lie::{JacobianW, LieScalar, ManifoldW};
 use crate::lie_types::matrix::{SqMatrixTrait, ToDVector};
 use crate::lie_types::se3::SE3;
@@ -24,9 +26,17 @@ pub type VertexTypes = (CamVertex, CamVertex);
 /// camera vertex also carries the intrinsics the reprojection edges need, and
 /// a graph cannot mix the two vertex types in one edge.
 pub type CamRelativeSE3EdgeAnalytic =
-    BaseEdge<ManifoldW<SE3>, InfoMat, 2, JacobianTypes, VertexTypes, Analytic, CamRelativeKind>;
+    BaseEdge<ManifoldW<SE3>, InfoMat, 2, JacobianTypes, VertexTypes, (Analytic, CamRelativeKind)>;
 
-impl TypedEdge<VertexTypes> for CamRelativeSE3EdgeAnalytic {
+/// Autodiff variant of [`CamRelativeSE3EdgeAnalytic`].
+pub type CamRelativeSE3EdgeAutodiff =
+    BaseEdge<ManifoldW<SE3>, InfoMat, 2, JacobianTypes, VertexTypes, (Autodiff, CamRelativeKind)>;
+
+impl<Mode> TypedEdge<VertexTypes>
+    for BaseEdge<ManifoldW<SE3>, InfoMat, 2, JacobianTypes, VertexTypes, (Mode, CamRelativeKind)>
+where
+    Mode: crate::edges::edge::JacobianMode,
+{
     fn eval<S: LieScalar>(
         &self,
         (xi, xj): &(ManifoldW<SE3<S>>, ManifoldW<SE3<S>>),

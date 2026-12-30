@@ -69,8 +69,7 @@ pub type CamRelativeScaleFreeSE3EdgeAnalytic = BaseEdge<
     2,
     JacobianTypes,
     VertexTypes,
-    Analytic,
-    CamRelativeScaleFreeKind,
+    (Analytic, CamRelativeScaleFreeKind),
 >;
 
 /// Dual-autodiff counterpart of [`CamRelativeScaleFreeSE3EdgeAnalytic`].
@@ -80,8 +79,7 @@ pub type CamRelativeScaleFreeSE3EdgeAutodiff = BaseEdge<
     2,
     JacobianTypes,
     VertexTypes,
-    Autodiff,
-    CamRelativeScaleFreeKind,
+    (Autodiff, CamRelativeScaleFreeKind),
 >;
 
 fn translation_s<S: LieScalar>(pose: &ManifoldW<SE3<S>>) -> na::SVector<S, 3> {
@@ -104,8 +102,7 @@ impl<Mode> TypedEdge<VertexTypes>
         2,
         JacobianTypes,
         VertexTypes,
-        Mode,
-        CamRelativeScaleFreeKind,
+        (Mode, CamRelativeScaleFreeKind),
     >
 where
     Mode: JacobianMode,
