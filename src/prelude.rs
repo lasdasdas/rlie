@@ -1,8 +1,8 @@
 pub use crate::edges::binary_lie_between::{
-    BetweenSE2EdgeAnalytic, BetweenSE3EdgeAnalytic, BetweenSE3EdgeAutodiff,
+    BetweenSE2EdgeAnalytic, BetweenSE2EdgeAutodiff, BetweenSE3EdgeAnalytic, BetweenSE3EdgeAutodiff,
 };
 pub use crate::edges::cam_edge::{PointCam3dEdgeAnalytic, PointCam3dEdgeAutodiff};
-pub use crate::edges::cam_relative_edge::CamRelativeSE3EdgeAnalytic;
+pub use crate::edges::cam_relative_edge::{CamRelativeSE3EdgeAnalytic, CamRelativeSE3EdgeAutodiff};
 pub use crate::edges::cam_relative_scale_free_edge::{
     CamRelativeScaleFreeSE3EdgeAnalytic, CamRelativeScaleFreeSE3EdgeAutodiff,
 };
@@ -15,13 +15,16 @@ pub use crate::edges::pt_lie::{
     PointLieEdgeAnalytic, PointLieEdgeAutodiff, PointLieSE2EdgeAnalytic, PointLieSE2EdgeAutodiff,
     PointLieSE3EdgeAnalytic, PointLieSE3EdgeAutodiff,
 };
-pub use crate::edges::unary_lie::{UnarySE2EdgeAnalytic, UnarySE3EdgeAnalytic};
+pub use crate::edges::unary_lie::{
+    UnaryEdgeAnalytic, UnaryEdgeAutodiff, UnarySE2EdgeAnalytic, UnarySE3EdgeAnalytic,
+};
 pub use crate::edges::vertex_tuple::{VertexArity, VertexTuple, dual_jacobian};
 
 pub use crate::kernels::{Kernel, huber::Huber, l2::L2};
 
 pub use crate::lie_types::lie::{
-    ActJacobianPointW, AlgebraW, JacobianW, LieTrait, PointW, TangentW,
+    ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieTrait, ManifoldW, PointW,
+    TangentW,
 };
 pub use crate::lie_types::scalar::{Dual, LieScalar};
 pub use crate::lie_types::se2::SE2;

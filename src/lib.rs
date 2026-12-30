@@ -1,5 +1,3 @@
-pub mod nalgebra_lie;
-
 pub mod utils;
 
 pub mod prelude;

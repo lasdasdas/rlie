@@ -1,9 +1,7 @@
 #![allow(clippy::many_single_char_names)]
 use nalgebra as na;
 
-use crate::edges::edge::{
-    Analytic, AnalyticJacobian, Autodiff, BaseEdge, JacobianMode, TypedEdge, VertexTuple,
-};
+use crate::edges::edge::{Analytic, AnalyticJacobian, Autodiff, BaseEdge, TypedEdge, VertexTuple};
 use crate::lie_types::lie::{JacobianW, LieScalar, ManifoldW};
 use crate::lie_types::matrix::{SqMatrixTrait, ToDVector};
 use crate::lie_types::se3::SE3;

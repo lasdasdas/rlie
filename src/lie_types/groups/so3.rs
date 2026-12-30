@@ -14,7 +14,7 @@ use crate::lie_types::matrix::ScalarMatrix;
 use crate::lie_types::scalar::LieScalar;
 use crate::na::types::{OMatrixf, OVectorf};
 
-#[derive(Copy, Clone)]
+#[derive(Debug, Copy, Clone)]
 pub struct SO3<S: LieScalar = f64>(core::marker::PhantomData<fn() -> S>);
 
 //Jblanco eq: TODO

@@ -1,8 +1,6 @@
 use nalgebra as na;
 
-use crate::edges::edge::{
-    Analytic, AnalyticJacobian, Autodiff, BaseEdge, JacobianMode, TypedEdge, VertexTuple,
-};
+use crate::edges::edge::{Analytic, AnalyticJacobian, Autodiff, BaseEdge, TypedEdge, VertexTuple};
 use crate::lie_types::lie::{JacobianW, LieScalar, LieTrait, ManifoldOf, ManifoldW};
 use crate::lie_types::matrix::SqMatrixTrait;
 use crate::lie_types::se2::SE2;

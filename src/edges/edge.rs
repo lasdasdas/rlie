@@ -896,7 +896,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lie_types::lie::{ManifoldW, TangentW};
+    use crate::lie_types::lie::TangentW;
     use crate::lie_types::se2::SE2;
     use crate::lie_types::se3::SE3;
     use crate::vertices::vertex::{LieVertex, PointLieVertex};

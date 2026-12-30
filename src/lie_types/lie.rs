@@ -49,7 +49,7 @@ where
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Wrapper")
             .field("inner", self.as_inner())
-            // .field("LiePart", &LieWrapComponent::name(LiePart))
+            .field("type", &core::any::type_name::<(LieGroup, LiePart)>())
             .finish()
     }
 }
@@ -109,9 +109,11 @@ impl<LieGroup: LieTrait, T, LiePart> From<T> for Wrapper<T, LieGroup, LiePart> {
 
 pub use crate::lie_types::force_into::{ForceInto, ForceIntoRef};
 
-// LieTrait defines the fundamental types of a LieGroup.
-// Types are meant to be defined as the unerlying types,
-// but they will be handled as wrappers using LieTrait properties.
+/// Core Lie-group interface used by wrappers and edges.
+///
+/// A `LieTrait` implementation defines the group's scalar family (`Of<S>`), storage types,
+/// and group operations (`eexp`/`llog`, Jacobians, adjoint, action). Production code uses
+/// `f64` instantiations; autodiff uses `Of<Dual>`.
 #[allow(clippy::type_repetition_in_bounds)]
 pub trait LieTrait: Sized + Copy + Clone + 'static + Send + Sync
 where

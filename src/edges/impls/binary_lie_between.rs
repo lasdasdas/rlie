@@ -43,6 +43,16 @@ pub type BetweenSE3EdgeAutodiff = BaseEdge<
     (Autodiff, BetweenKind),
 >;
 
+/// SE2-SE2 between edge constraint (autodiff Jacobians).
+pub type BetweenSE2EdgeAutodiff = BaseEdge<
+    ManifoldW<SE2>,
+    InfoMat<SE2>,
+    2,
+    JacobianTypes<SE2>,
+    VertexTypes<SE2>,
+    (Autodiff, BetweenKind),
+>;
+
 impl<T, Mode> TypedEdge<VertexTypes<T>>
     for BaseEdge<ManifoldW<T>, InfoMat<T>, 2, JacobianTypes<T>, VertexTypes<T>, (Mode, BetweenKind)>
 where

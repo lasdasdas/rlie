@@ -291,6 +291,7 @@ const _: () = assert!(
 );
 
 impl SE3<f64> {
+    /// Build an SE3 pose from translation + roll/pitch/yaw (radians).
     #[must_use]
     pub fn from_xyzrpy(x: f64, y: f64, z: f64, roll: f64, pitch: f64, yaw: f64) -> ManifoldW<Self> {
         TangentW::<Self>::na_new([x, y, z, roll, pitch, yaw]).eexp()
@@ -312,10 +313,7 @@ mod tests {
     const EPS_HALF: f64 = <SO3<f64> as LieTrait>::EPS * 0.5;
 
     fn test_log_exp_back_and_forth(t: TangentW<SE3>, tol: f64) {
-        println!("inner {}", t.as_inner());
         let _new_t = t.eexp().llog();
-        println!("exp {}", t.eexp().as_inner());
-        println!("log {}", t.eexp().llog().as_inner());
         assert_matrices_approx_eq!(t.as_inner(), _new_t.as_inner(), tol);
     }
 
@@ -377,6 +375,8 @@ mod tests {
     #[test]
     fn se3_na_new() {
         let t = TangentW::<SE3>::na_new([1.0, 1.0, 2.0, 3.0, 0.1, 0.2]);
+        assert!((t.as_inner()[0] - 1.0).abs() < 1e-12);
+        assert!((t.as_inner()[5] - 0.2).abs() < 1e-12);
     }
 
     #[test]
@@ -400,7 +400,12 @@ mod tests {
         let t1: TangentW<SE3> = TangentW::na_new([1.0, 1.2, 1.3, 0.1, 0.2, 0.3]);
         let se3 = t1.eexp();
         let adj = se3.adjoint();
-        println!("adjoint: {}", adj.as_inner());
+        // Ad_g * xi corresponds to conjugation: g * Exp(xi) * g^{-1} = Exp(Ad_g * xi)
+        let xi = TangentW::<SE3>::na_new([0.2, -0.1, 0.3, 0.05, -0.02, 0.04]);
+        let lhs = (se3 * xi.eexp() * se3.inverse()).llog();
+        let adj_xi_vec = adj.as_inner() * xi.as_inner();
+        let rhs = TangentW::<SE3>::new(adj_xi_vec);
+        assert_matrices_approx_eq!(lhs.as_inner(), rhs.as_inner(), 1e-9);
     }
 
     #[test]
@@ -411,8 +416,28 @@ mod tests {
 
         let j_manifold = se3.point_jacobian_wrt_manifold(&pt);
         let j_point = se3.point_jacobian_wrt_point();
-        println!("jacobian manifold: {}", j_manifold.as_inner());
-        println!("jacobian point: {}", j_point.as_inner());
+
+        // d/dp (R*p + t) = R
+        let rot = se3.get_rotation().into_inner();
+        assert_matrices_approx_eq!(j_point.as_inner(), rot, 1e-12);
+
+        // Finite-difference check for d/dxi (Exp(xi)*g).act(p) at xi=0 (right perturbation).
+        let base = se3 * pt;
+        let eps = 1e-7;
+        for k in 0..6 {
+            let mut delta = [0.0_f64; 6];
+            delta[k] = eps;
+            let tau = TangentW::<SE3>::na_new(delta);
+            let se3_pert = se3 * tau.eexp();
+            let p_pert = se3_pert * pt;
+            let num = (*p_pert.as_inner() - *base.as_inner()) / eps;
+            for r in 0..3 {
+                assert!(
+                    (num[r] - j_manifold.as_inner()[(r, k)]).abs() < 1e-5,
+                    "manifold jacobian mismatch at ({r},{k})"
+                );
+            }
+        }
     }
 
     #[test]
@@ -435,11 +460,12 @@ mod tests {
         let t1: TangentW<SE3> = TangentW::na_new([1.0, 2.0, 3.0, 0.3, 0.2, 0.1]);
         let se3 = t1.eexp();
 
-        let R = se3.get_rotation();
+        let r = se3.get_rotation();
         let t = se3.get_translation();
+        let m = se3.as_inner();
 
-        println!("rotation: {}", R.as_inner());
-        println!("translation: {}", t.as_inner());
+        assert_matrices_approx_eq!(r.as_inner(), m.fixed_view::<3, 3>(0, 0).into_owned(), 1e-12);
+        assert_matrices_approx_eq!(t.as_inner(), m.fixed_view::<3, 1>(0, 3).into_owned(), 1e-12);
     }
 
     #[test]

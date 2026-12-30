@@ -1,24 +1,5 @@
-use crate::na::types::*;
-use nalgebra as na;
-use std::time::SystemTime;
-
 use std::any::Any;
-
-#[macro_export]
-macro_rules! assert_non_zero {
-    ($matrix:expr) => {{
-        let mut all_zero = true;
-        for x in $matrix.iter() {
-            if *x != 0.0 {
-                all_zero = false;
-                break;
-            }
-        }
-        if all_zero {
-            panic!("Assertion failed: matrix is zero!\nMatrix:\n{}", $matrix);
-        }
-    }};
-}
+use std::time::SystemTime;
 
 #[macro_export]
 #[cfg(debug_assertions)]
@@ -81,20 +62,6 @@ macro_rules! assert_no_nan {
 #[macro_export]
 #[cfg(not(debug_assertions))]
 macro_rules! assert_no_nan {
-    ($matrix:expr) => {{}};
-}
-
-#[macro_export]
-#[cfg(debug_assertions)]
-macro_rules! assert_is_symetric_d {
-    ($m:expr) => {{
-        assert!(($m - $m.transpose()).norm() < 1e-4);
-    }};
-}
-
-#[macro_export]
-#[cfg(not(debug_assertions))]
-macro_rules! assert_is_symetric_d {
     ($matrix:expr) => {{}};
 }
 
@@ -193,22 +160,6 @@ impl Drop for SillyTimer {
 }
 
 #[inline(always)]
-pub fn smatrix_to_dmatrix<T: na::Scalar, const R: usize, const C: usize>(
-    smatrix: &OMatrixf<T, R, C>,
-) -> na::DMatrix<T> {
-    na::DMatrix::<T>::from_iterator(R, C, smatrix.iter().cloned())
-}
-
-#[inline(always)]
-pub fn svec_to_dvec<T: na::Scalar, const R: usize>(svec: &OVectorf<T, R>) -> na::DVector<T> {
-    na::DVector::<T>::from_iterator(R, svec.iter().cloned())
-}
-
-#[inline(always)]
-pub fn is_symetric<const R: usize>(m: &OMatrixf<f64, R, R>) -> bool {
-    (m - m.transpose()).norm() < 1e-4
-}
-#[inline(always)]
 pub(crate) fn is_symetric_dmv(m: &crate::lie_types::matrix::DMatrixViewF64Dyn<'_>) -> bool {
     if m.nrows() != m.ncols() {
         return false;
@@ -221,13 +172,4 @@ pub(crate) fn is_symetric_dmv(m: &crate::lie_types::matrix::DMatrixViewF64Dyn<'_
         }
     }
     true
-}
-
-#[inline(always)]
-pub fn eq<const R: usize, const C: usize>(
-    m1: OMatrixf<f64, R, C>,
-    m2: OMatrixf<f64, R, C>,
-    eps: f64,
-) -> bool {
-    m1.iter().zip(m2.iter()).all(|(a, b)| (*a - *b).abs() < eps)
 }

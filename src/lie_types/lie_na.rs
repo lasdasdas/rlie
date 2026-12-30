@@ -1,4 +1,4 @@
-use crate::lie_types::lie::{LieTrait, Wrapper};
+use crate::lie_types::lie::Wrapper;
 use crate::lie_types::matrix::{
     DMatrixViewF64Dyn, FromDMatrix, MatrixTrait, ScalarMatrix, SqMatrixTrait, SqScalarMatrix,
     ToDMatrix, ToDVector,
@@ -13,14 +13,15 @@ fn abs_scalar<S: LieScalar>(x: S) -> S {
     if x < S::zero() { -x } else { x }
 }
 
-impl<LieGroup, LiePart, const MZ: usize, const NZ: usize>
-    Wrapper<OMatrixf<f64, MZ, NZ>, LieGroup, LiePart>
-where
-    LieGroup: LieTrait,
+impl<S: LieScalar, LieGroup, LiePart, const MZ: usize, const NZ: usize>
+    Wrapper<OMatrixf<S, MZ, NZ>, LieGroup, LiePart>
 {
-    pub fn na_new<S>(data: S) -> Self
+    /// Construct from anything convertible into the underlying nalgebra matrix.
+    ///
+    /// Works for any [`LieScalar`] storage (e.g. `f64` or `Dual`).
+    pub fn na_new<In>(data: In) -> Self
     where
-        S: Into<OMatrixf<f64, MZ, NZ>>,
+        In: Into<OMatrixf<S, MZ, NZ>>,
     {
         Self::new(data.into())
     }
