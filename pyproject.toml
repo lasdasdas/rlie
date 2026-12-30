@@ -4,15 +4,11 @@ build-backend = "maturin"
 
 [project]
 name = "rsophus"
-crate-type = ["cdylib"]
 version = "0.0.1"
-description = ""
+description = "Python bindings for rsophus Lie-group/Jacobian experimentation."
 readme = "README.md"
-requires-python = ">=3.8"
-
-# "gtsam" not needed 
-dependencies = ["numpy", ]
+requires-python = ">=3.9"
+dependencies = ["numpy>=1.23"]
 
 [tool.maturin]
-features = ["pymodule"] 
-
+features = ["pymodule"]

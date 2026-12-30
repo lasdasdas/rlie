@@ -8,7 +8,6 @@ use crate::vertices::vertex::{BaseVertex, VertexTrait};
 pub trait VertexSpec: VertexTrait + 'static {
     type Data: VertexDataFamily;
     type Storage;
-    const OPTIM_SIZE: usize;
 
     fn data(&self) -> <Self::Data as VertexDataFamily>::Of<f64>;
     fn storage(&self) -> &Self::Storage;
@@ -24,7 +23,6 @@ where
 {
     type Data = T;
     type Storage = St;
-    const OPTIM_SIZE: usize = T::OPTIM_SIZE;
 
     fn data(&self) -> T {
         self.data
@@ -142,7 +140,7 @@ macro_rules! impl_vertex_tuple {
 
             fn optim_size_at(idx: usize) -> usize {
                 match idx {
-                    $($idx => Some($V::OPTIM_SIZE),)+
+                    $($idx => Some(<$V::Data as $crate::lie_types::lie::VertexDataFamily>::OPTIM_SIZE),)+
                     _ => None,
                 }
                 .unwrap_or_else(|| panic!("vertex index {idx} out of range for {}-vertex edge", $len))
@@ -186,6 +184,10 @@ impl_vertex_tuple!(0: V0 ; 1);
 impl_vertex_tuple!(0: V0, 1: V1 ; 2);
 impl_vertex_tuple!(0: V0, 1: V1, 2: V2 ; 3);
 impl_vertex_tuple!(0: V0, 1: V1, 2: V2, 3: V3 ; 4);
+impl_vertex_tuple!(0: V0, 1: V1, 2: V2, 3: V3, 4: V4 ; 5);
+impl_vertex_tuple!(0: V0, 1: V1, 2: V2, 3: V3, 4: V4, 5: V5 ; 6);
+impl_vertex_tuple!(0: V0, 1: V1, 2: V2, 3: V3, 4: V4, 5: V5, 6: V6 ; 7);
+impl_vertex_tuple!(0: V0, 1: V1, 2: V2, 3: V3, 4: V4, 5: V5, 6: V6, 7: V7 ; 8);
 
 /// A residual formula written once over any scalar of the edge's vertex types.
 pub trait TypedEdge<VertexTypes: VertexTuple> {

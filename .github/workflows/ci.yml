@@ -22,7 +22,7 @@ jobs:
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy (all targets)
-        run: cargo clippy --all-targets
+        run: cargo clippy --all-targets --locked
 
   test:
     name: test (${{ matrix.mode }})
@@ -37,13 +37,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Test (debug)
         if: matrix.mode == 'debug'
-        run: cargo test --all-targets
+        run: cargo test --all-targets --locked --locked
       - name: Test (release)
         if: matrix.mode == 'release'
-        run: cargo test --all-targets --release
+        run: cargo test --all-targets --locked --release --locked
       - name: Doctests
         if: matrix.mode == 'debug'
-        run: cargo test --doc
+        run: cargo test --doc --locked
 
   msrv:
     name: msrv (pinned)
@@ -53,7 +53,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.85.0
       - uses: Swatinem/rust-cache@v2
       - name: Build + test (all targets)
-        run: cargo test --all-targets
+        run: cargo test --all-targets --locked --locked
 
   docu:
     name: documentation

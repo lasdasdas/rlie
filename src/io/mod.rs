@@ -157,9 +157,6 @@ pub fn parse_to_solver(path: impl AsRef<Path>) -> Result<Graph, IoParseError> {
 
     for line in lines {
         count += 1;
-        if count.is_multiple_of(1000) {
-            println!("{count}");
-        }
         let line_str = line.map_err(|source| IoParseError::LineRead {
             path: path_str.clone(),
             line: count,

@@ -299,6 +299,46 @@ mod tests {
     }
 
     #[test]
+    fn unary_se3_analytic_matches_autodiff() {
+        let v0 = Box::new(LieVertex::<SE3>::new(
+            TangentW::<SE3>::na_new([0.2, 0.0, -0.1, 0.1, -0.05, 0.2]).eexp(),
+            true,
+        )) as Box<dyn VertexTrait>;
+        let verts = vec![v0];
+        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
+        let meas = TangentW::<SE3>::na_new([0.18, 0.02, -0.12, 0.09, -0.04, 0.18]).eexp();
+        let info = <SE3 as LieTrait>::JacobianT::identity();
+        let mut analytic = UnarySE3EdgeAnalytic::try_new_raw(meas, [0], info).unwrap();
+        let mut autodiff =
+            rsophus::edges::unary_lie::UnarySE3EdgeAutodiff::try_new_raw(meas, [0], info).unwrap();
+        analytic.compute_jacobians(&vrefs);
+        autodiff.compute_jacobians(&vrefs);
+        let j_a = vec![dm(analytic.jacobians().0.as_inner())];
+        let j_d = vec![dm(autodiff.jacobians().0.as_inner())];
+        assert_blocks_close("UnarySE3", "normal/analytic-vs-autodiff", &j_a, &j_d, 1e-8);
+    }
+
+    #[test]
+    fn unary_se2_analytic_matches_autodiff() {
+        let v0 = Box::new(LieVertex::<SE2>::new(
+            TangentW::<SE2>::na_new([0.2, -0.1, 0.3]).eexp(),
+            true,
+        )) as Box<dyn VertexTrait>;
+        let verts = vec![v0];
+        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
+        let meas = TangentW::<SE2>::na_new([0.18, -0.08, 0.28]).eexp();
+        let info = <SE2 as LieTrait>::JacobianT::identity();
+        let mut analytic = UnarySE2EdgeAnalytic::try_new_raw(meas, [0], info).unwrap();
+        let mut autodiff =
+            rsophus::edges::unary_lie::UnarySE2EdgeAutodiff::try_new_raw(meas, [0], info).unwrap();
+        analytic.compute_jacobians(&vrefs);
+        autodiff.compute_jacobians(&vrefs);
+        let j_a = vec![dm(analytic.jacobians().0.as_inner())];
+        let j_d = vec![dm(autodiff.jacobians().0.as_inner())];
+        assert_blocks_close("UnarySE2", "normal/analytic-vs-autodiff", &j_a, &j_d, 1e-8);
+    }
+
+    #[test]
     fn point_cam_jacobians_match_oracle() {
         let intr = rsophus::vertices::vertex::CameraIntrinsics {
             fx: 500.0,
@@ -377,6 +417,56 @@ mod tests {
             &j_a,
             &j_num,
             3e-5,
+        );
+    }
+
+    #[test]
+    fn cam_relative_se3_analytic_matches_autodiff() {
+        let intr = rsophus::vertices::vertex::CameraIntrinsics {
+            fx: 500.0,
+            fy: 500.0,
+            cx: 320.0,
+            cy: 240.0,
+            baseline: 0.0,
+        };
+        let v0 = Box::new(CamVertex::new_with_storage(
+            ManifoldW::<SE3>::identity(),
+            true,
+            intr,
+        )) as Box<dyn VertexTrait>;
+        let v1 = Box::new(CamVertex::new_with_storage(
+            TangentW::<SE3>::na_new([0.2, -0.1, 0.4, 0.05, -0.02, 0.1]).eexp(),
+            true,
+            intr,
+        )) as Box<dyn VertexTrait>;
+        let verts = vec![v0, v1];
+        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
+        let meas = TangentW::<SE3>::na_new([0.18, -0.09, 0.39, 0.04, -0.02, 0.09]).eexp();
+        let info = <SE3 as LieTrait>::JacobianT::identity();
+        let mut analytic = CamRelativeSE3EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
+        let mut autodiff =
+            rsophus::edges::cam_relative_edge::CamRelativeSE3EdgeAutodiff::try_new_raw(
+                meas,
+                [0, 1],
+                info,
+            )
+            .unwrap();
+        analytic.compute_jacobians(&vrefs);
+        autodiff.compute_jacobians(&vrefs);
+        let j_a = vec![
+            dm(analytic.jacobians().0.as_inner()),
+            dm(analytic.jacobians().1.as_inner()),
+        ];
+        let j_d = vec![
+            dm(autodiff.jacobians().0.as_inner()),
+            dm(autodiff.jacobians().1.as_inner()),
+        ];
+        assert_blocks_close(
+            "CamRelativeSE3",
+            "normal/analytic-vs-autodiff",
+            &j_a,
+            &j_d,
+            1e-8,
         );
     }
 

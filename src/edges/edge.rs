@@ -104,12 +104,12 @@ pub(crate) struct EdgeVertexBinding {
 }
 
 impl EdgeVertexBinding {
-    /// Validate slice length and precompute local block layout.
+    /// Validate slice length/types and precompute local block layout.
     ///
     /// # Errors
     ///
-    /// Returns [`VertexTupleError::LengthMismatch`] when the vertex slice length
-    /// does not match the edge's declared vertex count.
+    /// Returns [`VertexTupleError`] when the vertex slice length or concrete
+    /// vertex types do not match the edge's declared vertex contract.
     pub(crate) fn try_new(
         edge: &(impl EdgeTraitBase + ?Sized),
         vertices: &[&dyn VertexTrait],
@@ -120,6 +120,18 @@ impl EdgeVertexBinding {
                 expected,
                 actual: vertices.len(),
             });
+        }
+        for (slot, vertex) in vertices.iter().enumerate() {
+            if let Some(expected_ty) = edge.vertex_type_id(slot) {
+                let actual_ty = (*vertex).as_any().type_id();
+                if actual_ty != expected_ty {
+                    return Err(VertexTupleError::TypeMismatch {
+                        slot,
+                        expected: edge.vertex_type_name(slot).unwrap_or("<unknown>"),
+                        actual: "<runtime vertex>",
+                    });
+                }
+            }
         }
         let mut dims = Vec::with_capacity(vertices.len());
         let mut offsets = Vec::with_capacity(vertices.len());
@@ -356,8 +368,8 @@ where
     ///
     /// # Errors
     ///
-    /// Returns [`EdgeError`] when `info` is not square or its residual
-    /// dimension disagrees with a cached Jacobian block.
+    /// Returns [`EdgeError`] when `info` is invalid (non-square/non-finite/
+    /// non-symmetric) or its residual dimension disagrees with a cached Jacobian block.
     pub fn try_set_info(&mut self, info: I) -> Result<(), EdgeError> {
         let new_rows = {
             let view = info.to_dmv();
@@ -366,6 +378,18 @@ where
                     rows: view.nrows(),
                     cols: view.ncols(),
                 });
+            }
+            if view.iter().any(|v| !v.is_finite()) {
+                return Err(EdgeError::NonFiniteInformation);
+            }
+            let mut max_abs_diff = 0.0f64;
+            for r in 0..view.nrows() {
+                for c in 0..r {
+                    max_abs_diff = max_abs_diff.max((view[(r, c)] - view[(c, r)]).abs());
+                }
+            }
+            if max_abs_diff > 1e-9 {
+                return Err(EdgeError::NonSymmetricInformation);
             }
             view.nrows()
         };
@@ -474,6 +498,14 @@ pub trait EdgeTraitBase: Any + CastAsAny {
     fn get_vertices(&self) -> Vec<usize>;
     fn get_vertices_size(&self) -> usize;
     fn get_residual_size(&self) -> usize;
+    /// Expected runtime vertex type for slot `idx`, when known.
+    fn vertex_type_id(&self, _idx: usize) -> Option<std::any::TypeId> {
+        None
+    }
+    /// Human-readable type name for slot `idx`, when known.
+    fn vertex_type_name(&self, _idx: usize) -> Option<&'static str> {
+        None
+    }
 
     /// Information matrix as a borrowed view.
     ///
@@ -607,6 +639,12 @@ where
     fn get_vertices(&self) -> Vec<usize> {
         self.vertices.to_vec()
     }
+    fn vertex_type_id(&self, idx: usize) -> Option<std::any::TypeId> {
+        VertexTypes::type_id_at(idx)
+    }
+    fn vertex_type_name(&self, idx: usize) -> Option<&'static str> {
+        VertexTypes::type_name_at(idx)
+    }
     /// Residual dimension, read off the information matrix.
     fn get_residual_size(&self) -> usize {
         self.info.to_dmv().nrows()
@@ -688,21 +726,6 @@ pub trait EdgeEvaluateTrait: EdgeTraitBase + Send + Sync {
     /// this slice contract is shared by residual evaluation, Jacobian
     /// computation, and [`Self::get_linear_term`].
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64>;
-
-    /// Type of the vertex this edge expects at position `idx`, when it knows
-    /// it. The graph validates this on fallible insertion, so a wrong type
-    /// fails there instead of deep inside a solve.
-    fn vertex_type_id(&self, idx: usize) -> Option<std::any::TypeId> {
-        let _ = idx;
-        None
-    }
-
-    /// Human-readable type name corresponding to
-    /// [`Self::vertex_type_id`], used in insertion diagnostics.
-    fn vertex_type_name(&self, idx: usize) -> Option<&'static str> {
-        let _ = idx;
-        None
-    }
 
     fn get_weighted_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         let info = self.get_info();
@@ -830,14 +853,6 @@ where
         let w = self.robust_weight(chi2);
         let weighted_residual = info * (r * w);
         Ok(assemble_linear_term(self, &binding, &weighted_residual))
-    }
-
-    fn vertex_type_id(&self, idx: usize) -> Option<std::any::TypeId> {
-        VertexTypes::type_id_at(idx)
-    }
-
-    fn vertex_type_name(&self, idx: usize) -> Option<&'static str> {
-        VertexTypes::type_name_at(idx)
     }
 
     fn robust_weight(&self, chi2: f64) -> f64 {

@@ -79,3 +79,7 @@ impl_jacobian_tuple!(1; 0: T1);
 impl_jacobian_tuple!(2; 0: T1, 1: T2);
 impl_jacobian_tuple!(3; 0: T1, 1: T2, 2: T3);
 impl_jacobian_tuple!(4; 0: T1, 1: T2, 2: T3, 3: T4);
+impl_jacobian_tuple!(5; 0: T1, 1: T2, 2: T3, 3: T4, 4: T5);
+impl_jacobian_tuple!(6; 0: T1, 1: T2, 2: T3, 3: T4, 4: T5, 5: T6);
+impl_jacobian_tuple!(7; 0: T1, 1: T2, 2: T3, 3: T4, 4: T5, 5: T6, 6: T7);
+impl_jacobian_tuple!(8; 0: T1, 1: T2, 2: T3, 3: T4, 4: T5, 5: T6, 6: T7, 7: T8);

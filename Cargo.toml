@@ -31,9 +31,14 @@ paste = {version = "1.0.15", optional=true}
 
 
 [profile.release]
+debug = false
+strip = true
+opt-level = 3
+
+[profile.profiling]
+inherits = "release"
 debug = true
 strip = false
-opt-level = 3
 
 [package.metadata.docs.rs]
 rustdoc-args = [ "--html-in-header", "markdown.html" ]
