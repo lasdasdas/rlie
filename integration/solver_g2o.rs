@@ -48,7 +48,7 @@ mod test_io {
     #[test]
     fn sparse_test_mit_full() {
         generic_test_exec::<LM>(
-            "./src/io/data/MIT.g2o".to_string(),
+            "./testdata/g2o/MIT.g2o".to_string(),
             2000.0,
             StopReason::ChiThresh,
         );
@@ -58,7 +58,7 @@ mod test_io {
     #[test]
     fn sparse_test_venice() {
         generic_test_exec::<LM>(
-            "./src/io/data/venice_inc_sorted.txt".to_string(),
+            "./testdata/g2o/venice_inc_sorted.txt".to_string(),
             790.0,
             StopReason::IterReached,
         );
@@ -68,7 +68,7 @@ mod test_io {
     #[test]
     fn sparse_test_rim() {
         generic_test_exec::<LM>(
-            "./src/io/data/rim.g2o".to_string(),
+            "./testdata/g2o/rim.g2o".to_string(),
             790.0,
             StopReason::IterReached,
         );
@@ -77,7 +77,7 @@ mod test_io {
     #[test]
     fn sparse_test_sphere() {
         generic_test_exec::<LM>(
-            "./src/io/data/sphere.g2o".to_string(),
+            "./testdata/g2o/sphere.g2o".to_string(),
             64500.0,
             StopReason::ChiThresh,
         );
@@ -86,7 +86,7 @@ mod test_io {
     #[test]
     fn sparse_test_sp2500() {
         generic_test_exec::<LM>(
-            "./src/io/data/sphere2500.g2o".to_string(),
+            "./testdata/g2o/sphere2500.g2o".to_string(),
             64500.0,
             StopReason::ChiThresh,
         );
@@ -96,7 +96,7 @@ mod test_io {
     #[test]
     fn sparse_test_grid_3d() {
         generic_test_exec::<LM>(
-            "./src/io/data/tinyGrid3D.g2o".to_string(),
+            "./testdata/g2o/tinyGrid3D.g2o".to_string(),
             790.0,
             StopReason::IterReached,
         );
@@ -106,7 +106,7 @@ mod test_io {
     #[test]
     fn sparse_test_intel() {
         generic_test_exec::<LM>(
-            "./src/io/data/intel_h.g2o".to_string(),
+            "./testdata/g2o/intel_h.g2o".to_string(),
             790.0,
             StopReason::IterReached,
         );
@@ -116,7 +116,7 @@ mod test_io {
     #[test]
     fn sparse_test_city() {
         generic_test_exec::<LM>(
-            "./src/io/data/city10000.g2o".to_string(),
+            "./testdata/g2o/city10000.g2o".to_string(),
             790.0,
             StopReason::IterReached,
         );

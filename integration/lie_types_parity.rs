@@ -3,8 +3,8 @@
 //! (measurement, information, vertices) and checks residual + every Jacobian
 //! block against each other at identical vertex states.
 
-use rsophus::io::G2oParse;
 use nalgebra as na;
+use rsophus::io::G2oParse;
 
 use rsophus::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
 use rsophus::lie_types::lie::ManifoldW;
@@ -86,7 +86,9 @@ compare_edge_impls!(
 );
 
 fn se3_pt(v: [f64; 3]) -> rsophus::lie_types::lie::PointW<SE3> {
-    rsophus::lie_types::lie::PointW::new(rsophus::na::types::OVectorf::<f64, 3>::new(v[0], v[1], v[2]))
+    rsophus::lie_types::lie::PointW::new(rsophus::na::types::OVectorf::<f64, 3>::new(
+        v[0], v[1], v[2],
+    ))
 }
 
 compare_edge_impls!(
@@ -135,6 +137,7 @@ compare_edge_impls!(
 /// `VertexDataFamily`, `VertexSpec`, `VertexTuple`, the blanket `EdgeEvaluateTrait`
 /// and the `Autodiff` `ComputeJacobianTrait`.
 mod external_lie_type {
+    use nalgebra as na;
     use rsophus::edges::edge::{
         Autodiff, BaseEdge, TypedEdge, VertexSpec, VertexTuple, dual_jacobian,
     };
@@ -146,7 +149,6 @@ mod external_lie_type {
     use rsophus::lie_types::matrix::SqMatrixTrait;
     use rsophus::na::types::{OMatrixf, OVectorf};
     use rsophus::vertices::vertex::{LieVertex, VertexTrait};
-    use nalgebra as na;
 
     #[derive(Clone, Copy, Debug, Default)]
     pub struct R1<S: LieScalar = f64>(core::marker::PhantomData<fn() -> S>);
@@ -283,11 +285,11 @@ mod external_lie_type {
 
 #[test]
 fn lie_roundtrip_boundaries() {
+    use nalgebra as na;
     use rsophus::lie_types::lie::TangentW;
     use rsophus::lie_types::se2::SE2;
     use rsophus::lie_types::se3::SE3;
     use rsophus::lie_types::so3::SO3;
-    use nalgebra as na;
 
     fn check_so3(axis: [f64; 3], angle: f64) {
         let n = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
