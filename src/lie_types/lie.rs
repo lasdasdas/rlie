@@ -361,12 +361,25 @@ impl<LieType: LieTrait> TangentW<LieType> {
     /// Panics if `k` is out of range for the optimizable tangent dimension.
     #[must_use]
     pub fn seed(k: usize) -> TangentOf<LieType, Dual> {
+        Self::seed_lane::<1>(k, 0)
+    }
+
+    /// Multi-lane tangent seed: component `k` carries derivative one in `lane`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `k` is out of range or `lane >= LANES`.
+    #[must_use]
+    pub fn seed_lane<const LANES: usize>(
+        k: usize,
+        lane: usize,
+    ) -> TangentOf<LieType, crate::lie_types::scalar::DualN<LANES>> {
         assert!(
             k < LieType::OSIZE,
             "TangentW::seed index {k} out of range (OSIZE={})",
             LieType::OSIZE
         );
-        TangentW::new(<LieType::TangentT as ScalarMatrix>::seed_dual(k))
+        TangentW::new(<LieType::TangentT as ScalarMatrix>::seed_dual_lane::<LANES>(k, lane))
     }
 
     #[must_use]
@@ -434,12 +447,27 @@ impl<LieType: LieTrait> PointW<LieType> {
     /// Panics if `k` is out of range for the optimizable point dimension.
     #[must_use]
     pub fn seed(k: usize) -> PointOf<LieType, Dual> {
+        Self::seed_lane::<1>(k, 0)
+    }
+
+    /// Multi-lane additive point seed: component `k` carries derivative one in `lane`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `k` is out of range or `lane >= LANES`.
+    #[must_use]
+    pub fn seed_lane<const LANES: usize>(
+        k: usize,
+        lane: usize,
+    ) -> PointOf<LieType, crate::lie_types::scalar::DualN<LANES>> {
         assert!(
             k < LieType::PTOSIZE,
             "PointW::seed index {k} out of range (PTOSIZE={})",
             LieType::PTOSIZE
         );
-        PointW::new(<LieType::PointT as ScalarMatrix>::seed_dual(k))
+        PointW::new(<LieType::PointT as ScalarMatrix>::seed_dual_lane::<LANES>(
+            k, lane,
+        ))
     }
 
     #[must_use]

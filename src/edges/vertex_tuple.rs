@@ -1,7 +1,7 @@
 use nalgebra as na;
 
 use crate::lie_types::lie::VertexDataFamily;
-use crate::lie_types::scalar::{Dual, LieScalar, RealLift, RealPart};
+use crate::lie_types::scalar::{DualN, LieScalar, RealLift, RealPart};
 
 use crate::vertices::vertex::{BaseVertex, VertexTrait};
 
@@ -98,7 +98,12 @@ pub trait VertexTuple: 'static + Send + Sync {
     fn lift_data<S: LieScalar + RealLift + RealPart>(
         refs: &Self::RefTuple<'_>,
     ) -> Self::DataTuple<S>;
-    fn perturb(data: &mut Self::DataTuple<Dual>, vi: usize, k: usize);
+    fn perturb<const LANES: usize>(
+        data: &mut Self::DataTuple<DualN<LANES>>,
+        vi: usize,
+        k: usize,
+        lane: usize,
+    );
 }
 
 /// Compile-time marker tying a tuple type's arity to an edge's `V` const.
@@ -176,9 +181,9 @@ macro_rules! impl_vertex_tuple {
                 )+)
             }
 
-            fn perturb(data: &mut Self::DataTuple<$crate::lie_types::scalar::Dual>, vi: usize, k: usize) {
+            fn perturb<const LANES: usize>(data: &mut Self::DataTuple<$crate::lie_types::scalar::DualN<LANES>>, vi: usize, k: usize, lane: usize) {
                 match vi {
-                    $($idx => <$V::Data as $crate::lie_types::lie::VertexDataFamily>::perturb(k, &mut data.$idx),)+
+                    $($idx => <$V::Data as $crate::lie_types::lie::VertexDataFamily>::perturb::<LANES>(k, lane, &mut data.$idx),)+
                     _ => panic!("vertex index {vi} out of range for {}-vertex edge", $len),
                 }
             }
@@ -213,34 +218,45 @@ pub trait AnalyticJacobian<VertexTypes: VertexTuple> {
     );
 }
 
+/// Default number of derivative lanes used by [`dual_jacobian`].
+pub const DEFAULT_DUAL_LANES: usize = 4;
+
 /// Generic Jacobian blocks and base residual by forward-mode dual numbers.
 ///
-/// Evaluates the residual once per optimizable tangent/point component (one
-/// dual lane per component), plus one base `f64` residual evaluation used for
-/// residual-size discovery and caching. The base vertex data is lifted to
-/// `Dual` once and copied per perturbation to avoid repeated `f64 -> Dual`
-/// storage conversions.
-pub fn dual_jacobian<E, VertexTypes, const V: usize>(
+/// Evaluates residuals with `LANES` derivative lanes at a time (multi-lane),
+/// reducing residual evaluations compared to one-lane-per-component AD. The
+/// base vertex data is lifted to `DualN<LANES>` once and copied per batched
+/// perturbation. `blocks` are resized/reused as scratch.
+pub fn dual_jacobian_lanes<E, VertexTypes, const V: usize, const LANES: usize>(
     edge: &E,
     refs: &VertexTypes::RefTuple<'_>,
-) -> (na::DVector<f64>, [na::DMatrix<f64>; V])
+    blocks: &mut [na::DMatrix<f64>; V],
+) -> na::DVector<f64>
 where
     VertexTypes: VertexTuple,
-    VertexTypes::DataTuple<Dual>: Copy,
+    VertexTypes::DataTuple<DualN<LANES>>: Copy,
     E: TypedEdge<VertexTypes>,
 {
-    let mut blocks: [na::DMatrix<f64>; V] = core::array::from_fn(|_| na::DMatrix::zeros(0, 0));
+    assert!(LANES > 0, "dual_jacobian_lanes requires LANES >= 1");
     let base_f64 = VertexTypes::lift_data::<f64>(refs);
     let residual = edge.eval::<f64>(&base_f64, refs);
     let residual_len = residual.len();
-    let base_dual = VertexTypes::lift_data::<Dual>(refs);
+    let base_dual = VertexTypes::lift_data::<DualN<LANES>>(refs);
     for (vi, block) in blocks.iter_mut().enumerate() {
         let dim = VertexTypes::optim_size_at(vi);
-        *block = na::DMatrix::zeros(residual_len, dim);
-        for k in 0..dim {
+        if block.nrows() != residual_len || block.ncols() != dim {
+            *block = na::DMatrix::zeros(residual_len, dim);
+        } else {
+            block.fill(0.0);
+        }
+        let mut k = 0usize;
+        while k < dim {
             let mut data = base_dual;
-            VertexTypes::perturb(&mut data, vi, k);
-            let r = edge.eval::<Dual>(&data, refs);
+            let lane_count = core::cmp::min(LANES, dim - k);
+            for lane in 0..lane_count {
+                VertexTypes::perturb::<LANES>(&mut data, vi, k + lane, lane);
+            }
+            let r = edge.eval::<DualN<LANES>>(&data, refs);
             assert_eq!(
                 r.len(),
                 residual_len,
@@ -248,9 +264,26 @@ where
                 r.len()
             );
             for row in 0..residual_len {
-                block[(row, k)] = r[row].eps;
+                for lane in 0..lane_count {
+                    block[(row, k + lane)] = r[row].eps_lane(lane);
+                }
             }
+            k += lane_count;
         }
     }
-    (residual, blocks)
+    residual
+}
+
+/// Convenience wrapper using [`DEFAULT_DUAL_LANES`].
+pub fn dual_jacobian<E, VertexTypes, const V: usize>(
+    edge: &E,
+    refs: &VertexTypes::RefTuple<'_>,
+    blocks: &mut [na::DMatrix<f64>; V],
+) -> na::DVector<f64>
+where
+    VertexTypes: VertexTuple,
+    VertexTypes::DataTuple<DualN<DEFAULT_DUAL_LANES>>: Copy,
+    E: TypedEdge<VertexTypes>,
+{
+    dual_jacobian_lanes::<E, VertexTypes, V, DEFAULT_DUAL_LANES>(edge, refs, blocks)
 }

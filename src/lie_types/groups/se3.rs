@@ -589,7 +589,7 @@ mod tests {
         assert_matrices_approx_eq!(x.as_inner(), back.as_inner(), 1e-12);
 
         // ...and a seeded tangent extracts as the matching unit column.
-        let eps = TangentW::<SE3>::seed(2).map_scalar(|d: Dual| d.eps);
+        let eps = TangentW::<SE3>::seed(2).map_scalar(|d: Dual| d.eps_lane(0));
         let mut expected = OVectorf::<f64, 6>::zeros();
         expected[2] = 1.0;
         assert_matrices_approx_eq!(eps.as_inner(), &expected, 1e-12);

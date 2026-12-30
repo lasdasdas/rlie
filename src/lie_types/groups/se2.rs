@@ -354,7 +354,7 @@ mod test_se2 {
 
                 for r in 0..3 {
                     for c in 0..3 {
-                        let analytic = dual[(r, c)].eps;
+                        let analytic = dual[(r, c)].eps_lane(0);
                         let expected = numeric[(r, c)];
                         assert!(
                             (analytic - expected).abs() < 1.0e-3,
@@ -397,7 +397,7 @@ mod test_se2 {
                 let dual_exp =
                     SE2::<Dual>::exp(&SE2::<Dual>::hat(&TangentW::<SE2<Dual>>::new(seeded)))
                         .into_inner();
-                let derivative = dual_exp.map(|d: Dual| d.eps);
+                let derivative = dual_exp.map(|d: Dual| d.eps_lane(0));
 
                 let mut basis = na::SVector::<f64, 3>::zeros();
                 basis[k] = 1.0;
@@ -450,9 +450,9 @@ mod test_se2 {
             for i in 0..3 {
                 let expected = if i == k { 1.0 } else { 0.0 };
                 assert!(
-                    (back.as_inner()[i].eps - expected).abs() < 1e-6,
+                    (back.as_inner()[i].eps_lane(0) - expected).abs() < 1e-6,
                     "k={k} i={i}: eps {} != {expected}",
-                    back.as_inner()[i].eps
+                    back.as_inner()[i].eps_lane(0)
                 );
             }
         }

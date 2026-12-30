@@ -8,17 +8,13 @@
 //! # f64 interop boundary
 //!
 //! [`LieScalar`] captures scalar-generic math needed by Lie formulas. f64-only
-//! interop is split into small traits so generic math does not require an
-//! f64-literal or strided-f64 memory layout:
+//! interop (lifting real literals, and viewing storage as `f64` for the solver
+//! boundary) is split into small traits so generic math does not require a
+//! strided-f64 memory layout:
 //! - [`RealLift`] lifts an `f64` literal/measurement into the scalar (used by
 //!   generic formulas and by f64->scalar construction).
-//! - [`RealPart`] observes the real (`f64`) part of a scalar (used for
-//!   norms/debug/validation at boundaries).
 //! - [`F64View`] exposes a borrowed `f64` view of scalar storage (used only by
 //!   solver/IO f64 conversion).
-//!
-//! [`LieScalar`] intentionally does not require these interop traits; callers
-//! add them only at the boundaries that need them.
 
 use core::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 use num_traits::{One, Zero};
@@ -160,225 +156,303 @@ impl LieScalar for f64 {
     }
 }
 
-/// Forward-mode dual number: `re + eps·ε`, with `ε² = 0`.
+/// Forward-mode dual number: `re + sum eps[l]·ε_l`, with `ε_i*ε_j = 0`.
 ///
-/// Used to differentiate a residual with respect to one tangent component at
-/// a time: seed `eps = 1` on the input, read `eps` off the output.
+/// `N` is the number of derivative lanes propagated in one evaluation. The
+/// default 1-lane form (`Dual = DualN<1>`) preserves the original single-
+/// component AD behavior; `N > 1` enables multi-lane Jacobian batching.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Dual {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DualN<const N: usize> {
     pub re: f64,
-    pub eps: f64,
+    pub eps: [f64; N],
 }
 
-// Guard the `[re, eps]` layout that `as_f64_strided` relies on.
-const _: () = assert!(core::mem::size_of::<Dual>() == 2 * core::mem::size_of::<f64>());
-const _: () = assert!(core::mem::align_of::<Dual>() == core::mem::align_of::<f64>());
-const _: () = assert!(core::mem::offset_of!(Dual, re) == 0);
-const _: () = assert!(core::mem::offset_of!(Dual, eps) == core::mem::size_of::<f64>());
+/// Single-lane dual number (backward-compatible default).
+pub type Dual = DualN<1>;
 
-impl Dual {
-    pub const fn new(re: f64, eps: f64) -> Self {
+// Guard the `[re, eps...]` layout that `as_f64_strided` relies on.
+const _: () = assert!(core::mem::size_of::<DualN<1>>() == 2 * core::mem::size_of::<f64>());
+const _: () = assert!(core::mem::align_of::<DualN<1>>() == core::mem::align_of::<f64>());
+const _: () = assert!(core::mem::offset_of!(DualN<1>, re) == 0);
+const _: () = assert!(core::mem::offset_of!(DualN<1>, eps) == core::mem::size_of::<f64>());
+
+impl<const N: usize> Default for DualN<N> {
+    fn default() -> Self {
+        Self::constant_n(0.0)
+    }
+}
+
+impl<const N: usize> DualN<N> {
+    pub const fn from_lanes(re: f64, eps: [f64; N]) -> Self {
         Self { re, eps }
+    }
+
+    /// A constant: no derivative in any lane.
+    pub const fn constant_n(re: f64) -> Self {
+        Self { re, eps: [0.0; N] }
+    }
+
+    /// Seed lane `lane` with derivative one.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `lane >= N`.
+    pub fn seed_lane(re: f64, lane: usize) -> Self {
+        assert!(lane < N, "dual lane {lane} out of range for N={N}");
+        let mut eps = [0.0; N];
+        eps[lane] = 1.0;
+        Self { re, eps }
+    }
+
+    #[must_use]
+    pub const fn eps_lane(&self, lane: usize) -> f64 {
+        self.eps[lane]
+    }
+
+    #[must_use]
+    pub const fn lanes(&self) -> usize {
+        N
+    }
+
+    #[inline]
+    fn map_lanes(self, re: f64, f: impl Fn(f64) -> f64) -> Self {
+        let mut eps = [0.0; N];
+        let mut i = 0;
+        while i < N {
+            eps[i] = f(self.eps[i]);
+            i += 1;
+        }
+        Self { re, eps }
+    }
+
+    #[inline]
+    fn zip_lanes(self, rhs: Self, re: f64, f: impl Fn(f64, f64) -> f64) -> Self {
+        let mut eps = [0.0; N];
+        let mut i = 0;
+        while i < N {
+            eps[i] = f(self.eps[i], rhs.eps[i]);
+            i += 1;
+        }
+        Self { re, eps }
+    }
+}
+
+impl DualN<1> {
+    pub const fn new(re: f64, eps: f64) -> Self {
+        Self { re, eps: [eps] }
     }
 
     /// A constant: no derivative.
     pub const fn constant(re: f64) -> Self {
-        Self { re, eps: 0.0 }
+        Self { re, eps: [0.0] }
     }
 
-    /// The independent variable: derivative one.
+    /// The independent variable: derivative one (lane 0).
     pub const fn seed(re: f64) -> Self {
-        Self { re, eps: 1.0 }
+        Self { re, eps: [1.0] }
     }
 }
 
-impl core::fmt::Display for Dual {
+impl<const N: usize> core::fmt::Display for DualN<N> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(f, "{}", self.re)
     }
 }
 
-impl PartialOrd for Dual {
-    /// Lexicographic ordering over `(re, eps)` for consistency with `PartialEq`.
+impl<const N: usize> PartialOrd for DualN<N> {
+    /// Lexicographic ordering over `(re, eps[..])` for consistency with `PartialEq`.
     ///
     /// Note: this is a mathematical convenience, not a total domain order for NaN.
     /// Callers that need value-only comparison should compare `.re` explicitly.
     fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
         match self.re.partial_cmp(&other.re) {
-            Some(core::cmp::Ordering::Equal) => self.eps.partial_cmp(&other.eps),
+            Some(core::cmp::Ordering::Equal) => {
+                for i in 0..N {
+                    match self.eps[i].partial_cmp(&other.eps[i]) {
+                        Some(core::cmp::Ordering::Equal) => {}
+                        other => return other,
+                    }
+                }
+                Some(core::cmp::Ordering::Equal)
+            }
             other => other,
         }
     }
 }
 
-impl Add for Dual {
+impl<const N: usize> Add for DualN<N> {
     type Output = Self;
     fn add(self, rhs: Self) -> Self {
-        Self::new(self.re + rhs.re, self.eps + rhs.eps)
+        self.zip_lanes(rhs, self.re + rhs.re, |a, b| a + b)
     }
 }
 
-impl Sub for Dual {
+impl<const N: usize> Sub for DualN<N> {
     type Output = Self;
     fn sub(self, rhs: Self) -> Self {
-        Self::new(self.re - rhs.re, self.eps - rhs.eps)
+        self.zip_lanes(rhs, self.re - rhs.re, |a, b| a - b)
     }
 }
 
-impl Mul for Dual {
+impl<const N: usize> Mul for DualN<N> {
     type Output = Self;
     fn mul(self, rhs: Self) -> Self {
-        Self::new(self.re * rhs.re, self.re * rhs.eps + self.eps * rhs.re)
+        self.zip_lanes(rhs, self.re * rhs.re, |a, b| self.re * b + a * rhs.re)
     }
 }
 
-impl Div for Dual {
+impl<const N: usize> Div for DualN<N> {
     type Output = Self;
     fn div(self, rhs: Self) -> Self {
         if rhs.re == 0.0 {
             // Preserve invalid-domain visibility in release (no silent finite result).
-            return Self::new(f64::NAN, f64::NAN);
+            return Self::from_lanes(f64::NAN, [f64::NAN; N]);
         }
-        Self::new(
-            self.re / rhs.re,
-            (self.eps * rhs.re - self.re * rhs.eps) / (rhs.re * rhs.re),
-        )
+        let denom = rhs.re * rhs.re;
+        self.zip_lanes(rhs, self.re / rhs.re, |a, b| {
+            (a * rhs.re - self.re * b) / denom
+        })
     }
 }
 
-impl Neg for Dual {
+impl<const N: usize> Neg for DualN<N> {
     type Output = Self;
     fn neg(self) -> Self {
-        Self::new(-self.re, -self.eps)
+        self.map_lanes(-self.re, |a| -a)
     }
 }
 
-impl AddAssign for Dual {
+impl<const N: usize> AddAssign for DualN<N> {
     fn add_assign(&mut self, rhs: Self) {
         *self = *self + rhs;
     }
 }
 
-impl SubAssign for Dual {
+impl<const N: usize> SubAssign for DualN<N> {
     fn sub_assign(&mut self, rhs: Self) {
         *self = *self - rhs;
     }
 }
 
-impl MulAssign for Dual {
+impl<const N: usize> MulAssign for DualN<N> {
     fn mul_assign(&mut self, rhs: Self) {
         *self = *self * rhs;
     }
 }
 
-impl DivAssign for Dual {
+impl<const N: usize> DivAssign for DualN<N> {
     fn div_assign(&mut self, rhs: Self) {
         *self = *self / rhs;
     }
 }
 
-impl Zero for Dual {
+impl<const N: usize> Zero for DualN<N> {
     fn zero() -> Self {
-        Self::constant(0.0)
+        Self::constant_n(0.0)
     }
     fn is_zero(&self) -> bool {
-        self.re == 0.0 && self.eps == 0.0
+        self.re == 0.0 && self.eps.iter().all(|e| *e == 0.0)
     }
 }
 
-impl One for Dual {
+impl<const N: usize> One for DualN<N> {
     fn one() -> Self {
-        Self::constant(1.0)
+        Self::constant_n(1.0)
     }
 }
 
-impl RealLift for Dual {
+impl<const N: usize> RealLift for DualN<N> {
     fn from_f64(value: f64) -> Self {
-        Self::constant(value)
+        Self::constant_n(value)
     }
 }
 
-impl RealPart for Dual {
+impl<const N: usize> RealPart for DualN<N> {
     fn real_f64(self) -> f64 {
         self.re
     }
 }
 
-impl F64View for Dual {
+impl<const N: usize> F64View for DualN<N> {
     fn as_f64_strided(values: &[Self]) -> (&[f64], usize) {
-        // SAFETY: `Dual` is `#[repr(C)]` with two `f64` fields, so its layout is
-        // `[re, eps]` with alignment `align_of::<f64>()` and no padding.
-        // Reinterpreting the buffer as `[f64]` of twice the length is sound;
-        // the real parts are the even-indexed entries, hence stride 2.
-        let flat =
-            unsafe { core::slice::from_raw_parts(values.as_ptr().cast::<f64>(), values.len() * 2) };
-        (flat, 2)
+        // SAFETY: `DualN<N>` is `#[repr(C)]` with `re: f64` followed by `eps: [f64; N]`,
+        // so its layout is contiguous f64 lanes `[re, eps0, ..., epsN-1]` with
+        // alignment `align_of::<f64>()` and no padding. Reinterpreting the buffer
+        // as `[f64]` of length `values.len() * (1 + N)` is sound; real parts are
+        // at stride `1 + N`.
+        let flat = unsafe {
+            core::slice::from_raw_parts(values.as_ptr().cast::<f64>(), values.len() * (1 + N))
+        };
+        (flat, 1 + N)
     }
 }
 
-impl LieScalar for Dual {
+impl<const N: usize> LieScalar for DualN<N> {
     fn is_invertible(self) -> bool {
         self.re != 0.0
     }
     fn sin(self) -> Self {
-        Self::new(self.re.sin(), self.eps * self.re.cos())
+        let c = self.re.cos();
+        self.map_lanes(self.re.sin(), |e| e * c)
     }
     fn cos(self) -> Self {
-        Self::new(self.re.cos(), -self.eps * self.re.sin())
+        let s = self.re.sin();
+        self.map_lanes(self.re.cos(), |e| -e * s)
     }
     /// Value clamp only: values outside `[-1, 1]` become constant endpoints;
     /// exact boundary values retain their derivative.
     fn clamp_unit(self) -> Self {
         if self.re > 1.0 {
-            Self::constant(1.0)
+            Self::constant_n(1.0)
         } else if self.re < -1.0 {
-            Self::constant(-1.0)
+            Self::constant_n(-1.0)
         } else {
             self
         }
     }
     fn acos(self) -> Self {
         if !(-1.0..=1.0).contains(&self.re) {
-            return Self::new(f64::NAN, f64::NAN);
+            return Self::from_lanes(f64::NAN, [f64::NAN; N]);
         }
         if 1.0 - self.re * self.re == 0.0 {
-            if self.eps != 0.0 {
-                return Self::new(self.re.acos(), f64::NAN);
+            if self.eps.iter().any(|e| *e != 0.0) {
+                return Self::from_lanes(self.re.acos(), [f64::NAN; N]);
             }
-            return Self::constant(self.re.acos());
+            return Self::constant_n(self.re.acos());
         }
         let denom = (1.0 - self.re * self.re).sqrt();
-        Self::new(self.re.acos(), -self.eps / denom)
+        let re = self.re.acos();
+        self.map_lanes(re, |e| -e / denom)
     }
     fn atan2(self, x: Self) -> Self {
         let denom = x.re * x.re + self.re * self.re;
         if denom == 0.0 {
-            return Self::new(f64::NAN, f64::NAN);
+            return Self::from_lanes(f64::NAN, [f64::NAN; N]);
         }
-        Self::new(
-            self.re.atan2(x.re),
-            (x.re * self.eps - self.re * x.eps) / denom,
-        )
+        let re = self.re.atan2(x.re);
+        self.zip_lanes(x, re, |ye, xe| (x.re * ye - self.re * xe) / denom)
     }
     fn sqrt(self) -> Self {
         if self.re < 0.0 {
-            return Self::new(f64::NAN, f64::NAN);
+            return Self::from_lanes(f64::NAN, [f64::NAN; N]);
         }
         if self.re == 0.0 {
-            if self.eps != 0.0 {
-                return Self::new(0.0, f64::NAN);
+            if self.eps.iter().any(|e| *e != 0.0) {
+                return Self::from_lanes(0.0, [f64::NAN; N]);
             }
-            return Self::constant(0.0);
+            return Self::constant_n(0.0);
         }
         let root = self.re.sqrt();
-        Self::new(root, self.eps / (2.0 * root))
+        let denom = 2.0 * root;
+        self.map_lanes(root, |e| e / denom)
     }
     fn ln(self) -> Self {
         if self.re <= 0.0 {
-            return Self::new(f64::NAN, f64::NAN);
+            return Self::from_lanes(f64::NAN, [f64::NAN; N]);
         }
-        Self::new(self.re.ln(), self.eps / self.re)
+        let re = self.re.ln();
+        self.map_lanes(re, |e| e / self.re)
     }
 }
 
@@ -393,7 +467,7 @@ mod tests {
 
         let x = Dual::sqrt(Dual::seed(4.0));
         assert_eq!(x.re, 2.0);
-        assert_eq!(x.eps, 0.25);
+        assert_eq!(x.eps_lane(0), 0.25);
     }
 
     #[test]
@@ -404,26 +478,26 @@ mod tests {
         // Interior value and derivative.
         let x = Dual::acos(Dual::new(0.5, 1.0));
         assert!((x.re - core::f64::consts::FRAC_PI_3).abs() < 1e-12);
-        assert!((x.eps + 2.0 / 3.0_f64.sqrt()).abs() < 1e-12);
+        assert!((x.eps_lane(0) + 2.0 / 3.0_f64.sqrt()).abs() < 1e-12);
     }
 
     #[test]
     fn dual_ln_and_div_derivatives() {
         let l = Dual::ln(Dual::seed(2.0));
         assert_eq!(l.re, 2.0_f64.ln());
-        assert_eq!(l.eps, 0.5);
+        assert_eq!(l.eps_lane(0), 0.5);
 
         let q = Dual::seed(1.0) / Dual::new(2.0, 3.0);
         assert_eq!(q.re, 0.5);
         // (1*2 - 1*3) / 4 = -0.25
-        assert_eq!(q.eps, -0.25);
+        assert_eq!(q.eps_lane(0), -0.25);
     }
 
     #[test]
     fn dual_atan2_derivative() {
         let a = Dual::new(1.0, 1.0).atan2(Dual::new(1.0, 0.0));
         assert!((a.re - core::f64::consts::FRAC_PI_4).abs() < 1e-12);
-        assert_eq!(a.eps, 0.5);
+        assert_eq!(a.eps_lane(0), 0.5);
     }
 
     #[test]
@@ -456,49 +530,49 @@ mod tests {
     fn dual_sqrt_seeded_zero_returns_nan_derivative() {
         let z = Dual::sqrt(Dual::seed(0.0));
         assert_eq!(z.re, 0.0);
-        assert!(z.eps.is_nan());
+        assert!(z.eps_lane(0).is_nan());
     }
 
     #[test]
     fn dual_sqrt_negative_returns_nan() {
         let z = Dual::sqrt(Dual::constant(-1.0));
         assert!(z.re.is_nan());
-        assert!(z.eps.is_nan());
+        assert!(z.eps_lane(0).is_nan());
     }
 
     #[test]
     fn dual_acos_seeded_boundary_returns_nan_derivative() {
         let z = Dual::acos(Dual::seed(-1.0));
         assert!((z.re - core::f64::consts::PI).abs() < 1e-12);
-        assert!(z.eps.is_nan());
+        assert!(z.eps_lane(0).is_nan());
     }
 
     #[test]
     fn dual_acos_outside_domain_returns_nan() {
         let z = Dual::acos(Dual::constant(1.5));
         assert!(z.re.is_nan());
-        assert!(z.eps.is_nan());
+        assert!(z.eps_lane(0).is_nan());
     }
 
     #[test]
     fn dual_ln_nonpositive_returns_nan() {
         let z = Dual::ln(Dual::constant(0.0));
         assert!(z.re.is_nan());
-        assert!(z.eps.is_nan());
+        assert!(z.eps_lane(0).is_nan());
     }
 
     #[test]
     fn dual_div_zero_returns_nan() {
         let z = Dual::constant(1.0) / Dual::constant(0.0);
         assert!(z.re.is_nan());
-        assert!(z.eps.is_nan());
+        assert!(z.eps_lane(0).is_nan());
     }
 
     #[test]
     fn dual_atan2_origin_returns_nan() {
         let z = Dual::constant(0.0).atan2(Dual::constant(0.0));
         assert!(z.re.is_nan());
-        assert!(z.eps.is_nan());
+        assert!(z.eps_lane(0).is_nan());
     }
 
     #[test]

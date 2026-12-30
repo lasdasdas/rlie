@@ -590,7 +590,7 @@ mod tests {
         let refs: [&dyn crate::vertices::vertex::VertexTrait; 2] = [&point, &cam];
         let typed = <VertexTypes as VertexTuple>::try_downcast(&refs).unwrap();
         let mut data = VertexTypes::lift_data::<Dual>(&typed);
-        VertexTypes::perturb(&mut data, 0, 0);
+        VertexTypes::perturb::<1>(&mut data, 0, 0, 0);
         let edge = PointCam3dEdgeAnalytic::try_new_raw(
             PointW::<SE2>::try_from_iterator(&[100.0, 200.0]).unwrap(),
             [0, 1],
@@ -600,8 +600,8 @@ mod tests {
         let residual = edge.eval::<Dual>(&data, &typed);
         assert!((residual[0].re + 220.0).abs() < 1e-9);
         assert!((residual[1].re + 40.0).abs() < 1e-9);
-        assert!((residual[0].eps - (-100.0 / 1.5)).abs() < 1e-9);
-        assert_eq!(residual[1].eps, 0.0);
+        assert!((residual[0].eps_lane(0) - (-100.0 / 1.5)).abs() < 1e-9);
+        assert_eq!(residual[1].eps_lane(0), 0.0);
 
         // Below the threshold the residual collapses to a zero dual, including
         // its derivative lane: the switch is intentionally non-differentiable.
@@ -609,9 +609,9 @@ mod tests {
         let refs: [&dyn crate::vertices::vertex::VertexTrait; 2] = [&below, &cam];
         let typed = <VertexTypes as VertexTuple>::try_downcast(&refs).unwrap();
         let mut data = VertexTypes::lift_data::<Dual>(&typed);
-        VertexTypes::perturb(&mut data, 0, 0);
+        VertexTypes::perturb::<1>(&mut data, 0, 0, 0);
         let residual = edge.eval::<Dual>(&data, &typed);
-        assert!(residual.iter().all(|d| d.re == 0.0 && d.eps == 0.0));
+        assert!(residual.iter().all(|d| d.re == 0.0 && d.eps_lane(0) == 0.0));
     }
 
     #[test]
@@ -664,9 +664,12 @@ mod tests {
         let typed = <VertexTypesCalib as VertexTuple>::try_downcast(&refs).unwrap();
         let mut data = VertexTypesCalib::lift_data::<Dual>(&typed);
         // vi=2 is calib, k=0 is fx
-        VertexTypesCalib::perturb(&mut data, 2, 0);
+        VertexTypesCalib::perturb::<1>(&mut data, 2, 0, 0);
         let r = autodiff.eval::<Dual>(&data, &typed);
-        assert!(r[0].eps.abs() > 1e-6, "residual should depend on fx");
-        assert_eq!(r[1].eps, 0.0);
+        assert!(
+            r[0].eps_lane(0).abs() > 1e-6,
+            "residual should depend on fx"
+        );
+        assert_eq!(r[1].eps_lane(0), 0.0);
     }
 }

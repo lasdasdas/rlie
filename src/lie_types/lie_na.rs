@@ -255,7 +255,7 @@ mod tests {
                     product[(r, c)]
                 );
                 assert!(
-                    (product[(r, c)].eps - identity[(r, c)].eps).abs() < 1e-12,
+                    (product[(r, c)].eps_lane(0) - identity[(r, c)].eps_lane(0)).abs() < 1e-12,
                     "derivative {r},{c}: {}",
                     product[(r, c)]
                 );
@@ -293,6 +293,13 @@ impl<S: LieScalar, const R: usize, const C: usize> ScalarMatrix for OMatrixf<S, 
     }
 
     fn seed_dual(k: usize) -> <OMatrixf<f64, R, C> as ScalarMatrix>::With<Dual> {
+        Self::seed_dual_lane::<1>(k, 0)
+    }
+
+    fn seed_dual_lane<const N: usize>(
+        k: usize,
+        lane: usize,
+    ) -> <OMatrixf<f64, R, C> as ScalarMatrix>::With<crate::lie_types::scalar::DualN<N>> {
         assert!(
             k < R * C,
             "seed_dual index {k} out of range for {}x{} matrix (len={})",
@@ -300,11 +307,12 @@ impl<S: LieScalar, const R: usize, const C: usize> ScalarMatrix for OMatrixf<S, 
             C,
             R * C
         );
+        assert!(lane < N, "seed_dual lane {lane} out of range for N={N}");
         OMatrixf::from_fn(|r, c| {
             if r + c * R == k {
-                Dual::seed(0.0)
+                crate::lie_types::scalar::DualN::<N>::seed_lane(0.0, lane)
             } else {
-                Dual::constant(0.0)
+                crate::lie_types::scalar::DualN::<N>::constant_n(0.0)
             }
         })
     }

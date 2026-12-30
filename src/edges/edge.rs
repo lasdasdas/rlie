@@ -233,6 +233,8 @@ pub struct BaseEdge<
     linearized: Option<()>,
     /// Residual cached at the last successful linearization point.
     cached_residual: Option<na::DVector<f64>>,
+    /// Scratch Jacobian blocks reused by autodiff linearization.
+    ad_scratch: [na::DMatrix<f64>; ARITY],
     kernel: Option<Arc<dyn Kernel>>,
     _pd1: PhantomData<(VertexTypes, Marker)>,
 }
@@ -302,6 +304,7 @@ where
             jacobians: <JacobianTypes as JacobianTuple>::new_empty(),
             linearized: None,
             cached_residual: None,
+            ad_scratch: core::array::from_fn(|_| na::DMatrix::<f64>::zeros(0, 0)),
             kernel,
             _pd1: PhantomData,
         };
@@ -957,7 +960,9 @@ where
     I: ToDMatrix + SqMatrixTrait + Send + Sync + 'static,
     JacobianTypes: Copy + Send + Sync + 'static + JacobianTuple + JacobianArity<ARITY>,
     VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>,
-    VertexTypes::DataTuple<crate::lie_types::scalar::Dual>: Copy,
+    VertexTypes::DataTuple<
+        crate::lie_types::scalar::DualN<{ crate::edges::vertex_tuple::DEFAULT_DUAL_LANES }>,
+    >: Copy,
     Self: EdgeTraitBase + TypedEdge<VertexTypes>,
 {
     fn try_compute_jacobians(
@@ -965,11 +970,15 @@ where
         v: &[&dyn VertexTrait],
     ) -> Result<(), crate::edges::vertex_tuple::VertexTupleError> {
         let refs = VertexTypes::try_downcast(v)?;
-        let (residual, blocks) = dual_jacobian::<Self, VertexTypes, ARITY>(self, &refs);
-        let jacobians = self.jacobians_mut();
-        for (i, block) in blocks.iter().enumerate() {
-            jacobians.set_jacobian(i, block);
+        let mut scratch = core::mem::replace(
+            &mut self.ad_scratch,
+            core::array::from_fn(|_| na::DMatrix::<f64>::zeros(0, 0)),
+        );
+        let residual = dual_jacobian::<Self, VertexTypes, ARITY>(self, &refs, &mut scratch);
+        for i in 0..ARITY {
+            self.jacobians.set_jacobian(i, &scratch[i]);
         }
+        self.ad_scratch = scratch;
         self.cached_residual = Some(residual);
         self.linearized = Some(());
         Ok(())

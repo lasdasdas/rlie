@@ -105,7 +105,8 @@ pub trait ToDMatrix {
     fn to_dmv(&self) -> DMatrixViewF64Dyn<'_>;
 
     fn to_dv(&self) -> na::DVector<f64> {
-        self.to_dm().column(0).into()
+        let v = self.to_dmv();
+        na::DVector::from_iterator(v.nrows() * v.ncols(), v.iter().copied())
     }
 }
 
@@ -156,6 +157,13 @@ pub trait ScalarMatrix: LieTypeTrait + MatrixTrait {
     /// zero derivative. Since `k` only ranges over the optimizable prefix, any
     /// trailing homogeneous padding stays untouched when added to a lifted point.
     fn seed_dual(k: usize) -> <Self::Shape as ScalarMatrix>::With<Dual>;
+
+    /// Multi-lane seed: column-major linear index `k` gets derivative one in
+    /// `lane`; all other entries/lanes are zero.
+    fn seed_dual_lane<const N: usize>(
+        k: usize,
+        lane: usize,
+    ) -> <Self::Shape as ScalarMatrix>::With<crate::lie_types::scalar::DualN<N>>;
 }
 
 /// Square [`ScalarMatrix`] storage, lifted with square-matrix operations intact.
