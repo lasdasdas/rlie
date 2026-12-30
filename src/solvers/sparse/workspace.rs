@@ -205,6 +205,7 @@ impl SparseWorkspace {
             if ret == 1 {
                 let perm: Vec<usize> = perm.iter().map(|&v| v as usize).collect();
                 let iperm: Vec<usize> = iperm.iter().map(|&v| v as usize).collect();
+                // SAFETY: METIS returns a valid permutation and its inverse when ret == 1.
                 Some(unsafe {
                     faer::perm::Perm::new_unchecked(
                         perm.into_boxed_slice(),
@@ -218,13 +219,8 @@ impl SparseWorkspace {
             None
         };
         let perm = metis_perm.unwrap_or_else(|| {
-            let mut perm = Vec::with_capacity(dim);
-            let mut perm_inv = Vec::with_capacity(dim);
-
-            unsafe {
-                perm.set_len(dim);
-                perm_inv.set_len(dim);
-            }
+            let mut perm = vec![0usize; dim];
+            let mut perm_inv = vec![0usize; dim];
 
             let mut mem = MemBuffer::try_new(amd::order_scratch::<usize>(dim, nnz)).unwrap();
             amd::order(
@@ -236,6 +232,7 @@ impl SparseWorkspace {
             )
             .unwrap();
 
+            // SAFETY: `amd::order` writes a valid permutation and its inverse for [0, dim).
             unsafe {
                 faer::perm::Perm::new_unchecked(
                     perm.into_boxed_slice(),
@@ -245,14 +242,8 @@ impl SparseWorkspace {
         });
 
         let mut perm_col_ptrs = vec![0; dim + 1];
-
-        let mut perm_row_indices = Vec::with_capacity(nnz);
-        let mut perm_values = Vec::with_capacity(nnz);
-
-        unsafe {
-            perm_row_indices.set_len(nnz);
-            perm_values.set_len(nnz);
-        }
+        let mut perm_row_indices = vec![0usize; nnz];
+        let mut perm_values = vec![0.0f64; nnz];
 
         let mat_perm_upper = {
             let mut mem = MemBuffer::try_new(faer::sparse::utils::permute_self_adjoint_scratch::<
@@ -301,12 +292,8 @@ impl SparseWorkspace {
             .unwrap();
             let stack = MemStack::new(&mut mem);
 
-            let mut etree = Vec::with_capacity(dim);
-            let mut col_counts = Vec::with_capacity(dim);
-            unsafe {
-                etree.set_len(dim);
-                col_counts.set_len(dim);
-            }
+            let mut etree = vec![0isize; dim];
+            let mut col_counts = vec![0usize; dim];
 
             simplicial::prefactorize_symbolic_cholesky(
                 &mut etree,

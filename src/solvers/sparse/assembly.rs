@@ -69,21 +69,29 @@ impl SparseAssembler {
         }
 
         let mut t = SillyTimer::new("create_symbolic");
-        // TODO: FIXME: hardcoded values here. performance hit
-        let mut intervals = Vec::with_capacity(factor_ids.len() * 6 * 4);
+        // Capacity estimate: factor blocks + per-vertex diagonal blocks.
+        let mut intervals = Vec::with_capacity(factor_ids.len().saturating_mul(16) + cols);
         for &edge_id in &factor_ids {
             let Some(edge) = graph.factor(edge_id) else {
                 return Err(SparseSolverError::MissingFactor { edge: edge_id });
             };
             let ii = edge.get_vertices();
             for i in 0..ii.len() {
+                let v_i = ii[i];
+                let Some(vtx_i) = graph.vertex(v_i) else {
+                    return Err(SparseSolverError::MissingVertexMap {
+                        edge: edge_id,
+                        slot: i,
+                        vertex: v_i,
+                    });
+                };
                 let offset_i =
                     *vertex_map
-                        .get(&ii[i])
+                        .get(&v_i)
                         .ok_or(SparseSolverError::MissingVertexMap {
                             edge: edge_id,
                             slot: i,
-                            vertex: ii[i],
+                            vertex: v_i,
                         })?;
                 let width = edge
                     .try_get_jacobian(i)
@@ -92,16 +100,31 @@ impl SparseAssembler {
                         source,
                     })?
                     .ncols();
+                let i_optimizable = vtx_i.is_optimizable();
 
                 #[allow(clippy::needless_range_loop)]
                 for j in 0..ii.len() {
+                    let v_j = ii[j];
+                    let Some(vtx_j) = graph.vertex(v_j) else {
+                        return Err(SparseSolverError::MissingVertexMap {
+                            edge: edge_id,
+                            slot: j,
+                            vertex: v_j,
+                        });
+                    };
+                    // Only include blocks that touch at least one optimizable variable.
+                    // Fixed-fixed blocks are irrelevant to the solve and would create
+                    // structural entries that GN pinning cannot meaningfully use.
+                    if !i_optimizable && !vtx_j.is_optimizable() {
+                        continue;
+                    }
                     let offset_j =
                         *vertex_map
-                            .get(&ii[j])
+                            .get(&v_j)
                             .ok_or(SparseSolverError::MissingVertexMap {
                                 edge: edge_id,
                                 slot: j,
-                                vertex: ii[j],
+                                vertex: v_j,
                             })?;
                     let height = edge
                         .try_get_jacobian(j)
@@ -131,9 +154,9 @@ impl SparseAssembler {
             }
         }
 
-        // Every optimizable vertex needs its diagonal block in the pattern even
-        // when no factor touches it: LM adds damping there, and a missing entry
-        // leaves a structurally zero pivot that the factorization cannot handle.
+        // Every vertex needs its diagonal block in the pattern even when no factor
+        // touches it: LM adds damping there, GN pins fixed vertices there, and a
+        // missing entry leaves a structurally zero pivot.
         for (&v_id, &offset) in &vertex_map {
             let Some(vertex) = graph.vertex(v_id) else {
                 return Err(SparseSolverError::MissingVertexMap {
@@ -142,9 +165,6 @@ impl SparseAssembler {
                     vertex: v_id,
                 });
             };
-            if !vertex.is_optimizable() {
-                continue;
-            }
             let dof = vertex.get_optim_size();
             for c in 0..dof {
                 intervals.push(Interval {
@@ -444,9 +464,14 @@ impl SparseAssembler {
                         message: format!("vertex {id} missing from layout during solve"),
                     })?;
                 for k in 0..vertex.get_optim_size() {
-                    if let Some(v) = self.workspace.mat.get_mut(offset + k, offset + k) {
-                        *v = 1.0;
-                    }
+                    let v = self.workspace.mat.get_mut(offset + k, offset + k).ok_or(
+                        SparseSolverError::Invariant {
+                            message: format!(
+                                "missing diagonal entry for fixed vertex {id} dof {k} during GN pinning"
+                            ),
+                        },
+                    )?;
+                    *v = 1.0;
                 }
             }
         }
