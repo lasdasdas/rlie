@@ -465,7 +465,7 @@ fn elimination_step_matches_dense_gn() {
             chi2_tol: 1e-14,
             ..LMOpts::default()
         };
-        let _ = solver.solve_lm(&opts, false).unwrap();
+        let _ = solver.run_lm(&opts, false).unwrap();
 
         // reference dense GN step
         let lambda = 1e-6;

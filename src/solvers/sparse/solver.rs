@@ -16,6 +16,10 @@ pub use crate::solvers::sparse::error::SparseSolverError;
 ///
 /// Supports ordinary nonlinear factors only. Linear separator/marginal factors
 /// are rejected at construction (`UnsupportedFactorKind`).
+///
+/// Numeric factorization uses `faer::Par::Seq` (no internal rayon parallelism).
+/// The solver mutably borrows the graph, so concurrent solver runs on the same
+/// graph are prevented by the borrow checker.
 pub struct SparseSolver<'a> {
     base: &'a mut Graph,
     ordering: Ordering,
@@ -45,6 +49,36 @@ impl<'a> SparseSolver<'a> {
     #[must_use]
     pub fn graph(&self) -> &Graph {
         self.base
+    }
+
+    /// Solves with Gauss-Newton (inherent convenience, avoids UFCS).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SparseSolverError`] on graph/linearization/factorization failures.
+    pub fn solve_gn(&mut self, opts: GNOpts) -> Result<SolveResult, SparseSolverError> {
+        <Self as SolverTraits<GN>>::solve(self, opts)
+    }
+
+    /// Solves with Levenberg-Marquardt (inherent convenience, avoids UFCS).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SparseSolverError`] on graph/linearization/factorization failures.
+    pub fn solve_lm(&mut self, opts: LMOpts) -> Result<SolveResult, SparseSolverError> {
+        <Self as SolverTraits<LM>>::solve(self, opts)
+    }
+
+    /// Solves with Powell dogleg (inherent convenience, avoids UFCS).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SparseSolverError`] on graph/linearization/factorization failures.
+    pub fn solve_dogleg(
+        &mut self,
+        opts: crate::solvers::solver_traits::DoglegOpts,
+    ) -> Result<SolveResult, SparseSolverError> {
+        <Self as SolverTraits<crate::solvers::solver_traits::Dogleg>>::solve(self, opts)
     }
 
     /// Builds a solver with an explicit ordering.

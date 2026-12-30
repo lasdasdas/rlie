@@ -112,14 +112,14 @@ impl SparseWorkspace {
         // numerical factorization
         {
             let stack = MemStack::new(self.solve_memory_buffer.as_mut());
-            let par = faer::Par::rayon(0);
+            // Parallelism loses on these problem sizes: rayon scheduling per
+            // supernode costs more than the factor work it splits. Use Seq to
+            // avoid hidden global rayon contention and keep runtime predictable.
             supernodal::factorize_supernodal_numeric_llt::<usize, f64>(
                 self.l_values.as_mut_slice(),
                 mat_perm.as_ref(),
                 LltRegularization::default(),
                 &self.sym_cho,
-                // Parallelism loses on these problem sizes: rayon scheduling
-                // per supernode costs more than the factor work it splits.
                 faer::Par::Seq,
                 stack,
                 Default::default(),
@@ -136,7 +136,7 @@ impl SparseWorkspace {
 
             faer::perm::permute_rows_in_place(dm_faer.as_mut(), self.perm.as_ref().as_ref(), stack);
 
-            llt.solve_in_place_with_conj(faer::Conj::No, dm_faer.as_mut(), par, stack);
+            llt.solve_in_place_with_conj(faer::Conj::No, dm_faer.as_mut(), faer::Par::Seq, stack);
             faer::perm::permute_rows_in_place(
                 dm_faer.as_mut(),
                 self.perm.as_ref().inverse(),

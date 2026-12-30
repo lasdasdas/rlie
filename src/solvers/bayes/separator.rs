@@ -2,7 +2,6 @@
 #![allow(clippy::redundant_pub_crate)]
 
 use nalgebra as na;
-use std::collections::HashMap;
 
 use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
 use crate::lie_types::matrix::DMatrixViewF64Dyn;
@@ -127,13 +126,12 @@ impl GaussianConditional {
     #[must_use]
     pub(crate) fn delta(
         &self,
-        neighbor_dims: &HashMap<usize, usize>,
-        deltas: &HashMap<usize, na::DVector<f64>>,
+        neighbor_dims: &[usize],
+        deltas: &std::collections::HashMap<usize, na::DVector<f64>>,
     ) -> na::DVector<f64> {
         let mut sep_delta = na::DVector::zeros(self.gg.ncols());
         let mut cursor = 0;
-        for n_id in &self.neighbor_ids {
-            let dim = neighbor_dims[n_id];
+        for (n_id, &dim) in self.neighbor_ids.iter().zip(neighbor_dims.iter()) {
             if let Some(d) = deltas.get(n_id) {
                 sep_delta.rows_mut(cursor, dim).copy_from(d);
             }

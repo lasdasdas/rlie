@@ -86,6 +86,42 @@ impl<'a> BayesSolver<'a> {
         &self.config
     }
 
+    /// Solves with Gauss-Newton (inherent convenience, avoids UFCS).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError`] on graph/linearization/factorization failures.
+    pub fn solve_gn(
+        &mut self,
+        opts: GNOpts,
+    ) -> Result<SolveResult, crate::solvers::graph::GraphError> {
+        <Self as SolverTraits<GN>>::solve(self, opts)
+    }
+
+    /// Solves with Levenberg-Marquardt (inherent convenience, avoids UFCS).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError`] on graph/linearization/factorization failures.
+    pub fn solve_lm(
+        &mut self,
+        opts: LMOpts,
+    ) -> Result<SolveResult, crate::solvers::graph::GraphError> {
+        <Self as SolverTraits<LM>>::solve(self, opts)
+    }
+
+    /// Solves with Powell dogleg (inherent convenience, avoids UFCS).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError`] on graph/linearization/factorization failures.
+    pub fn solve_dogleg(
+        &mut self,
+        opts: crate::solvers::solver_traits::DoglegOpts,
+    ) -> Result<SolveResult, crate::solvers::graph::GraphError> {
+        <Self as SolverTraits<crate::solvers::solver_traits::Dogleg>>::solve(self, opts)
+    }
+
     pub fn set_relinearize_threshold(&mut self, threshold: f64) {
         self.tree.set_relinearize_threshold(threshold);
         self.config.relinearize_threshold = self.tree.relinearize_threshold();
@@ -118,7 +154,7 @@ impl<'a> BayesSolver<'a> {
 
     /// Batch Gauss-Newton / Levenberg-Marquardt over a scratch copy of the
     /// graph: every factor is re-eliminated from scratch on each iteration.
-    fn solve_lm(
+    fn run_lm(
         &mut self,
         opts: &LMOpts,
         gn: bool,
@@ -235,7 +271,7 @@ impl SolverTraits<GN> for BayesSolver<'_> {
             grad_tol: opts.grad_tol,
             ..LMOpts::default()
         };
-        self.solve_lm(&lm, true)
+        self.run_lm(&lm, true)
     }
 }
 
@@ -244,7 +280,7 @@ impl SolverTraits<LM> for BayesSolver<'_> {
 
     fn solve(&mut self, opts: LMOpts) -> Result<SolveResult, Self::Error> {
         let opts = opts.sanitized();
-        self.solve_lm(&opts, false)
+        self.run_lm(&opts, false)
     }
 }
 
@@ -255,12 +291,12 @@ impl SolverTraits<crate::solvers::solver_traits::Dogleg> for BayesSolver<'_> {
         &mut self,
         opts: crate::solvers::solver_traits::DoglegOpts,
     ) -> Result<SolveResult, Self::Error> {
-        self.solve_dogleg(&opts)
+        self.run_dogleg(&opts)
     }
 }
 
 impl BayesSolver<'_> {
-    fn solve_dogleg(
+    fn run_dogleg(
         &mut self,
         opts: &crate::solvers::solver_traits::DoglegOpts,
     ) -> Result<SolveResult, crate::solvers::graph::GraphError> {

@@ -504,13 +504,13 @@ impl BayesTree {
     ) -> Result<HashMap<usize, na::DVector<f64>>, crate::solvers::graph::GraphError> {
         let mut deltas: HashMap<usize, na::DVector<f64>> = HashMap::new();
         for cond in self.conditionals.iter().rev() {
-            let mut dims: HashMap<usize, usize> = HashMap::new();
+            let mut dims: Vec<usize> = Vec::with_capacity(cond.neighbor_ids.len());
             for n in &cond.neighbor_ids {
                 let dim = graph
                     .vertex_raw(*n)
                     .ok_or(crate::solvers::graph::GraphError::UnknownVertex { id: *n })?
                     .get_optim_size();
-                dims.insert(*n, dim);
+                dims.push(dim);
             }
             let delta = cond.delta(&dims, &deltas);
             deltas.insert(cond.target_id, delta);
@@ -659,9 +659,9 @@ impl BayesTree {
         curr_id: usize,
         lambda: f64,
     ) -> Result<Option<MarginalEdge>, crate::solvers::graph::GraphError> {
-        let mut variables: HashSet<usize> = HashSet::from([curr_id]);
         let factor_ids = graph.factor_ids_touching_raw(curr_id);
         let mut absorbed = Vec::new();
+        let mut sorted_vars: Vec<usize> = vec![curr_id];
         for fid in &factor_ids {
             let Some(factor) = graph.factor_raw(*fid) else {
                 continue;
@@ -673,13 +673,12 @@ impl BayesTree {
                 if let Some(vertex) = graph.vertex_raw(v)
                     && vertex.is_optimizable()
                 {
-                    variables.insert(v);
+                    sorted_vars.push(v);
                 }
             }
         }
-
-        let mut sorted_vars: Vec<usize> = variables.into_iter().collect();
         sorted_vars.sort_unstable();
+        sorted_vars.dedup();
         if let Some(pos) = sorted_vars.iter().position(|&x| x == curr_id) {
             sorted_vars.swap(0, pos);
         }
@@ -790,15 +789,11 @@ impl BayesTree {
                     let col_dim = layout.dim(f_vars[j]).ok_or(
                         crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[j] },
                     )?;
-                    let block = hessian
-                        .view((block_offsets[i], block_offsets[j]), (row_dim, col_dim))
-                        .into_owned();
                     let mut dst = big_h.view_mut((global_row, global_col), (row_dim, col_dim));
-                    dst += &block;
+                    dst += &hessian.view((block_offsets[i], block_offsets[j]), (row_dim, col_dim));
                 }
-                let b_block = gradient.rows(block_offsets[i], row_dim).into_owned();
                 let mut dst_b = big_b.rows_mut(global_row, row_dim);
-                dst_b += &b_block;
+                dst_b += &gradient.rows(block_offsets[i], row_dim);
             }
         }
 
@@ -827,7 +822,9 @@ impl BayesTree {
         };
         let mut h_damped = h_tt.clone();
         if lambda > 0.0 && lambda.is_finite() {
-            h_damped += na::DMatrix::identity(h_tt.nrows(), h_tt.ncols()) * lambda;
+            for k in 0..h_damped.nrows() {
+                h_damped[(k, k)] += lambda;
+            }
         }
         let mut chol = h_damped.cholesky();
         let mut attempts = 0usize;
@@ -840,8 +837,11 @@ impl BayesTree {
                     ),
                 });
             }
-            h_damped = h_tt.clone() + na::DMatrix::identity(h_tt.nrows(), h_tt.ncols()) * damping;
-            chol = h_damped.cholesky();
+            let mut hd = h_tt.clone();
+            for k in 0..hd.nrows() {
+                hd[(k, k)] += damping;
+            }
+            chol = hd.cholesky();
             damping *= 10.0;
         }
         let chol = chol.ok_or_else(|| crate::solvers::graph::GraphError::FactorizationFailed {
