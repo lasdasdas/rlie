@@ -5,9 +5,11 @@
 //! - choose a `CompositionT` (here: additive)
 //! - use wrapper APIs (`ManifoldW`, `TangentW`) for exp/log/update operations
 //!
-//! Note: current `LieTrait` storage bounds are matrix-shaped (square matrices for
-//! manifold/algebra/jacobian storage). For this demo we store a 6D vector in the
-//! first column of a 6x6 matrix.
+//! Note: `LieTrait` storage is fixed-shape and scalar-generic, but manifold
+//! storage is representation-specific: matrix groups typically use square
+//! matrices, while vector manifolds (e.g. Euclidean/additive states) may use
+//! vectors. This demo intentionally uses a matrix-shaped manifold to show the
+//! general wrapper plumbing; a vector-manifold implementation is also possible.
 
 use nalgebra as na;
 use rsophus::lie_types::composition::CompositionAdditive;
@@ -81,6 +83,15 @@ impl<S: LieScalar> LieTrait for R6<S> {
     }
     fn adjoint(_a: &ManifoldW<Self>) -> JacobianW<Self> {
         JacobianW::<Self>::new(na::SMatrix::<S, 6, 6>::identity())
+    }
+
+    fn manifold_inverse(a: &ManifoldW<Self>) -> ManifoldW<Self> {
+        // Additive group inverse (not matrix inverse): negate the stored state.
+        let mut m = *a.as_inner();
+        for i in 0..6 {
+            m[(i, 0)] = -m[(i, 0)];
+        }
+        ManifoldW::new(m)
     }
 }
 

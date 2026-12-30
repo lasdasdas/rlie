@@ -114,8 +114,12 @@ pub trait ToDVector<S> {
 /// seeding, and vector extraction is shared across Lie groups.
 pub trait ScalarMatrix: LieTypeTrait + MatrixTrait + ToDMatrix + FromDMatrix {
     type Scalar: LieScalar;
+    /// Number of rows in the fixed storage.
+    const NROWS: usize;
+    /// Number of columns in the fixed storage.
+    const NCOLS: usize;
     /// Number of scalar entries in the fixed storage.
-    const LEN: usize;
+    const LEN: usize = Self::NROWS * Self::NCOLS;
     /// Canonical `f64` storage of the same shape. Routing lifted types through
     /// `Shape` avoids nested GAT projections (`With<S1>::With<S2>`).
     type Shape: ScalarMatrix<Scalar = f64, Shape = Self::Shape>;

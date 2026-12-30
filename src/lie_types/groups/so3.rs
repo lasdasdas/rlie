@@ -207,16 +207,21 @@ impl<S: LieScalar> LieTrait for SO3<S> {
     fn point_jacobian_wrt_point(a: &ManifoldW<Self>) -> ActJacobianPointW<Self> {
         ActJacobianPointW::<Self>::new(*a.as_inner())
     }
+
+    fn manifold_inverse(a: &ManifoldW<Self>) -> ManifoldW<Self> {
+        ManifoldW::new(crate::lie_types::matrix::SqMatrixTrait::inverse(
+            a.as_inner(),
+        ))
+    }
 }
 
-// Storage metadata must match the actual nalgebra storage lengths.
-const _: () = assert!(
-    <SO3<f64> as LieTrait>::PTSIZE == <<SO3<f64> as LieTrait>::PointT as ScalarMatrix>::LEN
-);
-const _: () = assert!(<SO3<f64> as LieTrait>::PTOSIZE <= <SO3<f64> as LieTrait>::PTSIZE);
-const _: () = assert!(
-    <SO3<f64> as LieTrait>::OSIZE <= <<SO3<f64> as LieTrait>::TangentT as ScalarMatrix>::LEN
-);
+// Storage/shape metadata must match the actual nalgebra storage.
+const _: () = crate::lie_types::lie::assert_lie_shapes::<SO3<f64>>();
+const _: () = {
+    // Matrix-group manifold representation is a 3x3 rotation matrix.
+    assert!(<<SO3<f64> as LieTrait>::ManifoldT as ScalarMatrix>::NROWS == 3);
+    assert!(<<SO3<f64> as LieTrait>::ManifoldT as ScalarMatrix>::NCOLS == 3);
+};
 
 #[cfg(test)]
 mod tests {

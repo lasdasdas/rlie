@@ -252,7 +252,8 @@ mod tests {
 // Scalar-lift blanket impls (nalgebra backend).
 impl<S: LieScalar, const R: usize, const C: usize> ScalarMatrix for OMatrixf<S, R, C> {
     type Scalar = S;
-    const LEN: usize = R * C;
+    const NROWS: usize = R;
+    const NCOLS: usize = C;
     type Shape = OMatrixf<f64, R, C>;
     type With<S2: LieScalar> = OMatrixf<S2, R, C>;
 

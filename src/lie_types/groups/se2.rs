@@ -217,16 +217,21 @@ impl<S: LieScalar> LieTrait for SE2<S> {
         // Micro Lie Theory 166.
         ActJacobianPointW::<Self>::new(a.as_inner().fixed_view::<2, 2>(0, 0).into_owned())
     }
+
+    fn manifold_inverse(a: &ManifoldW<Self>) -> ManifoldW<Self> {
+        ManifoldW::new(crate::lie_types::matrix::SqMatrixTrait::inverse(
+            a.as_inner(),
+        ))
+    }
 }
 
-// Storage metadata must match the actual nalgebra storage lengths.
-const _: () = assert!(
-    <SE2<f64> as LieTrait>::PTSIZE == <<SE2<f64> as LieTrait>::PointT as ScalarMatrix>::LEN
-);
-const _: () = assert!(<SE2<f64> as LieTrait>::PTOSIZE <= <SE2<f64> as LieTrait>::PTSIZE);
-const _: () = assert!(
-    <SE2<f64> as LieTrait>::OSIZE <= <<SE2<f64> as LieTrait>::TangentT as ScalarMatrix>::LEN
-);
+// Storage/shape metadata must match the actual nalgebra storage.
+const _: () = crate::lie_types::lie::assert_lie_shapes::<SE2<f64>>();
+const _: () = {
+    // Matrix-group manifold representation is a 3x3 homogeneous matrix.
+    assert!(<<SE2<f64> as LieTrait>::ManifoldT as ScalarMatrix>::NROWS == 3);
+    assert!(<<SE2<f64> as LieTrait>::ManifoldT as ScalarMatrix>::NCOLS == 3);
+};
 
 #[cfg(test)]
 mod test_se2 {

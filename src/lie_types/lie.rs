@@ -121,7 +121,8 @@ where
     Self::ActJacobianPointT: SqScalarMatrix<Scalar = Self::Scalar>,
     Self::AlgebraT: SqScalarMatrix<Scalar = Self::Scalar>,
     Self::JacobianT: SqScalarMatrix<Scalar = Self::Scalar>,
-    Self::ManifoldT: SqScalarMatrix<Scalar = Self::Scalar>,
+    // Manifold storage is representation-specific (matrix group or vector manifold).
+    Self::ManifoldT: ScalarMatrix<Scalar = Self::Scalar>,
     Self::PointT: ScalarMatrix<Scalar = Self::Scalar>,
     Self::TangentT: ScalarMatrix<Scalar = Self::Scalar>,
     //
@@ -132,7 +133,7 @@ where
     Self::AlgebraT: Copy,
     Self::JacobianT: std::ops::Neg<Output = Self::JacobianT>
         + std::ops::Mul<Self::JacobianT, Output = Self::JacobianT>,
-    Self::ManifoldT: Copy + std::ops::MulAssign<Self::ManifoldT>,
+    Self::ManifoldT: Copy,
     Self::PointT: Copy
         + std::ops::Add<Self::PointT, Output = Self::PointT>
         + std::ops::Sub<Self::PointT, Output = Self::PointT>,
@@ -143,7 +144,6 @@ where
     Self::ActJacobianPointT: SqMatrixTrait,
     Self::AlgebraT: SqMatrixTrait,
     Self::JacobianT: SqMatrixTrait,
-    Self::ManifoldT: SqMatrixTrait,
 {
     /// Scalar of this group's storage.
     type Scalar: LieScalar;
@@ -159,7 +159,7 @@ where
             <<Self::ActJacobianPointT as SqScalarMatrix>::SqShape as SqScalarMatrix>::SqWith<S>,
         AlgebraT = <<Self::AlgebraT as SqScalarMatrix>::SqShape as SqScalarMatrix>::SqWith<S>,
         JacobianT = <<Self::JacobianT as SqScalarMatrix>::SqShape as SqScalarMatrix>::SqWith<S>,
-        ManifoldT = <<Self::ManifoldT as SqScalarMatrix>::SqShape as SqScalarMatrix>::SqWith<S>,
+        ManifoldT = <<Self::ManifoldT as ScalarMatrix>::Shape as ScalarMatrix>::With<S>,
         PointT = <<Self::PointT as ScalarMatrix>::Shape as ScalarMatrix>::With<S>,
         TangentT = <<Self::TangentT as ScalarMatrix>::Shape as ScalarMatrix>::With<S>,
     >;
@@ -215,6 +215,49 @@ where
     fn left_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self>;
     fn right_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self>;
     fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self>;
+
+    /// Group inverse of a manifold element.
+    fn manifold_inverse(a: &ManifoldW<Self>) -> ManifoldW<Self>;
+}
+
+/// Compile-time Lie dimension/storage contract.
+///
+/// Ties the fixed storage shapes to the group size constants where the
+/// representation is unambiguous:
+/// - tangent is `OSIZE x 1`
+/// - point storage is `PTSIZE x 1`
+/// - Lie Jacobian / adjoint is `OSIZE x OSIZE`
+/// - point action Jacobian wrt point is `PTOSIZE x PTOSIZE`
+/// - point action Jacobian wrt manifold is `PTOSIZE x OSIZE`
+///
+/// Manifold storage is intentionally *not* tied to a single shape here because
+/// valid representations differ (matrix groups use square matrices; vector
+/// manifolds may use `OSIZE x 1`). Use [`lie_shape_asserts!`] in each group
+/// implementation module to enforce this contract at compile time.
+pub const fn assert_lie_shapes<G: LieTrait>() {
+    assert!(G::OSIZE > 0);
+    assert!(G::USIZE > 0);
+    assert!(G::PTSIZE > 0);
+    assert!(G::PTOSIZE > 0);
+    assert!(G::PTOSIZE <= G::PTSIZE);
+
+    assert!(<G::TangentT as ScalarMatrix>::NROWS == G::OSIZE);
+    assert!(<G::TangentT as ScalarMatrix>::NCOLS == 1);
+
+    assert!(<G::PointT as ScalarMatrix>::NROWS == G::PTSIZE);
+    assert!(<G::PointT as ScalarMatrix>::NCOLS == 1);
+
+    assert!(<G::JacobianT as ScalarMatrix>::NROWS == G::OSIZE);
+    assert!(<G::JacobianT as ScalarMatrix>::NCOLS == G::OSIZE);
+
+    assert!(<G::ActJacobianPointT as ScalarMatrix>::NROWS == G::PTOSIZE);
+    assert!(<G::ActJacobianPointT as ScalarMatrix>::NCOLS == G::PTOSIZE);
+
+    assert!(<G::ActJacobianManifoldT as ScalarMatrix>::NROWS == G::PTOSIZE);
+    assert!(<G::ActJacobianManifoldT as ScalarMatrix>::NCOLS == G::OSIZE);
+
+    assert!(<G::ManifoldT as ScalarMatrix>::LEN > 0);
+    assert!(<G::AlgebraT as ScalarMatrix>::LEN > 0);
 }
 
 // ------------------------- Free functions API.
@@ -229,7 +272,7 @@ impl<LieType: LieTrait> ManifoldW<LieType> {
         &self,
         f: impl Fn(LieType::Scalar) -> S2,
     ) -> ManifoldOf<LieType, S2> {
-        ManifoldW::new(self.as_inner().map_sq_scalar(f))
+        ManifoldW::new(self.as_inner().map_scalar(f))
     }
 
     pub fn log(&self) -> AlgebraW<LieType> {
@@ -242,6 +285,12 @@ impl<LieType: LieTrait> ManifoldW<LieType> {
 
     pub fn adjoint(&self) -> JacobianW<LieType> {
         LieType::adjoint(self)
+    }
+
+    /// Group inverse.
+    #[must_use]
+    pub fn inverse(&self) -> Self {
+        LieType::manifold_inverse(self)
     }
 
     // Oboxplus
@@ -389,5 +438,99 @@ impl<LieType: LieTrait> PointW<LieType> {
             .get(..n)
             .expect("LieTrait contract violated: point storage slice is shorter than PTOSIZE");
         na::DVector::from_iterator(n, values.iter().copied())
+    }
+}
+
+#[cfg(test)]
+mod vector_manifold_contract_tests {
+    use super::*;
+    use crate::lie_types::composition::CompositionAdditive;
+    use crate::na::types::{OMatrixf, OVectorf};
+
+    /// Minimal Euclidean/vector-manifold group: manifold storage is a vector,
+    /// not a square matrix. This compiles only because `LieTrait` does not force
+    /// manifold storage to be `SqScalarMatrix`.
+    #[derive(Debug, Copy, Clone)]
+    struct R2<S: LieScalar = f64>(core::marker::PhantomData<fn() -> S>);
+
+    impl<S: LieScalar> LieTrait for R2<S> {
+        type Scalar = S;
+        type Of<S2: LieScalar> = R2<S2>;
+
+        type ActJacobianManifoldT = OMatrixf<S, 2, 2>;
+        type ActJacobianPointT = OMatrixf<S, 2, 2>;
+        type AlgebraT = OMatrixf<S, 2, 2>;
+        type JacobianT = OMatrixf<S, 2, 2>;
+        type ManifoldT = OVectorf<S, 2>;
+        type PointT = OVectorf<S, 2>;
+        type TangentT = OVectorf<S, 2>;
+
+        type ODim = nalgebra::Const<2>;
+        type UDim = nalgebra::Const<2>;
+        type PtDim = nalgebra::Const<2>;
+        type PtODim = nalgebra::Const<2>;
+
+        type CompositionT = CompositionAdditive;
+
+        fn log(a: &ManifoldW<Self>) -> AlgebraW<Self> {
+            let mut m = OMatrixf::<S, 2, 2>::zeros();
+            m[(0, 0)] = a.as_inner()[0];
+            m[(1, 1)] = a.as_inner()[1];
+            AlgebraW::new(m)
+        }
+        fn exp(a: &AlgebraW<Self>) -> ManifoldW<Self> {
+            ManifoldW::new(OVectorf::<S, 2>::new(
+                a.as_inner()[(0, 0)],
+                a.as_inner()[(1, 1)],
+            ))
+        }
+        fn vee(a: &AlgebraW<Self>) -> TangentW<Self> {
+            TangentW::new(OVectorf::<S, 2>::new(
+                a.as_inner()[(0, 0)],
+                a.as_inner()[(1, 1)],
+            ))
+        }
+        fn hat(a: &TangentW<Self>) -> AlgebraW<Self> {
+            let mut m = OMatrixf::<S, 2, 2>::zeros();
+            m[(0, 0)] = a.as_inner()[0];
+            m[(1, 1)] = a.as_inner()[1];
+            AlgebraW::new(m)
+        }
+        fn left_jacobian(_a: &TangentW<Self>) -> JacobianW<Self> {
+            JacobianW::new(OMatrixf::<S, 2, 2>::identity())
+        }
+        fn left_jacobian_inv(_a: &TangentW<Self>) -> JacobianW<Self> {
+            JacobianW::new(OMatrixf::<S, 2, 2>::identity())
+        }
+        fn right_jacobian_inv(_a: &TangentW<Self>) -> JacobianW<Self> {
+            JacobianW::new(OMatrixf::<S, 2, 2>::identity())
+        }
+        fn adjoint(_a: &ManifoldW<Self>) -> JacobianW<Self> {
+            JacobianW::new(OMatrixf::<S, 2, 2>::identity())
+        }
+        fn point_jacobian_wrt_manifold(
+            _a: &ManifoldW<Self>,
+            _pt: &PointW<Self>,
+        ) -> ActJacobianManifoldW<Self> {
+            ActJacobianManifoldW::new(OMatrixf::<S, 2, 2>::identity())
+        }
+        fn point_jacobian_wrt_point(_a: &ManifoldW<Self>) -> ActJacobianPointW<Self> {
+            ActJacobianPointW::new(OMatrixf::<S, 2, 2>::identity())
+        }
+
+        fn manifold_inverse(a: &ManifoldW<Self>) -> ManifoldW<Self> {
+            ManifoldW::new(-*a.as_inner())
+        }
+    }
+
+    const _: () = super::assert_lie_shapes::<R2<f64>>();
+
+    #[test]
+    fn vector_manifold_exp_log_roundtrip() {
+        let t = TangentW::<R2<f64>>::na_new([1.0, -2.0]);
+        let m = t.eexp();
+        let t2 = m.llog();
+        assert!((t2.as_inner()[0] - 1.0).abs() < 1e-12);
+        assert!((t2.as_inner()[1] + 2.0).abs() < 1e-12);
     }
 }

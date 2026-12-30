@@ -286,16 +286,21 @@ impl<S: LieScalar> LieTrait for SE3<S> {
         // Micro Lie Theory 166.
         ActJacobianPointW::<Self>::new(a.as_inner().fixed_view::<3, 3>(0, 0).into_owned())
     }
+
+    fn manifold_inverse(a: &ManifoldW<Self>) -> ManifoldW<Self> {
+        ManifoldW::new(crate::lie_types::matrix::SqMatrixTrait::inverse(
+            a.as_inner(),
+        ))
+    }
 }
 
-// Storage metadata must match the actual nalgebra storage lengths.
-const _: () = assert!(
-    <SE3<f64> as LieTrait>::PTSIZE == <<SE3<f64> as LieTrait>::PointT as ScalarMatrix>::LEN
-);
-const _: () = assert!(<SE3<f64> as LieTrait>::PTOSIZE <= <SE3<f64> as LieTrait>::PTSIZE);
-const _: () = assert!(
-    <SE3<f64> as LieTrait>::OSIZE <= <<SE3<f64> as LieTrait>::TangentT as ScalarMatrix>::LEN
-);
+// Storage/shape metadata must match the actual nalgebra storage.
+const _: () = crate::lie_types::lie::assert_lie_shapes::<SE3<f64>>();
+const _: () = {
+    // Matrix-group manifold representation is a 4x4 homogeneous matrix.
+    assert!(<<SE3<f64> as LieTrait>::ManifoldT as ScalarMatrix>::NROWS == 4);
+    assert!(<<SE3<f64> as LieTrait>::ManifoldT as ScalarMatrix>::NCOLS == 4);
+};
 
 impl SE3<f64> {
     /// Build an SE3 pose from translation + roll/pitch/yaw (radians).
