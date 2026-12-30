@@ -209,11 +209,11 @@ impl<LieType, MarkerT, StorageT> VertexTrait
 where
     MarkerT: 'static + Clone + Send + Sync,
     LieType: LieTrait + Send + Sync,
-    PointW<LieType>: FromDMatrix,
+    PointW<LieType>: FromDMatrix + crate::lie_types::lie::VertexDataFamily,
     StorageT: 'static + Clone + Send + Sync + Default,
 {
     fn get_optim_size(&self) -> usize {
-        LieType::PTOSIZE
+        <PointW<LieType> as crate::lie_types::lie::VertexDataFamily>::OPTIM_SIZE
     }
     fn delta_update(&mut self, delta: &na::DVector<f64>) {
         self.data = self.data + PointW::<LieType>::from_dv(delta.clone());
@@ -241,13 +241,13 @@ impl<LieType, StorageT, MarkerT> VertexTrait
     for BaseVertex<ManifoldW<LieType>, TangentW<LieType>, StorageT, MarkerT>
 where
     LieType: LieTrait,
-    ManifoldW<LieType>: FromDMatrix,
+    ManifoldW<LieType>: FromDMatrix + crate::lie_types::lie::VertexDataFamily,
     TangentW<LieType>: FromDMatrix,
     MarkerT: 'static + Clone + Send + Sync,
     StorageT: 'static + Clone + Send + Sync + Default,
 {
     fn get_optim_size(&self) -> usize {
-        LieType::OSIZE
+        <ManifoldW<LieType> as crate::lie_types::lie::VertexDataFamily>::OPTIM_SIZE
     }
     fn delta_update(&mut self, delta: &na::DVector<f64>) {
         let t = TangentW::<LieType>::from_dv(delta.clone());

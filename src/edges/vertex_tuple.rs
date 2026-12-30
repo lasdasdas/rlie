@@ -89,9 +89,9 @@ pub trait VertexTuple: 'static + Send + Sync {
     fn type_id_at(idx: usize) -> Option<std::any::TypeId>;
     fn type_name_at(idx: usize) -> Option<&'static str>;
     fn optim_size_at(idx: usize) -> usize;
-    fn try_downcast<'a>(
-        v: &'a [&'a dyn VertexTrait],
-    ) -> Result<Self::RefTuple<'a>, VertexTupleError>;
+    fn try_downcast<'s, 'v: 's>(
+        v: &'s [&'v dyn VertexTrait],
+    ) -> Result<Self::RefTuple<'v>, VertexTupleError>;
 
     fn lift_data<S: LieScalar>(refs: &Self::RefTuple<'_>) -> Self::DataTuple<S>;
     fn perturb(data: &mut Self::DataTuple<Dual>, vi: usize, k: usize);
@@ -148,7 +148,7 @@ macro_rules! impl_vertex_tuple {
                 .unwrap_or_else(|| panic!("vertex index {idx} out of range for {}-vertex edge", $len))
             }
 
-            fn try_downcast<'a>(v: &'a [&'a dyn $crate::vertices::vertex::VertexTrait]) -> Result<Self::RefTuple<'a>, $crate::edges::vertex_tuple::VertexTupleError> {
+            fn try_downcast<'s, 'v: 's>(v: &'s [&'v dyn $crate::vertices::vertex::VertexTrait]) -> Result<Self::RefTuple<'v>, $crate::edges::vertex_tuple::VertexTupleError> {
                 if v.len() != $len {
                     return Err($crate::edges::vertex_tuple::VertexTupleError::LengthMismatch {
                         expected: $len,
