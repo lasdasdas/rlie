@@ -37,7 +37,7 @@ impl SparseAssembler {
         let factor_ids = graph.factor_ids();
 
         for &edge_id in &factor_ids {
-            let Some(edge) = graph.factor(edge_id) else {
+            let Some(edge) = graph.factor_raw(edge_id) else {
                 return Err(SparseSolverError::MissingFactor { edge: edge_id });
             };
             for (slot, &v_id) in edge.get_vertices().iter().enumerate() {
@@ -72,13 +72,13 @@ impl SparseAssembler {
         // Capacity estimate: factor blocks + per-vertex diagonal blocks.
         let mut intervals = Vec::with_capacity(factor_ids.len().saturating_mul(16) + cols);
         for &edge_id in &factor_ids {
-            let Some(edge) = graph.factor(edge_id) else {
+            let Some(edge) = graph.factor_raw(edge_id) else {
                 return Err(SparseSolverError::MissingFactor { edge: edge_id });
             };
             let ii = edge.get_vertices();
             for i in 0..ii.len() {
                 let v_i = ii[i];
-                let Some(vtx_i) = graph.vertex(v_i) else {
+                let Some(vtx_i) = graph.vertex_raw(v_i) else {
                     return Err(SparseSolverError::MissingVertexMap {
                         edge: edge_id,
                         slot: i,
@@ -105,7 +105,7 @@ impl SparseAssembler {
                 #[allow(clippy::needless_range_loop)]
                 for j in 0..ii.len() {
                     let v_j = ii[j];
-                    let Some(vtx_j) = graph.vertex(v_j) else {
+                    let Some(vtx_j) = graph.vertex_raw(v_j) else {
                         return Err(SparseSolverError::MissingVertexMap {
                             edge: edge_id,
                             slot: j,
@@ -158,7 +158,7 @@ impl SparseAssembler {
         // touches it: LM adds damping there, GN pins fixed vertices there, and a
         // missing entry leaves a structurally zero pivot.
         for (&v_id, &offset) in &vertex_map {
-            let Some(vertex) = graph.vertex(v_id) else {
+            let Some(vertex) = graph.vertex_raw(v_id) else {
                 return Err(SparseSolverError::Invariant {
                     message: format!("vertex {v_id} missing from graph during sparse assembly"),
                 });
@@ -246,7 +246,7 @@ impl SparseAssembler {
         let mut jws = JacobianWorkspace::default();
 
         for key in graph.factor_ids() {
-            let Some(edge) = graph.factor(key) else {
+            let Some(edge) = graph.factor_raw(key) else {
                 continue;
             };
             let ii = edge.get_vertices();
@@ -341,7 +341,7 @@ impl SparseAssembler {
         let mut h = na::DMatrix::<f64>::zeros(max_block, max_block);
 
         for key in graph.factor_ids() {
-            let Some(edge) = graph.factor(key) else {
+            let Some(edge) = graph.factor_raw(key) else {
                 continue;
             };
             let ii = edge.get_vertices();
@@ -462,7 +462,7 @@ impl SparseAssembler {
         match damping {
             Some(lambda) => {
                 for (&id, &offset) in &self.vertex_map {
-                    let Some(vertex) = graph.vertex(id) else {
+                    let Some(vertex) = graph.vertex_raw(id) else {
                         return Err(SparseSolverError::Invariant {
                             message: format!(
                                 "vertex {id} missing from graph during sparse assembly"
@@ -503,7 +503,7 @@ impl SparseAssembler {
             }
             None => {
                 for (&id, &offset) in &self.vertex_map {
-                    let Some(vertex) = graph.vertex(id) else {
+                    let Some(vertex) = graph.vertex_raw(id) else {
                         return Err(SparseSolverError::Invariant {
                             message: format!(
                                 "vertex {id} missing from graph during sparse assembly"

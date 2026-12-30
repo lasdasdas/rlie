@@ -12,13 +12,13 @@ use crate::vertices::vertex::{LieVertex, SE2Vertex, VertexTrait};
 fn add_vertex_rejects_duplicate_id() {
     let mut g = Graph::default();
     g.insert_vertex(
-        1,
+        VertexId::<SE2Vertex>::from_raw(1),
         Box::new(SE2Vertex::new(ManifoldW::<SE2>::identity(), true)),
     )
     .unwrap();
     let err = g
         .insert_vertex(
-            1,
+            VertexId::<SE2Vertex>::from_raw(1),
             Box::new(SE2Vertex::new(ManifoldW::<SE2>::identity(), true)),
         )
         .unwrap_err();
@@ -37,7 +37,9 @@ fn add_edge_rejects_missing_vertex() {
         <SE2 as LieTrait>::JacobianT::identity(),
     )
     .unwrap();
-    let err = g.insert_edge(7, Box::new(edge)).unwrap_err();
+    let err = g
+        .insert_edge(EdgeId::<()>::from_raw(7), Box::new(edge))
+        .unwrap_err();
     assert_eq!(
         err,
         GraphError::MissingVertex {
@@ -105,35 +107,38 @@ fn vertex_layout_is_canonical_and_includes_dims() {
     let mut g = Graph::default();
     let v10 = g
         .insert_vertex(
-            10,
+            VertexId::<SE2Vertex>::from_raw(10),
             Box::new(SE2Vertex::new(ManifoldW::<SE2>::identity(), true)),
         )
         .unwrap();
     let v20 = g
         .insert_vertex(
-            20,
+            VertexId::<SE2Vertex>::from_raw(20),
             Box::new(SE2Vertex::new(ManifoldW::<SE2>::identity(), false)),
         )
         .unwrap();
     let v30 = g
         .insert_vertex(
-            30,
+            VertexId::<SE2Vertex>::from_raw(30),
             Box::new(SE2Vertex::new(ManifoldW::<SE2>::identity(), true)),
         )
         .unwrap();
     let layout = g.vertex_layout().unwrap();
-    assert_eq!(layout.ids, vec![v10, v20, v30]);
-    assert_eq!(layout.dim(v10), Some(3));
-    assert_eq!(layout.dim(v20), Some(3));
-    assert_eq!(layout.dim(v30), Some(3));
-    assert_eq!(layout.offset(v10), Some(0));
-    assert_eq!(layout.offset(v20), Some(3));
-    assert_eq!(layout.offset(v30), Some(6));
+    assert_eq!(
+        layout.ids,
+        vec![v10.as_usize(), v20.as_usize(), v30.as_usize()]
+    );
+    assert_eq!(layout.dim(v10.as_usize()), Some(3));
+    assert_eq!(layout.dim(v20.as_usize()), Some(3));
+    assert_eq!(layout.dim(v30.as_usize()), Some(3));
+    assert_eq!(layout.offset(v10.as_usize()), Some(0));
+    assert_eq!(layout.offset(v20.as_usize()), Some(3));
+    assert_eq!(layout.offset(v30.as_usize()), Some(6));
     assert_eq!(layout.total_dof, 9);
-    let sub = g.layout_for_ids([v30, v10]).unwrap();
-    assert_eq!(sub.ids, vec![v30, v10]);
-    assert_eq!(sub.offset(v30), Some(0));
-    assert_eq!(sub.offset(v10), Some(3));
+    let sub = g.layout_for_ids([v30.as_usize(), v10.as_usize()]).unwrap();
+    assert_eq!(sub.ids, vec![v30.as_usize(), v10.as_usize()]);
+    assert_eq!(sub.offset(v30.as_usize()), Some(0));
+    assert_eq!(sub.offset(v10.as_usize()), Some(3));
 }
 
 #[test]
@@ -166,13 +171,13 @@ fn remove_edge_and_clone_keep_adjacency_consistent() {
         )
         .unwrap();
     assert_eq!(
-        g.factor_ids_touching(v0.into()),
+        g.factor_ids_touching(v0),
         vec![e0.as_usize(), e1.as_usize()]
     );
-    g.remove_edge(e0);
-    assert_eq!(g.factor_ids_touching(v0.into()), vec![e1.as_usize()]);
+    g.remove_edge(e0).unwrap();
+    assert_eq!(g.factor_ids_touching(v0), vec![e1.as_usize()]);
     let copy = g.clone();
-    assert_eq!(copy.factor_ids_touching(v1.into()), vec![e1.as_usize()]);
+    assert_eq!(copy.factor_ids_touching(v1), vec![e1.as_usize()]);
 }
 
 #[derive(Clone)]
@@ -242,29 +247,29 @@ fn subgraph_and_without_linear_factors_preserve_sparse_ids_and_adjacency() {
     let mut g = Graph::default();
     let v0 = g
         .insert_vertex(
-            10,
+            VertexId::<SE2Vertex>::from_raw(10),
             Box::new(SE2Vertex::new(ManifoldW::<SE2>::identity(), true)),
         )
         .unwrap();
     let v1 = g
         .insert_vertex(
-            20,
+            VertexId::<SE2Vertex>::from_raw(20),
             Box::new(SE2Vertex::new(ManifoldW::<SE2>::identity(), true)),
         )
         .unwrap();
     let v2 = g
         .insert_vertex(
-            30,
+            VertexId::<SE2Vertex>::from_raw(30),
             Box::new(SE2Vertex::new(ManifoldW::<SE2>::identity(), true)),
         )
         .unwrap();
     let e0 = g
         .insert_edge(
-            5,
+            EdgeId::<()>::from_raw(5),
             Box::new(
                 BetweenSE2EdgeAnalytic::try_new(
                     TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp(),
-                    (VertexId::from_raw(v0), VertexId::from_raw(v1)),
+                    (v0, v1),
                     <SE2 as LieTrait>::JacobianT::identity(),
                 )
                 .unwrap(),
@@ -273,11 +278,11 @@ fn subgraph_and_without_linear_factors_preserve_sparse_ids_and_adjacency() {
         .unwrap();
     let e1 = g
         .insert_edge(
-            9,
+            EdgeId::<()>::from_raw(9),
             Box::new(
                 BetweenSE2EdgeAnalytic::try_new(
                     TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp(),
-                    (VertexId::from_raw(v1), VertexId::from_raw(v2)),
+                    (v1, v2),
                     <SE2 as LieTrait>::JacobianT::identity(),
                 )
                 .unwrap(),
@@ -286,9 +291,9 @@ fn subgraph_and_without_linear_factors_preserve_sparse_ids_and_adjacency() {
         .unwrap();
     let lin = g
         .insert_edge(
-            11,
+            EdgeId::<()>::from_raw(11),
             Box::new(LinearTestFactor {
-                vertices: vec![v0],
+                vertices: vec![v0.as_usize()],
                 hessian: na::DMatrix::identity(3, 3),
                 identity: na::DMatrix::identity(3, 3),
             }),
@@ -296,19 +301,31 @@ fn subgraph_and_without_linear_factors_preserve_sparse_ids_and_adjacency() {
         .unwrap();
 
     let without_linear = g.without_linear_factors().unwrap();
-    assert_eq!(without_linear.factor_ids(), vec![e0, e1]);
-    assert_eq!(without_linear.factor_ids_touching(v0), vec![e0]);
-    assert_eq!(without_linear.factor_ids_touching(v1), vec![e0, e1]);
+    assert_eq!(
+        without_linear.factor_ids(),
+        vec![e0.as_usize(), e1.as_usize()]
+    );
+    assert_eq!(without_linear.factor_ids_touching(v0), vec![e0.as_usize()]);
+    assert_eq!(
+        without_linear.factor_ids_touching(v1),
+        vec![e0.as_usize(), e1.as_usize()]
+    );
     assert!(without_linear.factor(lin).is_none());
 
-    let vars: HashSet<usize> = [v0, v1].into_iter().collect();
+    let vars: HashSet<usize> = [v0.as_usize(), v1.as_usize()].into_iter().collect();
     let sub = g.subgraph(&vars, &[]).unwrap();
-    assert_eq!(sub.variable_ids(), vec![v0, v1]);
-    assert_eq!(sub.factor_ids(), vec![e0]);
-    assert_eq!(sub.factor_ids_touching(v0), vec![e0]);
-    assert_eq!(sub.factor_ids_touching(v1), vec![e0]);
+    assert_eq!(sub.variable_ids(), vec![v0.as_usize(), v1.as_usize()]);
+    assert_eq!(sub.factor_ids(), vec![e0.as_usize()]);
+    assert_eq!(sub.factor_ids_touching(v0), vec![e0.as_usize()]);
+    assert_eq!(sub.factor_ids_touching(v1), vec![e0.as_usize()]);
 
-    let sub_with_extra = g.subgraph(&vars, &[lin]).unwrap();
-    assert_eq!(sub_with_extra.factor_ids(), vec![e0, lin]);
-    assert_eq!(sub_with_extra.factor_ids_touching(v0), vec![e0, lin]);
+    let sub_with_extra = g.subgraph(&vars, &[lin.as_usize()]).unwrap();
+    assert_eq!(
+        sub_with_extra.factor_ids(),
+        vec![e0.as_usize(), lin.as_usize()]
+    );
+    assert_eq!(
+        sub_with_extra.factor_ids_touching(v0),
+        vec![e0.as_usize(), lin.as_usize()]
+    );
 }

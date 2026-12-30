@@ -154,7 +154,9 @@ where
     T: crate::vertices::vertex::VertexTrait,
 {
     let (id, v) = T::read(line).map_err(IoLineError::Parse)?;
-    graph.insert_vertex(id, v).map_err(IoLineError::Graph)?;
+    graph
+        .insert_vertex(VertexId::<()>::from_raw(id), v)
+        .map_err(IoLineError::Graph)?;
     Ok(())
 }
 

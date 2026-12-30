@@ -8,6 +8,7 @@ use crate::solvers::solver_traits::{
 use crate::solvers::sparse::assembly::SparseAssembler;
 use crate::solvers::sparse::workspace::Ordering;
 use crate::utils::SillyTimer;
+use crate::vertices::vertex::EdgeId;
 
 pub use crate::solvers::sparse::error::SparseSolverError;
 
@@ -58,7 +59,7 @@ impl<'a> SparseSolver<'a> {
     ) -> Result<Self, SparseSolverError> {
         base.validate()?;
         for edge_id in base.factor_ids() {
-            let Some(edge) = base.factor(edge_id) else {
+            let Some(edge) = base.factor_raw(edge_id) else {
                 continue;
             };
             if edge.is_linear_factor() {
@@ -540,7 +541,8 @@ mod tests {
             hessian: na::DMatrix::identity(3, 3),
             jacobian: na::DMatrix::identity(3, 3),
         };
-        g.insert_edge(1, Box::new(factor)).unwrap();
+        g.insert_edge(EdgeId::<()>::from_raw(1), Box::new(factor))
+            .unwrap();
 
         let err = match SparseSolver::new(&mut g) {
             Ok(_) => panic!("expected unsupported-factor error"),

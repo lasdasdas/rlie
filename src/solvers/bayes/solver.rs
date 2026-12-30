@@ -11,7 +11,7 @@ use crate::solvers::graph::Graph;
 use crate::solvers::solver_traits::{
     GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason,
 };
-use crate::vertices::vertex::VertexTrait;
+use crate::vertices::vertex::{VertexId, VertexTrait};
 
 /// Configuration for [`BayesSolver`].
 #[derive(Clone, Debug)]
@@ -317,13 +317,13 @@ impl BayesSolver<'_> {
         for (id, v) in new_vertices {
             // Duplicate vertex IDs are idempotent: existing vertices are kept.
             // (Conflicting replacement is not supported via incremental update.)
-            if self.base.vertex(id).is_none() {
-                self.base.insert_vertex(id, v)?;
+            if self.base.vertex_raw(id).is_none() {
+                self.base.insert_vertex(VertexId::<()>::from_raw(id), v)?;
             }
         }
         let mut inserted_factor_ids = Vec::with_capacity(new_factors.len());
         for f in new_factors {
-            inserted_factor_ids.push(self.base.insert_edge_boxed(f)?);
+            inserted_factor_ids.push(self.base.insert_edge_boxed(f)?.as_usize());
         }
         self.graph_generation = self.base.generation();
 

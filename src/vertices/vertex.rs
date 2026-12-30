@@ -83,6 +83,12 @@ impl<V> VertexId<V> {
     pub const fn as_usize(self) -> usize {
         self.raw
     }
+
+    /// Erase the vertex type (for dynamic/heterogeneous collections).
+    #[must_use]
+    pub const fn erased(self) -> DynVertexId {
+        VertexId::new(self.raw)
+    }
 }
 
 impl<V> From<VertexId<V>> for usize {
@@ -90,6 +96,9 @@ impl<V> From<VertexId<V>> for usize {
         value.raw
     }
 }
+
+/// Type-erased vertex handle for dynamic graph traversal.
+pub type DynVertexId = VertexId<()>;
 
 /// Typed edge handle returned by [`Graph`](crate::solvers::graph::Graph).
 #[repr(transparent)]
@@ -160,6 +169,12 @@ impl<E: ?Sized> EdgeId<E> {
     pub const fn as_usize(self) -> usize {
         self.raw
     }
+
+    /// Erase the edge type (for dynamic/heterogeneous collections).
+    #[must_use]
+    pub const fn erased(self) -> DynEdgeId {
+        EdgeId::new(self.raw)
+    }
 }
 
 impl<E: ?Sized> From<EdgeId<E>> for usize {
@@ -167,6 +182,9 @@ impl<E: ?Sized> From<EdgeId<E>> for usize {
         value.raw
     }
 }
+
+/// Type-erased edge handle for dynamic graph traversal.
+pub type DynEdgeId = EdgeId<()>;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NoneT;

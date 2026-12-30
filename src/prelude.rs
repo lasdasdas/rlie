@@ -43,6 +43,6 @@ pub use crate::solvers::sparse_solver::{SparseSolver, SparseSolverError};
 pub use crate::io::{IoParseError, parse_to_solver};
 
 pub use crate::vertices::vertex::{
-    CamVertex, LieVertex, PointLieVertex, SE2PtVertex, SE2Vertex, SE3PtVertex, SE3Vertex,
-    SO3PtVertex, SO3Vertex, VertexId, VertexTrait,
+    CamVertex, DynEdgeId, DynVertexId, EdgeId, LieVertex, PointLieVertex, SE2PtVertex, SE2Vertex,
+    SE3PtVertex, SE3Vertex, SO3PtVertex, SO3Vertex, VertexId, VertexTrait,
 };

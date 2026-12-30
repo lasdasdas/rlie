@@ -16,7 +16,7 @@ use nalgebra as na;
 
 use crate::assert_no_nan;
 use crate::edges::edge::EdgeTrait;
-use crate::vertices::vertex::{EdgeId, VertexId, VertexTrait};
+use crate::vertices::vertex::{DynEdgeId, DynVertexId, EdgeId, VertexId, VertexTrait};
 
 pub use error::GraphError;
 pub(crate) use layout::VertexLayout;
@@ -55,39 +55,53 @@ impl Graph {
         self.generation = self.generation.wrapping_add(1);
     }
 
-    /// Read access to a vertex by id.
+    /// Read access to a vertex by typed handle.
     #[must_use]
-    pub fn vertex(&self, id: usize) -> Option<&dyn VertexTrait> {
-        self.vertices.get(&id).map(AsRef::as_ref)
+    pub fn vertex<V>(&self, id: VertexId<V>) -> Option<&dyn VertexTrait> {
+        self.vertices.get(&id.as_usize()).map(AsRef::as_ref)
     }
 
+    /// Read access by raw usize (explicit escape hatch).
+    #[must_use]
     pub(crate) fn vertex_raw(&self, id: usize) -> Option<&dyn VertexTrait> {
+        self.vertex(VertexId::<()>::from_raw(id))
+    }
+
+    /// Read access to a vertex by type-erased handle.
+    #[must_use]
+    pub(crate) fn vertex_dyn(&self, id: DynVertexId) -> Option<&dyn VertexTrait> {
         self.vertex(id)
     }
 
-    /// Mutable access to a vertex by id.
+    /// Mutable access to a vertex by typed handle.
     #[must_use]
     #[allow(clippy::option_if_let_else)]
-    pub fn vertex_mut(&mut self, id: usize) -> Option<&mut dyn VertexTrait> {
-        if let Some(vertex) = self.vertices.get_mut(&id) {
+    pub fn vertex_mut<V>(&mut self, id: VertexId<V>) -> Option<&mut dyn VertexTrait> {
+        if let Some(vertex) = self.vertices.get_mut(&id.as_usize()) {
             Some(vertex.as_mut())
         } else {
             None
         }
     }
 
-    pub(crate) fn vertex_mut_raw(&mut self, id: usize) -> Option<&mut dyn VertexTrait> {
+    /// Mutable access to a vertex by type-erased handle.
+    #[must_use]
+    pub(crate) fn vertex_mut_dyn(&mut self, id: DynVertexId) -> Option<&mut dyn VertexTrait> {
         self.vertex_mut(id)
     }
 
     /// Iterate over every vertex id and vertex.
-    pub fn vertices(&self) -> impl Iterator<Item = (usize, &dyn VertexTrait)> + '_ {
-        self.vertices.iter().map(|(&id, v)| (id, v.as_ref()))
+    pub fn vertices(&self) -> impl Iterator<Item = (DynVertexId, &dyn VertexTrait)> + '_ {
+        self.vertices
+            .iter()
+            .map(|(&id, v)| (VertexId::from_raw(id), v.as_ref()))
     }
 
     /// Iterate over every factor id and factor.
-    pub fn factors(&self) -> impl Iterator<Item = (usize, &dyn EdgeTrait)> + '_ {
-        self.edges.iter().map(|(&id, e)| (id, e.as_ref()))
+    pub fn factors(&self) -> impl Iterator<Item = (DynEdgeId, &dyn EdgeTrait)> + '_ {
+        self.edges
+            .iter()
+            .map(|(&id, e)| (EdgeId::from_raw(id), e.as_ref()))
     }
 
     pub fn add_vertex<T: VertexTrait + 'static>(
@@ -95,90 +109,108 @@ impl Graph {
         vertex: T,
     ) -> Result<VertexId<T>, GraphError> {
         let id = self.next_vertex_id;
-        self.insert_vertex_raw(id, Box::new(vertex))?;
-        Ok(VertexId::new(id))
+        self.insert_vertex_raw(VertexId::<T>::from_raw(id), Box::new(vertex))
     }
 
     pub fn add_edge<T: EdgeTrait>(&mut self, edge: T) -> Result<EdgeId<T>, GraphError> {
-        let id = self.insert_edge_boxed(Box::new(edge))?;
-        Ok(EdgeId::new(id))
+        let id = self.next_edge_id;
+        self.insert_edge_raw(EdgeId::<T>::from_raw(id), Box::new(edge))
     }
 
     pub(crate) fn insert_edge_boxed(
         &mut self,
         edge: Box<dyn EdgeTrait>,
-    ) -> Result<usize, GraphError> {
+    ) -> Result<DynEdgeId, GraphError> {
         let id = self.next_edge_id;
-        self.insert_edge_raw(id, edge)
+        self.insert_edge_raw(EdgeId::from_raw(id), edge)
     }
 
-    pub fn insert_vertex(
+    /// Insert a vertex with an explicit typed handle.
+    ///
+    /// This is primarily for I/O / graph reconstruction. Prefer [`Self::add_vertex`].
+    pub fn insert_vertex<V>(
         &mut self,
-        id: usize,
+        id: VertexId<V>,
         vertex: Box<dyn VertexTrait>,
-    ) -> Result<usize, GraphError> {
+    ) -> Result<VertexId<V>, GraphError> {
         self.insert_vertex_raw(id, vertex)
     }
 
-    pub(crate) fn insert_vertex_raw(
+    pub(crate) fn insert_vertex_raw<V>(
         &mut self,
-        id: usize,
+        id: VertexId<V>,
         vertex: Box<dyn VertexTrait>,
-    ) -> Result<usize, GraphError> {
-        if self.vertices.contains_key(&id) {
-            return Err(GraphError::DuplicateVertex { id });
+    ) -> Result<VertexId<V>, GraphError> {
+        let raw = id.as_usize();
+        if self.vertices.contains_key(&raw) {
+            return Err(GraphError::DuplicateVertex { id: raw });
         }
-        self.vertices.insert(id, vertex);
-        self.next_vertex_id = self.next_vertex_id.max(id + 1);
+        self.vertices.insert(raw, vertex);
+        self.next_vertex_id = self.next_vertex_id.max(raw + 1);
         self.bump_generation();
         Ok(id)
     }
 
-    pub fn insert_edge(
+    /// Insert an edge with an explicit typed handle.
+    ///
+    /// This is primarily for I/O / graph reconstruction. Prefer [`Self::add_edge`].
+    pub fn insert_edge<E: ?Sized>(
         &mut self,
-        id: usize,
+        id: EdgeId<E>,
         edge: Box<dyn EdgeTrait>,
-    ) -> Result<usize, GraphError> {
+    ) -> Result<EdgeId<E>, GraphError> {
         self.insert_edge_raw(id, edge)
     }
 
-    pub(crate) fn insert_edge_raw(
+    pub(crate) fn insert_edge_raw<E: ?Sized>(
         &mut self,
-        id: usize,
+        id: EdgeId<E>,
         edge: Box<dyn EdgeTrait>,
-    ) -> Result<usize, GraphError> {
-        if self.edges.contains_key(&id) {
-            return Err(GraphError::DuplicateEdge { id });
+    ) -> Result<EdgeId<E>, GraphError> {
+        let raw = id.as_usize();
+        if self.edges.contains_key(&raw) {
+            return Err(GraphError::DuplicateEdge { id: raw });
         }
-        self.validate_edge_vertices(id, edge.as_ref())?;
+        self.validate_edge_vertices(raw, edge.as_ref())?;
         for v_id in edge.get_vertices() {
-            self.edges_by_vertex.entry(v_id).or_default().push(id);
+            self.edges_by_vertex.entry(v_id).or_default().push(raw);
         }
-        self.edges.insert(id, edge);
-        self.next_edge_id = self.next_edge_id.max(id + 1);
+        self.edges.insert(raw, edge);
+        self.next_edge_id = self.next_edge_id.max(raw + 1);
         self.bump_generation();
         Ok(id)
     }
 
-    pub(crate) fn remove_edge(&mut self, e_id: impl Into<usize>) -> Result<(), GraphError> {
-        let e_id = e_id.into();
-        let Some(edge) = self.edges.get(&e_id) else {
-            return Err(GraphError::UnknownEdge { id: e_id });
+    pub(crate) fn remove_edge<E: ?Sized>(&mut self, e_id: EdgeId<E>) -> Result<(), GraphError> {
+        let raw = e_id.as_usize();
+        let Some(edge) = self.edges.get(&raw) else {
+            return Err(GraphError::UnknownEdge { id: raw });
         };
         let var_ids = edge.get_vertices();
         for v_id in var_ids {
             if let Some(list) = self.edges_by_vertex.get_mut(&v_id) {
-                list.retain(|&id| id != e_id);
+                list.retain(|&id| id != raw);
             }
         }
-        self.edges.remove(&e_id);
+        self.edges.remove(&raw);
         self.bump_generation();
         Ok(())
     }
 
+    /// Remove edge by raw usize (explicit escape hatch).
+    pub(crate) fn remove_edge_raw(&mut self, e_id: usize) -> Result<(), GraphError> {
+        self.remove_edge(EdgeId::<()>::from_raw(e_id))
+    }
+
     #[must_use]
-    pub(crate) fn factor(&self, id: usize) -> Option<&dyn EdgeTrait> {
-        self.edges.get(&id).map(AsRef::as_ref)
+    pub(crate) fn factor<E: ?Sized>(&self, id: EdgeId<E>) -> Option<&dyn EdgeTrait> {
+        self.edges.get(&id.as_usize()).map(AsRef::as_ref)
+    }
+
+    /// Factor access by raw usize (explicit escape hatch).
+    #[must_use]
+    pub(crate) fn factor_raw(&self, id: usize) -> Option<&dyn EdgeTrait> {
+        self.factor(EdgeId::<()>::from_raw(id))
     }
 
     #[must_use]
@@ -196,20 +228,25 @@ impl Graph {
     }
 
     #[must_use]
-    pub(crate) fn factor_ids_touching(&self, vertex_id: usize) -> Vec<usize> {
+    pub(crate) fn factor_ids_touching<V>(&self, vertex_id: VertexId<V>) -> Vec<usize> {
         let mut ids = self
             .edges_by_vertex
-            .get(&vertex_id)
+            .get(&vertex_id.as_usize())
             .map(|ids| {
                 ids.iter()
                     .copied()
                     .filter(|id| self.edges.contains_key(id))
-                    .collect::<Vec<_>>()
+                    .collect::<Vec<usize>>()
             })
             .unwrap_or_default();
         ids.sort_unstable();
         ids.dedup();
         ids
+    }
+
+    #[must_use]
+    pub(crate) fn factor_ids_touching_raw(&self, vertex_id: usize) -> Vec<usize> {
+        self.factor_ids_touching(VertexId::<()>::from_raw(vertex_id))
     }
 
     pub(crate) fn query_vertices(
@@ -236,7 +273,7 @@ impl Graph {
     /// id order.
     pub(crate) fn validate(&self) -> Result<(), GraphError> {
         for edge_id in self.factor_ids() {
-            let edge = self.factor(edge_id).ok_or(GraphError::Invariant {
+            let edge = self.factor_raw(edge_id).ok_or(GraphError::Invariant {
                 message: format!("edge id {edge_id} disappeared during validation"),
             })?;
             self.validate_edge_vertices(edge_id, edge)?;
@@ -393,14 +430,14 @@ impl Graph {
                 .vertices
                 .get(&id)
                 .ok_or(GraphError::UnknownVertex { id })?;
-            copy.insert_vertex(id, vertex.clone_as_box())?;
+            copy.insert_vertex(VertexId::<()>::from_raw(id), vertex.clone_as_box())?;
         }
         for id in self.factor_ids() {
             let edge = self.edges.get(&id).ok_or(GraphError::UnknownEdge { id })?;
             if edge.is_linear_factor() {
                 continue;
             }
-            copy.insert_edge(id, edge.clone_as_box_edge())?;
+            copy.insert_edge(EdgeId::<()>::from_raw(id), edge.clone_as_box_edge())?;
         }
         Ok(copy)
     }
@@ -414,12 +451,12 @@ impl Graph {
     ) -> Result<Self, GraphError> {
         let mut ids = extra_factors.to_vec();
         for &v in vars {
-            for fid in self.factor_ids_touching(v) {
+            for fid in self.factor_ids_touching_raw(v) {
                 if extra_factors.contains(&fid) {
                     continue;
                 }
                 let factor = self
-                    .factor(fid)
+                    .factor_raw(fid)
                     .ok_or(GraphError::UnknownEdge { id: fid })?;
                 if factor.is_linear_factor() {
                     continue;
@@ -447,7 +484,7 @@ impl Graph {
         let mut vertices: HashSet<usize> = vars.clone();
         for fid in &ids {
             let factor = self
-                .factor(*fid)
+                .factor_raw(*fid)
                 .ok_or(GraphError::UnknownEdge { id: *fid })?;
             vertices.extend(factor.get_vertices());
         }
@@ -458,14 +495,14 @@ impl Graph {
                 .vertices
                 .get(&v)
                 .ok_or(GraphError::UnknownVertex { id: v })?;
-            sub.insert_vertex(v, vertex.clone_as_box())?;
+            sub.insert_vertex(VertexId::<()>::from_raw(v), vertex.clone_as_box())?;
         }
         for fid in ids {
             let edge = self
                 .edges
                 .get(&fid)
                 .ok_or(GraphError::UnknownEdge { id: fid })?;
-            sub.insert_edge(fid, edge.clone_as_box_edge())?;
+            sub.insert_edge(EdgeId::<()>::from_raw(fid), edge.clone_as_box_edge())?;
         }
         Ok(sub)
     }
@@ -509,7 +546,7 @@ impl Graph {
         let mut absorbed_ids: HashSet<usize> = HashSet::new();
         for &fid in &ids {
             let edge = self
-                .factor(fid)
+                .factor_raw(fid)
                 .ok_or(GraphError::UnknownEdge { id: fid })?;
             if edge.is_linear_factor() {
                 absorbed_ids.extend(edge.subsumed_factors().iter().copied());
@@ -519,12 +556,14 @@ impl Graph {
         let mut acc = 0.0;
         for &fid in &ids {
             let edge = self
-                .factor(fid)
+                .factor_raw(fid)
                 .ok_or(GraphError::UnknownEdge { id: fid })?;
             if edge.is_linear_factor() {
                 let mut marg_acc = 0.0;
                 for &af in edge.subsumed_factors() {
-                    let factor = self.factor(af).ok_or(GraphError::UnknownEdge { id: af })?;
+                    let factor = self
+                        .factor_raw(af)
+                        .ok_or(GraphError::UnknownEdge { id: af })?;
                     let fv = self.query_vertices(&factor.get_vertices())?;
                     let chi2 = factor
                         .try_get_chi2(fv.as_slice())
@@ -551,13 +590,13 @@ impl Graph {
         let ids = self.factor_ids();
         let mut total = 0usize;
         for &id in &ids {
-            let edge = self.factor(id).ok_or(GraphError::UnknownEdge { id })?;
+            let edge = self.factor_raw(id).ok_or(GraphError::UnknownEdge { id })?;
             total += edge.get_residual_size();
         }
         let mut ret = na::DVector::<f64>::zeros(total);
         let mut offset = 0usize;
         for id in ids {
-            let edge = self.factor(id).ok_or(GraphError::UnknownEdge { id })?;
+            let edge = self.factor_raw(id).ok_or(GraphError::UnknownEdge { id })?;
             let vvec = self.query_vertices(&edge.get_vertices())?;
             let residual = edge
                 .try_get_residual(vvec.as_slice())

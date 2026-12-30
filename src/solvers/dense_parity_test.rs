@@ -11,7 +11,7 @@ mod tests {
     use crate::solvers::graph::Graph;
     use crate::solvers::solver_traits::{LM, LMOpts, SolveResult, SolverTraits};
     use crate::solvers::sparse_solver::SparseSolver;
-    use crate::vertices::vertex::LieVertex;
+    use crate::vertices::vertex::{LieVertex, VertexId};
 
     fn dense_solve_step(graph: &mut Graph) -> na::DVector<f64> {
         graph.compute_all_jacobians().unwrap();
@@ -21,7 +21,7 @@ mod tests {
         let mut b = na::DVector::<f64>::zeros(n);
 
         for fid in graph.factor_ids() {
-            let factor = graph.factor(fid).unwrap();
+            let factor = graph.factor_raw(fid).unwrap();
             let vids = factor.get_vertices();
             let vvec = graph.query_vertices(&vids).unwrap();
             let local_h = factor.try_get_hessian().unwrap();
@@ -53,7 +53,7 @@ mod tests {
 
         // Pin fixed vertices (gauge/fixed priors).
         for (&id, &offset) in &layout.offsets {
-            let v = graph.vertex(id).unwrap();
+            let v = graph.vertex_raw(id).unwrap();
             if v.is_optimizable() {
                 continue;
             }
@@ -92,12 +92,18 @@ mod tests {
             truth.push(p);
         }
 
-        g.insert_vertex(0, Box::new(LieVertex::<SE2>::new(truth[0], false)))
-            .unwrap();
+        g.insert_vertex(
+            VertexId::<()>::from_raw(0),
+            Box::new(LieVertex::<SE2>::new(truth[0], false)),
+        )
+        .unwrap();
         for i in 1..truth.len() {
             let noisy = truth[i] * TangentW::<SE2>::na_new([0.2, -0.1, 0.15]).eexp();
-            g.insert_vertex(i, Box::new(LieVertex::<SE2>::new(noisy, true)))
-                .unwrap();
+            g.insert_vertex(
+                VertexId::<()>::from_raw(i),
+                Box::new(LieVertex::<SE2>::new(noisy, true)),
+            )
+            .unwrap();
         }
 
         let info = <SE2 as LieTrait>::JacobianT::identity();
@@ -180,13 +186,19 @@ mod tests {
             p *= TangentW::<SE3>::na_new([0.2, -0.1, 0.3, 0.05, 0.02, -0.03]).eexp();
             truth.push(p);
         }
-        g.insert_vertex(0, Box::new(LieVertex::<SE3>::new(truth[0], false)))
-            .unwrap();
+        g.insert_vertex(
+            VertexId::<()>::from_raw(0),
+            Box::new(LieVertex::<SE3>::new(truth[0], false)),
+        )
+        .unwrap();
         for i in 1..truth.len() {
             let noisy =
                 truth[i] * TangentW::<SE3>::na_new([0.05, -0.02, 0.03, 0.01, -0.01, 0.02]).eexp();
-            g.insert_vertex(i, Box::new(LieVertex::<SE3>::new(noisy, true)))
-                .unwrap();
+            g.insert_vertex(
+                VertexId::<()>::from_raw(i),
+                Box::new(LieVertex::<SE3>::new(noisy, true)),
+            )
+            .unwrap();
         }
         let info = <SE3 as LieTrait>::JacobianT::identity();
         for i in 1..truth.len() {

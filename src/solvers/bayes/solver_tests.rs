@@ -4,6 +4,7 @@ use crate::lie_types::lie::{ManifoldW, TangentW};
 use crate::lie_types::matrix::{SqMatrixTrait, ToDMatrix};
 use crate::lie_types::se2::SE2;
 use crate::vertices::vertex::LieVertex;
+use crate::vertices::vertex::{EdgeId, VertexId};
 use nalgebra as na;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
@@ -279,10 +280,14 @@ fn incremental_insertion_impl(threshold: f64, n: usize, loop_every: usize) {
 
     let mut batch_graph = Graph::default();
     for (id, v) in fed_vertices {
-        batch_graph.insert_vertex(id, v).unwrap();
+        batch_graph
+            .insert_vertex(VertexId::<()>::from_raw(id), v)
+            .unwrap();
     }
     for (i, e) in fed_edges.into_iter().enumerate() {
-        batch_graph.insert_edge(i + 1, e).unwrap();
+        batch_graph
+            .insert_edge(EdgeId::<()>::from_raw(i + 1), e)
+            .unwrap();
     }
     let mut batch = BayesSolver::new(&mut batch_graph).unwrap();
     let batch_chi = <BayesSolver as SolverTraits<LM>>::solve(&mut batch, batch_opts())
@@ -368,10 +373,14 @@ fn incremental_local_loop_closure() {
 
     let mut batch_graph = Graph::default();
     for (id, v) in fed_vertices {
-        batch_graph.insert_vertex(id, v).unwrap();
+        batch_graph
+            .insert_vertex(VertexId::<()>::from_raw(id), v)
+            .unwrap();
     }
     for (i, e) in fed_edges.into_iter().enumerate() {
-        batch_graph.insert_edge(i + 1, e).unwrap();
+        batch_graph
+            .insert_edge(EdgeId::<()>::from_raw(i + 1), e)
+            .unwrap();
     }
     let mut batch = BayesSolver::new(&mut batch_graph).unwrap();
     let batch_chi = <BayesSolver as SolverTraits<LM>>::solve(&mut batch, batch_opts())
@@ -393,7 +402,7 @@ fn incremental_local_loop_closure() {
 fn max_vertex_diff(a: &BayesSolver<'_>, b: &BayesSolver<'_>) -> f64 {
     let mut worst: f64 = 0.0;
     for (id, va) in a.graph().snapshot() {
-        let Some(vb) = b.graph().vertex(id) else {
+        let Some(vb) = b.graph().vertex_raw(id) else {
             continue;
         };
         worst = worst.max(va.as_ref().cmp(vb));
@@ -420,7 +429,7 @@ fn elimination_step_matches_dense_gn() {
             })
             .collect();
         for v in verts {
-            g.insert_vertex(v.0, v.1).unwrap();
+            g.insert_vertex(VertexId::<()>::from_raw(v.0), v.1).unwrap();
         }
         let info = na::SMatrix::<f64, 6, 6>::identity();
         for i in 1..n {
@@ -506,13 +515,15 @@ fn elimination_step_matches_dense_gn() {
         for (id, v) in solver.graph().vertices() {
             let x = v.as_any().downcast_ref::<LieVertex<SE3>>().unwrap();
             let x0 = g0
-                .vertex(id)
+                .vertex_raw(id.as_usize())
                 .unwrap()
                 .as_any()
                 .downcast_ref::<LieVertex<SE3>>()
                 .unwrap();
             let applied = (x0.data.inverse() * x.data).llog().to_dv();
-            let Some(&o) = off.get(&id) else { continue };
+            let Some(&o) = off.get(&id.as_usize()) else {
+                continue;
+            };
             worst = worst.max((&applied - delta.rows(o, 6)).abs().max());
         }
         assert!(
@@ -529,7 +540,7 @@ fn dogleg_solves_simple_se2_chain() {
     let n = 5;
     let mut g = Graph::default();
     for (id, v) in perturbed_vertices(n) {
-        g.insert_vertex(id, v).unwrap();
+        g.insert_vertex(VertexId::<()>::from_raw(id), v).unwrap();
     }
     for e in odometry_edges(n) {
         g.insert_edge_boxed(e).unwrap();
@@ -552,7 +563,7 @@ fn b1_incremental_relinearize_preserves_top_marginal_boundary() {
 
     let mut g = Graph::default();
     for (id, v) in perturbed_vertices(5) {
-        g.insert_vertex(id, v).unwrap();
+        g.insert_vertex(VertexId::<()>::from_raw(id), v).unwrap();
     }
     for e in odometry_edges(5) {
         g.insert_edge_boxed(e).unwrap();
@@ -583,7 +594,7 @@ fn b1_incremental_relinearize_preserves_top_marginal_boundary() {
 
     let x0 = solver
         .graph()
-        .vertex(0)
+        .vertex(VertexId::<()>::from_raw(0))
         .unwrap()
         .as_any()
         .downcast_ref::<LieVertex<SE2>>()

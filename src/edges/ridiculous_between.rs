@@ -152,12 +152,18 @@ mod tests {
 
         // Gauge pose fixed, the rest start from a perturbed guess.
         graph
-            .insert_vertex_raw(0, Box::new(LieVertex::<SE3>::new(truths[0], false)))
+            .insert_vertex_raw(
+                VertexId::<()>::from_raw(0),
+                Box::new(LieVertex::<SE3>::new(truths[0], false)),
+            )
             .unwrap();
         for i in 1..n {
             let init = truths[i] * tangent([0.05, -0.02, 0.03, 0.02, 0.01, -0.02]);
             graph
-                .insert_vertex_raw(i, Box::new(LieVertex::<SE3>::new(init, true)))
+                .insert_vertex_raw(
+                    VertexId::<()>::from_raw(i),
+                    Box::new(LieVertex::<SE3>::new(init, true)),
+                )
                 .unwrap();
         }
         for i in 1..n {
@@ -208,12 +214,18 @@ mod tests {
         let info = na::SMatrix::<f64, 6, 6>::identity();
         let mut graph = Graph::default();
         graph
-            .insert_vertex_raw(0, Box::new(LieVertex::<SE3>::new(truths[0], false)))
+            .insert_vertex_raw(
+                VertexId::<()>::from_raw(0),
+                Box::new(LieVertex::<SE3>::new(truths[0], false)),
+            )
             .unwrap();
         for i in 1..n {
             let init = truths[i] * tangent([0.05, -0.02, 0.03, 0.02, 0.01, -0.02]);
             graph
-                .insert_vertex_raw(i, Box::new(LieVertex::<SE3>::new(init, true)))
+                .insert_vertex_raw(
+                    VertexId::<()>::from_raw(i),
+                    Box::new(LieVertex::<SE3>::new(init, true)),
+                )
                 .unwrap();
         }
 

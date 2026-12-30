@@ -44,7 +44,7 @@ impl BayesTree {
     /// last accepted relinearization.
     pub(crate) fn commit_pending_linpoint(&mut self, graph: &Graph) {
         for v in self.pending_linpoint_vars.drain() {
-            if let Some(vertex) = graph.vertex(v) {
+            if let Some(vertex) = graph.vertex_raw(v) {
                 self.linpoint.insert(v, vertex.clone_as_box());
             }
         }
@@ -107,7 +107,7 @@ impl BayesTree {
     ) -> HashSet<usize> {
         let mut relinearized = HashSet::new();
         for id in graph.variable_ids() {
-            let Some(vertex) = graph.vertex(id) else {
+            let Some(vertex) = graph.vertex_raw(id) else {
                 continue;
             };
             if !vertex.is_optimizable() {
@@ -233,8 +233,8 @@ impl BayesTree {
         for &nv in new_vars {
             let my_idx = self.var_to_clique[&nv];
             let mut adjacent: Vec<usize> = Vec::new();
-            for fid in graph.factor_ids_touching(nv) {
-                let Some(factor) = graph.factor(fid) else {
+            for fid in graph.factor_ids_touching_raw(nv) {
+                let Some(factor) = graph.factor_raw(fid) else {
                     continue;
                 };
                 if factor.is_linear_factor() {
@@ -272,7 +272,7 @@ impl BayesTree {
 
         let mut linpoint = HashMap::new();
         for &nv in new_vars {
-            if let Some(v) = graph.vertex(nv) {
+            if let Some(v) = graph.vertex_raw(nv) {
                 linpoint.insert(nv, v.clone_as_box());
             }
         }
@@ -337,7 +337,7 @@ impl BayesTree {
                 && cliques[&i].parent.is_some()
             {
                 let id = graph.insert_edge_boxed(Box::new(marg.clone()))?;
-                cliques.get_mut(&i).unwrap().marginal_edge_id = Some(id);
+                cliques.get_mut(&i).unwrap().marginal_edge_id = Some(id.as_usize());
             }
         }
 
@@ -347,7 +347,7 @@ impl BayesTree {
         self.linpoint = graph
             .variable_ids()
             .into_iter()
-            .filter_map(|id| graph.vertex(id).map(|v| (id, v.clone_as_box())))
+            .filter_map(|id| graph.vertex_raw(id).map(|v| (id, v.clone_as_box())))
             .collect();
         self.debug_verify_invariants(graph)?;
         Ok(())
@@ -365,8 +365,8 @@ impl BayesTree {
 
         let mut attachment: HashSet<usize> = HashSet::new();
         for &nv in new_vars {
-            for fid in graph.factor_ids_touching(nv) {
-                let Some(factor) = graph.factor(fid) else {
+            for fid in graph.factor_ids_touching_raw(nv) {
+                let Some(factor) = graph.factor_raw(fid) else {
                     continue;
                 };
                 if factor.is_linear_factor() {
@@ -437,10 +437,10 @@ impl BayesTree {
                 continue;
             }
             if let Some(old) = self.cliques[&idx].marginal_edge_id {
-                graph.remove_edge(old)?;
+                graph.remove_edge_raw(old)?;
             }
             let id = graph.insert_edge_boxed(Box::new(marg.clone()))?;
-            self.cliques.get_mut(&idx).unwrap().marginal_edge_id = Some(id);
+            self.cliques.get_mut(&idx).unwrap().marginal_edge_id = Some(id.as_usize());
         }
 
         let top_pos = affected_targets
@@ -451,10 +451,10 @@ impl BayesTree {
             && let Some(marg) = &marginals[top_pos]
         {
             if let Some(old) = top_m_id {
-                graph.remove_edge(old)?;
+                graph.remove_edge_raw(old)?;
             }
             let id = graph.insert_edge_boxed(Box::new(marg.clone()))?;
-            self.cliques.get_mut(&top).unwrap().marginal_edge_id = Some(id);
+            self.cliques.get_mut(&top).unwrap().marginal_edge_id = Some(id.as_usize());
         }
 
         let mut vars: HashSet<usize> = HashSet::new();
@@ -490,8 +490,8 @@ impl BayesTree {
         let known: HashSet<usize> = self.order.iter().copied().collect();
         let mut vars: Vec<usize> = graph
             .vertices()
-            .filter(|(id, vertex)| vertex.is_optimizable() && !known.contains(id))
-            .map(|(id, _)| id)
+            .filter(|(id, vertex)| vertex.is_optimizable() && !known.contains(&id.as_usize()))
+            .map(|(id, _)| id.as_usize())
             .collect();
         vars.sort_unstable();
         vars
@@ -507,7 +507,7 @@ impl BayesTree {
             let mut dims: HashMap<usize, usize> = HashMap::new();
             for n in &cond.neighbor_ids {
                 let dim = graph
-                    .vertex(*n)
+                    .vertex_raw(*n)
                     .ok_or(crate::solvers::graph::GraphError::UnknownVertex { id: *n })?
                     .get_optim_size();
                 dims.insert(*n, dim);
@@ -622,7 +622,7 @@ impl BayesTree {
                     }
                 }
                 if let Some(edge_id) = clique.marginal_edge_id
-                    && graph.factor(edge_id).is_none()
+                    && graph.factor_raw(edge_id).is_none()
                 {
                     return Err(GraphError::Invariant {
                         message: format!(
@@ -660,17 +660,17 @@ impl BayesTree {
         lambda: f64,
     ) -> Result<Option<MarginalEdge>, crate::solvers::graph::GraphError> {
         let mut variables: HashSet<usize> = HashSet::from([curr_id]);
-        let factor_ids = graph.factor_ids_touching(curr_id);
+        let factor_ids = graph.factor_ids_touching_raw(curr_id);
         let mut absorbed = Vec::new();
         for fid in &factor_ids {
-            let Some(factor) = graph.factor(*fid) else {
+            let Some(factor) = graph.factor_raw(*fid) else {
                 continue;
             };
             if !factor.is_linear_factor() {
                 absorbed.push(*fid);
             }
             for v in factor.get_vertices() {
-                if let Some(vertex) = graph.vertex(v)
+                if let Some(vertex) = graph.vertex_raw(v)
                     && vertex.is_optimizable()
                 {
                     variables.insert(v);
@@ -696,7 +696,7 @@ impl BayesTree {
 
         for fid in &factor_ids {
             let factor = graph
-                .factor(*fid)
+                .factor_raw(*fid)
                 .ok_or(crate::solvers::graph::GraphError::UnknownEdge { id: *fid })?;
             let f_vars = factor.get_vertices();
             let vvec = graph.query_vertices(&f_vars)?;
@@ -725,7 +725,7 @@ impl BayesTree {
             let mut acc = 0usize;
             for (i, &vid) in f_vars.iter().enumerate() {
                 let vertex = graph
-                    .vertex(vid)
+                    .vertex_raw(vid)
                     .ok_or(crate::solvers::graph::GraphError::UnknownVertex { id: vid })?;
                 let dim = if linear {
                     vertex.get_optim_size()
@@ -889,9 +889,9 @@ impl BayesTree {
         let mut marginals = Vec::with_capacity(order.len());
         for &id in order {
             let marginal = self.eliminate_one(graph, id, lambda)?;
-            let stale: Vec<usize> = graph.factor_ids_touching(id);
+            let stale: Vec<usize> = graph.factor_ids_touching_raw(id);
             for fid in stale {
-                graph.remove_edge(fid)?;
+                graph.remove_edge_raw(fid)?;
             }
             if let Some(m) = &marginal {
                 graph.insert_edge_boxed(Box::new(m.clone()))?;
