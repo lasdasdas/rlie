@@ -59,7 +59,7 @@ const MIN_TRANSLATION_NORM: f64 = 1.0e-9;
 /// magnitude component along `d_z`; isotropic information is not equivalent to a
 /// projected one.
 ///
-/// If either translation norm falls below [`MIN_TRANSLATION_NORM`], the
+/// If either translation norm falls below `MIN_TRANSLATION_NORM`, the
 /// direction is undefined: the residual falls back to the full relative
 /// `Log(m)` error and the Jacobian to its derivative. That switch is explicit
 /// and intentionally non-differentiable at the threshold.

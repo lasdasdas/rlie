@@ -224,7 +224,7 @@ impl<
 where
     I: ToDMatrix + SqMatrixTrait,
 {
-    /// Fallible equivalent of [`Self::new`].
+    /// Fallible equivalent of the intended constructor; validates inputs before storing.
     ///
     /// # Errors
     ///

@@ -1,6 +1,66 @@
 # RSOPHUS
 
-A Rust graph SLAM library.
+A Rust graph-based nonlinear least-squares / SLAM library with Lie-group variables, sparse and incremental solvers, and optional Python bindings.
+
+## Overview
+
+RSOPHUS provides building blocks for factor-graph optimization on manifolds:
+
+- **Lie groups / manifolds:** `SO2`, `SO3`, `SE2`, `SE3` types with exp/log, adjoint, and Jacobian utilities.
+- **Graph optimization:** typed vertices and edges, residual/Jacobian evaluation, robust kernels.
+- **Solvers:** sparse batch solver and Bayes-tree/iSAM2-style incremental solver (Gauss-Newton, Levenberg-Marquardt, Dogleg).
+- **Autodiff + analytic edges:** dual-number autodiff support and analytic Jacobian implementations for built-in edge types.
+- **I/O:** g2o-style graph parsing (`parse_to_solver` / options for unknown-tag handling).
+- **Python bindings (optional):** `pymodule` feature for Lie/Jacobian testing surface via PyO3/maturin.
+
+See [`ARCHITECTURE.md`](ARCHITECTURE.md) for module/layer structure and data flow.
+
+## Quick start
+
+A minimal SE2 pose-graph solve (based on `examples/simple_se2_solver/main.rs`):
+
+```rust
+use rsophus::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
+use rsophus::lie_types::lie::{LieTrait, TangentW};
+use rsophus::lie_types::se2::SE2;
+use rsophus::solvers::graph::Graph;
+use rsophus::solvers::solver_traits::{LM, SolverTraits};
+use rsophus::solvers::sparse_solver::SparseSolver;
+use rsophus::vertices::vertex::SE2Vertex;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut graph = Graph::default();
+
+    // Two poses: anchor at identity, second is a noisy estimate.
+    let v0 = graph.add_vertex(SE2Vertex::new(
+        TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(),
+        false, // fixed anchor
+    ))?;
+    let v1 = graph.add_vertex(SE2Vertex::new(
+        TangentW::<SE2>::na_new([0.8, 0.2, 0.1]).eexp(),
+        true,
+    ))?;
+
+    // Relative measurement: x1 relative to x0 is (1, 0, 0).
+    let measurement = TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp();
+    let info = <SE2 as LieTrait>::JacobianT::identity();
+    graph.add_edge(BetweenSE2EdgeAnalytic::try_new(
+        measurement,
+        (v0, v1),
+        info,
+    )?)?;
+
+    let mut solver = SparseSolver::new(&mut graph)?;
+    let _result = <SparseSolver<'_> as SolverTraits<LM>>::solve_default(&mut solver)?;
+    println!("chi2 after: {:.6}", graph.chi2()?);
+    Ok(())
+}
+```
+
+More examples:
+
+- `examples/simple_se2_solver/main.rs` — small SE2 graph solve
+- `examples/custom_lie_group/main.rs` — custom additive Lie group (`R^6`) implementation
 
 ## Build
 
@@ -9,6 +69,12 @@ cargo build
 ```
 
 The build is self-contained (no external system probing/linking in `build.rs`).
+
+### MSRV
+
+- **MSRV:** Rust **1.85** (edition 2024).
+- CI includes a pinned Rust 1.85.0 job (`msrv (pinned)`).
+- Newer stable Rust toolchains are also used in CI.
 
 ## Test
 
@@ -19,20 +85,27 @@ cargo test --lib
 ## Lint / checks
 
 ```bash
-cargo fmt --check
-cargo clippy --lib
+cargo fmt --all --check
+cargo clippy --all-targets --locked
 scripts/check_layering.bash
 ```
 
 ## Documentation
 
 The documentation uses
-[katex](https://docs.rs/rustdoc-katex-demo/0.1.5/rustdoc_katex_demo/)
+[KaTeX](https://docs.rs/rustdoc-katex-demo/0.1.5/rustdoc_katex_demo/)
 to render math equations. The HTML header is generated from `markdown.html`.
 
 ```bash
-RUSTDOCFLAGS="--html-in-header markdown.html" cargo doc --lib --no-deps
+RUSTDOCFLAGS="--html-in-header markdown.html -D warnings" cargo doc --lib --no-deps
 ```
+
+## Feature overview
+
+| Feature | Default | Description |
+|---|---:|---|
+| *(default)* | yes | Core Rust library (Lie types, graph, edges, solvers, I/O). |
+| `pymodule` | no | Python bindings via PyO3/maturin (`cdylib` support). Currently scoped as a Lie/Jacobian testing surface; requires a Python environment for build/use. |
 
 ## Python bindings (optional)
 
@@ -49,67 +122,24 @@ maturin develop
 - Solver/graph APIs are fallible (`Result`-returning) and use validated constructors where applicable.
 - Robust kernels use edge convention `chi2 = r^T * S * r` (un-halved) as kernel input.
 
-# Building your first Lie Group
+## Solvers
 
-To define a new Lie Group you need to define the subcomponents.
+Two solver backends are available:
 
-```
-ManifoldT : Group element in manifold space. 
-TangentT  : Tangent vector on this group in tangent space.
-AlgebraT  : Lie algebra matrix of the group in tangent space.
-PointT    : The point element on which the group can perform an action.
-```
+| Capability | `SparseSolver` (`rsophus::solvers::sparse_solver`) | `BayesSolver` (`rsophus::solvers::bayes_solver`) |
+|---|---|---|
+| Algorithms | Gauss-Newton, Levenberg-Marquardt, Dogleg (`SolverTraits`) | Gauss-Newton, Levenberg-Marquardt, Dogleg (`SolverTraits`) |
+| Factor kinds | Ordinary nonlinear factors only (linear/separator factors rejected) | Nonlinear factors + linear separator/marginal factors (iSAM2-style) |
+| Ordering | METIS (default) / AMD (2D convenience) | Bayes-tree elimination order (incremental) |
+| Best for | Batch/global solves on standard factor graphs | Incremental updates / relinearization |
 
-Jacobians are also defined here:
+**Enforcement:** `SparseSolver` validates the graph and rejects unsupported linear factors at construction (`new`/`with_ordering`), not only at solve time. `BayesSolver` validates graph structure at construction and manages linear separator factors internally.
 
-```
-JacobianT               : Jacobian of a perturbation in tangent space w.r.t. another tangent space.
-ActJacobianManifoldT    : Jacobian of the group action w.r.t. a tangent-space perturbation of the manifold.
-ActJacobianPointT       : Jacobian of the group action w.r.t. a perturbation of the point.
-```
+## Extension points
 
-Once your types are assigned you pick a composition strategy for the group action.
-For additive/Euclidean groups use `CompositionAdditive`; rigid groups use their
-dedicated composition types (e.g. `CompositionSE3`).
+### Using existing Lie groups
 
-```rust
-type CompositionT = CompositionAdditive;
-```
-
-Now, although it is already inferred, you need to specify some extra constants for computation purposes:
-
-```
-
-    type ODim: na::DimName;  /// Optimization/tangent dimension marker.
-    type UDim: na::DimName; /// Underlying parameterization dimension marker.
-    type PtDim: na::DimName; /// Point storage dimension marker.
-    type PtODim: na::DimName; /// Optimizable point dimension marker.
-```
-
-Now we can start defining the core transformations by implementing the critical functions of the trait.
-
-```
-    fn log(a: &ManifoldW<Self>) -> AlgebraW<Self>;
-    fn exp(a: &AlgebraW<Self>) -> ManifoldW<Self>;
-    fn vee(a: &AlgebraW<Self>) -> TangentW<Self>;
-    fn hat(a: &TangentW<Self>) -> AlgebraW<Self>;
-    fn left_jacobian(a: &TangentW<Self>) -> JacobianW<Self>;
-    fn right_jacobian(a: &TangentW<Self>) -> JacobianW<Self> {
-        Self::left_jacobian(&-*a)
-    }
-    fn point_jacobian_wrt_manifold(
-        a: &ManifoldW<Self>,
-        pt: &PointW<Self>,
-    ) -> ActJacobianManifoldW<Self>;
-    fn point_jacobian_wrt_point(a: &ManifoldW<Self>) -> ActJacobianPointW<Self>;
-    fn left_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self>;
-    fn right_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self>;
-    fn adjoint(a: &ManifoldW<Self>) -> JacobianW<Self>;
-```
-
-These functions are not the most ergonomic to use. The wrapper method API is therefore recommended when using this library:
-
-## Example: creating and using Lie group values (SE3)
+Use the wrapper API (`ManifoldW`, `TangentW`, `AlgebraW`) for ergonomic operations:
 
 ```rust
 use rsophus::lie_types::lie::{ManifoldW, TangentW};
@@ -142,79 +172,38 @@ let ad = y.adjoint();
 let _ = (dx, y_log, v, jl, jr, ad);
 ```
 
-# Building a vertex from scratch
+### Adding a custom Lie group
 
-Build a vertex with:
+To add a custom group, implement `LieTrait` for a scalar-generic type and choose a composition strategy:
 
-```
-T         : Manifold type of internal optimization.
-Q         : Delta cache, used in solver. Will update T.delta_update(Q).
-StorageT  : Optional non-optimizable information storage.
-MarkerT   : Mandatory marker type. Must be unique; define your own.
-```
+- Define the manifold/tangent/algebra/point/jacobian associated types and dimension markers (`ODim`, `UDim`, `PtDim`, `PtODim`).
+- Implement core maps: `log`, `exp`, `vee`, `hat`, Jacobians, and `adjoint`.
+- Pick `CompositionT` (e.g. `CompositionAdditive` for Euclidean/additive groups; rigid groups use dedicated composition types).
 
-And some helpers:
+For a complete, runnable example, see [`examples/custom_lie_group/main.rs`](examples/custom_lie_group/main.rs). For real implementations, see `src/lie_types/groups/` (`so3.rs`, `se2.rs`, `se3.rs`).
 
-```
- LieVertex<T: LieTrait>       : Automatically defines Lie Manifold vertex type.
- PointLieVertex<T:  LieTrait> : Automatically defines a Lie Point Vertex type.
+### Building a vertex
 
-e.g.
+Vertices store an optimizable manifold value (and optional cached delta/storage depending on vertex type).
 
-
-
-pub type SE2Vertex = LieVertex<SE2>;
-pub type SE3Vertex = LieVertex<SE3>;
-pub type SO3Vertex = LieVertex<SO3>;
-
-pub type SE2PtVertex = PointLieVertex<SE2>;
-pub type SE3PtVertex = PointLieVertex<SE3>;
-pub type SO3PtVertex = PointLieVertex<SO3>;
-
-
-```
-
-# Building an edge from scratch
-
-Edges join multiple vertices and must provide:
-
-- A residual function.
-- Optionally an analytic Jacobian method (otherwise autodiff is used).
+Common type aliases (from `rsophus::vertices::vertex` / prelude):
 
 ```rust
-pub struct BaseEdge<
-    T,
-    I,
-    const ARITY: usize,
-    JacobianTypes: Copy + JacobianTuple + JacobianArity<ARITY>,
-    VertexTypes: VertexTuple + VertexArity<ARITY>,
-    Mode: JacobianMode,
-    KindMarker: Copy + Send + Sync + 'static,
-> { /* ... */ }
+use rsophus::vertices::vertex::{
+    SE2PtVertex, SE2Vertex, SE3PtVertex, SE3Vertex, SO3PtVertex, SO3Vertex,
+};
 ```
 
-- `T`: edge measurement/data.
-- `I`: information matrix type.
-- `ARITY`: number of vertices connected by this edge.
-- `JacobianTypes`: tuple of Jacobian block types (one per vertex), in vertex order.
-- `VertexTypes`: tuple of expected vertex types (one per vertex slot), in vertex order.
-- `Mode`: Jacobian mode (`Analytic` or `Autodiff`).
-- `KindMarker`: edge-family marker type.
+- `LieVertex<T>`: Lie-manifold vertex type.
+- `PointLieVertex<T>`: point vertex type for Lie-point factors.
 
-# Solvers
+### Building an edge
 
-Two solver backends are available:
+Edges connect one or more vertices and provide:
 
-| Capability | `SparseSolver` (`rsophus::solvers::sparse_solver`) | `BayesSolver` (`rsophus::solvers::bayes_solver`) |
-|---|---|---|
-| Algorithms | Gauss-Newton, Levenberg-Marquardt, Dogleg (`SolverTraits`) | Gauss-Newton, Levenberg-Marquardt, Dogleg (`SolverTraits`) |
-| Factor kinds | Ordinary nonlinear factors only (linear/separator factors rejected) | Nonlinear factors + linear separator/marginal factors (iSAM2-style) |
-| Ordering | METIS (default) / AMD (2D convenience) | Bayes-tree elimination order (incremental) |
-| Best for | Batch/global solves on standard factor graphs | Incremental updates / relinearization |
+- a residual function,
+- an analytic Jacobian (optional; autodiff can be used where supported).
 
-**Enforcement:** `SparseSolver` validates the graph and rejects unsupported linear factors at construction (`new`/`with_ordering`), not only at solve time. `BayesSolver` validates graph structure at construction and manages linear separator factors internally.
+The core edge type is `BaseEdge<...>` (`src/edges/edge.rs`). Built-in implementations live under `src/edges/impls/` (for example `binary_lie_between`, `unary_lie`, `pt_lie`, camera edges).
 
-There are also several optimization methods:
-
-- Gauss-Newton
-- Levenberg-Maruadt.
+When implementing/using edges, keep vertex order consistent across residual blocks, Jacobian blocks, and vertex tuple types.
