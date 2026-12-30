@@ -88,4 +88,20 @@ impl std::fmt::Display for GraphError {
     }
 }
 
-impl std::error::Error for GraphError {}
+impl std::error::Error for GraphError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::EdgeVertexTuple { source, .. } => Some(source),
+            Self::EdgeEvaluation { source, .. } => Some(source),
+            Self::DuplicateVertex { .. }
+            | Self::DuplicateEdge { .. }
+            | Self::EdgeVertexCount { .. }
+            | Self::MissingVertex { .. }
+            | Self::VertexTypeMismatch { .. }
+            | Self::UnknownVertex { .. }
+            | Self::UnknownEdge { .. }
+            | Self::FactorizationFailed { .. }
+            | Self::Invariant { .. } => None,
+        }
+    }
+}

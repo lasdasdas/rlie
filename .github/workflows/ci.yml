@@ -98,7 +98,6 @@ jobs:
         run: cargo llvm-cov --summary-only
 
   security:
-    if: github.event_name == 'workflow_dispatch'
     name: security
     runs-on: ubuntu-24.04
     steps:
@@ -106,4 +105,4 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo install --locked cargo-geiger
-      - run: cargo geiger
+      - run: cargo geiger --all-targets

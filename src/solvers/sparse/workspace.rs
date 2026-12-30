@@ -86,18 +86,25 @@ impl SparseWorkspace {
                 MemStack::new(self.perm_memory_buffer.as_mut()),
             );
 
-            faer::sparse::SparseColMatRef::<_, f64>::new(
-                unsafe {
-                    faer::sparse::SymbolicSparseColMatRef::new_unchecked(
-                        dim,
-                        dim,
-                        self.perm_col_ptrs.as_ref(),
-                        None,
-                        self.perm_row_indices.as_ref(),
-                    )
-                },
-                self.perm_values.as_ref(),
-            )
+            // SAFETY:
+            // - `dim` is `self.neg_grad.nrows()` (the workspace dimension).
+            // - `perm_col_ptrs`, `perm_row_indices`, and `perm_values` were just filled by
+            //   `faer::sparse::utils::permute_self_adjoint_to_unsorted` for the same symbolic
+            //   matrix (`smat`) and permutation (`self.perm`), with buffers allocated in
+            //   `try_new` from `compute_self_adjoint_permutation_into/permute_*_symbolic` sizing.
+            // - Row indices/col ptrs therefore form a valid CSC structure for an nrows=ncols=dim
+            //   matrix, and `perm_values` has the matching length.
+            // - The slices remain valid/aligned for the duration of this call (owned by `self`).
+            let symbolic = unsafe {
+                faer::sparse::SymbolicSparseColMatRef::new_unchecked(
+                    dim,
+                    dim,
+                    self.perm_col_ptrs.as_ref(),
+                    None,
+                    self.perm_row_indices.as_ref(),
+                )
+            };
+            faer::sparse::SparseColMatRef::<_, f64>::new(symbolic, self.perm_values.as_ref())
         };
 
         s.now_and_reset("find_perm");

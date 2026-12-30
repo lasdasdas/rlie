@@ -76,7 +76,11 @@ impl std::fmt::Display for VertexTupleError {
     }
 }
 
-impl std::error::Error for VertexTupleError {}
+impl std::error::Error for VertexTupleError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}
 
 /// A tuple of vertex types that an edge connects to.
 pub trait VertexTuple: 'static + Send + Sync {

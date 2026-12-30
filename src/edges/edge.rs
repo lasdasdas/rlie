@@ -90,7 +90,11 @@ impl std::fmt::Display for EdgeError {
     }
 }
 
-impl std::error::Error for EdgeError {}
+impl std::error::Error for EdgeError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}
 
 /// Validated local binding/layout for an edge evaluation against a vertex slice.
 ///

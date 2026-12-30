@@ -73,7 +73,20 @@ impl std::fmt::Display for SparseSolverError {
     }
 }
 
-impl std::error::Error for SparseSolverError {}
+impl std::error::Error for SparseSolverError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Graph(err) => Some(err),
+            Self::EdgeEvaluation { source, .. } => Some(source),
+            Self::UnsupportedFactorKind { .. }
+            | Self::MissingVertexMap { .. }
+            | Self::MissingFactor { .. }
+            | Self::Topology { .. }
+            | Self::FactorizationFailed { .. }
+            | Self::Invariant { .. } => None,
+        }
+    }
+}
 
 impl From<GraphError> for SparseSolverError {
     fn from(value: GraphError) -> Self {
