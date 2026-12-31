@@ -86,7 +86,7 @@ impl<S: LieScalar + RealLift + RealPart> LieTrait for SO3<S> {
     type PtDim = nalgebra::Const<4>;
     type PtODim = nalgebra::Const<3>;
 
-    const SHAPE_CONTRACT: () = crate::lie_types::lie::assert_lie_shapes::<Self>();
+    const SHAPE_CONTRACT: () = crate::lie_types::lie::assert_lie_shapes_all::<Self>();
 
     fn log(a: &ManifoldW<Self>) -> AlgebraW<Self> {
         let m = a.as_inner();

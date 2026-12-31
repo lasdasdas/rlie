@@ -144,7 +144,7 @@ impl<S: LieScalar + RealLift + RealPart> LieTrait for SE3<S> {
 
     type CompositionT = CompositionSE3<S>;
 
-    const SHAPE_CONTRACT: () = crate::lie_types::lie::assert_lie_shapes::<Self>();
+    const SHAPE_CONTRACT: () = crate::lie_types::lie::assert_lie_shapes_all::<Self>();
 
     fn log(inpt: &ManifoldW<Self>) -> AlgebraW<Self> {
         let m = inpt.as_inner();

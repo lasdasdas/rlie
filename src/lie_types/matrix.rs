@@ -133,10 +133,14 @@ pub trait ToDVector<S> {
 /// f64-layout coupling.
 pub trait ScalarMatrix: LieTypeTrait + MatrixTrait {
     type Scalar: LieScalar;
+    /// Type-level row dimension, used to tie storage shapes to `LieTrait` size markers.
+    type Rows: na::DimName;
+    /// Type-level column dimension, used to tie storage shapes to `LieTrait` size markers.
+    type Cols: na::DimName;
     /// Number of rows in the fixed storage.
-    const NROWS: usize;
+    const NROWS: usize = <Self::Rows as na::DimName>::DIM;
     /// Number of columns in the fixed storage.
-    const NCOLS: usize;
+    const NCOLS: usize = <Self::Cols as na::DimName>::DIM;
     /// Number of scalar entries in the fixed storage.
     const LEN: usize = Self::NROWS * Self::NCOLS;
     /// Canonical `f64` storage of the same shape. Routing lifted types through

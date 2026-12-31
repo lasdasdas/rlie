@@ -3,6 +3,7 @@
 //! This demonstrates the minimum pieces needed to plug a custom group into rsophus:
 //! - implement `LieTrait` for your scalar-generic group type
 //! - choose a `CompositionT` (here: additive)
+//! - set `SHAPE_CONTRACT` to `assert_lie_shapes_all::<Self>()` (checks f64/dual instantiations)
 //! - use wrapper APIs (`ManifoldW`, `TangentW`) for exp/log/update operations
 //!
 //! Note: `LieTrait` storage is fixed-shape and scalar-generic, but manifold
@@ -51,7 +52,7 @@ impl<S: LieScalar + RealLift + RealPart> LieTrait for R6<S> {
     type PtDim = na::U6;
     type PtODim = na::U6;
 
-    const SHAPE_CONTRACT: () = rsophus::lie_types::lie::assert_lie_shapes::<Self>();
+    const SHAPE_CONTRACT: () = rsophus::lie_types::lie::assert_lie_shapes_all::<Self>();
 
     fn log(a: &ManifoldW<Self>) -> AlgebraW<Self> {
         AlgebraW::<Self>::new(*a.as_inner())

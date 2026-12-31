@@ -97,7 +97,7 @@ impl<S: LieScalar + RealLift + RealPart> LieTrait for SE2<S> {
     type PtDim = nalgebra::Const<2>;
     type PtODim = nalgebra::Const<2>;
 
-    const SHAPE_CONTRACT: () = crate::lie_types::lie::assert_lie_shapes::<Self>();
+    const SHAPE_CONTRACT: () = crate::lie_types::lie::assert_lie_shapes_all::<Self>();
 
     fn log(inpt: &ManifoldW<Self>) -> AlgebraW<Self> {
         let m = inpt.as_inner();

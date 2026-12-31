@@ -169,7 +169,7 @@ mod external_lie_type {
         type PtDim = nalgebra::Const<1>;
         type PtODim = nalgebra::Const<1>;
 
-        const SHAPE_CONTRACT: () = rsophus::lie_types::lie::assert_lie_shapes::<Self>();
+        const SHAPE_CONTRACT: () = rsophus::lie_types::lie::assert_lie_shapes_all::<Self>();
 
         fn log(a: &ManifoldW<Self>) -> AlgebraW<Self> {
             AlgebraW::new(*a.as_inner())

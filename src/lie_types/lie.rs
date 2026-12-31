@@ -176,13 +176,20 @@ where
         TangentT = <<Self::TangentT as ScalarMatrix>::Shape as ScalarMatrix>::With<S>,
     >;
 
-    type ActJacobianManifoldT;
-    type ActJacobianPointT;
-    type AlgebraT;
-    type JacobianT;
-    type ManifoldT;
-    type PointT;
-    type TangentT;
+    /// Point action Jacobian wrt manifold: `PTOSIZE x OSIZE`.
+    type ActJacobianManifoldT: ScalarMatrix<Scalar = Self::Scalar, Rows = Self::PtODim, Cols = Self::ODim>;
+    /// Point action Jacobian wrt point: `PTOSIZE x PTOSIZE`.
+    type ActJacobianPointT: ScalarMatrix<Scalar = Self::Scalar, Rows = Self::PtODim, Cols = Self::PtODim>;
+    /// Algebra storage (vector `OSIZE x 1` or square matrix); checked by [`Self::SHAPE_CONTRACT`].
+    type AlgebraT: ScalarMatrix<Scalar = Self::Scalar>;
+    /// Lie Jacobian / adjoint: `OSIZE x OSIZE`.
+    type JacobianT: ScalarMatrix<Scalar = Self::Scalar, Rows = Self::ODim, Cols = Self::ODim>;
+    /// Manifold storage (vector `OSIZE x 1` or square matrix); checked by [`Self::SHAPE_CONTRACT`].
+    type ManifoldT: ScalarMatrix<Scalar = Self::Scalar>;
+    /// Point storage: `PTSIZE x 1`.
+    type PointT: ScalarMatrix<Scalar = Self::Scalar, Rows = Self::PtDim, Cols = na::Const<1>>;
+    /// Optimizable tangent storage: `OSIZE x 1`.
+    type TangentT: ScalarMatrix<Scalar = Self::Scalar, Rows = Self::ODim, Cols = na::Const<1>>;
 
     type CompositionT: CompositionTrait<Self>;
 
@@ -241,16 +248,18 @@ where
 ///
 /// Ties fixed storage shapes to group size constants where unambiguous, and
 /// validates the allowed representation shapes for manifold/algebra storage:
-/// - tangent is `OSIZE x 1`
-/// - point storage is `PTSIZE x 1`
-/// - Lie Jacobian / adjoint is `OSIZE x OSIZE`
-/// - point action Jacobian wrt point is `PTOSIZE x PTOSIZE`
-/// - point action Jacobian wrt manifold is `PTOSIZE x OSIZE`
+/// - tangent is `OSIZE x 1` (also enforced by associated-type equality)
+/// - point storage is `PTSIZE x 1` (also enforced by associated-type equality)
+/// - Lie Jacobian / adjoint is `OSIZE x OSIZE` (also enforced by associated-type equality)
+/// - point action Jacobian wrt point is `PTOSIZE x PTOSIZE` (also enforced by associated-type equality)
+/// - point action Jacobian wrt manifold is `PTOSIZE x OSIZE` (also enforced by associated-type equality)
 /// - manifold is either a vector manifold (`OSIZE x 1`) or a square matrix
 ///   manifold (`N x N`), supporting both Euclidean/vector and matrix Lie groups
 /// - algebra is either a vector algebra (`OSIZE x 1`) or a square matrix algebra
 ///
-/// Implementations enforce this via [`LieTrait::SHAPE_CONTRACT`].
+/// Implementations enforce this via [`LieTrait::SHAPE_CONTRACT`], and should
+/// use [`assert_lie_shapes_all`] so the contract is evaluated for both `f64`
+/// and representative dual instantiations.
 pub const fn assert_lie_shapes<G: LieTrait>() {
     assert!(G::OSIZE > 0);
     assert!(G::USIZE > 0);
@@ -292,6 +301,55 @@ pub const fn assert_lie_shapes<G: LieTrait>() {
     let is_vector_algebra = a_cols == 1 && a_rows == G::OSIZE;
     let is_square_algebra = a_rows == a_cols;
     assert!(is_vector_algebra || is_square_algebra);
+}
+
+/// Shape contract checked for a group's representative scalar instantiations.
+///
+/// Use this in `LieTrait` impls:
+/// `const SHAPE_CONTRACT: () = assert_lie_shapes_all::<Self>();`
+///
+/// ```compile_fail
+/// use nalgebra as na;
+/// use rsophus::lie_types::composition::CompositionAdditive;
+/// use rsophus::lie_types::lie::{LieTrait, assert_lie_shapes_all};
+/// use rsophus::lie_types::scalar::{LieScalar, RealLift, RealPart};
+///
+/// #[derive(Clone, Copy, Debug, Default)]
+/// struct Bad<S: LieScalar + RealLift + RealPart = f64>(core::marker::PhantomData<S>);
+///
+/// impl<S: LieScalar + RealLift + RealPart> LieTrait for Bad<S> {
+///     type Scalar = S;
+///     type Of<S2: LieScalar + RealLift + RealPart> = Bad<S2>;
+///     type ActJacobianManifoldT = na::SMatrix<S, 2, 2>;
+///     type ActJacobianPointT = na::SMatrix<S, 2, 2>;
+///     type AlgebraT = na::SVector<S, 2>;
+///     type JacobianT = na::SMatrix<S, 2, 2>;
+///     type ManifoldT = na::SVector<S, 2>;
+///     type PointT = na::SVector<S, 2>;
+///     type TangentT = na::SVector<S, 2>; // wrong: ODim is 3
+///     type CompositionT = CompositionAdditive;
+///     type ODim = na::Const<3>;
+///     type UDim = na::Const<2>;
+///     type PtDim = na::Const<2>;
+///     type PtODim = na::Const<2>;
+///     const SHAPE_CONTRACT: () = assert_lie_shapes_all::<Self>();
+/// #   fn log(_: &rsophus::lie_types::lie::ManifoldW<Self>) -> rsophus::lie_types::lie::AlgebraW<Self> { unreachable!() }
+/// #   fn exp(_: &rsophus::lie_types::lie::AlgebraW<Self>) -> rsophus::lie_types::lie::ManifoldW<Self> { unreachable!() }
+/// #   fn vee(_: &rsophus::lie_types::lie::AlgebraW<Self>) -> rsophus::lie_types::lie::TangentW<Self> { unreachable!() }
+/// #   fn hat(_: &rsophus::lie_types::lie::TangentW<Self>) -> rsophus::lie_types::lie::AlgebraW<Self> { unreachable!() }
+/// #   fn left_jacobian(_: &rsophus::lie_types::lie::TangentW<Self>) -> rsophus::lie_types::lie::JacobianW<Self> { unreachable!() }
+/// #   fn point_jacobian_wrt_manifold(_: &rsophus::lie_types::lie::ManifoldW<Self>, _: &rsophus::lie_types::lie::PointW<Self>) -> rsophus::lie_types::lie::ActJacobianManifoldW<Self> { unreachable!() }
+/// #   fn point_jacobian_wrt_point(_: &rsophus::lie_types::lie::ManifoldW<Self>) -> rsophus::lie_types::lie::ActJacobianPointW<Self> { unreachable!() }
+/// #   fn left_jacobian_inv(_: &rsophus::lie_types::lie::TangentW<Self>) -> rsophus::lie_types::lie::JacobianW<Self> { unreachable!() }
+/// #   fn right_jacobian_inv(_: &rsophus::lie_types::lie::TangentW<Self>) -> rsophus::lie_types::lie::JacobianW<Self> { unreachable!() }
+/// #   fn adjoint(_: &rsophus::lie_types::lie::ManifoldW<Self>) -> rsophus::lie_types::lie::JacobianW<Self> { unreachable!() }
+/// #   fn manifold_inverse(_: &rsophus::lie_types::lie::ManifoldW<Self>) -> rsophus::lie_types::lie::ManifoldW<Self> { unreachable!() }
+/// }
+/// ```
+pub const fn assert_lie_shapes_all<G: LieTrait>() {
+    assert_lie_shapes::<G>();
+    assert_lie_shapes::<<G as LieTrait>::Of<crate::lie_types::scalar::Dual>>();
+    assert_lie_shapes::<<G as LieTrait>::Of<crate::lie_types::scalar::DualN<2>>>();
 }
 
 // ------------------------- Free functions API.
@@ -534,7 +592,7 @@ mod vector_manifold_contract_tests {
 
         type CompositionT = CompositionAdditive;
 
-        const SHAPE_CONTRACT: () = super::assert_lie_shapes::<Self>();
+        const SHAPE_CONTRACT: () = super::assert_lie_shapes_all::<Self>();
 
         fn log(a: &ManifoldW<Self>) -> AlgebraW<Self> {
             AlgebraW::new(*a.as_inner())
