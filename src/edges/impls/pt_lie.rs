@@ -70,11 +70,6 @@ where
     T: LieTrait<Of<f64> = T, Scalar = f64>,
     T::ActJacobianManifoldT: crate::lie_types::matrix::ToDMatrix,
     T::ActJacobianPointT: crate::lie_types::matrix::ToDMatrix,
-    T::AlgebraT: crate::lie_types::matrix::ToDMatrix,
-    T::JacobianT: crate::lie_types::matrix::ToDMatrix,
-    T::ManifoldT: crate::lie_types::matrix::ToDMatrix,
-    T::PointT: crate::lie_types::matrix::ToDMatrix,
-    T::TangentT: crate::lie_types::matrix::ToDMatrix,
     Mode: JacobianMode,
 {
     fn eval<S: LieScalar + RealLift + RealPart>(
@@ -92,11 +87,6 @@ where
     T: PointLieAnalyticSupported,
     T::ActJacobianManifoldT: crate::lie_types::matrix::ToDMatrix,
     T::ActJacobianPointT: crate::lie_types::matrix::ToDMatrix,
-    T::AlgebraT: crate::lie_types::matrix::ToDMatrix,
-    T::JacobianT: crate::lie_types::matrix::ToDMatrix,
-    T::ManifoldT: crate::lie_types::matrix::ToDMatrix,
-    T::PointT: crate::lie_types::matrix::ToDMatrix,
-    T::TangentT: crate::lie_types::matrix::ToDMatrix,
 {
     fn compute_jacobians_typed(
         &mut self,

@@ -41,13 +41,7 @@ pub type UnarySE2EdgeAutodiff = UnaryEdge<SE2, Autodiff>;
 impl<T, Mode> TypedEdge<VertexTypes<T>> for UnaryEdge<T, Mode>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64>,
-    T::ActJacobianManifoldT: crate::lie_types::matrix::ToDMatrix,
-    T::ActJacobianPointT: crate::lie_types::matrix::ToDMatrix,
-    T::AlgebraT: crate::lie_types::matrix::ToDMatrix,
     T::JacobianT: crate::lie_types::matrix::ToDMatrix,
-    T::ManifoldT: crate::lie_types::matrix::ToDMatrix,
-    T::PointT: crate::lie_types::matrix::ToDMatrix,
-    T::TangentT: crate::lie_types::matrix::ToDMatrix,
     Mode: crate::edges::edge::JacobianMode,
 {
     fn eval<S: LieScalar + RealLift + RealPart>(
@@ -63,13 +57,7 @@ where
 impl<T> AnalyticJacobian<VertexTypes<T>> for UnaryEdgeAnalytic<T>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64>,
-    T::ActJacobianManifoldT: crate::lie_types::matrix::ToDMatrix,
-    T::ActJacobianPointT: crate::lie_types::matrix::ToDMatrix,
-    T::AlgebraT: crate::lie_types::matrix::ToDMatrix,
     T::JacobianT: crate::lie_types::matrix::ToDMatrix,
-    T::ManifoldT: crate::lie_types::matrix::ToDMatrix,
-    T::PointT: crate::lie_types::matrix::ToDMatrix,
-    T::TangentT: crate::lie_types::matrix::ToDMatrix,
 {
     fn compute_jacobians_typed(
         &mut self,
