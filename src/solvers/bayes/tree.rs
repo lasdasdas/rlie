@@ -38,6 +38,8 @@ struct EliminationScratch {
     b_t: na::DVector<f64>,
     b_s: na::DVector<f64>,
     h_damped: na::DMatrix<f64>,
+    h_marginal_tmp: na::DMatrix<f64>,
+    b_marginal_tmp: na::DVector<f64>,
 }
 
 impl EliminationScratch {
@@ -745,9 +747,7 @@ impl BayesTree {
             scratch.sorted_vars.swap(0, pos);
         }
 
-        // Clone sorted vars for layout query (layout borrows ids).
-        let sorted_vars = scratch.sorted_vars.clone();
-        let layout = graph.layout_for_ids(sorted_vars.iter().copied())?;
+        let layout = graph.layout_for_ids(scratch.sorted_vars.iter().copied())?;
         let total_dim = layout.total_dof;
         let target_dim = layout
             .dim(curr_id)
@@ -935,13 +935,28 @@ impl BayesTree {
         let g = chol.solve(&scratch.b_t);
         let gg = chol.solve(&scratch.h_ts);
 
-        // h_ss/b_s become marginal outputs (owned). Keep them in scratch buffers but
-        // compute marginal values as owned clones for storage.
-        let mut h_marginal = &scratch.h_ss - (&scratch.h_st * &gg);
-        h_marginal = (&h_marginal + h_marginal.transpose()) * 0.5;
-        let b_marginal = &scratch.b_s - (&scratch.h_st * &g);
+        // Compute the Schur complement in place using scratch buffers so only
+        // the final owned marginals are allocated (one matrix / one vector).
+        EliminationScratch::ensure_mat(&mut scratch.h_marginal_tmp, separator_dim, separator_dim);
+        EliminationScratch::ensure_vec(&mut scratch.b_marginal_tmp, separator_dim);
+        scratch.h_marginal_tmp.gemm(1.0, &scratch.h_st, &gg, 0.0);
+        scratch.h_ss -= &scratch.h_marginal_tmp;
+        for i in 0..separator_dim {
+            for j in 0..i {
+                let avg = 0.5 * (scratch.h_ss[(i, j)] + scratch.h_ss[(j, i)]);
+                scratch.h_ss[(i, j)] = avg;
+                scratch.h_ss[(j, i)] = avg;
+            }
+        }
+        let h_marginal = scratch.h_ss.clone();
+        scratch.b_marginal_tmp.gemv(1.0, &scratch.h_st, &g, 0.0);
+        scratch.b_s -= &scratch.b_marginal_tmp;
+        let b_marginal = scratch.b_s.clone();
 
-        let neighbor_ids: Vec<usize> = sorted_vars.into_iter().skip(1).collect();
+        let neighbor_ids: Vec<usize> = std::mem::take(&mut scratch.sorted_vars)
+            .into_iter()
+            .skip(1)
+            .collect();
         let neighbor_ids_for_cond = neighbor_ids.clone();
         let absorbed = std::mem::take(&mut scratch.absorbed);
 
