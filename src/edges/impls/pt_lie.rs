@@ -5,9 +5,10 @@ use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, LieScalar, LieTrait, ManifoldOf, ManifoldW, PointOf,
     PointW, RealLift, RealPart,
 };
-use crate::lie_types::matrix::SqMatrixTrait;
+use crate::lie_types::matrix::{SqMatrixTrait, ToDMatrix};
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
+use crate::lie_types::so3::SO3;
 use crate::vertices::vertex::{LieVertex, PointLieVertex};
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -19,19 +20,21 @@ pub type VertexTypes<T> = (LieVertex<T>, PointLieVertex<T>);
 /// Lie groups that provide the point-action Jacobians required by
 /// [`PointLieEdgeAnalytic`].
 ///
-/// This is intentionally narrower than [`LieTrait`]: `SO3` point projection
-/// has no analytic manifold Jacobian in this crate, so `SO3` is rejected at
-/// compile time instead of panicking at linearization.
+/// This is intentionally narrower than [`LieTrait`]: only groups with
+/// point-action Jacobians implement it. `SE2`, `SE3`, and `SO3` are supported;
+/// groups without those Jacobians fail to compile instead of panicking at
+/// linearization.
 pub trait PointLieAnalyticSupported: LieTrait<Of<f64> = Self, Scalar = f64> {}
 impl PointLieAnalyticSupported for SE2 {}
 impl PointLieAnalyticSupported for SE3 {}
-impl PointLieAnalyticSupported for crate::lie_types::so3::SO3 {}
+impl PointLieAnalyticSupported for SO3 {}
 
 /// Pose-point edge family over the Jacobian mode.
 ///
-/// Analytic pose-point edges work for groups with point-action Jacobians;
-/// for groups without them (notably `SO3`), use [`PointLieEdgeAutodiff`],
-/// which differentiates the same residual with dual numbers.
+/// Analytic pose-point edges work for groups that implement
+/// [`PointLieAnalyticSupported`]. For groups without point-action Jacobians,
+/// use [`PointLieEdgeAutodiff`], which differentiates the same residual with
+/// dual numbers (when the group supports the required autodiff operations).
 pub type PointLieEdge<T, Mode> = EdgeOf<
     PointW<T>,
     ActJacobianPointW<T>,
@@ -66,8 +69,8 @@ pub type PointLieSE2EdgeAutodiff = PointLieEdge<SE2, Autodiff>;
 impl<T, Mode> TypedEdge<VertexTypes<T>> for PointLieEdge<T, Mode>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64> + 'static,
-    T::ActJacobianManifoldT: crate::lie_types::matrix::ToDMatrix,
-    T::ActJacobianPointT: crate::lie_types::matrix::ToDMatrix,
+    T::ActJacobianManifoldT: ToDMatrix,
+    T::ActJacobianPointT: ToDMatrix,
     Mode: JacobianMode,
 {
     #[allow(refining_impl_trait)]
@@ -84,8 +87,8 @@ where
 impl<T> AnalyticJacobian<VertexTypes<T>> for PointLieEdgeAnalytic<T>
 where
     T: PointLieAnalyticSupported + 'static,
-    T::ActJacobianManifoldT: crate::lie_types::matrix::ToDMatrix,
-    T::ActJacobianPointT: crate::lie_types::matrix::ToDMatrix,
+    T::ActJacobianManifoldT: ToDMatrix,
+    T::ActJacobianPointT: ToDMatrix,
 {
     fn compute_jacobians_typed(
         &mut self,
@@ -148,11 +151,10 @@ mod tests {
         assert!((a1 - b1).abs().max() < 1e-6, "point block: {a1} vs {b1}");
     }
 
-    /// `SO3` lacks analytic point Jacobians, but the generic autodiff edge
-    /// must still compile and linearize the residual.
+    /// `SO3` supports analytic point Jacobians, and the generic autodiff edge
+    /// must also compile and linearize the residual.
     #[test]
     fn so3_point_edge_autodiff_compiles_and_runs() {
-        use crate::lie_types::so3::SO3;
         let pose = TangentW::<SO3>::na_new([0.1, -0.2, 0.05]).eexp();
         let point = PointW::<SO3>::new(OVectorf::<f64, 4>::new(1.0, 2.0, 3.0, 1.0));
         let offset = PointW::<SO3>::new(OVectorf::<f64, 4>::new(0.2, -0.1, 0.4, 1.0));

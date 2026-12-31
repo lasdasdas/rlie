@@ -11,7 +11,7 @@ use rsophus::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBas
 use rsophus::lie_types::lie::ManifoldW;
 use rsophus::lie_types::matrix::SqMatrixTrait;
 use rsophus::lie_types::se3::SE3;
-use rsophus::vertices::vertex::{LieVertex, VertexTrait};
+use rsophus::vertices::vertex::LieVertex;
 
 /// Generate a test comparing an analytic edge against its dual-autodiff twin.
 macro_rules! compare_edge_impls {

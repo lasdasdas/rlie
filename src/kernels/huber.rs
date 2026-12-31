@@ -73,7 +73,7 @@ impl Kernel for Huber {
 
     fn rho(&self, chi2: f64) -> f64 {
         if !Self::is_valid_k(self.k) || !chi2.is_finite() || chi2 < 0.0 {
-            return chi2.max(0.0);
+            return 0.0;
         }
         let e = chi2.sqrt();
         if e <= self.k {
@@ -139,5 +139,19 @@ mod tests {
         let k2 = k.clone();
         assert_eq!(k2.weight(0.25), 1.0);
         assert!((k2.weight(9.0) - (1.0 / 3.0)).abs() < 1e-12);
+    }
+
+    #[test]
+    fn huber_rho_invalid_falls_back_to_zero() {
+        let h = Huber::try_new(1.0).unwrap();
+        for chi2 in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -1.0] {
+            assert_eq!(h.rho(chi2), 0.0);
+        }
+        assert_eq!(h.rho(0.0), 0.0);
+        assert_eq!(h.rho(0.25), 0.25);
+        assert_eq!(h.rho(4.0), 4.0);
+        let e = 4.0;
+        let expected = 2.0 * 1.0 * e - 1.0;
+        assert!((h.rho(16.0) - expected).abs() < 1e-12);
     }
 }

@@ -94,7 +94,7 @@ impl AnalyticEdgeFormula<ManifoldW<SE3>, VertexTypes<SE3>, JacobianTypes<SE3>>
         let mut d = na::Matrix6::<f64>::zeros();
         for i in 0..6 {
             let e = error.as_inner()[i];
-            d[(i, i)] = 1.0 + 0.6 * e * e;
+            d[(i, i)] = (0.6 * e).mul_add(e, 1.0);
         }
 
         (

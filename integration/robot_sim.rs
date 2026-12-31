@@ -397,11 +397,9 @@ mod test_io {
     #![allow(unused_variables)]
 
     use super::*;
-    use rsophus::edges::edge::EdgeTrait;
     use rsophus::solvers::bayes_solver::BayesSolver;
     use rsophus::solvers::solver_traits::{GN, GNOpts, LM, SolverTraits};
     use rsophus::solvers::sparse_solver::SparseSolver;
-    use rsophus::vertices::vertex::VertexTrait;
 
     #[test]
     fn robot_se3() {

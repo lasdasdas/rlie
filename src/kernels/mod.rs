@@ -13,8 +13,8 @@ pub mod l2;
 /// Robust kernel weighting contract.
 ///
 /// Implementations must be deterministic and non-panicking for arbitrary `f64`
-/// inputs. For invalid inputs (`chi2` non-finite or negative) implementations
-/// should return a safe fallback weight/cost of the neutral L2 case (`1.0` / `chi2`).
+/// inputs. For invalid inputs (`chi2` non-finite or negative), implementations
+/// should return a safe fallback: weight `1.0` and cost `0.0`.
 ///
 /// Thread-safety is **not** required by this trait; graph/edge storage that may
 /// be shared across threads uses [`SharedKernel`] (`Arc<dyn Kernel + Send + Sync>`)
@@ -23,10 +23,12 @@ pub trait Kernel {
     /// Returns the residual weight for a squared Mahalanobis error.
     ///
     /// `chi2` uses the edge convention `r^T * S * r` (without `0.5`).
+    /// For invalid inputs (`chi2` non-finite or negative), return `1.0`.
     fn weight(&self, chi2: f64) -> f64;
     /// Returns the robust cost in the same `r^T*S*r` units as `chi2`.
     ///
     /// The graph/edge chi2 reports `0.5 * rho(chi2_unhalved)`.
+    /// For invalid inputs (`chi2` non-finite or negative), return `0.0`.
     fn rho(&self, chi2: f64) -> f64;
 }
 

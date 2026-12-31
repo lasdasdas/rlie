@@ -21,8 +21,8 @@ use robot_sim::RandTangentProvider;
 use rsophus::solvers::solver_traits::{GN, GNOpts, LM, SolverTraits};
 #[cfg(test)]
 use rsophus::solvers::sparse_solver::SparseSolver;
+use rsophus::vertices::vertex::LieVertex;
 use rsophus::vertices::vertex::{EdgeId, VertexId};
-use rsophus::vertices::vertex::{LieVertex, VertexTrait};
 
 fn add_noise(rng: &mut rand::rngs::StdRng) -> ManifoldW<SE2> {
     TangentW::<SE2>::na_new([
