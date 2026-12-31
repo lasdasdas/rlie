@@ -22,17 +22,25 @@ impl std::fmt::Display for InvalidKernelParam {
 impl std::error::Error for InvalidKernelParam {}
 
 impl Huber {
-    /// Creates a Huber kernel.
+    /// Creates a Huber kernel after validating `k`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidKernelParam`] when `k` is not finite or not positive.
+    pub fn new(k: f64) -> Result<Self, InvalidKernelParam> {
+        Self::try_new(k)
+    }
+
+    /// Creates a Huber kernel without validating `k`.
     ///
     /// Invalid values are kept as-is; [`Kernel::weight`] falls back to L2
-    /// (weight 1.0) for non-finite/non-positive `k`. Use [`Self::try_new`] for
-    /// strict validation.
+    /// (weight 1.0) for non-finite/non-positive `k`. Prefer [`Self::new`].
     #[must_use]
-    pub const fn new(k: f64) -> Self {
+    pub const fn new_unchecked(k: f64) -> Self {
         Self { k }
     }
 
-    /// Strict Huber kernel constructor.
+    /// Strict Huber kernel constructor (alias for [`Self::new`]).
     ///
     /// # Errors
     ///
@@ -83,10 +91,17 @@ mod tests {
 
     #[test]
     fn huber_invalid_k_falls_back_to_l2_weight() {
-        let h = Huber::new(0.0);
+        let h = Huber::new_unchecked(0.0);
         assert_eq!(h.weight(10.0), 1.0);
-        let h = Huber::new(f64::NAN);
+        let h = Huber::new_unchecked(f64::NAN);
         assert_eq!(h.weight(10.0), 1.0);
+    }
+
+    #[test]
+    fn huber_new_validates_k() {
+        assert_eq!(Huber::new(1.5).unwrap().k, 1.5);
+        assert!(Huber::new(0.0).is_err());
+        assert_eq!(Huber::new_unchecked(0.0).k, 0.0);
     }
 
     #[test]
