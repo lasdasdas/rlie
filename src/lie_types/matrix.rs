@@ -171,6 +171,13 @@ pub trait ScalarMatrix: LieTypeTrait + MatrixTrait + 'static {
         k: usize,
         lane: usize,
     ) -> <Self::Shape as ScalarMatrix>::With<DualN<N>>;
+
+    /// Multi-lane batch seed: indices `start + lane` get derivative one in
+    /// `lane` for `lane in 0..lane_count`; all other entries/lanes are zero.
+    fn seed_dual_lanes<const N: usize>(
+        start: usize,
+        lane_count: usize,
+    ) -> <Self::Shape as ScalarMatrix>::With<DualN<N>>;
 }
 
 /// Square [`ScalarMatrix`] storage, lifted with square-matrix operations intact.

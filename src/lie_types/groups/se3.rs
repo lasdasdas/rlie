@@ -196,16 +196,24 @@ impl<S: LieScalar + RealLift + RealPart + 'static> LieTrait for SE3<S> {
 
     fn exp(inpt: &AlgebraW<Self>) -> ManifoldW<Self> {
         let m = inpt.as_inner();
-        let xi = OVectorf::<S, 6>::new(
-            m[(0, 3)],
-            m[(1, 3)],
-            m[(2, 3)],
-            m[(2, 1)],
-            m[(0, 2)],
-            m[(1, 0)],
-        );
-        let rho = OVectorf::<S, 3>::from_fn(|i, _| xi[i]);
-        let phi = OVectorf::<S, 3>::from_fn(|i, _| xi[i + 3]);
+        let rho = OVectorf::<S, 3>::new(m[(0, 3)], m[(1, 3)], m[(2, 3)]);
+        let phi = OVectorf::<S, 3>::new(m[(2, 1)], m[(0, 2)], m[(1, 0)]);
+        // Pure-dual fast path: when all real parts of phi and rho are zero, eps_i*eps_j == 0
+        // implies exp(a) = I + hat6(phi,rho): identity + rotation skew + translation rho.
+        // Guard on extracted rotation/translation real parts only; diagonal/bottom row ignored.
+        if phi[0].real_f64() == 0.0
+            && phi[1].real_f64() == 0.0
+            && phi[2].real_f64() == 0.0
+            && rho[0].real_f64() == 0.0
+            && rho[1].real_f64() == 0.0
+            && rho[2].real_f64() == 0.0
+        {
+            let mut out = OMatrixf::<S, 4, 4>::identity();
+            out.fixed_view_mut::<3, 3>(0, 0)
+                .copy_from(&(OMatrixf::<S, 3, 3>::identity() + Self::skew3(phi)));
+            out.fixed_view_mut::<3, 1>(0, 3).copy_from(&rho);
+            return ManifoldW::<Self>::new(out);
+        }
         let theta = phi.dot(&phi).sqrt();
         let rotation = TangentW::<SO3<S>>::new(phi).eexp().into_inner();
         let phi_hat = Self::skew3(phi);

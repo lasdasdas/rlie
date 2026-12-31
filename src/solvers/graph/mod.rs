@@ -391,6 +391,17 @@ impl Graph {
         indices: &[usize],
     ) -> Result<Vec<&dyn VertexTrait>, GraphError> {
         let mut out = Vec::with_capacity(indices.len());
+        self.query_vertices_into(indices, &mut out)?;
+        Ok(out)
+    }
+
+    pub(crate) fn query_vertices_into<'g>(
+        &'g self,
+        indices: &[usize],
+        out: &mut Vec<&'g dyn VertexTrait>,
+    ) -> Result<(), GraphError> {
+        out.clear();
+        out.reserve(indices.len());
         for &id in indices {
             let vertex = self
                 .vertices
@@ -398,7 +409,7 @@ impl Graph {
                 .ok_or(GraphError::UnknownVertex { id })?;
             out.push(vertex.as_ref() as &dyn VertexTrait);
         }
-        Ok(out)
+        Ok(())
     }
 
     /// Validates every edge's vertex references, arity marker, and concrete
@@ -668,14 +679,20 @@ impl Graph {
 
     /// Recompute every edge's Jacobians at the current vertex states.
     pub(crate) fn compute_all_jacobians(&mut self) -> Result<(), GraphError> {
+        let mut vvec: Vec<&dyn VertexTrait> = Vec::with_capacity(4);
+        let mut vids: Vec<usize> = Vec::with_capacity(4);
         for key in self.factor_ids() {
-            let edge_vertices = self
-                .edges
-                .get(&key)
-                .ok_or(GraphError::UnknownEdge { id: key })?
-                .vertices();
-            let mut vvec: Vec<&dyn VertexTrait> = Vec::with_capacity(edge_vertices.len());
-            for &id in edge_vertices {
+            vids.clear();
+            {
+                let edge = self
+                    .edges
+                    .get(&key)
+                    .ok_or(GraphError::UnknownEdge { id: key })?;
+                vids.extend_from_slice(edge.vertices());
+            }
+            vvec.clear();
+            vvec.reserve(vids.len());
+            for &id in &vids {
                 let vertex = self
                     .vertices
                     .get(&id)
@@ -703,10 +720,12 @@ impl Graph {
     ///
     /// Returns [`GraphError`] if referenced vertices/edges are missing or edge evaluation fails.
     pub fn chi2(&self) -> Result<f64, GraphError> {
-        let mut absorbed_ids: HashSet<usize> = HashSet::new();
+        let mut absorbed_ids: Option<HashSet<usize>> = None;
         for edge in self.edges.values() {
             if edge.is_linear_factor() {
-                absorbed_ids.extend(edge.subsumed_factors().iter().copied());
+                absorbed_ids
+                    .get_or_insert_with(HashSet::new)
+                    .extend(edge.subsumed_factors().iter().copied());
             }
         }
 
@@ -745,7 +764,7 @@ impl Graph {
                 acc += marg_acc;
                 continue;
             }
-            if absorbed_ids.contains(&fid) {
+            if absorbed_ids.as_ref().is_some_and(|ids| ids.contains(&fid)) {
                 continue;
             }
             vvec.clear();
@@ -789,9 +808,10 @@ impl Graph {
         }
         let mut ret = na::DVector::<f64>::zeros(total);
         let mut offset = 0usize;
+        let mut vvec: Vec<&dyn VertexTrait> = Vec::with_capacity(4);
         for id in ids {
             let edge = self.factor_raw(id).ok_or(GraphError::UnknownEdge { id })?;
-            let vvec = self.query_vertices(edge.vertices())?;
+            self.query_vertices_into(edge.vertices(), &mut vvec)?;
             let residual = edge
                 .try_get_residual(vvec.as_slice())
                 .map_err(|source| GraphError::from_edge_error(id, source))?;

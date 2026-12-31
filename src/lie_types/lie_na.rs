@@ -237,6 +237,33 @@ impl<S: LieScalar + 'static, const R: usize, const C: usize> ScalarMatrix for OM
             }
         })
     }
+
+    fn seed_dual_lanes<const N: usize>(
+        start: usize,
+        lane_count: usize,
+    ) -> <OMatrixf<f64, R, C> as ScalarMatrix>::With<DualN<N>> {
+        assert!(
+            start + lane_count <= R * C,
+            "seed_dual_lanes range {}..{} out of range for {}x{} matrix (len={})",
+            start,
+            start + lane_count,
+            R,
+            C,
+            R * C
+        );
+        assert!(
+            lane_count <= N,
+            "seed_dual_lanes lane_count {lane_count} out of range for N={N}"
+        );
+        OMatrixf::from_fn(|r, c| {
+            let idx = r + c * R;
+            if idx >= start && idx < start + lane_count {
+                DualN::<N>::seed_lane(0.0, idx - start)
+            } else {
+                DualN::<N>::constant_n(0.0)
+            }
+        })
+    }
 }
 
 impl<S: LieScalar + 'static, const M: usize> SqScalarMatrix for OMatrixf<S, M, M> {

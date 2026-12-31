@@ -2,7 +2,6 @@ use std::marker::PhantomData;
 
 use nalgebra as na;
 
-use crate::edges::vertex_tuple::DEFAULT_DUAL_LANES;
 use crate::kernels::{Kernel, SharedKernel};
 use crate::lie_types::matrix::{DMatrixViewF64Dyn, SqMatrixTrait, ToDMatrix};
 use crate::lie_types::scalar::{DualN, LieScalar, RealLift, RealPart};
@@ -14,7 +13,8 @@ pub use crate::edges::jacobian_tuple::{
 };
 pub use crate::edges::vertex_tuple::{
     AnalyticJacobian, ResidualSlice, TypedEdge, VertexArity, VertexSpec, VertexTuple,
-    VertexTupleError, VertexTupleIds, dual_jacobian,
+    VertexTupleError, VertexTupleIds, autodiff_lane_count_for_max_dim, dual_jacobian,
+    dual_jacobian_auto, dual_jacobian_lanes,
 };
 
 /// Structural validation failure raised while constructing a [`BaseEdge`].
@@ -319,6 +319,8 @@ pub struct BaseEdge<
 > {
     meas: T,
     info: I,
+    /// Cached validated residual dimension (`info` is square n x n).
+    info_rows: usize,
     vertices: [usize; ARITY],
     /// Precomputed per-slot optimization dimensions (from `VertexTypes`).
     slot_dims: [usize; ARITY],
@@ -401,19 +403,22 @@ where
         kernel: Option<SharedKernel>,
     ) -> Result<Self, EdgeError> {
         let slot_dims = core::array::from_fn(VertexTypes::optim_size_at);
-        let edge = Self {
+        let info_rows = Self::validate_info(&info)?;
+        Self::validate_static_layout()?;
+        let jacobians = <JacobianTypes as JacobianTuple>::new_empty();
+        Self::validate_jacobian_shapes(info_rows, &jacobians, &slot_dims)?;
+        Ok(Self {
             meas: meas.into(),
             info,
+            info_rows,
             vertices: v,
             slot_dims,
-            jacobians: <JacobianTypes as JacobianTuple>::new_empty(),
+            jacobians,
             linearized: None,
             cached_residual: None,
             kernel,
             _pd1: PhantomData,
-        };
-        Self::validate_state(&edge.info, &edge.jacobians, &edge.slot_dims)?;
-        Ok(edge)
+        })
     }
 
     /// Validate the information matrix once; returns its residual dimension.
@@ -432,6 +437,17 @@ where
             return Err(EdgeError::NonSymmetricInformation);
         }
         Ok(view.nrows())
+    }
+
+    /// Static compile/runtime tuple-arity consistency check.
+    const fn validate_static_layout() -> Result<(), EdgeError> {
+        if <JacobianTypes as JacobianTuple>::LEN != ARITY {
+            return Err(EdgeError::JacobianTupleArity {
+                expected: ARITY,
+                actual: <JacobianTypes as JacobianTuple>::LEN,
+            });
+        }
+        Ok(())
     }
 
     /// Validate cached Jacobian block shapes and finiteness against the edge layout.
@@ -462,21 +478,6 @@ where
             }
         }
         Ok(())
-    }
-
-    fn validate_state(
-        info: &I,
-        jacobians: &JacobianTypes,
-        slot_dims: &[usize; ARITY],
-    ) -> Result<(), EdgeError> {
-        let info_rows = Self::validate_info(info)?;
-        if <JacobianTypes as JacobianTuple>::LEN != ARITY {
-            return Err(EdgeError::JacobianTupleArity {
-                expected: ARITY,
-                actual: <JacobianTypes as JacobianTuple>::LEN,
-            });
-        }
-        Self::validate_jacobian_shapes(info_rows, jacobians, slot_dims)
     }
 
     fn validate_residual_length(
@@ -560,6 +561,7 @@ where
         let new_rows = Self::validate_info(&info)?;
         Self::validate_jacobian_shapes(new_rows, &self.jacobians, &self.slot_dims)?;
         self.info = info;
+        self.info_rows = new_rows;
         self.invalidate();
         Ok(())
     }
@@ -578,7 +580,7 @@ where
     /// Returns [`EdgeError`] when block shapes do not match the edge state or
     /// when a block contains non-finite values.
     pub fn try_set_jacobians(&mut self, jacobians: JacobianTypes) -> Result<(), EdgeError> {
-        Self::validate_state(&self.info, &jacobians, &self.slot_dims)?;
+        Self::validate_jacobian_shapes(self.info_rows, &jacobians, &self.slot_dims)?;
         self.jacobians = jacobians;
         self.invalidate();
         Ok(())
@@ -603,7 +605,7 @@ where
                 expected: ARITY,
             });
         }
-        let info_rows = self.info.to_dmv().nrows();
+        let info_rows = self.info_rows;
         let expected_cols = self.slot_dims[idx];
         if block.nrows() != info_rows {
             return Err(EdgeError::JacobianRowMismatch {
@@ -851,7 +853,7 @@ where
         if self.linearized.is_none() {
             return Err(EdgeError::NotLinearized);
         }
-        Self::validate_state(&self.info, &self.jacobians, &self.slot_dims)?;
+        Self::validate_jacobian_shapes(self.info_rows, &self.jacobians, &self.slot_dims)?;
         let info = self.info.to_dmv();
         let jacobians: [DMatrixViewF64Dyn<'_>; ARITY] =
             core::array::from_fn(|i| self.jacobians.get_jacobian(i));
@@ -902,9 +904,9 @@ where
     fn vertex_type_name(&self, idx: usize) -> Option<&'static str> {
         VertexTypes::type_name_at(idx)
     }
-    /// Residual dimension, read off the information matrix.
+    /// Residual dimension, read off the validated information matrix.
     fn get_residual_size(&self) -> usize {
-        self.info.to_dmv().nrows()
+        self.info_rows
     }
     fn get_info(&self) -> DMatrixViewF64Dyn<'_> {
         self.info.to_dmv()
@@ -1125,7 +1127,7 @@ where
         let refs = VertexTypes::try_downcast(v).map_err(EdgeError::from)?;
         let data = VertexTypes::lift_data::<f64>(&refs);
         let r = self.eval::<f64>(&data, &refs);
-        Self::validate_residual_length(&r, self.info.to_dmv().nrows())?;
+        Self::validate_residual_length(&r, self.info_rows)?;
         Ok(r)
     }
 
@@ -1157,8 +1159,7 @@ where
         let binding = EdgeVertexBinding::from_dims(self.slot_dims);
         let data = VertexTypes::lift_data::<f64>(&refs);
         let r = self.eval::<f64>(&data, &refs);
-        let info_rows = self.info.to_dmv().nrows();
-        Self::validate_residual_length(&r, info_rows)?;
+        Self::validate_residual_length(&r, self.info_rows)?;
         let info = self.get_info();
         let chi2 = r.dot(&(info * &r));
         let w = self.robust_weight(chi2);
@@ -1190,9 +1191,9 @@ where
         let refs = VertexTypes::try_downcast(v).map_err(EdgeError::from)?;
         let data = VertexTypes::lift_data::<f64>(&refs);
         self.eval_into::<f64>(&mut residual, &data, &refs);
-        Self::validate_residual_length(&residual, self.info.to_dmv().nrows())?;
+        Self::validate_residual_length(&residual, self.info_rows)?;
         self.compute_jacobians_typed(&data, &refs);
-        Self::validate_state(&self.info, &self.jacobians, &self.slot_dims)?;
+        Self::validate_jacobian_shapes(self.info_rows, &self.jacobians, &self.slot_dims)?;
         self.cached_residual = Some(residual);
         self.linearized = Some(());
         Ok(())
@@ -1205,7 +1206,10 @@ where
     I: ToDMatrix + SqMatrixTrait,
     JacobianTypes: Copy + JacobianTuple + JacobianTupleMut + JacobianArity<ARITY>,
     VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>,
-    VertexTypes::DataTuple<DualN<{ DEFAULT_DUAL_LANES }>>: Copy,
+    VertexTypes::DataTuple<DualN<3>>: Copy,
+    VertexTypes::DataTuple<DualN<4>>: Copy,
+    VertexTypes::DataTuple<DualN<6>>: Copy,
+    VertexTypes::DataTuple<DualN<8>>: Copy,
     Self: EdgeTraitBase + TypedEdge<VertexTypes>,
 {
     fn try_compute_jacobians(&mut self, v: &[&dyn VertexTrait]) -> Result<(), EdgeError> {
@@ -1213,14 +1217,14 @@ where
         self.invalidate();
         let refs = VertexTypes::try_downcast(v).map_err(EdgeError::from)?;
         let mut blocks = <JacobianTypes as JacobianTuple>::new_empty();
-        dual_jacobian::<Self, VertexTypes, JacobianTypes, ARITY>(
+        dual_jacobian_auto::<Self, VertexTypes, JacobianTypes, ARITY>(
             self,
             &refs,
             &mut blocks,
             &mut residual,
         );
-        Self::validate_residual_length(&residual, self.info.to_dmv().nrows())?;
-        Self::validate_state(&self.info, &blocks, &self.slot_dims)?;
+        Self::validate_residual_length(&residual, self.info_rows)?;
+        Self::validate_jacobian_shapes(self.info_rows, &blocks, &self.slot_dims)?;
         self.jacobians = blocks;
         self.cached_residual = Some(residual);
         self.linearized = Some(());
@@ -1676,5 +1680,167 @@ mod tests {
                 expected: 2
             })
         ));
+    }
+
+    #[test]
+    fn autodiff_lane_policy_buckets() {
+        assert_eq!(autodiff_lane_count_for_max_dim(0), 3);
+        assert_eq!(autodiff_lane_count_for_max_dim(1), 3);
+        assert_eq!(autodiff_lane_count_for_max_dim(2), 3);
+        assert_eq!(autodiff_lane_count_for_max_dim(3), 3);
+        assert_eq!(autodiff_lane_count_for_max_dim(4), 4);
+        assert_eq!(autodiff_lane_count_for_max_dim(5), 6);
+        assert_eq!(autodiff_lane_count_for_max_dim(6), 6);
+        assert_eq!(autodiff_lane_count_for_max_dim(7), 8);
+        assert_eq!(autodiff_lane_count_for_max_dim(8), 8);
+        assert_eq!(autodiff_lane_count_for_max_dim(42), 8);
+    }
+
+    fn assert_blocks_close_dyn(
+        blocks: &[na::DMatrix<f64>],
+        oracle: &[na::DMatrix<f64>],
+        atol: f64,
+        label: &str,
+    ) {
+        assert_eq!(blocks.len(), oracle.len(), "{label}: block count");
+        for (i, (b, o)) in blocks.iter().zip(oracle.iter()).enumerate() {
+            assert_eq!(b.shape(), o.shape(), "{label}: shape mismatch at block {i}");
+            let max = b
+                .iter()
+                .zip(o.iter())
+                .map(|(x, y)| (x - y).abs())
+                .fold(0.0, f64::max);
+            assert!(max <= atol, "{label}: block {i} max |diff| {max} > {atol}");
+        }
+    }
+
+    #[test]
+    fn autodiff_lane_dispatch_matches_explicit_lanes_se2() {
+        use crate::edges::impls::binary_lie_between::BetweenSE2EdgeAutodiff;
+
+        let meas = TangentW::<SE2>::na_new([0.1, -0.05, 0.02]).eexp();
+        let mut edge = BetweenSE2EdgeAutodiff::try_new_raw(
+            meas,
+            [0, 1],
+            <SE2 as crate::lie_types::lie::LieTrait>::JacobianT::identity(),
+        )
+        .unwrap();
+        let v0 = LieVertex::<SE2>::new(TangentW::<SE2>::na_new([0.0, 0.0, 0.1]).eexp(), true);
+        let v1 = LieVertex::<SE2>::new(TangentW::<SE2>::na_new([0.2, -0.1, -0.05]).eexp(), true);
+        let verts: Vec<&dyn VertexTrait> = vec![&v0, &v1];
+
+        edge.try_compute_jacobians(&verts).unwrap();
+        let auto_blocks = vec![
+            edge.get_jacobian(0).clone_owned(),
+            edge.get_jacobian(1).clone_owned(),
+        ];
+        let auto_res = edge.cached_residual().unwrap().clone();
+        let refs = <(LieVertex<SE2>, LieVertex<SE2>) as VertexTuple>::try_downcast(&verts).unwrap();
+
+        fn run_lanes<const LANES: usize>(
+            edge: &BetweenSE2EdgeAutodiff,
+            refs: &(&LieVertex<SE2>, &LieVertex<SE2>),
+        ) -> (na::DVector<f64>, Vec<na::DMatrix<f64>>) {
+            let mut b =
+                <(na::SMatrix<f64, 3, 3>, na::SMatrix<f64, 3, 3>) as JacobianTuple>::new_empty();
+            let mut r = na::DVector::zeros(3);
+            dual_jacobian_lanes::<
+                BetweenSE2EdgeAutodiff,
+                (LieVertex<SE2>, LieVertex<SE2>),
+                _,
+                2,
+                LANES,
+            >(edge, refs, &mut b, &mut r);
+            (
+                r,
+                vec![
+                    b.get_jacobian(0).clone_owned(),
+                    b.get_jacobian(1).clone_owned(),
+                ],
+            )
+        }
+
+        for (label, (r, blocks)) in [
+            ("lane3", run_lanes::<3>(&edge, &refs)),
+            ("lane4", run_lanes::<4>(&edge, &refs)),
+            ("lane6", run_lanes::<6>(&edge, &refs)),
+            ("lane8", run_lanes::<8>(&edge, &refs)),
+        ] {
+            let max_r = auto_res
+                .iter()
+                .zip(r.iter())
+                .map(|(x, y)| (x - y).abs())
+                .fold(0.0, f64::max);
+            assert!(max_r <= 1e-12, "se2 residual {label} max |diff| {max_r}");
+            assert_blocks_close_dyn(&auto_blocks, &blocks, 1e-12, &format!("se2 {label}"));
+        }
+    }
+
+    #[test]
+    fn autodiff_lane_dispatch_matches_explicit_lanes_se3() {
+        use crate::edges::impls::binary_lie_between::BetweenSE3EdgeAutodiff;
+
+        let meas = TangentW::<SE3>::na_new([0.1, -0.05, 0.02, 0.01, -0.02, 0.03]).eexp();
+        let mut edge = BetweenSE3EdgeAutodiff::try_new_raw(
+            meas,
+            [0, 1],
+            <SE3 as crate::lie_types::lie::LieTrait>::JacobianT::identity(),
+        )
+        .unwrap();
+        let v0 = LieVertex::<SE3>::new(
+            TangentW::<SE3>::na_new([0.0, 0.0, 0.0, 0.1, -0.2, 0.05]).eexp(),
+            true,
+        );
+        let v1 = LieVertex::<SE3>::new(
+            TangentW::<SE3>::na_new([0.2, -0.1, 0.3, -0.05, 0.1, 0.02]).eexp(),
+            true,
+        );
+        let verts: Vec<&dyn VertexTrait> = vec![&v0, &v1];
+
+        edge.try_compute_jacobians(&verts).unwrap();
+        let auto_blocks = vec![
+            edge.get_jacobian(0).clone_owned(),
+            edge.get_jacobian(1).clone_owned(),
+        ];
+        let auto_res = edge.cached_residual().unwrap().clone();
+        let refs = <(LieVertex<SE3>, LieVertex<SE3>) as VertexTuple>::try_downcast(&verts).unwrap();
+
+        fn run_lanes<const LANES: usize>(
+            edge: &BetweenSE3EdgeAutodiff,
+            refs: &(&LieVertex<SE3>, &LieVertex<SE3>),
+        ) -> (na::DVector<f64>, Vec<na::DMatrix<f64>>) {
+            let mut b =
+                <(na::SMatrix<f64, 6, 6>, na::SMatrix<f64, 6, 6>) as JacobianTuple>::new_empty();
+            let mut r = na::DVector::zeros(6);
+            dual_jacobian_lanes::<
+                BetweenSE3EdgeAutodiff,
+                (LieVertex<SE3>, LieVertex<SE3>),
+                _,
+                2,
+                LANES,
+            >(edge, refs, &mut b, &mut r);
+            (
+                r,
+                vec![
+                    b.get_jacobian(0).clone_owned(),
+                    b.get_jacobian(1).clone_owned(),
+                ],
+            )
+        }
+
+        for (label, (r, blocks)) in [
+            ("lane3", run_lanes::<3>(&edge, &refs)),
+            ("lane4", run_lanes::<4>(&edge, &refs)),
+            ("lane6", run_lanes::<6>(&edge, &refs)),
+            ("lane8", run_lanes::<8>(&edge, &refs)),
+        ] {
+            let max_r = auto_res
+                .iter()
+                .zip(r.iter())
+                .map(|(x, y)| (x - y).abs())
+                .fold(0.0, f64::max);
+            assert!(max_r <= 1e-12, "se3 residual {label} max |diff| {max_r}");
+            assert_blocks_close_dyn(&auto_blocks, &blocks, 1e-12, &format!("se3 {label}"));
+        }
     }
 }

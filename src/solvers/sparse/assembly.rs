@@ -65,6 +65,11 @@ pub(crate) struct SparseAssembler {
     generation: u64,
     ordering: Ordering,
     layout_sig: LayoutSignature,
+    // Reused linearize scratch (resized only when max block/residual grows).
+    jt_info: na::DMatrix<f64>,
+    h: na::DMatrix<f64>,
+    info_r: na::DVector<f64>,
+    jt_r: na::DVector<f64>,
 }
 
 impl SparseAssembler {
@@ -116,6 +121,10 @@ impl SparseAssembler {
             generation: graph.generation(),
             ordering,
             layout_sig,
+            jt_info: na::DMatrix::<f64>::zeros(0, 0),
+            h: na::DMatrix::<f64>::zeros(0, 0),
+            info_r: na::DVector::<f64>::zeros(0),
+            jt_r: na::DVector::<f64>::zeros(0),
         };
         assembler.rebuild_jacobian_ws(graph)?;
         Ok(assembler)
@@ -206,6 +215,22 @@ impl SparseAssembler {
         self.generation = graph.generation();
         self.layout_sig = new_layout;
         Ok(())
+    }
+
+    fn ensure_scratch(&mut self) {
+        let (max_block, max_residual) = (self.jacobian_ws.max_block, self.jacobian_ws.max_residual);
+        if self.jt_info.nrows() < max_block || self.jt_info.ncols() < max_residual {
+            self.jt_info = na::DMatrix::<f64>::zeros(max_block, max_residual);
+        }
+        if self.h.nrows() < max_block || self.h.ncols() < max_block {
+            self.h = na::DMatrix::<f64>::zeros(max_block, max_block);
+        }
+        if self.info_r.len() < max_residual {
+            self.info_r = na::DVector::<f64>::zeros(max_residual);
+        }
+        if self.jt_r.len() < max_block {
+            self.jt_r = na::DVector::<f64>::zeros(max_block);
+        }
     }
 
     fn is_layout_append_compatible(old: &LayoutSignature, new: &LayoutSignature) -> bool {
@@ -602,6 +627,7 @@ impl SparseAssembler {
     #[allow(clippy::too_many_lines)] // Assembly loop keeps sparse/jacobian bookkeeping in one place.
     pub(crate) fn linearize(&mut self, graph: &mut Graph) -> Result<f64, SparseSolverError> {
         self.ensure_current(graph)?;
+        self.ensure_scratch();
         self.workspace.reset_val();
         graph
             .compute_all_jacobians()
@@ -614,15 +640,12 @@ impl SparseAssembler {
             generation: _,
             ordering: _,
             layout_sig: _,
+            jt_info,
+            h,
+            info_r,
+            jt_r,
         } = self;
 
-        // Scratch for the two per-block products, sized from the largest block
-        // in this graph and allocated once: the inner loop only writes views.
-        let (max_block, max_residual) = (jacobian_ws.max_block, jacobian_ws.max_residual);
-        let mut jt_info = na::DMatrix::<f64>::zeros(max_block, max_residual);
-        let mut h = na::DMatrix::<f64>::zeros(max_block, max_block);
-        let mut info_r = na::DVector::<f64>::zeros(max_residual);
-        let mut jt_r = na::DVector::<f64>::zeros(max_block);
         let mut vvec_buf: Vec<&dyn VertexTrait> = Vec::new();
 
         for key in graph.factor_ids() {
@@ -711,7 +734,8 @@ impl SparseAssembler {
                         SparseSolverError::EdgeEvaluation { edge: key, source }
                     })?;
                     // h = jt_info * J_j, in place.
-                    let mut h_view = h.view_mut((0, 0), (n_i, j_at_j.ncols()));
+                    let n_j = j_at_j.ncols();
+                    let mut h_view = h.view_mut((0, 0), (n_i, n_j));
                     h_view.gemm(1.0, &jt_view, &j_at_j, 0.0);
 
                     workspace.insert_matrix_lut(&h_view, &jac_lut.data_j_v[count]);

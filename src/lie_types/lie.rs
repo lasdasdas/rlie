@@ -485,6 +485,29 @@ impl<LieType: LieTrait> TangentW<LieType> {
         TangentW::new(<LieType::TangentT as ScalarMatrix>::seed_dual_lane::<LANES>(k, lane))
     }
 
+    /// Multi-lane tangent seed: components `start + lane` carry derivative one in
+    /// `lane` for `lane in 0..lane_count`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the range is out of bounds or `lane_count > LANES`.
+    #[must_use]
+    pub fn seed_lanes<const LANES: usize>(
+        start: usize,
+        lane_count: usize,
+    ) -> TangentOf<LieType, DualN<LANES>> {
+        assert!(
+            start + lane_count <= LieType::OSIZE,
+            "TangentW::seed_lanes range {}..{} out of range (OSIZE={})",
+            start,
+            start + lane_count,
+            LieType::OSIZE
+        );
+        TangentW::new(
+            <LieType::TangentT as ScalarMatrix>::seed_dual_lanes::<LANES>(start, lane_count),
+        )
+    }
+
     #[must_use]
     pub fn map_scalar<S2: LieScalar + RealLift + RealPart + 'static>(
         &self,
@@ -567,6 +590,29 @@ impl<LieType: LieTrait> PointW<LieType> {
         );
         PointW::new(<LieType::PointT as ScalarMatrix>::seed_dual_lane::<LANES>(
             k, lane,
+        ))
+    }
+
+    /// Multi-lane additive point seed: components `start + lane` carry derivative
+    /// one in `lane` for `lane in 0..lane_count`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the range is out of bounds or `lane_count > LANES`.
+    #[must_use]
+    pub fn seed_lanes<const LANES: usize>(
+        start: usize,
+        lane_count: usize,
+    ) -> PointOf<LieType, DualN<LANES>> {
+        assert!(
+            start + lane_count <= LieType::PTOSIZE,
+            "PointW::seed_lanes range {}..{} out of range (PTOSIZE={})",
+            start,
+            start + lane_count,
+            LieType::PTOSIZE
+        );
+        PointW::new(<LieType::PointT as ScalarMatrix>::seed_dual_lanes::<LANES>(
+            start, lane_count,
         ))
     }
 

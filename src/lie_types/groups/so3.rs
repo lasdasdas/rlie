@@ -169,6 +169,15 @@ impl<S: LieScalar + RealLift + RealPart + 'static> LieTrait for SO3<S> {
     fn exp(a: &AlgebraW<Self>) -> ManifoldW<Self> {
         let m = a.as_inner();
         let phi = OVectorf::<S, 3>::new(m[(2, 1)], m[(0, 2)], m[(1, 0)]);
+        // Pure-dual fast path: when all real parts of phi are zero, eps_i*eps_j == 0 implies
+        // exp(a) = I + hat(phi) (first-order nilpotent algebra element).
+        // Uses extracted phi only (diagonal entries are ignored, like the general path).
+        if phi[0].real_f64() == 0.0 && phi[1].real_f64() == 0.0 && phi[2].real_f64() == 0.0 {
+            return ManifoldW::<Self>::new(
+                OMatrixf::<S, 3, 3>::identity()
+                    + Self::hat(&TangentW::<Self>::new(phi)).into_inner(),
+            );
+        }
         let theta = phi.dot(&phi).sqrt();
         let phi_hat = Self::hat(&TangentW::<Self>::new(phi)).into_inner();
         let phi_hat2 = phi_hat * phi_hat;

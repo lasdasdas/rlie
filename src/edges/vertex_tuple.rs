@@ -124,6 +124,34 @@ pub trait VertexTuple {
         k: usize,
         lane: usize,
     );
+
+    /// Apply a batched perturbation to vertex slot `vi` for lanes `0..lane_count`
+    /// starting at tangent/coordinate index `start`.
+    ///
+    /// Default: applies one-lane perturbations sequentially.
+    fn perturb_batch<const LANES: usize>(
+        data: &mut Self::DataTuple<DualN<LANES>>,
+        vi: usize,
+        start: usize,
+        lane_count: usize,
+    ) {
+        for lane in 0..lane_count {
+            Self::perturb::<LANES>(data, vi, start + lane, lane);
+        }
+    }
+
+    /// Restore only vertex slot `vi` from `src` into `dst`.
+    ///
+    /// Default: copies the whole tuple (always correct).
+    fn restore_slot<const LANES: usize>(
+        dst: &mut Self::DataTuple<DualN<LANES>>,
+        src: &Self::DataTuple<DualN<LANES>>,
+        _vi: usize,
+    ) where
+        Self::DataTuple<DualN<LANES>>: Copy,
+    {
+        *dst = *src;
+    }
 }
 
 /// Compile-time marker tying a tuple type's arity to an edge's `V` const.
@@ -208,6 +236,35 @@ impl<V0: VertexSpec> VertexTuple for (V0,) {
     ) {
         match vi {
             0 => <V0::Data as VertexDataFamily>::perturb::<LANES>(k, lane, &mut data.0),
+            _ => panic!("vertex index {vi} out of range for 1-vertex edge"),
+        }
+    }
+
+    fn perturb_batch<const LANES: usize>(
+        data: &mut Self::DataTuple<DualN<LANES>>,
+        vi: usize,
+        start: usize,
+        lane_count: usize,
+    ) {
+        match vi {
+            0 => <V0::Data as VertexDataFamily>::perturb_batch::<LANES>(
+                start,
+                lane_count,
+                &mut data.0,
+            ),
+            _ => panic!("vertex index {vi} out of range for 1-vertex edge"),
+        }
+    }
+
+    fn restore_slot<const LANES: usize>(
+        dst: &mut Self::DataTuple<DualN<LANES>>,
+        src: &Self::DataTuple<DualN<LANES>>,
+        vi: usize,
+    ) where
+        Self::DataTuple<DualN<LANES>>: Copy,
+    {
+        match vi {
+            0 => dst.0 = src.0,
             _ => panic!("vertex index {vi} out of range for 1-vertex edge"),
         }
     }
@@ -299,6 +356,41 @@ impl<V0: VertexSpec, V1: VertexSpec> VertexTuple for (V0, V1) {
         match vi {
             0 => <V0::Data as VertexDataFamily>::perturb::<LANES>(k, lane, &mut data.0),
             1 => <V1::Data as VertexDataFamily>::perturb::<LANES>(k, lane, &mut data.1),
+            _ => panic!("vertex index {vi} out of range for 2-vertex edge"),
+        }
+    }
+
+    fn perturb_batch<const LANES: usize>(
+        data: &mut Self::DataTuple<DualN<LANES>>,
+        vi: usize,
+        start: usize,
+        lane_count: usize,
+    ) {
+        match vi {
+            0 => <V0::Data as VertexDataFamily>::perturb_batch::<LANES>(
+                start,
+                lane_count,
+                &mut data.0,
+            ),
+            1 => <V1::Data as VertexDataFamily>::perturb_batch::<LANES>(
+                start,
+                lane_count,
+                &mut data.1,
+            ),
+            _ => panic!("vertex index {vi} out of range for 2-vertex edge"),
+        }
+    }
+
+    fn restore_slot<const LANES: usize>(
+        dst: &mut Self::DataTuple<DualN<LANES>>,
+        src: &Self::DataTuple<DualN<LANES>>,
+        vi: usize,
+    ) where
+        Self::DataTuple<DualN<LANES>>: Copy,
+    {
+        match vi {
+            0 => dst.0 = src.0,
+            1 => dst.1 = src.1,
             _ => panic!("vertex index {vi} out of range for 2-vertex edge"),
         }
     }
@@ -403,6 +495,47 @@ impl<V0: VertexSpec, V1: VertexSpec, V2: VertexSpec> VertexTuple for (V0, V1, V2
             0 => <V0::Data as VertexDataFamily>::perturb::<LANES>(k, lane, &mut data.0),
             1 => <V1::Data as VertexDataFamily>::perturb::<LANES>(k, lane, &mut data.1),
             2 => <V2::Data as VertexDataFamily>::perturb::<LANES>(k, lane, &mut data.2),
+            _ => panic!("vertex index {vi} out of range for 3-vertex edge"),
+        }
+    }
+
+    fn perturb_batch<const LANES: usize>(
+        data: &mut Self::DataTuple<DualN<LANES>>,
+        vi: usize,
+        start: usize,
+        lane_count: usize,
+    ) {
+        match vi {
+            0 => <V0::Data as VertexDataFamily>::perturb_batch::<LANES>(
+                start,
+                lane_count,
+                &mut data.0,
+            ),
+            1 => <V1::Data as VertexDataFamily>::perturb_batch::<LANES>(
+                start,
+                lane_count,
+                &mut data.1,
+            ),
+            2 => <V2::Data as VertexDataFamily>::perturb_batch::<LANES>(
+                start,
+                lane_count,
+                &mut data.2,
+            ),
+            _ => panic!("vertex index {vi} out of range for 3-vertex edge"),
+        }
+    }
+
+    fn restore_slot<const LANES: usize>(
+        dst: &mut Self::DataTuple<DualN<LANES>>,
+        src: &Self::DataTuple<DualN<LANES>>,
+        vi: usize,
+    ) where
+        Self::DataTuple<DualN<LANES>>: Copy,
+    {
+        match vi {
+            0 => dst.0 = src.0,
+            1 => dst.1 = src.1,
+            2 => dst.2 = src.2,
             _ => panic!("vertex index {vi} out of range for 3-vertex edge"),
         }
     }
@@ -524,6 +657,53 @@ impl<V0: VertexSpec, V1: VertexSpec, V2: VertexSpec, V3: VertexSpec> VertexTuple
             1 => <V1::Data as VertexDataFamily>::perturb::<LANES>(k, lane, &mut data.1),
             2 => <V2::Data as VertexDataFamily>::perturb::<LANES>(k, lane, &mut data.2),
             3 => <V3::Data as VertexDataFamily>::perturb::<LANES>(k, lane, &mut data.3),
+            _ => panic!("vertex index {vi} out of range for 4-vertex edge"),
+        }
+    }
+
+    fn perturb_batch<const LANES: usize>(
+        data: &mut Self::DataTuple<DualN<LANES>>,
+        vi: usize,
+        start: usize,
+        lane_count: usize,
+    ) {
+        match vi {
+            0 => <V0::Data as VertexDataFamily>::perturb_batch::<LANES>(
+                start,
+                lane_count,
+                &mut data.0,
+            ),
+            1 => <V1::Data as VertexDataFamily>::perturb_batch::<LANES>(
+                start,
+                lane_count,
+                &mut data.1,
+            ),
+            2 => <V2::Data as VertexDataFamily>::perturb_batch::<LANES>(
+                start,
+                lane_count,
+                &mut data.2,
+            ),
+            3 => <V3::Data as VertexDataFamily>::perturb_batch::<LANES>(
+                start,
+                lane_count,
+                &mut data.3,
+            ),
+            _ => panic!("vertex index {vi} out of range for 4-vertex edge"),
+        }
+    }
+
+    fn restore_slot<const LANES: usize>(
+        dst: &mut Self::DataTuple<DualN<LANES>>,
+        src: &Self::DataTuple<DualN<LANES>>,
+        vi: usize,
+    ) where
+        Self::DataTuple<DualN<LANES>>: Copy,
+    {
+        match vi {
+            0 => dst.0 = src.0,
+            1 => dst.1 = src.1,
+            2 => dst.2 = src.2,
+            3 => dst.3 = src.3,
             _ => panic!("vertex index {vi} out of range for 4-vertex edge"),
         }
     }
@@ -655,6 +835,7 @@ pub fn dual_jacobian_lanes<E, VertexTypes, JacobianTypes, const V: usize, const 
     edge.eval_into::<f64>(residual, &base_f64, refs);
     let residual_len = residual.len();
     let base_dual = VertexTypes::lift_data::<DualN<LANES>>(refs);
+    let mut data = base_dual;
     for vi in 0..V {
         let dim = VertexTypes::optim_size_at(vi);
         let (block, block_rows, block_cols) = blocks.get_jacobian_mut(vi);
@@ -675,11 +856,9 @@ pub fn dual_jacobian_lanes<E, VertexTypes, JacobianTypes, const V: usize, const 
         );
         let mut k = 0usize;
         while k < dim {
-            let mut data = base_dual;
             let lane_count = core::cmp::min(LANES, dim - k);
-            for lane in 0..lane_count {
-                VertexTypes::perturb::<LANES>(&mut data, vi, k + lane, lane);
-            }
+            VertexTypes::restore_slot::<LANES>(&mut data, &base_dual, vi);
+            VertexTypes::perturb_batch::<LANES>(&mut data, vi, k, lane_count);
             let dual_residual = edge.residual::<DualN<LANES>>(&data, refs);
             let dual_values = dual_residual.residual_slice();
             assert_eq!(
@@ -696,6 +875,80 @@ pub fn dual_jacobian_lanes<E, VertexTypes, JacobianTypes, const V: usize, const 
                 }
             }
             k += lane_count;
+        }
+        VertexTypes::restore_slot::<LANES>(&mut data, &base_dual, vi);
+    }
+}
+
+/// Selects a compile-time autodiff lane count from the maximum optimizable
+/// vertex dimension in an edge.
+///
+/// Policy: `<=3 -> 3`, `<=4 -> 4`, `<=6 -> 6`, else `8`.
+#[must_use]
+pub const fn autodiff_lane_count_for_max_dim(max_dim: usize) -> usize {
+    if max_dim <= 3 {
+        3
+    } else if max_dim <= 4 {
+        4
+    } else if max_dim <= 6 {
+        6
+    } else {
+        8
+    }
+}
+
+/// Dimension-aware autodiff Jacobian dispatch.
+///
+/// Selects a compile-time lane count from the maximum vertex optimizable
+/// dimension across the edge (`VertexTypes::optim_size_at`) and forwards to
+/// [`dual_jacobian_lanes`]. Supported lane buckets are 3, 4, 6, and 8.
+///
+/// # Panics
+///
+/// Panics under the same conditions as [`dual_jacobian_lanes`].
+pub fn dual_jacobian_auto<E, VertexTypes, JacobianTypes, const V: usize>(
+    edge: &E,
+    refs: &VertexTypes::RefTuple<'_>,
+    blocks: &mut JacobianTypes,
+    residual: &mut na::DVector<f64>,
+) where
+    VertexTypes: VertexTuple,
+    VertexTypes::DataTuple<DualN<3>>: Copy,
+    VertexTypes::DataTuple<DualN<4>>: Copy,
+    VertexTypes::DataTuple<DualN<6>>: Copy,
+    VertexTypes::DataTuple<DualN<8>>: Copy,
+    JacobianTypes: JacobianTupleMut,
+    E: TypedEdge<VertexTypes>,
+{
+    let mut max_dim = 0usize;
+    let mut vi = 0usize;
+    while vi < V {
+        let dim = VertexTypes::optim_size_at(vi);
+        if dim > max_dim {
+            max_dim = dim;
+        }
+        vi += 1;
+    }
+    match autodiff_lane_count_for_max_dim(max_dim) {
+        3 => {
+            dual_jacobian_lanes::<E, VertexTypes, JacobianTypes, V, 3>(
+                edge, refs, blocks, residual,
+            );
+        }
+        4 => {
+            dual_jacobian_lanes::<E, VertexTypes, JacobianTypes, V, 4>(
+                edge, refs, blocks, residual,
+            );
+        }
+        6 => {
+            dual_jacobian_lanes::<E, VertexTypes, JacobianTypes, V, 6>(
+                edge, refs, blocks, residual,
+            );
+        }
+        _ => {
+            dual_jacobian_lanes::<E, VertexTypes, JacobianTypes, V, 8>(
+                edge, refs, blocks, residual,
+            );
         }
     }
 }
