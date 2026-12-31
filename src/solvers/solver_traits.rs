@@ -41,7 +41,7 @@ pub trait SolverAlgTrait {
 }
 
 pub trait SolverTraits<SolverType: SolverAlgTrait> {
-    type Error;
+    type Error: std::error::Error;
     /// Runs the solver with the given options.
     ///
     /// # Errors

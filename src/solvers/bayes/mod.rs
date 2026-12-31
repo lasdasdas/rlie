@@ -4,6 +4,7 @@
 // Targeted allow: crate-internal visibility is intentional.
 #![allow(clippy::redundant_pub_crate)]
 
+pub(crate) mod error;
 pub(crate) mod separator;
 pub(crate) mod solver;
 pub(crate) mod tree;

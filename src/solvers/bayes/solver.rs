@@ -8,6 +8,9 @@ use std::collections::HashSet;
 use crate::edges::edge::EdgeTrait;
 use crate::solvers::bayes::tree::BayesTree;
 use crate::solvers::graph::Graph;
+use crate::solvers::graph::GraphError;
+
+pub use crate::solvers::bayes::error::BayesSolverError;
 use crate::solvers::solver_traits::{
     GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason,
 };
@@ -46,8 +49,8 @@ impl<'a> BayesSolver<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`GraphError`](crate::solvers::graph::GraphError) if the graph is structurally invalid.
-    pub fn new(base: &'a mut Graph) -> Result<Self, crate::solvers::graph::GraphError> {
+    /// Returns [`BayesSolverError`] if the graph is structurally invalid.
+    pub fn new(base: &'a mut Graph) -> Result<Self, BayesSolverError> {
         Self::with_config(base, BayesSolverConfig::default())
     }
 
@@ -55,11 +58,11 @@ impl<'a> BayesSolver<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`GraphError`](crate::solvers::graph::GraphError) if the graph is structurally invalid or config is invalid.
+    /// Returns [`BayesSolverError`] if the graph is structurally invalid or config is invalid.
     pub fn with_config(
         base: &'a mut Graph,
         config: BayesSolverConfig,
-    ) -> Result<Self, crate::solvers::graph::GraphError> {
+    ) -> Result<Self, BayesSolverError> {
         base.validate()?;
         config.default_update_opts.validate()?;
         let mut tree = BayesTree::default();
@@ -91,11 +94,8 @@ impl<'a> BayesSolver<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`GraphError`](crate::solvers::graph::GraphError) on graph/linearization/factorization failures.
-    pub fn solve_gn(
-        &mut self,
-        opts: GNOpts,
-    ) -> Result<SolveResult, crate::solvers::graph::GraphError> {
+    /// Returns [`BayesSolverError`] on graph/linearization/factorization failures.
+    pub fn solve_gn(&mut self, opts: GNOpts) -> Result<SolveResult, BayesSolverError> {
         <Self as SolverTraits<GN>>::solve(self, opts)
     }
 
@@ -103,11 +103,8 @@ impl<'a> BayesSolver<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`GraphError`](crate::solvers::graph::GraphError) on graph/linearization/factorization failures.
-    pub fn solve_lm(
-        &mut self,
-        opts: LMOpts,
-    ) -> Result<SolveResult, crate::solvers::graph::GraphError> {
+    /// Returns [`BayesSolverError`] on graph/linearization/factorization failures.
+    pub fn solve_lm(&mut self, opts: LMOpts) -> Result<SolveResult, BayesSolverError> {
         <Self as SolverTraits<LM>>::solve(self, opts)
     }
 
@@ -115,11 +112,11 @@ impl<'a> BayesSolver<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`GraphError`](crate::solvers::graph::GraphError) on graph/linearization/factorization failures.
+    /// Returns [`BayesSolverError`] on graph/linearization/factorization failures.
     pub fn solve_dogleg(
         &mut self,
         opts: crate::solvers::solver_traits::DoglegOpts,
-    ) -> Result<SolveResult, crate::solvers::graph::GraphError> {
+    ) -> Result<SolveResult, BayesSolverError> {
         <Self as SolverTraits<crate::solvers::solver_traits::Dogleg>>::solve(self, opts)
     }
 
@@ -136,30 +133,27 @@ impl<'a> BayesSolver<'a> {
     pub fn try_set_relinearize_threshold(
         &mut self,
         threshold: f64,
-    ) -> Result<(), crate::solvers::graph::GraphError> {
+    ) -> Result<(), BayesSolverError> {
         self.tree.try_set_relinearize_threshold(threshold)?;
         self.config.relinearize_threshold = self.tree.relinearize_threshold();
         Ok(())
     }
 
-    fn ensure_graph_generation(&self) -> Result<(), crate::solvers::graph::GraphError> {
+    fn ensure_graph_generation(&self) -> Result<(), BayesSolverError> {
         if self.graph_generation != self.base.generation() {
-            return Err(crate::solvers::graph::GraphError::Invariant {
+            return Err(GraphError::Invariant {
                 message:
                     "graph changed outside BayesSolver; rebuild the solver or apply mutations through update_with_opts"
                         .to_string(),
-            });
+            }
+            .into());
         }
         Ok(())
     }
 
     /// Batch Gauss-Newton / Levenberg-Marquardt over a scratch copy of the
     /// graph: every factor is re-eliminated from scratch on each iteration.
-    fn run_lm(
-        &mut self,
-        opts: &LMOpts,
-        gn: bool,
-    ) -> Result<SolveResult, crate::solvers::graph::GraphError> {
+    fn run_lm(&mut self, opts: &LMOpts, gn: bool) -> Result<SolveResult, BayesSolverError> {
         self.ensure_graph_generation()?;
         let opts = if gn {
             LMOpts {
@@ -197,10 +191,10 @@ impl<'a> BayesSolver<'a> {
                 work.clear_logical_state();
                 match work.eliminate_all(&mut scratch_graph, &order, lambda) {
                     Ok(_) => break,
-                    Err(e @ crate::solvers::graph::GraphError::FactorizationFailed { .. }) => {
+                    Err(e @ GraphError::FactorizationFailed { .. }) => {
                         if gn {
                             self.tree.swap_elim_scratch(&mut work);
-                            return Err(e);
+                            return Err(e.into());
                         }
                         // Damping recovery: increase lambda and retry.
                         lambda *= opts.lambda_factor.max(2.0);
@@ -211,7 +205,7 @@ impl<'a> BayesSolver<'a> {
                     }
                     Err(other) => {
                         self.tree.swap_elim_scratch(&mut work);
-                        return Err(other);
+                        return Err(other.into());
                     }
                 }
             }
@@ -223,9 +217,10 @@ impl<'a> BayesSolver<'a> {
                 self.base.restore(saved);
                 work.discard_pending_linpoint();
                 self.tree.swap_elim_scratch(&mut work);
-                return Err(crate::solvers::graph::GraphError::Invariant {
+                return Err(GraphError::Invariant {
                     message: format!("non-finite chi2 during solve step: {chi2}"),
-                });
+                }
+                .into());
             }
             match crate::solvers::lm_policy::decide_lm_step(
                 prev_chi2,
@@ -276,11 +271,7 @@ impl<'a> BayesSolver<'a> {
         self.result(self.base.chi2()?, StopReason::IterReached)
     }
 
-    fn result(
-        &self,
-        chi: f64,
-        stop_reason: StopReason,
-    ) -> Result<SolveResult, crate::solvers::graph::GraphError> {
+    fn result(&self, chi: f64, stop_reason: StopReason) -> Result<SolveResult, BayesSolverError> {
         Ok(SolveResult {
             chi,
             err: self.base.residual()?.norm(),
@@ -290,7 +281,7 @@ impl<'a> BayesSolver<'a> {
 }
 
 impl SolverTraits<GN> for BayesSolver<'_> {
-    type Error = crate::solvers::graph::GraphError;
+    type Error = BayesSolverError;
 
     fn solve(&mut self, opts: GNOpts) -> Result<SolveResult, Self::Error> {
         opts.validate()?;
@@ -305,7 +296,7 @@ impl SolverTraits<GN> for BayesSolver<'_> {
 }
 
 impl SolverTraits<LM> for BayesSolver<'_> {
-    type Error = crate::solvers::graph::GraphError;
+    type Error = BayesSolverError;
 
     fn solve(&mut self, opts: LMOpts) -> Result<SolveResult, Self::Error> {
         opts.validate()?;
@@ -314,7 +305,7 @@ impl SolverTraits<LM> for BayesSolver<'_> {
 }
 
 impl SolverTraits<crate::solvers::solver_traits::Dogleg> for BayesSolver<'_> {
-    type Error = crate::solvers::graph::GraphError;
+    type Error = BayesSolverError;
 
     fn solve(
         &mut self,
@@ -328,28 +319,16 @@ impl BayesSolver<'_> {
     fn run_dogleg(
         &mut self,
         opts: &crate::solvers::solver_traits::DoglegOpts,
-    ) -> Result<SolveResult, crate::solvers::graph::GraphError> {
+    ) -> Result<SolveResult, BayesSolverError> {
         self.ensure_graph_generation()?;
         opts.validate()?;
         let opts = opts.clone();
         // Use the shared sparse Dogleg implementation to avoid dense O(n^2)/O(n^3)
         // assembly and to keep stop-reason semantics unified.
-        let mut solver =
-            crate::solvers::sparse::solver::SparseSolver::new(self.base).map_err(|e| match e {
-                crate::solvers::sparse::solver::SparseSolverError::Graph(ge) => ge,
-                other => crate::solvers::graph::GraphError::Invariant {
-                    message: other.to_string(),
-                },
-            })?;
+        let mut solver = crate::solvers::sparse::solver::SparseSolver::new(self.base)?;
         let res = <crate::solvers::sparse::solver::SparseSolver<'_> as crate::solvers::solver_traits::SolverTraits<
             crate::solvers::solver_traits::Dogleg,
-        >>::solve(&mut solver, opts)
-        .map_err(|e| match e {
-            crate::solvers::sparse::solver::SparseSolverError::Graph(ge) => ge,
-            other => crate::solvers::graph::GraphError::Invariant {
-                message: other.to_string(),
-            },
-        })?;
+        >>::solve(&mut solver, opts)?;
         // Dogleg mutates graph state directly; reset Bayes tree so future
         // incremental operations rebuild from current graph/linpoint state.
         self.tree = BayesTree::default();
@@ -361,12 +340,12 @@ impl BayesSolver<'_> {
     ///
     /// # Errors
     ///
-    /// Returns [`GraphError`] on invalid graph state, invalid options, or failed factorization.
+    /// Returns [`BayesSolverError`] on invalid graph state, invalid options, or failed factorization.
     pub fn update(
         &mut self,
         new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
         new_factors: Vec<Box<dyn EdgeTrait>>,
-    ) -> Result<SolveResult, crate::solvers::graph::GraphError> {
+    ) -> Result<SolveResult, BayesSolverError> {
         let opts = self.config.default_update_opts.clone();
         self.update_with_opts(new_vertices, new_factors, opts)
     }
@@ -378,14 +357,14 @@ impl BayesSolver<'_> {
     ///
     /// # Errors
     ///
-    /// Returns [`GraphError`] on invalid graph state, invalid options, or failed factorization.
+    /// Returns [`BayesSolverError`] on invalid graph state, invalid options, or failed factorization.
     #[allow(clippy::needless_pass_by_value)] // Public API keeps owned options for caller ergonomics.
     pub fn update_with_opts_and_ids(
         &mut self,
         new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
         new_factors: Vec<Box<dyn EdgeTrait>>,
         opts: LMOpts,
-    ) -> Result<(SolveResult, Vec<usize>), crate::solvers::graph::GraphError> {
+    ) -> Result<(SolveResult, Vec<usize>), BayesSolverError> {
         self.ensure_graph_generation()?;
         opts.validate()?;
         let new_factor_vars: HashSet<usize> =
@@ -479,14 +458,14 @@ impl BayesSolver<'_> {
     ///
     /// # Errors
     ///
-    /// Returns [`GraphError`] on invalid graph state, invalid options, or failed factorization.
+    /// Returns [`BayesSolverError`] on invalid graph state, invalid options, or failed factorization.
     #[allow(clippy::needless_pass_by_value)] // Public API keeps owned options for caller ergonomics.
     pub fn update_with_opts(
         &mut self,
         new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
         new_factors: Vec<Box<dyn EdgeTrait>>,
         opts: LMOpts,
-    ) -> Result<SolveResult, crate::solvers::graph::GraphError> {
+    ) -> Result<SolveResult, BayesSolverError> {
         let (res, _ids) = self.update_with_opts_and_ids(new_vertices, new_factors, opts)?;
         Ok(res)
     }

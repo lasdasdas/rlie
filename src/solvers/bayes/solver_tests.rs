@@ -177,7 +177,9 @@ fn with_config_rejects_invalid_threshold() {
         panic!("expected invalid config error")
     };
     match err {
-        crate::solvers::graph::GraphError::Invariant { .. } => {}
+        crate::solvers::bayes::solver::BayesSolverError::Graph(
+            crate::solvers::graph::GraphError::Invariant { .. },
+        ) => {}
         other => panic!("unexpected error: {other:?}"),
     }
 }
