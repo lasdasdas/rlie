@@ -40,7 +40,7 @@ jobs:
         run: cargo test --all-targets --locked
       - name: Test (release)
         if: matrix.mode == 'release'
-        run: cargo test --all-targets --locked --release --locked
+        run: cargo test --all-targets --locked --release
       - name: Doctests
         if: matrix.mode == 'debug'
         run: cargo test --doc --locked
