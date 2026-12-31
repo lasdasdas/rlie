@@ -80,6 +80,9 @@ impl<S: LieScalar + RealLift + RealPart> LieTrait for R6<S> {
     }
 }
 
+// Force evaluation of the shape contract (associated const bodies are lazy in Rust).
+const _: () = <R6<f64> as rsophus::lie_types::lie::LieTrait>::SHAPE_CONTRACT;
+
 fn main() {
     // 1) Build manifold/tangent values using the wrapper API.
     let x = ManifoldW::<R6<f64>>::new(na::SMatrix::<f64, 6, 1>::new(1.0, 2.0, 3.0, 0.1, 0.2, 0.3));

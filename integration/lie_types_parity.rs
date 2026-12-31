@@ -342,6 +342,9 @@ mod external_lie_type {
         }
     }
 
+    // Force evaluation of the shape contract (associated const bodies are lazy in Rust).
+    const _: () = <R1<f64> as LieTrait>::SHAPE_CONTRACT;
+
     // Comes for free from the blanket impls in rsophus:
     const fn assert_data<T: rsophus::lie_types::lie::VertexDataFamily>() {}
     const fn assert_spec<T: VertexSpec>() {}
