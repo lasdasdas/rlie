@@ -246,24 +246,55 @@ impl<S: crate::lie_types::scalar::LieScalar + crate::lie_types::scalar::RealLift
     }
 }
 
+/// Typed validation error for [`CameraIntrinsics`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CameraIntrinsicsError {
+    /// A field was not finite.
+    NonFinite { field: &'static str },
+    /// A focal length was zero.
+    ZeroFocal { field: &'static str },
+}
+
+impl std::fmt::Display for CameraIntrinsicsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NonFinite { field } => {
+                write!(f, "camera intrinsics field '{field}' must be finite")
+            }
+            Self::ZeroFocal { field } => {
+                write!(f, "camera intrinsics field '{field}' must be non-zero")
+            }
+        }
+    }
+}
+
+impl std::error::Error for CameraIntrinsicsError {}
+
 impl CameraIntrinsics<f64> {
     /// Validates camera intrinsics for projection.
     ///
     /// # Errors
     ///
-    /// Returns an error message when any field is non-finite or when `fx`/`fy`
+    /// Returns a typed error when any field is non-finite or when `fx`/`fy`
     /// are zero.
-    pub fn validate(&self) -> Result<(), String> {
-        if !self.fx.is_finite()
-            || !self.fy.is_finite()
-            || !self.cx.is_finite()
-            || !self.cy.is_finite()
-            || !self.baseline.is_finite()
-        {
-            return Err("camera intrinsics must be finite".to_string());
+    pub fn validate(&self) -> Result<(), CameraIntrinsicsError> {
+        for (field, value) in [
+            ("fx", self.fx),
+            ("fy", self.fy),
+            ("cx", self.cx),
+            ("cy", self.cy),
+            ("baseline", self.baseline),
+        ] {
+            if !value.is_finite() {
+                return Err(CameraIntrinsicsError::NonFinite { field });
+            }
         }
-        if self.fx == 0.0 || self.fy == 0.0 {
-            return Err("camera intrinsics fx/fy must be non-zero".to_string());
+        if self.fx == 0.0 {
+            return Err(CameraIntrinsicsError::ZeroFocal { field: "fx" });
+        }
+        if self.fy == 0.0 {
+            return Err(CameraIntrinsicsError::ZeroFocal { field: "fy" });
         }
         Ok(())
     }
@@ -288,6 +319,9 @@ impl<T: Clone, Q, StorageT: Default, MarkerT: Clone> BaseVertex<T, Q, StorageT, 
             _pd: PhantomData,
         }
     }
+    /// Creates a vertex with explicit storage.
+    ///
+    /// This does not validate domain-specific storage such as camera intrinsics.
     pub const fn new_with_storage(d: T, o: bool, st: StorageT) -> Self {
         Self {
             data: d,
@@ -325,12 +359,41 @@ pub trait VertexMeta: CastAsAny {
 
 pub trait VertexTrait: VertexMeta + BoxCopyVertex + Send + Sync {
     fn get_optim_size(&self) -> usize;
+
+    /// Apply an optimization-space delta in place.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `d` length does not match this vertex's optimization size.
     fn delta_update(&mut self, d: &na::DVector<f64>);
+
+    /// Apply the previously cached delta in place.
+    ///
+    /// # Panics
+    ///
+    /// Panics if no delta cache is present. Call [`Self::delta_cache_c`] before
+    /// this method.
     fn delta_update_c(&mut self);
+
+    /// Cache an optimization-space delta for later application.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `d` length does not match this vertex's optimization size.
     fn delta_cache_c(&mut self, d: &na::DVector<f64>);
+
+    /// Compare this vertex to another vertex of the same concrete type.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `v` is not the same concrete vertex type as `self`.
     fn cmp(&self, v: &dyn VertexTrait) -> f64;
 
     /// Apply a delta given as a view (avoids an owned-vector copy at call sites).
+    ///
+    /// # Panics
+    ///
+    /// Panics if `d` length does not match this vertex's optimization size.
     fn delta_update_view(&mut self, d: na::DVectorView<'_, f64>) {
         let owned = d.into_owned();
         self.delta_update(&owned);
@@ -344,6 +407,11 @@ pub trait VertexTrait: VertexMeta + BoxCopyVertex + Send + Sync {
 
     /// Restore mutable optimization state previously written by [`Self::backup_into`].
     /// Returns the next read offset in `data`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `data` does not contain enough values starting at `offset` for
+    /// this vertex's serialized state.
     fn restore_from(&mut self, _data: &[f64], offset: usize) -> usize {
         offset
     }
@@ -548,6 +616,22 @@ pub type SO3PtVertex = PointLieVertex<SO3>;
 
 pub type CamVertex = BaseVertex<ManifoldW<SE3>, TangentW<SE3>, CameraIntrinsics, SE3>;
 // pub type CamVertex = VertexCam<ManifoldW<SE3>, CameraIntrinsics>;
+
+impl CamVertex {
+    /// Creates a camera vertex after validating intrinsics.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CameraIntrinsicsError`] when intrinsics are invalid.
+    pub fn try_new_with_storage(
+        data: ManifoldW<SE3>,
+        optimizable: bool,
+        storage: CameraIntrinsics,
+    ) -> Result<Self, CameraIntrinsicsError> {
+        storage.validate()?;
+        Ok(Self::new_with_storage(data, optimizable, storage))
+    }
+}
 
 /// Marker for a 4-DOF camera calibration vertex `(fx, fy, cx, cy)`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

@@ -3,15 +3,21 @@ use super::*;
 #[test]
 fn se2_try_from_iterator_rejects_short_input() {
     let err = ManifoldW::<SE2>::try_from_iterator(&[1.0, 2.0]).unwrap_err();
-    assert!(err.contains("SE2 expected 3 values"));
+    assert!(matches!(
+        err,
+        ParseError::WrongValueCount {
+            expected: 3,
+            actual: 2
+        }
+    ));
 }
 
 #[test]
 fn parse_f64_rejects_non_finite() {
     let err = parse_f64("nan").unwrap_err();
-    assert!(err.contains("non-finite"));
+    assert!(matches!(err, ParseError::NonFiniteFloat { .. }));
     let err = parse_f64("inf").unwrap_err();
-    assert!(err.contains("non-finite"));
+    assert!(matches!(err, ParseError::NonFiniteFloat { .. }));
 }
 
 #[test]
@@ -44,7 +50,7 @@ fn parse_err(contents: &str) -> IoParseError {
 fn parse_rejects_extra_field() {
     let err = parse_err("VERTEX_SE2 0 0 0 0 1\n");
     match err {
-        IoParseError::Parse { message, .. } => assert!(message.contains("extra token")),
+        IoParseError::Parse { source, .. } => assert!(source.to_string().contains("extra token")),
         other => panic!("unexpected error: {other}"),
     }
 }
@@ -53,7 +59,7 @@ fn parse_rejects_extra_field() {
 fn parse_rejects_bad_float() {
     let err = parse_err("VERTEX_SE2 0 nope 0 0\n");
     match err {
-        IoParseError::Parse { message, .. } => assert!(message.contains("bad float")),
+        IoParseError::Parse { source, .. } => assert!(source.to_string().contains("bad float")),
         other => panic!("unexpected error: {other}"),
     }
 }
@@ -62,7 +68,7 @@ fn parse_rejects_bad_float() {
 fn parse_rejects_unknown_tag() {
     let err = parse_err("VERTEX_UNKNOWN 0 1 2 3\n");
     match err {
-        IoParseError::Parse { message, .. } => assert!(message.contains("unknown tag")),
+        IoParseError::Parse { source, .. } => assert!(source.to_string().contains("unknown tag")),
         other => panic!("unexpected error: {other}"),
     }
 }
@@ -121,7 +127,7 @@ fn parse_rejects_missing_vertex_ref() {
 fn parse_rejects_truncated_edge() {
     let err = parse_err("VERTEX_SE2 0 0 0 0\nEDGE_SE2 0 0\n");
     match err {
-        IoParseError::Parse { message, .. } => assert!(message.contains("missing")),
+        IoParseError::Parse { source, .. } => assert!(source.to_string().contains("missing")),
         other => panic!("unexpected error: {other}"),
     }
 }
@@ -132,7 +138,7 @@ fn parse_rejects_bad_info_size_extra_token() {
     let err =
         parse_err("VERTEX_SE2 0 0 0 0\nVERTEX_SE2 1 1 0 0\nEDGE_SE2 0 1 0 0 0 1 0 0 1 0 1 999\n");
     match err {
-        IoParseError::Parse { message, .. } => assert!(message.contains("extra token")),
+        IoParseError::Parse { source, .. } => assert!(source.to_string().contains("extra token")),
         other => panic!("unexpected error: {other}"),
     }
 }
@@ -181,7 +187,7 @@ fn pointcam_edge_rejects_wrong_token_count() {
         Ok(_) => panic!("expected parse error"),
         Err(err) => err,
     };
-    assert!(err.contains("expected 5 or 9 values"), "{err}");
+    assert!(err.to_string().contains("expected 5 or 9 values"), "{err}");
 }
 
 #[test]
@@ -191,4 +197,125 @@ fn vertex_cam_is_optimizable_by_default() {
     let (id, v) = <crate::vertices::vertex::CamVertex as IO>::read(line).unwrap();
     assert_eq!(id, 7);
     assert!(v.is_optimizable());
+}
+
+#[test]
+fn pointw_try_from_iterator_rejects_short_and_long() {
+    use crate::lie_types::lie::PointW;
+    let err = PointW::<SE3>::try_from_iterator(&[1.0, 2.0]).unwrap_err();
+    assert!(matches!(
+        err,
+        ParseError::WrongValueCount {
+            expected: 3,
+            actual: 2
+        }
+    ));
+    let err = PointW::<SE3>::try_from_iterator(&[1.0, 2.0, 3.0, 4.0]).unwrap_err();
+    assert!(matches!(
+        err,
+        ParseError::WrongValueCount {
+            expected: 3,
+            actual: 4
+        }
+    ));
+}
+
+#[test]
+fn se3_try_from_iterator_rejects_wrong_length() {
+    let err = ManifoldW::<SE3>::try_from_iterator(&[0.0, 0.0, 0.0, 0.0, 0.0, 0.0]).unwrap_err();
+    assert!(matches!(
+        err,
+        ParseError::WrongValueCount {
+            expected: 7,
+            actual: 6
+        }
+    ));
+    let err =
+        ManifoldW::<SE3>::try_from_iterator(&[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 9.0]).unwrap_err();
+    assert!(matches!(
+        err,
+        ParseError::WrongValueCount {
+            expected: 7,
+            actual: 8
+        }
+    ));
+}
+
+#[test]
+fn se2_try_from_iterator_rejects_extra_tokens() {
+    let err = ManifoldW::<SE2>::try_from_iterator(&[0.0, 0.0, 0.0, 1.0]).unwrap_err();
+    assert!(matches!(
+        err,
+        ParseError::WrongValueCount {
+            expected: 3,
+            actual: 4
+        }
+    ));
+}
+
+#[test]
+fn malformed_vertex_io_line_returns_typed_parse_error() {
+    let err = match <SE2Vertex as IO>::read("VERTEX_SE2 0 nope 0 0") {
+        Ok(_) => panic!("expected parse error"),
+        Err(err) => err,
+    };
+    assert!(matches!(err, ParseError::BadFloat { .. }));
+
+    let err = match <SE2Vertex as IO>::read("VERTEX_SE2 0 0 0 0 1") {
+        Ok(_) => panic!("expected parse error"),
+        Err(err) => err,
+    };
+    assert!(matches!(err, ParseError::UnexpectedToken { .. }));
+}
+
+#[test]
+fn malformed_edge_io_line_returns_typed_parse_error() {
+    let err = match <BetweenSE2EdgeAnalytic as IO>::read("EDGE_SE2 0 0") {
+        Ok(_) => panic!("expected parse error"),
+        Err(err) => err,
+    };
+    assert!(matches!(
+        err,
+        ParseError::MissingId | ParseError::MissingValue
+    ));
+}
+
+#[test]
+fn parse_to_solver_wraps_typed_parse_error_with_source() {
+    let err = parse_err("VERTEX_SE2 0 nope 0 0\n");
+    match err {
+        IoParseError::Parse { path, line, source } => {
+            assert!(path.contains("rsophus_io_"));
+            assert_eq!(line, 1);
+            assert!(matches!(source, ParseError::BadFloat { .. }));
+        }
+        other => panic!("unexpected error: {other}"),
+    }
+}
+
+#[test]
+fn io_parse_error_source_chains() {
+    use std::error::Error;
+    use std::io;
+
+    let parse = IoParseError::Parse {
+        path: "p".to_string(),
+        line: 1,
+        source: ParseError::MissingTag,
+    };
+    assert!(parse.source().is_some());
+    assert_eq!(parse.source().unwrap().to_string(), "missing tag");
+
+    let graph = IoParseError::Graph {
+        path: "p".to_string(),
+        line: 2,
+        source: GraphError::DuplicateVertex { id: 0 },
+    };
+    assert!(graph.source().is_some());
+
+    let io_err = IoParseError::Io {
+        path: "p".to_string(),
+        source: io::Error::other("boom"),
+    };
+    assert!(io_err.source().is_some());
 }

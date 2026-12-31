@@ -670,4 +670,91 @@ mod tests {
         );
         assert_eq!(r[1].eps_lane(0), 0.0);
     }
+
+    #[test]
+    fn camera_intrinsics_validate_reports_typed_errors() {
+        use crate::vertices::vertex::CameraIntrinsicsError;
+
+        let mut intr = valid_intrinsics();
+        intr.fx = f64::NAN;
+        assert!(matches!(
+            intr.validate(),
+            Err(CameraIntrinsicsError::NonFinite { field: "fx" })
+        ));
+
+        let mut intr = valid_intrinsics();
+        intr.baseline = f64::INFINITY;
+        assert!(matches!(
+            intr.validate(),
+            Err(CameraIntrinsicsError::NonFinite { field: "baseline" })
+        ));
+
+        let mut intr = valid_intrinsics();
+        intr.fx = 0.0;
+        assert!(matches!(
+            intr.validate(),
+            Err(CameraIntrinsicsError::ZeroFocal { field: "fx" })
+        ));
+
+        let mut intr = valid_intrinsics();
+        intr.fy = 0.0;
+        assert!(matches!(
+            intr.validate(),
+            Err(CameraIntrinsicsError::ZeroFocal { field: "fy" })
+        ));
+    }
+
+    #[test]
+    fn cam_vertex_try_new_with_storage_rejects_invalid_intrinsics() {
+        use crate::vertices::vertex::CameraIntrinsicsError;
+
+        let mut intr = valid_intrinsics();
+        intr.fx = 0.0;
+        let err = match CamVertex::try_new_with_storage(
+            SE3::from_xyzrpy(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            true,
+            intr,
+        ) {
+            Ok(_) => panic!("expected invalid intrinsics error"),
+            Err(err) => err,
+        };
+        assert!(matches!(
+            err,
+            CameraIntrinsicsError::ZeroFocal { field: "fx" }
+        ));
+    }
+
+    #[test]
+    fn unchecked_invalid_intrinsics_are_not_validated_by_edge_evaluation() {
+        // Existing behavior: invalid intrinsics constructed via unchecked
+        // new_with_storage are not validated at edge evaluation time. Projection
+        // helpers (`projects_point*`) reject them, but eval/jacobians use the
+        // stored values as-is.
+        let cam = camera_with(CameraIntrinsics {
+            fx: 0.0,
+            fy: 0.0,
+            cx: 0.0,
+            cy: 0.0,
+            baseline: 0.0,
+        });
+        let point = point_at([0.0, 0.0, 1.0]);
+        assert!(!PointCam3dEdgeAnalytic::projects_point(&cam, &point));
+
+        let refs: [&dyn crate::vertices::vertex::VertexTrait; 2] = [&point, &cam];
+        let mut edge = PointCam3dEdgeAnalytic::try_new_raw(
+            PointW::<SE2>::try_from_iterator(&[100.0, 200.0]).unwrap(),
+            [0, 1],
+            na::Matrix2::identity(),
+        )
+        .unwrap();
+        edge.compute_jacobians(&refs);
+        // With fx=fy=cx=cy=0 the projection is (0,0), so residual is the measurement.
+        let residual = edge.get_residual(&refs);
+        assert!((residual[0] - 100.0).abs() < 1e-12);
+        assert!((residual[1] - 200.0).abs() < 1e-12);
+        // Jacobians are zero because fx/fy are zero.
+        for idx in 0..2 {
+            assert_eq!(edge.get_jacobian(idx).norm(), 0.0);
+        }
+    }
 }

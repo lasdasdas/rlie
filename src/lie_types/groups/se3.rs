@@ -66,14 +66,19 @@ fn xyzquat_to_manifold(a: &OVectorf<f64, 7>) -> ManifoldW<SE3> {
     ManifoldW::<SE3>::na_new(ret)
 }
 impl crate::io::G2oParse for ManifoldW<SE3> {
-    fn try_from_iterator(i: &[f64]) -> Result<Self, String> {
-        if i.len() < 7 {
-            return Err(format!("SE3 expected 7 values, got {}", i.len()));
+    fn try_from_iterator(i: &[f64]) -> Result<Self, crate::io::ParseError> {
+        if i.len() != 7 {
+            return Err(crate::io::ParseError::WrongValueCount {
+                expected: 7,
+                actual: i.len(),
+            });
         }
         let d = OVectorf::<f64, 7>::from_column_slice(i);
         let qn2 = d[3] * d[3] + d[4] * d[4] + d[5] * d[5] + d[6] * d[6];
         if qn2 == 0.0 {
-            return Err("SE3 quaternion has zero norm".to_string());
+            return Err(crate::io::ParseError::InvalidValue {
+                message: "SE3 quaternion has zero norm".to_string(),
+            });
         }
         Ok(xyzquat_to_manifold(&d))
     }
