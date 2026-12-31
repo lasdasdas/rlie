@@ -61,7 +61,15 @@ pub const MIN_DEPTH: f64 = 1e-6;
 /// values just above it are projected with the usual `1 / z` scaling.
 #[must_use]
 pub fn depth_is_valid_with(z: f64, min_depth: f64) -> bool {
-    z > min_depth
+    depth_is_valid_scalar(z, min_depth)
+}
+
+#[inline]
+#[must_use]
+fn depth_is_valid_scalar<S: LieScalar + RealLift>(z: S, min_depth: f64) -> bool {
+    // Compare as the scalar itself (never narrowing through f64) so dual values
+    // keep their derivative lanes through the projection branch.
+    z > S::from_f64(min_depth)
 }
 
 fn intrinsics_are_valid(intrinsics: &CameraIntrinsics) -> bool {
@@ -162,9 +170,7 @@ where
         refs: &<VertexTypes as VertexTuple>::RefTuple<'_>,
     ) -> na::DVector<S> {
         let p_cam = point_in_camera(cam, point);
-        // Compare as the scalar itself (never narrowing through f64) so dual
-        // values keep their derivative lanes through the projection branch.
-        if p_cam.z <= S::from_f64(Kind::MIN_DEPTH) {
+        if !depth_is_valid_scalar(p_cam.z, Kind::MIN_DEPTH) {
             return na::DVector::zeros(2);
         }
 
@@ -284,7 +290,7 @@ where
         _refs: &<VertexTypesCalib as VertexTuple>::RefTuple<'_>,
     ) -> na::DVector<S> {
         let p_cam = point_in_camera(cam, point);
-        if p_cam.z <= S::from_f64(Kind::MIN_DEPTH) {
+        if !depth_is_valid_scalar(p_cam.z, Kind::MIN_DEPTH) {
             return na::DVector::zeros(2);
         }
         // Real-part validation only; keeps branch deterministic for Dual values.

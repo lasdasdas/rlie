@@ -422,25 +422,29 @@ impl IO for PointCam3dEdgeAnalytic {
             .try_into()
             .map_err(|_| "io: wrong vertex count".to_string())?;
 
-        let mut meas_f = Vec::with_capacity(2);
-        for _ in 0..2 {
-            let tok = c.next().ok_or_else(|| "io: missing value".to_string())?;
-            let v = parse_f64(tok)?;
-            meas_f.push(v);
+        let mut rest: Vec<f64> = Vec::new();
+        for tok in c {
+            rest.push(parse_f64(tok)?);
         }
-        let liemeas = PointW::<SE2>::try_from_iterator(&meas_f).map_err(|e| format!("io: {e}"))?;
 
-        let mut info_f = Vec::with_capacity(3);
-        for _ in 0..3 {
-            let tok = c
-                .next()
-                .ok_or_else(|| "io: missing info value".to_string())?;
-            let v = parse_f64(tok)?;
-            info_f.push(v);
-        }
+        // Supported layouts (after tag + 2 vertex ids):
+        // - 5 values:  u v  info00 info01 info11
+        // - 9 values:  fx fy cx cy  u v  info00 info01 info11  (inline intrinsics; ignored,
+        //   intrinsics come from the CamVertex)
+        let (meas_f, info_f) = match rest.len() {
+            5 => (&rest[0..2], &rest[2..5]),
+            9 => (&rest[4..6], &rest[6..9]),
+            n => {
+                return Err(format!(
+                    "io: EDGE_PROJECT_* expected 5 or 9 values after vertex ids (u v info3 | fx fy cx cy u v info3), got {n}"
+                ));
+            }
+        };
+
+        let liemeas = PointW::<SE2>::try_from_iterator(meas_f).map_err(|e| format!("io: {e}"))?;
 
         let mut info = CamInfo::zeros();
-        let mut it = info_f.into_iter();
+        let mut it = info_f.iter().copied();
         for i in 0..2 {
             for j in i..2 {
                 let local = it
@@ -452,7 +456,6 @@ impl IO for PointCam3dEdgeAnalytic {
                 }
             }
         }
-        ensure_no_extra_tokens(c)?;
         Ok((
             1,
             Box::<Self>::new(
@@ -507,7 +510,8 @@ impl IO for CamVertex {
 
         let manifold_data =
             ManifoldW::<SE3>::try_from_iterator(&data_floats).map_err(|e| format!("io: {e}"))?;
-        let vertex = CamVertex::new_with_storage(manifold_data, false, intrinsics);
+        // Match other vertex readers: parsed vertices are optimizable by default.
+        let vertex = CamVertex::new_with_storage(manifold_data, true, intrinsics);
         Ok((id, Box::new(vertex)))
     }
 }

@@ -55,8 +55,27 @@ where
         (xi, xj): &(ManifoldOf<T, S>, ManifoldOf<T, S>),
         _refs: &<VertexTypes<T> as VertexTuple>::RefTuple<'_>,
     ) -> na::DVector<S> {
-        let z = (*self.data()).map_scalar(S::from_f64);
-        (z.inverse() * (xi.inverse() * *xj)).llog().to_opt_dvector()
+        let z_inv = self
+            .measurement_cache_get_or_init(|| self.data().inverse())
+            .map_scalar(S::from_f64);
+        (z_inv * (xi.inverse() * *xj)).llog().to_opt_dvector()
+    }
+
+    fn eval_into<S: LieScalar + RealLift + RealPart>(
+        &self,
+        out: &mut na::DVector<S>,
+        (xi, xj): &(ManifoldOf<T, S>, ManifoldOf<T, S>),
+        _refs: &<VertexTypes<T> as VertexTuple>::RefTuple<'_>,
+    ) {
+        let z_inv = self
+            .measurement_cache_get_or_init(|| self.data().inverse())
+            .map_scalar(S::from_f64);
+        let r = (z_inv * (xi.inverse() * *xj)).llog().to_opt_dvector();
+        if out.len() == r.len() {
+            out.copy_from(&r);
+        } else {
+            *out = r;
+        }
     }
 }
 
@@ -76,8 +95,7 @@ where
         (xi, xj): &(ManifoldW<T>, ManifoldW<T>),
         _refs: &<VertexTypes<T> as VertexTuple>::RefTuple<'_>,
     ) {
-        let z = *self.data();
-        let z_inv = z.inverse();
+        let z_inv = *self.measurement_cache_get_or_init(|| self.data().inverse());
 
         // Right perturbation (x <- x * exp(dx)) of e = Log(z^-1 * xi^-1 * xj).
         let m = z_inv * (xi.inverse() * *xj);

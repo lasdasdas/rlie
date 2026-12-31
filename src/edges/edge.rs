@@ -312,6 +312,8 @@ pub struct BaseEdge<
     cached_residual: Option<na::DVector<f64>>,
     /// Scratch Jacobian blocks reused by autodiff linearization.
     ad_scratch: [na::DMatrix<f64>; ARITY],
+    /// Optional measurement-derived cache (e.g. precomputed inverse). Cleared on `set_data`.
+    measurement_cache: std::sync::OnceLock<T>,
     kernel: Option<Arc<dyn Kernel>>,
     _pd1: PhantomData<(VertexTypes, Marker)>,
 }
@@ -390,6 +392,7 @@ where
             linearized: None,
             cached_residual: None,
             ad_scratch: core::array::from_fn(|_| na::DMatrix::<f64>::zeros(0, 0)),
+            measurement_cache: std::sync::OnceLock::new(),
             kernel,
             _pd1: PhantomData,
         };
@@ -488,7 +491,18 @@ where
     /// Replace the measurement; any cached Jacobians become stale.
     pub fn set_data(&mut self, data: T) {
         self.data = data;
+        self.measurement_cache = std::sync::OnceLock::new();
         self.invalidate();
+    }
+
+    /// Borrow the optional measurement-derived cache.
+    pub fn measurement_cache(&self) -> Option<&T> {
+        self.measurement_cache.get()
+    }
+
+    /// Get or compute the measurement-derived cache.
+    pub fn measurement_cache_get_or_init(&self, init: impl FnOnce() -> T) -> &T {
+        self.measurement_cache.get_or_init(init)
     }
 
     /// Replace the information matrix, validating dimensions against the

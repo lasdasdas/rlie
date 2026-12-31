@@ -136,3 +136,59 @@ fn parse_rejects_bad_info_size_extra_token() {
         other => panic!("unexpected error: {other}"),
     }
 }
+
+#[test]
+fn pointcam_edge_parses_legacy_layout() {
+    use crate::edges::edge::EdgeTraitBase;
+    // tag point_id cam_id u v info00 info01 info11
+    let line = "EDGE_PROJECT_P2MC 10 20 100 200 1 0 2";
+    let (_id, edge) = <crate::edges::cam_edge::PointCam3dEdgeAnalytic as IO>::read(line).unwrap();
+    assert_eq!(edge.get_vertices(), &[10, 20]);
+    let meas = edge.data().into_inner();
+    assert_eq!(meas[0], 100.0);
+    assert_eq!(meas[1], 200.0);
+    let info = edge.info_ref();
+    assert_eq!(info[(0, 0)], 1.0);
+    assert_eq!(info[(0, 1)], 0.0);
+    assert_eq!(info[(1, 0)], 0.0);
+    assert_eq!(info[(1, 1)], 2.0);
+}
+
+#[test]
+fn pointcam_edge_parses_inline_intrinsics_layout() {
+    use crate::edges::edge::EdgeTraitBase;
+    // g2o XYZ2UVU dialect: tag point_id cam_id fx fy cx cy u v info00 info01 info11
+    // Intrinsics are carried inline in the file but are owned by CamVertex; parser must
+    // ignore them and read the actual pixel measurement (u,v).
+    let line = "EDGE_PROJECT_XYZ2UVU 10 20 500 600 320 240 100 200 1 0 2";
+    let (_id, edge) = <crate::edges::cam_edge::PointCam3dEdgeAnalytic as IO>::read(line).unwrap();
+    assert_eq!(edge.get_vertices(), &[10, 20]);
+    let meas = edge.data().into_inner();
+    assert_eq!(meas[0], 100.0);
+    assert_eq!(meas[1], 200.0);
+    let info = edge.info_ref();
+    assert_eq!(info[(0, 0)], 1.0);
+    assert_eq!(info[(0, 1)], 0.0);
+    assert_eq!(info[(1, 0)], 0.0);
+    assert_eq!(info[(1, 1)], 2.0);
+}
+
+#[test]
+fn pointcam_edge_rejects_wrong_token_count() {
+    // 6 values after ids is neither legacy (5) nor inline-intrinsics (9)
+    let line = "EDGE_PROJECT_XYZ2UVU 10 20 1 2 3 4 5 6";
+    let err = match <crate::edges::cam_edge::PointCam3dEdgeAnalytic as IO>::read(line) {
+        Ok(_) => panic!("expected parse error"),
+        Err(err) => err,
+    };
+    assert!(err.contains("expected 5 or 9 values"), "{err}");
+}
+
+#[test]
+fn vertex_cam_is_optimizable_by_default() {
+    use crate::vertices::vertex::VertexMeta;
+    let line = "VERTEX_CAM 7 0 0 0 0 0 0 1 500 500 320 240 0.1";
+    let (id, v) = <crate::vertices::vertex::CamVertex as IO>::read(line).unwrap();
+    assert_eq!(id, 7);
+    assert!(v.is_optimizable());
+}

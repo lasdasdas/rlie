@@ -212,6 +212,21 @@ pub trait TypedEdge<VertexTypes: VertexTuple> {
         data: &VertexTypes::DataTuple<S>,
         refs: &VertexTypes::RefTuple<'_>,
     ) -> na::DVector<S>;
+
+    /// Evaluate into a reusable buffer. Default delegates to [`Self::eval`].
+    fn eval_into<S: LieScalar + RealLift + RealPart>(
+        &self,
+        out: &mut na::DVector<S>,
+        data: &VertexTypes::DataTuple<S>,
+        refs: &VertexTypes::RefTuple<'_>,
+    ) {
+        let r = self.eval(data, refs);
+        if out.len() == r.len() {
+            out.copy_from(&r);
+        } else {
+            *out = r;
+        }
+    }
 }
 
 /// Hand-written f64 Jacobian linearization for analytic edges.
@@ -248,9 +263,11 @@ where
 {
     assert!(LANES > 0, "dual_jacobian_lanes requires LANES >= 1");
     let base_f64 = VertexTypes::lift_data::<f64>(refs);
-    let residual = edge.eval::<f64>(&base_f64, refs);
+    let mut residual = na::DVector::<f64>::zeros(0);
+    edge.eval_into::<f64>(&mut residual, &base_f64, refs);
     let residual_len = residual.len();
     let base_dual = VertexTypes::lift_data::<DualN<LANES>>(refs);
+    let mut dual_residual = na::DVector::<DualN<LANES>>::zeros(residual_len);
     for (vi, block) in blocks.iter_mut().enumerate() {
         let dim = VertexTypes::optim_size_at(vi);
         if block.nrows() != residual_len || block.ncols() != dim {
@@ -265,16 +282,16 @@ where
             for lane in 0..lane_count {
                 VertexTypes::perturb::<LANES>(&mut data, vi, k + lane, lane);
             }
-            let r = edge.eval::<DualN<LANES>>(&data, refs);
+            edge.eval_into::<DualN<LANES>>(&mut dual_residual, &data, refs);
             assert_eq!(
-                r.len(),
+                dual_residual.len(),
                 residual_len,
                 "dual residual length changed for vertex {vi}, perturbation {k}: expected {residual_len}, got {}",
-                r.len()
+                dual_residual.len()
             );
             for row in 0..residual_len {
                 for lane in 0..lane_count {
-                    block[(row, k + lane)] = r[row].eps_lane(lane);
+                    block[(row, k + lane)] = dual_residual[row].eps_lane(lane);
                 }
             }
             k += lane_count;
