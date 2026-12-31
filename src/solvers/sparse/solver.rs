@@ -161,6 +161,7 @@ impl SolverTraits<GN> for SparseSolver<'_> {
                 0.0,
                 &lm,
                 true,
+                None,
             ) {
                 crate::solvers::lm_policy::StepDecision::Accept {
                     converged,
@@ -266,6 +267,7 @@ impl SolverTraits<LM> for SparseSolver<'_> {
                 lambda,
                 &lm,
                 false,
+                None,
             ) {
                 crate::solvers::lm_policy::StepDecision::Accept {
                     converged,

@@ -183,23 +183,33 @@ impl<'a> BayesSolver<'a> {
         let mut work = BayesTree::default();
         self.tree.swap_elim_scratch(&mut work);
 
+        // Topology is immutable during the solve (generation guard), so reuse
+        // the elimination order across iterations (P3).
+        let order = self.base.elimination_order();
+
         for _ in 0..opts.max_iter {
             self.base.compute_all_jacobians()?;
-            let mut scratch_graph = self.base.without_linear_factors()?;
-            let order = scratch_graph.elimination_order();
-            work.clear_logical_state();
-            if let Err(e) = work.eliminate_all(&mut scratch_graph, &order, lambda) {
-                match e {
-                    crate::solvers::graph::GraphError::FactorizationFailed { .. } if !gn => {
-                        // Damping recovery: increase lambda and retry instead of aborting.
+
+            // Retry elimination on damping failure without recomputing
+            // Jacobians or the elimination order (same linearization point).
+            loop {
+                let mut scratch_graph = self.base.without_linear_factors()?;
+                work.clear_logical_state();
+                match work.eliminate_all(&mut scratch_graph, &order, lambda) {
+                    Ok(_) => break,
+                    Err(e @ crate::solvers::graph::GraphError::FactorizationFailed { .. }) => {
+                        if gn {
+                            self.tree.swap_elim_scratch(&mut work);
+                            return Err(e);
+                        }
+                        // Damping recovery: increase lambda and retry.
                         lambda *= opts.lambda_factor.max(2.0);
-                        if lambda > opts.lambda_max {
+                        if lambda > opts.lambda_max || !lambda.is_finite() {
                             self.tree.swap_elim_scratch(&mut work);
                             return self.result(prev_chi2, StopReason::MaxLambda);
                         }
-                        continue;
                     }
-                    other => {
+                    Err(other) => {
                         self.tree.swap_elim_scratch(&mut work);
                         return Err(other);
                     }
@@ -224,6 +234,7 @@ impl<'a> BayesSolver<'a> {
                 lambda,
                 &opts,
                 gn,
+                None,
             ) {
                 crate::solvers::lm_policy::StepDecision::Accept {
                     converged,
@@ -427,6 +438,7 @@ impl BayesSolver<'_> {
                 lambda,
                 &opts,
                 false,
+                None,
             ) {
                 crate::solvers::lm_policy::StepDecision::Accept {
                     converged,

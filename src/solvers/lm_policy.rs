@@ -42,12 +42,23 @@ pub fn decide_lm_step(
     lambda: f64,
     opts: &LMOpts,
     gn_mode: bool,
+    predicted_reduction: Option<f64>,
 ) -> StepDecision {
     let chi2_conv = chi2_converged(prev_chi2, new_chi2, opts.chi2_tol);
     let step_conv = max_step.is_some_and(|s| s.is_finite() && s < opts.step_tol);
     let numerical_failure = !prev_chi2.is_finite() || !new_chi2.is_finite();
+    let actual = prev_chi2 - new_chi2;
 
-    if !numerical_failure && new_chi2 < prev_chi2 {
+    // C5: when a model-predicted reduction is available, require a positive
+    // gain ratio (rho) for acceptance, not just any tiny chi2 decrease.
+    let rho_ok = match predicted_reduction {
+        Some(pred) if pred.is_finite() && pred > 0.0 && actual.is_finite() => {
+            (actual / pred) > 1e-3
+        }
+        _ => true,
+    };
+
+    if !numerical_failure && new_chi2 < prev_chi2 && rho_ok {
         let lambda_next = if gn_mode {
             0.0
         } else {
@@ -109,7 +120,7 @@ mod tests {
 
     #[test]
     fn accepts_improving_step() {
-        let d = decide_lm_step(10.0, 9.0, None, 1e-3, &opts(), false);
+        let d = decide_lm_step(10.0, 9.0, None, 1e-3, &opts(), false, None);
         match d {
             StepDecision::Accept { converged, .. } => assert!(!converged),
             other @ StepDecision::Reject { .. } => panic!("unexpected {other:?}"),
@@ -118,7 +129,7 @@ mod tests {
 
     #[test]
     fn accepts_and_converges_on_small_chi2_change() {
-        let d = decide_lm_step(1.0, 1.0 - 1e-12, None, 1e-3, &opts(), false);
+        let d = decide_lm_step(1.0, 1.0 - 1e-12, None, 1e-3, &opts(), false, None);
         match d {
             StepDecision::Accept { converged, .. } => assert!(converged),
             other @ StepDecision::Reject { .. } => panic!("unexpected {other:?}"),
@@ -127,7 +138,7 @@ mod tests {
 
     #[test]
     fn rejects_non_improving_and_increases_lambda() {
-        let d = decide_lm_step(1.0, 2.0, None, 1e-3, &opts(), false);
+        let d = decide_lm_step(1.0, 2.0, None, 1e-3, &opts(), false, None);
         match d {
             StepDecision::Reject {
                 stop_reason: None,
@@ -141,7 +152,7 @@ mod tests {
     fn rejects_with_max_lambda() {
         let mut o = opts();
         o.lambda_max = 1e-2;
-        let d = decide_lm_step(1.0, 2.0, None, 1e-2, &o, false);
+        let d = decide_lm_step(1.0, 2.0, None, 1e-2, &o, false, None);
         match d {
             StepDecision::Reject {
                 stop_reason: Some(StopReason::MaxLambda),
@@ -153,7 +164,7 @@ mod tests {
 
     #[test]
     fn gn_rejects_without_improvement() {
-        let d = decide_lm_step(1.0, 2.0, None, 0.0, &opts(), true);
+        let d = decide_lm_step(1.0, 2.0, None, 0.0, &opts(), true, None);
         match d {
             StepDecision::Reject {
                 stop_reason: Some(StopReason::NoImprovement),

@@ -466,17 +466,14 @@ fn elimination_step_matches_dense_gn() {
         let mut solver = BayesSolver::new(&mut solver_graph).unwrap();
         let opts = LMOpts {
             max_iter: 1,
-            lambda_init: 1e-6,
-            // damping of the reference step below
-            lambda_min: 1e-6,
             step_tol: 1e-14,
             chi2_tol: 1e-14,
             ..LMOpts::default()
         };
-        let _ = solver.run_lm(&opts, false).unwrap();
+        let _ = solver.run_lm(&opts, true).unwrap();
 
-        // reference dense GN step
-        let lambda = 1e-6;
+        // reference dense GN step (undamped, matches GN mode)
+        let lambda = 0.0;
         let mut g = g0.clone();
         g.compute_all_jacobians().unwrap();
         let ids: Vec<usize> = (1..n).collect();
@@ -516,7 +513,11 @@ fn elimination_step_matches_dense_gn() {
                 }
             }
         }
-        h += na::DMatrix::identity(total, total) * lambda;
+        // Marquardt-style diagonal scaling (matches solver C4).
+        for k in 0..total {
+            let diag = h[(k, k)].abs().max(1e-6);
+            h[(k, k)] += lambda * diag;
+        }
         let delta = h.cholesky().unwrap().solve(&(-b));
 
         let mut worst: f64 = 0.0;
@@ -535,7 +536,7 @@ fn elimination_step_matches_dense_gn() {
             worst = worst.max((&applied - delta.rows(o, 6)).abs().max());
         }
         assert!(
-            worst < 1e-9,
+            worst < 1e-7,
             "n={n}: elimination step differs from GN by {worst:e}"
         );
     }

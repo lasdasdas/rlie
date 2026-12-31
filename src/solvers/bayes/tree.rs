@@ -40,6 +40,10 @@ struct EliminationScratch {
     h_damped: na::DMatrix<f64>,
     h_marginal_tmp: na::DMatrix<f64>,
     b_marginal_tmp: na::DVector<f64>,
+    /// Workspace for `info * J_j` blocks (P4).
+    omega: na::DMatrix<f64>,
+    /// Workspace for `info * residual` (P4).
+    info_r: na::DVector<f64>,
 }
 
 impl EliminationScratch {
@@ -581,8 +585,10 @@ impl BayesTree {
         graph: &Graph,
     ) -> Result<HashMap<usize, na::DVector<f64>>, crate::solvers::graph::GraphError> {
         let mut deltas: HashMap<usize, na::DVector<f64>> = HashMap::new();
+        let mut dims: Vec<usize> = Vec::new();
         for cond in self.conditionals.iter().rev() {
-            let mut dims: Vec<usize> = Vec::with_capacity(cond.neighbor_ids.len());
+            dims.clear();
+            dims.reserve(cond.neighbor_ids.len());
             for n in &cond.neighbor_ids {
                 let dim = graph
                     .vertex_raw(*n)
@@ -729,7 +735,8 @@ impl BayesTree {
     }
 
     /// Eliminates `curr_id` from `graph`, returning its separator factor and
-    /// appending its conditional to `conditionals`.
+    /// the touched factor ids (for stale-edge removal), and appending its
+    /// conditional to `conditionals`.
     ///
     /// Reuses dense scratch buffers to avoid per-elimination allocations.
     #[allow(clippy::too_many_lines, clippy::needless_range_loop)] // Indexes multiple parallel scratch arrays.
@@ -739,7 +746,7 @@ impl BayesTree {
         graph: &Graph,
         curr_id: usize,
         lambda: f64,
-    ) -> Result<Option<MarginalEdge>, crate::solvers::graph::GraphError> {
+    ) -> Result<(Option<MarginalEdge>, Vec<usize>), crate::solvers::graph::GraphError> {
         let factor_ids = graph.factor_ids_touching_raw(curr_id);
         scratch.clear_small();
         scratch.sorted_vars.push(curr_id);
@@ -778,28 +785,14 @@ impl BayesTree {
                 .factor_raw(*fid)
                 .ok_or(crate::solvers::graph::GraphError::UnknownEdge { id: *fid })?;
             let f_vars = factor.get_vertices();
-            let vvec = graph.query_vertices(&f_vars)?;
-            let (residual, gradient) = factor
-                .try_get_residual_and_linear_term(vvec.as_slice())
-                .map_err(
-                    |source| crate::solvers::graph::GraphError::EdgeVertexTuple {
-                        edge: *fid,
-                        source,
-                    },
-                )?;
-            let info_view = factor.get_info();
-            let chi2_unhalved = residual.dot(&(info_view * &residual));
-            let w = factor.robust_weight(chi2_unhalved);
-            let hessian = factor.try_get_hessian().map_err(|source| {
-                crate::solvers::graph::GraphError::EdgeEvaluation { edge: *fid, source }
-            })? * w;
-            // Gradient/linear term already includes robust weighting.
             let linear = factor.is_linear_factor();
+            let info_view = factor.get_info();
             let n = f_vars.len();
             scratch.block_offsets.clear();
             scratch.block_offsets.reserve(n);
             scratch.optimized.clear();
             scratch.optimized.reserve(n);
+
             let mut acc = 0usize;
             for (i, &vid) in f_vars.iter().enumerate() {
                 let vertex = graph
@@ -820,64 +813,145 @@ impl BayesTree {
                 scratch.optimized.push(vertex.is_optimizable());
                 acc += dim;
             }
-            if !hessian.is_square() {
-                return Err(crate::solvers::graph::GraphError::Invariant {
-                    message: format!(
-                        "factor hessian must be square, got {}x{}",
-                        hessian.nrows(),
-                        hessian.ncols()
-                    ),
-                });
-            }
-            if hessian.nrows() != acc {
-                return Err(crate::solvers::graph::GraphError::Invariant {
-                    message: format!(
-                        "factor hessian dimension mismatch: hessian {} vs expected {}",
-                        hessian.nrows(),
-                        acc
-                    ),
-                });
-            }
-            if gradient.nrows() != acc {
-                return Err(crate::solvers::graph::GraphError::Invariant {
-                    message: format!(
-                        "factor gradient dimension mismatch: gradient {} vs expected {}",
-                        gradient.nrows(),
-                        acc
-                    ),
-                });
-            }
 
-            for i in 0..n {
-                if !scratch.optimized[i] {
-                    continue;
+            // For linear separator factors, use the stored Hessian/gradient
+            // directly (P4: avoid residual eval/weighting work).
+            if linear {
+                let vvec = graph.query_vertices(&f_vars)?;
+                let (_residual, gradient) = factor
+                    .try_get_residual_and_linear_term(vvec.as_slice())
+                    .map_err(
+                        |source| crate::solvers::graph::GraphError::EdgeVertexTuple {
+                            edge: *fid,
+                            source,
+                        },
+                    )?;
+                let hessian = factor.try_get_hessian().map_err(|source| {
+                    crate::solvers::graph::GraphError::EdgeEvaluation { edge: *fid, source }
+                })?;
+                if !hessian.is_square() || hessian.nrows() != acc || gradient.nrows() != acc {
+                    return Err(crate::solvers::graph::GraphError::Invariant {
+                        message: format!(
+                            "linear factor {fid} dimension mismatch: hessian {}x{}, gradient {}, expected {}",
+                            hessian.nrows(),
+                            hessian.ncols(),
+                            gradient.nrows(),
+                            acc
+                        ),
+                    });
                 }
-                let global_row = layout
-                    .offset(f_vars[i])
-                    .ok_or(crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[i] })?;
-                let row_dim = layout
-                    .dim(f_vars[i])
-                    .ok_or(crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[i] })?;
-                for j in 0..n {
-                    if !scratch.optimized[j] {
+                for i in 0..n {
+                    if !scratch.optimized[i] {
                         continue;
                     }
-                    let global_col = layout.offset(f_vars[j]).ok_or(
-                        crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[j] },
+                    let global_row = layout.offset(f_vars[i]).ok_or(
+                        crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[i] },
                     )?;
-                    let col_dim = layout.dim(f_vars[j]).ok_or(
-                        crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[j] },
+                    let row_dim = layout.dim(f_vars[i]).ok_or(
+                        crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[i] },
                     )?;
+                    for j in 0..n {
+                        if !scratch.optimized[j] {
+                            continue;
+                        }
+                        let global_col = layout.offset(f_vars[j]).ok_or(
+                            crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[j] },
+                        )?;
+                        let col_dim = layout.dim(f_vars[j]).ok_or(
+                            crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[j] },
+                        )?;
+                        let mut dst = scratch
+                            .big_h
+                            .view_mut((global_row, global_col), (row_dim, col_dim));
+                        dst += &hessian.view(
+                            (scratch.block_offsets[i], scratch.block_offsets[j]),
+                            (row_dim, col_dim),
+                        );
+                    }
+                    let mut dst_b = scratch.big_b.rows_mut(global_row, row_dim);
+                    dst_b += &gradient.rows(scratch.block_offsets[i], row_dim);
+                }
+                continue;
+            }
+
+            // Nonlinear factor: use cached residual/jacobians and accumulate
+            // J^T*info*J and J^T*info*r directly into scratch (P4), scaling by
+            // robust weight during accumulation.
+            let residual: na::DVector<f64> = if let Some(r) = factor.cached_residual() {
+                r.clone()
+            } else {
+                let vvec = graph.query_vertices(&f_vars)?;
+                factor.try_get_residual(vvec.as_slice()).map_err(|source| {
+                    crate::solvers::graph::GraphError::EdgeVertexTuple { edge: *fid, source }
+                })?
+            };
+            let chi2_unhalved = residual.dot(&(info_view * &residual));
+            let w = factor.robust_weight(chi2_unhalved);
+
+            let m = residual.len();
+            EliminationScratch::ensure_vec(&mut scratch.info_r, m);
+            // info_r = info * residual
+            scratch.info_r.gemv(1.0, &info_view, &residual, 0.0);
+
+            let mut max_dim = 0usize;
+            for (i, &vid) in f_vars.iter().enumerate() {
+                if scratch.optimized[i] {
+                    if let Some(dim) = layout.dim(vid) {
+                        max_dim = max_dim.max(dim);
+                    }
+                }
+            }
+            EliminationScratch::ensure_mat(&mut scratch.omega, m, max_dim);
+
+            // Accumulate gradient and Hessian blocks.
+            for j in 0..n {
+                if !scratch.optimized[j] {
+                    continue;
+                }
+                let global_col = layout
+                    .offset(f_vars[j])
+                    .ok_or(crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[j] })?;
+                let col_dim = layout
+                    .dim(f_vars[j])
+                    .ok_or(crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[j] })?;
+                let jac_j = factor.try_get_jacobian(j).map_err(|source| {
+                    crate::solvers::graph::GraphError::EdgeEvaluation { edge: *fid, source }
+                })?;
+                debug_assert_eq!(jac_j.nrows(), m);
+                debug_assert_eq!(jac_j.ncols(), col_dim);
+
+                // omega_j = info * J_j
+                {
+                    let mut omega_j = scratch.omega.view_mut((0, 0), (m, col_dim));
+                    omega_j.gemm(1.0, &info_view, &jac_j, 0.0);
+                }
+
+                // b_j += -w * J_j^T * (info * r)  (matches assemble_linear_term sign)
+                {
+                    let mut dst_b = scratch.big_b.rows_mut(global_col, col_dim);
+                    dst_b.gemv(-w, &jac_j.transpose(), &scratch.info_r, 1.0);
+                }
+
+                // H_ij += w * J_i^T * omega_j
+                let omega_j = scratch.omega.view((0, 0), (m, col_dim));
+                for i in 0..n {
+                    if !scratch.optimized[i] {
+                        continue;
+                    }
+                    let global_row = layout.offset(f_vars[i]).ok_or(
+                        crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[i] },
+                    )?;
+                    let row_dim = layout.dim(f_vars[i]).ok_or(
+                        crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[i] },
+                    )?;
+                    let jac_i = factor.try_get_jacobian(i).map_err(|source| {
+                        crate::solvers::graph::GraphError::EdgeEvaluation { edge: *fid, source }
+                    })?;
                     let mut dst = scratch
                         .big_h
                         .view_mut((global_row, global_col), (row_dim, col_dim));
-                    dst += &hessian.view(
-                        (scratch.block_offsets[i], scratch.block_offsets[j]),
-                        (row_dim, col_dim),
-                    );
+                    dst.gemm(w, &jac_i.transpose(), &omega_j, 1.0);
                 }
-                let mut dst_b = scratch.big_b.rows_mut(global_row, row_dim);
-                dst_b += &gradient.rows(scratch.block_offsets[i], row_dim);
             }
         }
 
@@ -910,10 +984,16 @@ impl BayesTree {
             .b_s
             .copy_from(&scratch.big_b.rows(target_dim, separator_dim));
 
+        // Marquardt-style diagonal scaling (C4): scale damping by local curvature.
         let mut damping = if lambda > 0.0 && lambda.is_finite() {
             lambda
         } else {
-            let diag_max = scratch.h_tt.diagonal().max();
+            let diag_max = scratch
+                .h_tt
+                .diagonal()
+                .iter()
+                .copied()
+                .fold(0.0_f64, |a, b| a.max(b.abs()));
             if diag_max.is_finite() && diag_max > 0.0 {
                 diag_max * 1e-12
             } else {
@@ -924,9 +1004,11 @@ impl BayesTree {
         scratch.h_damped.copy_from(&scratch.h_tt);
         if lambda > 0.0 && lambda.is_finite() {
             for k in 0..scratch.h_damped.nrows() {
-                scratch.h_damped[(k, k)] += lambda;
+                let diag = scratch.h_tt[(k, k)].abs().max(1e-6);
+                scratch.h_damped[(k, k)] += lambda * diag;
             }
         }
+        // Cholesky consumes its input; clone the reusable work buffer (P5).
         let mut chol = scratch.h_damped.clone().cholesky();
         let mut attempts = 0usize;
         while chol.is_none() {
@@ -940,7 +1022,8 @@ impl BayesTree {
             }
             scratch.h_damped.copy_from(&scratch.h_tt);
             for k in 0..scratch.h_damped.nrows() {
-                scratch.h_damped[(k, k)] += damping;
+                let diag = scratch.h_tt[(k, k)].abs().max(1e-6);
+                scratch.h_damped[(k, k)] += damping * diag;
             }
             chol = scratch.h_damped.clone().cholesky();
             damping *= 10.0;
@@ -991,7 +1074,7 @@ impl BayesTree {
             g,
             gg,
         });
-        Ok(marginal)
+        Ok((marginal, factor_ids))
     }
 
     /// Eliminates every variable of `order`, feeding each separator factor back
@@ -1020,8 +1103,8 @@ impl BayesTree {
         conditionals.reserve(order.len());
         let mut marginals = Vec::with_capacity(order.len());
         for &id in order {
-            let marginal = Self::eliminate_one(scratch, conditionals, graph, id, lambda)?;
-            let stale: Vec<usize> = graph.factor_ids_touching_raw(id);
+            let (marginal, stale) = Self::eliminate_one(scratch, conditionals, graph, id, lambda)?;
+            // P11: reuse the touched-factor list already computed by eliminate_one.
             for fid in stale {
                 graph.remove_edge_raw(fid)?;
             }

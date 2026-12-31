@@ -1,6 +1,8 @@
 // Targeted allow: crate-internal visibility is intentional.
 #![allow(clippy::redundant_pub_crate)]
 
+use std::sync::Arc;
+
 use nalgebra as na;
 
 use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
@@ -16,13 +18,13 @@ use crate::vertices::vertex::VertexTrait;
 #[derive(Clone)]
 pub(crate) struct MarginalEdge {
     pub(crate) neighbor_ids: Vec<usize>,
-    pub(crate) h_marginal: na::DMatrix<f64>,
-    pub(crate) b_marginal: na::DVector<f64>,
+    pub(crate) h_marginal: Arc<na::DMatrix<f64>>,
+    pub(crate) b_marginal: Arc<na::DVector<f64>>,
     /// Separator-space parameterization: identity over the separator.
-    pub(crate) jac: na::DMatrix<f64>,
+    pub(crate) jac: Arc<na::DMatrix<f64>>,
     /// Ids of the factors absorbed by this separator; the graph still holds
     /// the live entries for them, so the objective must not double count.
-    pub(crate) absorbed: Vec<usize>,
+    pub(crate) absorbed: Arc<[usize]>,
 }
 
 impl MarginalEdge {
@@ -38,10 +40,10 @@ impl MarginalEdge {
         let separator_dim = h_marginal.nrows();
         Self {
             neighbor_ids,
-            h_marginal,
-            b_marginal,
-            jac: na::DMatrix::identity(separator_dim, separator_dim),
-            absorbed,
+            h_marginal: Arc::new(h_marginal),
+            b_marginal: Arc::new(b_marginal),
+            jac: Arc::new(na::DMatrix::identity(separator_dim, separator_dim)),
+            absorbed: Arc::from(absorbed),
         }
     }
 }
@@ -52,7 +54,7 @@ impl EdgeEvaluateTrait for MarginalEdge {
     }
 
     fn get_linear_term(&self, _v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        self.b_marginal.clone()
+        self.b_marginal.as_ref().clone()
     }
 }
 
@@ -62,11 +64,11 @@ impl ComputeJacobianTrait for MarginalEdge {
 
 impl EdgeTraitBase for MarginalEdge {
     fn get_hessian(&self) -> na::DMatrix<f64> {
-        self.h_marginal.clone()
+        self.h_marginal.as_ref().clone()
     }
 
     fn try_get_hessian(&self) -> Result<na::DMatrix<f64>, crate::edges::edge::EdgeError> {
-        Ok(self.h_marginal.clone())
+        Ok(self.h_marginal.as_ref().clone())
     }
 
     fn vertices(&self) -> &[usize] {
@@ -121,23 +123,42 @@ pub(crate) struct GaussianConditional {
 }
 
 impl GaussianConditional {
-    /// Increment of the target variable; separator vertices missing from
-    /// `deltas` count as zero.
+    /// Increment of the target variable.
+    ///
+    /// Separator vertices missing from `deltas` are treated as zero; a debug
+    /// assertion fires because missing separator deltas usually indicate a
+    /// stale/corrupted elimination ordering (C7).
     #[must_use]
     pub(crate) fn delta(
         &self,
         neighbor_dims: &[usize],
         deltas: &std::collections::HashMap<usize, na::DVector<f64>>,
     ) -> na::DVector<f64> {
-        let mut sep_delta = na::DVector::zeros(self.gg.ncols());
+        debug_assert_eq!(
+            self.neighbor_ids.len(),
+            neighbor_dims.len(),
+            "neighbor dims must align with conditional separator ids"
+        );
+        let mut out = self.g.clone();
         let mut cursor = 0;
         for (n_id, &dim) in self.neighbor_ids.iter().zip(neighbor_dims.iter()) {
             if let Some(d) = deltas.get(n_id) {
-                sep_delta.rows_mut(cursor, dim).copy_from(d);
+                debug_assert_eq!(
+                    d.len(),
+                    dim,
+                    "separator delta dim mismatch for vertex {n_id}"
+                );
+                let gg_cols = self.gg.columns(cursor, dim);
+                out.gemv(-1.0, &gg_cols, d, 1.0);
+            } else {
+                debug_assert!(
+                    dim == 0,
+                    "missing separator delta for vertex {n_id} (dim {dim}); this usually indicates a stale Bayes-tree separator"
+                );
             }
             cursor += dim;
         }
-        &self.g - (&self.gg * &sep_delta)
+        out
     }
 }
 
