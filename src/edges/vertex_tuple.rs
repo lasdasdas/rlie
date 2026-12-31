@@ -796,6 +796,24 @@ pub trait AnalyticJacobian<VertexTypes: VertexTuple> {
         data: &VertexTypes::DataTuple<f64>,
         refs: &VertexTypes::RefTuple<'_>,
     );
+
+    /// Fused residual and Jacobian linearization.
+    ///
+    /// Analytic edges that share intermediate state between the residual and
+    /// Jacobian formulas may override this to evaluate that state once. The
+    /// default preserves the separate residual/Jacobian behavior for existing
+    /// edge implementations.
+    fn compute_residual_and_jacobians_typed(
+        &mut self,
+        residual: &mut na::DVector<f64>,
+        data: &VertexTypes::DataTuple<f64>,
+        refs: &VertexTypes::RefTuple<'_>,
+    ) where
+        Self: TypedEdge<VertexTypes>,
+    {
+        TypedEdge::eval_into::<f64>(self, residual, data, refs);
+        self.compute_jacobians_typed(data, refs);
+    }
 }
 
 /// Default number of derivative lanes used by [`dual_jacobian`].

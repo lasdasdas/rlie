@@ -1,6 +1,7 @@
 use crate::edges::dual_measurement::DualMeasurement;
 use crate::edges::edge::{
-    Analytic, AnalyticJacobian, Autodiff, EdgeOf, JacobianMode, TypedEdge, VertexTuple,
+    Analytic, AnalyticJacobian, Autodiff, EdgeOf, JacobianMode, ResidualSlice, TypedEdge,
+    VertexTuple,
 };
 use crate::lie_types::lie::{
     JacobianW, LieScalar, LieTrait, ManifoldOf, ManifoldW, RealLift, RealPart, TangentOf,
@@ -87,6 +88,31 @@ where
         jacobians.0 = -(jl_inv * z_inv.adjoint());
         jacobians.1 = jl_inv * m.adjoint();
     }
+
+    fn compute_residual_and_jacobians_typed(
+        &mut self,
+        residual: &mut nalgebra::DVector<f64>,
+        (xi, xj): &(ManifoldW<T>, ManifoldW<T>),
+        _refs: &<VertexTypes<T> as VertexTuple>::RefTuple<'_>,
+    ) where
+        Self: TypedEdge<VertexTypes<T>>,
+    {
+        let z_inv = *self.meas().meas_inv(|m| m.inverse());
+
+        // Right perturbation (x <- x * exp(dx)) of e = Log(z^-1 * xi^-1 * xj).
+        let m = z_inv * (xi.inverse() * *xj);
+        let err = m.llog();
+        let values = err.residual_slice();
+        if residual.len() == values.len() {
+            residual.as_mut_slice().copy_from_slice(values);
+        } else {
+            *residual = nalgebra::DVector::from_column_slice(values);
+        }
+        let jl_inv = err.left_jacobian_inv();
+        let jacobians = self.jacobians_mut();
+        jacobians.0 = -(jl_inv * z_inv.adjoint());
+        jacobians.1 = jl_inv * m.adjoint();
+    }
 }
 
 #[cfg(test)]
@@ -98,7 +124,7 @@ mod tests {
         clippy::items_after_statements
     )] // Test assertions use exact numeric comparisons/casts/indexing.
     use super::*;
-    use crate::edges::edge::ComputeJacobianTrait;
+    use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
     use crate::vertices::vertex::LieVertex;
     use nalgebra as na;
 
@@ -189,5 +215,62 @@ mod tests {
         analytic.compute_jacobians(&[&v0, &v1b]);
         assert!((second_0 - *analytic.jacobians().0.as_inner()).norm() < 1.0e-6);
         assert!((second_1 - *analytic.jacobians().1.as_inner()).norm() < 1.0e-6);
+    }
+
+    #[test]
+    fn fused_analytic_residual_matches_autodiff_and_standalone() {
+        let z = SE3::from_xyzrpy(0.1, -0.2, 0.3, 0.02, 0.01, -0.03);
+        let info = na::Matrix6::<f64>::identity();
+        let v0 = LieVertex::<SE3>::new(SE3::from_xyzrpy(0.5, 0.1, -0.2, 0.03, -0.02, 0.05), true);
+        let v1 = LieVertex::<SE3>::new(SE3::from_xyzrpy(0.2, -0.1, 0.4, -0.01, 0.04, 0.02), true);
+        let verts: Vec<&dyn crate::vertices::vertex::VertexTrait> = vec![&v0, &v1];
+
+        let mut analytic = BetweenSE3EdgeAnalytic::try_new_raw(z, [0, 1], info).unwrap();
+        let mut autodiff = BetweenSE3EdgeAutodiff::try_new_raw(z, [0, 1], info).unwrap();
+        analytic.try_compute_jacobians(&verts).unwrap();
+        autodiff.try_compute_jacobians(&verts).unwrap();
+
+        let analytic_res = analytic.cached_residual().unwrap();
+        let autodiff_res = autodiff.cached_residual().unwrap();
+        assert_eq!(analytic_res.len(), 6);
+        assert!((analytic_res - autodiff_res).norm() < 1.0e-12);
+        let standalone = analytic.try_get_residual(&verts).unwrap();
+        assert!((analytic_res - standalone).norm() < 1.0e-12);
+    }
+
+    #[test]
+    fn fused_analytic_relinearizes_repeatedly() {
+        let z = SE3::from_xyzrpy(0.1, -0.2, 0.3, 0.02, 0.01, -0.03);
+        let info = na::Matrix6::<f64>::identity();
+        let v0 = LieVertex::<SE3>::new(SE3::from_xyzrpy(0.5, 0.1, -0.2, 0.03, -0.02, 0.05), true);
+        let v1a = LieVertex::<SE3>::new(SE3::from_xyzrpy(0.2, -0.1, 0.4, -0.01, 0.04, 0.02), true);
+        let v1b = LieVertex::<SE3>::new(SE3::from_xyzrpy(-0.4, 0.3, 0.15, 0.08, -0.05, 0.02), true);
+
+        let mut analytic = BetweenSE3EdgeAnalytic::try_new_raw(z, [0, 1], info).unwrap();
+        analytic.compute_jacobians(&[&v0, &v1a]);
+        let first_residual = analytic.cached_residual().unwrap().clone();
+        let first_j0 = *analytic.jacobians().0.as_inner();
+        let first_j1 = *analytic.jacobians().1.as_inner();
+
+        let mut oracle = BetweenSE3EdgeAnalytic::try_new_raw(z, [0, 1], info).unwrap();
+        oracle.compute_jacobians(&[&v0, &v1b]);
+
+        analytic.compute_jacobians(&[&v0, &v1b]);
+        let second_residual = analytic.cached_residual().unwrap();
+        assert!((second_residual - &first_residual).norm() > 1.0e-6);
+        assert!((second_residual - oracle.cached_residual().unwrap()).norm() < 1.0e-12);
+        assert!(
+            (*analytic.jacobians().0.as_inner() - *oracle.jacobians().0.as_inner()).norm()
+                < 1.0e-12
+        );
+        assert!(
+            (*analytic.jacobians().1.as_inner() - *oracle.jacobians().1.as_inner()).norm()
+                < 1.0e-12
+        );
+
+        analytic.compute_jacobians(&[&v0, &v1a]);
+        assert!((analytic.cached_residual().unwrap() - &first_residual).norm() < 1.0e-12);
+        assert!((*analytic.jacobians().0.as_inner() - first_j0).norm() < 1.0e-12);
+        assert!((*analytic.jacobians().1.as_inner() - first_j1).norm() < 1.0e-12);
     }
 }

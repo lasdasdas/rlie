@@ -1190,9 +1190,8 @@ where
         self.invalidate();
         let refs = VertexTypes::try_downcast(v).map_err(EdgeError::from)?;
         let data = VertexTypes::lift_data::<f64>(&refs);
-        self.eval_into::<f64>(&mut residual, &data, &refs);
+        self.compute_residual_and_jacobians_typed(&mut residual, &data, &refs);
         Self::validate_residual_length(&residual, self.info_rows)?;
-        self.compute_jacobians_typed(&data, &refs);
         Self::validate_jacobian_shapes(self.info_rows, &self.jacobians, &self.slot_dims)?;
         self.cached_residual = Some(residual);
         self.linearized = Some(());
