@@ -78,7 +78,7 @@ impl SparseAssembler {
             let Some(edge) = graph.factor_raw(edge_id) else {
                 return Err(SparseSolverError::MissingFactor { edge: edge_id });
             };
-            for (slot, &v_id) in edge.get_vertices().iter().enumerate() {
+            for (slot, &v_id) in edge.vertices().iter().enumerate() {
                 let Some(&offset) = vertex_map.get(&v_id) else {
                     return Err(SparseSolverError::MissingVertexMap {
                         edge: edge_id,
@@ -262,7 +262,7 @@ impl SparseAssembler {
         let Some(edge) = graph.factor_raw(edge_id) else {
             return Err(SparseSolverError::MissingFactor { edge: edge_id });
         };
-        let ii = edge.get_vertices();
+        let ii = edge.vertices();
         let vvec = graph.query_vertices(&ii).map_err(SparseSolverError::from)?;
         let is_optimizable: Vec<bool> = vvec.iter().map(|v| v.is_optimizable()).collect();
 
@@ -363,7 +363,7 @@ impl SparseAssembler {
             let Some(edge) = graph.factor_raw(edge_id) else {
                 return Err(SparseSolverError::MissingFactor { edge: edge_id });
             };
-            let ii = edge.get_vertices();
+            let ii = edge.vertices();
             for i in 0..ii.len() {
                 let v_i = ii[i];
                 let Some(vtx_i) = graph.vertex_raw(v_i) else {
@@ -518,7 +518,7 @@ impl SparseAssembler {
             let Some(edge) = graph.factor_raw(key) else {
                 continue;
             };
-            let ii = edge.get_vertices();
+            let ii = edge.vertices();
             let vvec = graph.query_vertices(&ii).map_err(SparseSolverError::from)?;
             let is_optimizable: Vec<bool> = vvec.iter().map(|v| v.is_optimizable()).collect();
             jws.max_residual = jws.max_residual.max(edge.get_info().ncols());
@@ -610,27 +610,44 @@ impl SparseAssembler {
         let (max_block, max_residual) = (jacobian_ws.max_block, jacobian_ws.max_residual);
         let mut jt_info = na::DMatrix::<f64>::zeros(max_block, max_residual);
         let mut h = na::DMatrix::<f64>::zeros(max_block, max_block);
+        let mut info_r = na::DVector::<f64>::zeros(max_residual);
+        let mut jt_r = na::DVector::<f64>::zeros(max_block);
+        let mut vvec_buf: Vec<&dyn crate::vertices::vertex::VertexTrait> = Vec::new();
 
         for key in graph.factor_ids() {
             let Some(edge) = graph.factor_raw(key) else {
                 continue;
             };
-            let ii = edge.get_vertices();
-            let vvec = graph.query_vertices(&ii).map_err(SparseSolverError::from)?;
-            let residual = if let Some(r) = edge.cached_residual() {
-                r.clone()
+            let ii = edge.vertices();
+            vvec_buf.clear();
+            vvec_buf.reserve(ii.len());
+            for &id in ii {
+                let vertex = graph
+                    .vertex_raw(id)
+                    .ok_or(crate::solvers::graph::GraphError::UnknownVertex { id })?;
+                vvec_buf.push(vertex);
+            }
+            let residual_owned;
+            let residual: &na::DVector<f64> = if let Some(r) = edge.cached_residual() {
+                r
             } else {
-                edge.try_get_residual(vvec.as_slice()).map_err(|source| {
-                    SparseSolverError::Graph(crate::solvers::graph::GraphError::EdgeVertexTuple {
-                        edge: key,
-                        source,
-                    })
-                })?
+                residual_owned = edge
+                    .try_get_residual(vvec_buf.as_slice())
+                    .map_err(|source| {
+                        SparseSolverError::Graph(
+                            crate::solvers::graph::GraphError::EdgeVertexTuple {
+                                edge: key,
+                                source,
+                            },
+                        )
+                    })?;
+                &residual_owned
             };
             let info_view = edge.get_info();
-            let chi2_unhalved = residual.dot(&(info_view * &residual));
+            let m = residual.len();
+            info_r.rows_mut(0, m).gemv(1.0, &info_view, residual, 0.0);
+            let chi2_unhalved = residual.dot(&info_r.rows(0, m));
             let w = edge.robust_weight(chi2_unhalved);
-            let info = info_view * w;
 
             let jac_lut =
                 jacobian_ws
@@ -642,21 +659,21 @@ impl SparseAssembler {
 
             let mut count = 0;
             for i in 0..ii.len() {
-                if !vvec[i].is_optimizable() {
+                if !vvec_buf[i].is_optimizable() {
                     continue;
                 }
                 let j_at_i = edge
                     .try_get_jacobian(i)
                     .map_err(|source| SparseSolverError::EdgeEvaluation { edge: key, source })?;
 
-                // jt_info = J_i^T * Sigma, in place.
-                let (n_i, m) = (j_at_i.ncols(), info.ncols());
+                // jt_info = J_i^T * (w * Sigma), in place (fold robust weight into alpha).
+                let n_i = j_at_i.ncols();
                 jt_info
                     .view_mut((0, 0), (n_i, m))
-                    .gemm(1.0, &j_at_i.transpose(), &info, 0.0);
+                    .gemm(w, &j_at_i.transpose(), &info_view, 0.0);
                 let jt_view = jt_info.view((0, 0), (n_i, m));
 
-                let r = jt_view * &residual;
+                jt_r.rows_mut(0, n_i).gemv(1.0, &jt_view, residual, 0.0);
 
                 let offset_i =
                     vertex_map
@@ -666,12 +683,12 @@ impl SparseAssembler {
                             slot: i,
                             vertex: ii[i],
                         })?;
-                let mut grad_view = workspace.neg_grad.view_mut((*offset_i, 0), (r.nrows(), 1));
-                grad_view -= r;
+                let mut grad_view = workspace.neg_grad.view_mut((*offset_i, 0), (n_i, 1));
+                grad_view -= &jt_r.rows(0, n_i);
 
                 #[allow(clippy::needless_range_loop)]
                 for j in 0..ii.len() {
-                    if !vvec[j].is_optimizable() {
+                    if !vvec_buf[j].is_optimizable() {
                         continue;
                     }
                     let offset_j = vertex_map.get(&ii[j]).ok_or_else(|| {
@@ -732,7 +749,7 @@ impl SparseAssembler {
         damping: Option<f64>,
     ) -> Result<na::DVector<f64>, SparseSolverError> {
         self.ensure_current(graph)?;
-        let mut diag_backup: Vec<(usize, f64)> = Vec::new();
+        let mut diag_backup: Vec<(usize, f64)> = Vec::with_capacity(self.workspace.neg_grad.len());
 
         match damping {
             Some(lambda) => {
@@ -813,7 +830,8 @@ impl SparseAssembler {
             }
         }
         solve_res?;
-        Ok(self.workspace.neg_grad.clone())
+        let sol = std::mem::take(&mut self.workspace.neg_grad);
+        Ok(sol)
     }
 }
 

@@ -607,7 +607,11 @@ impl Clone for Box<dyn EdgeTrait> {
 }
 
 pub trait EdgeTraitBase: Any + CastAsAny {
-    fn get_vertices(&self) -> Vec<usize>;
+    fn get_vertices(&self) -> Vec<usize> {
+        self.vertices().to_vec()
+    }
+    /// Zero-copy access to vertex ids in edge-local slot order.
+    fn vertices(&self) -> &[usize];
     fn get_vertices_size(&self) -> usize;
     fn get_residual_size(&self) -> usize;
     /// Expected runtime vertex type for slot `idx`, when known.
@@ -741,8 +745,8 @@ where
     fn get_vertices_size(&self) -> usize {
         ARITY
     }
-    fn get_vertices(&self) -> Vec<usize> {
-        self.vertices.to_vec()
+    fn vertices(&self) -> &[usize] {
+        &self.vertices
     }
     fn vertex_type_id(&self, idx: usize) -> Option<std::any::TypeId> {
         VertexTypes::type_id_at(idx)
@@ -1086,8 +1090,8 @@ mod tests {
         vids: Vec<usize>,
     }
     impl EdgeTraitBase for FakeEdge {
-        fn get_vertices(&self) -> Vec<usize> {
-            self.vids.clone()
+        fn vertices(&self) -> &[usize] {
+            &self.vids
         }
         fn get_vertices_size(&self) -> usize {
             self.vids.len()

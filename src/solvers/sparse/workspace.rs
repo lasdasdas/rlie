@@ -485,9 +485,11 @@ impl SparseWorkspace {
             *f = 0.0;
         });
 
-        self.neg_grad.iter_mut().for_each(|f| {
-            *f = 0.0;
-        });
+        if self.neg_grad.len() == self.mat.nrows() {
+            self.neg_grad.fill(0.0);
+        } else {
+            self.neg_grad = na::DVector::zeros(self.mat.nrows());
+        }
     }
 
     /// Multiply symmetric matrix (stored as lower CSC) by vector.

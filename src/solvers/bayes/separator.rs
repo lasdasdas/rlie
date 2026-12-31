@@ -69,8 +69,8 @@ impl EdgeTraitBase for MarginalEdge {
         Ok(self.h_marginal.clone())
     }
 
-    fn get_vertices(&self) -> Vec<usize> {
-        self.neighbor_ids.clone()
+    fn vertices(&self) -> &[usize] {
+        &self.neighbor_ids
     }
 
     /// Identity: the information lives in `h_marginal`.

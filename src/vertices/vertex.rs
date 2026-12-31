@@ -329,6 +329,24 @@ pub trait VertexTrait: VertexMeta + BoxCopyVertex + Send + Sync {
     fn delta_update_c(&mut self);
     fn delta_cache_c(&mut self, d: &na::DVector<f64>);
     fn cmp(&self, v: &dyn VertexTrait) -> f64;
+
+    /// Apply a delta given as a view (avoids an owned-vector copy at call sites).
+    fn delta_update_view(&mut self, d: na::DVectorView<'_, f64>) {
+        let owned = d.into_owned();
+        self.delta_update(&owned);
+    }
+
+    /// Append this vertex's mutable optimization state to `out` for rollback.
+    /// Returns `true` if state was written to `out`, `false` to fall back to cloning.
+    fn backup_into(&self, _out: &mut Vec<f64>) -> bool {
+        false
+    }
+
+    /// Restore mutable optimization state previously written by [`Self::backup_into`].
+    /// Returns the next read offset in `data`.
+    fn restore_from(&mut self, _data: &[f64], offset: usize) -> usize {
+        offset
+    }
 }
 
 pub trait BoxCopyVertex {
@@ -363,6 +381,9 @@ where
     fn delta_update(&mut self, d: &na::DVector<f64>) {
         self.data += d;
     }
+    fn delta_update_view(&mut self, d: na::DVectorView<'_, f64>) {
+        self.data += &d;
+    }
     fn delta_update_c(&mut self) {
         let d = self
             .delta_cache
@@ -378,6 +399,17 @@ where
             .downcast_ref::<Self>()
             .unwrap_or_else(|| panic!("vertex type mismatch in cmp"));
         (self.data - v2.data).norm_f64()
+    }
+    fn backup_into(&self, out: &mut Vec<f64>) -> bool {
+        out.extend(self.data.iter().copied());
+        true
+    }
+    fn restore_from(&mut self, data: &[f64], offset: usize) -> usize {
+        let n = OSIZE;
+        for (i, dst) in self.data.iter_mut().enumerate() {
+            *dst = data[offset + i];
+        }
+        offset + n
     }
 }
 
@@ -396,6 +428,9 @@ where
     fn delta_update(&mut self, delta: &na::DVector<f64>) {
         self.data = self.data + PointW::<LieType>::from_dv(delta.clone());
     }
+    fn delta_update_view(&mut self, delta: na::DVectorView<'_, f64>) {
+        self.data = self.data + PointW::<LieType>::from_dv(delta.into_owned());
+    }
     fn delta_update_c(&mut self) {
         self.data = self.data
             + self.delta_cache.unwrap_or_else(|| {
@@ -411,6 +446,26 @@ where
             .downcast_ref::<Self>()
             .unwrap_or_else(|| panic!("vertex type mismatch in delta_cache_c"));
         (self.data - v2.data).norm_f64()
+    }
+    fn backup_into(&self, out: &mut Vec<f64>) -> bool {
+        let inner = self.data.as_inner();
+        let n = std::mem::size_of_val(inner) / std::mem::size_of::<f64>();
+        unsafe {
+            out.extend_from_slice(std::slice::from_raw_parts(
+                inner as *const _ as *const f64,
+                n,
+            ));
+        }
+        true
+    }
+    fn restore_from(&mut self, data: &[f64], offset: usize) -> usize {
+        let inner = self.data.as_inner_mut();
+        let n = std::mem::size_of_val(inner) / std::mem::size_of::<f64>();
+        unsafe {
+            std::slice::from_raw_parts_mut(inner as *mut _ as *mut f64, n)
+                .copy_from_slice(&data[offset..offset + n]);
+        }
+        offset + n
     }
 }
 
@@ -432,6 +487,10 @@ where
         let t = TangentW::<LieType>::from_dv(delta.clone());
         self.data.delta_update(t);
     }
+    fn delta_update_view(&mut self, delta: na::DVectorView<'_, f64>) {
+        let t = TangentW::<LieType>::from_dv(delta.into_owned());
+        self.data.delta_update(t);
+    }
     fn delta_update_c(&mut self) {
         let t = self
             .delta_cache
@@ -447,6 +506,26 @@ where
             .downcast_ref::<Self>()
             .unwrap_or_else(|| panic!("vertex type mismatch in delta_update_c"));
         (self.data * v2.data.inverse()).log().norm_f64()
+    }
+    fn backup_into(&self, out: &mut Vec<f64>) -> bool {
+        let inner = self.data.as_inner();
+        let n = std::mem::size_of_val(inner) / std::mem::size_of::<f64>();
+        unsafe {
+            out.extend_from_slice(std::slice::from_raw_parts(
+                inner as *const _ as *const f64,
+                n,
+            ));
+        }
+        true
+    }
+    fn restore_from(&mut self, data: &[f64], offset: usize) -> usize {
+        let inner = self.data.as_inner_mut();
+        let n = std::mem::size_of_val(inner) / std::mem::size_of::<f64>();
+        unsafe {
+            std::slice::from_raw_parts_mut(inner as *mut _ as *mut f64, n)
+                .copy_from_slice(&data[offset..offset + n]);
+        }
+        offset + n
     }
 }
 

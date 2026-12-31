@@ -198,8 +198,8 @@ impl ComputeJacobianTrait for LinearTestFactor {
 }
 
 impl EdgeTraitBase for LinearTestFactor {
-    fn get_vertices(&self) -> Vec<usize> {
-        self.vertices.clone()
+    fn vertices(&self) -> &[usize] {
+        &self.vertices
     }
 
     fn get_vertices_size(&self) -> usize {

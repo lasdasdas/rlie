@@ -126,6 +126,7 @@ impl SolverTraits<GN> for SparseSolver<'_> {
         let mut assembler = SparseAssembler::try_new(self.base, self.ordering)?;
         t.now_and_reset("build_ws");
         let mut curr_chi2 = self.base.chi2()?;
+        let mut vertex_backup = crate::solvers::graph::VertexStateBackup::default();
 
         for _ in 0..gn.max_iter {
             let max_abs_gradient = assembler.linearize(self.base)?;
@@ -138,17 +139,17 @@ impl SolverTraits<GN> for SparseSolver<'_> {
             }
 
             let delta = assembler.solve(self.base, None)?;
-            let saved = self.base.snapshot();
+            self.base.backup_into(&mut vertex_backup);
             self.base.update_delta(&delta)?;
             let new_chi2 = self.base.chi2()?;
             if !new_chi2.is_finite() {
-                self.base.restore(saved);
+                self.base.restore_from_backup(&vertex_backup);
                 return Err(SparseSolverError::Invariant {
                     message: format!("non-finite chi2 during solve step: {new_chi2}"),
                 });
             }
             if !new_chi2.is_finite() {
-                self.base.restore(saved);
+                self.base.restore_from_backup(&vertex_backup);
                 return Err(SparseSolverError::Invariant {
                     message: format!("non-finite chi2 during LM: {new_chi2}"),
                 });
@@ -156,7 +157,7 @@ impl SolverTraits<GN> for SparseSolver<'_> {
             match crate::solvers::lm_policy::decide_lm_step(
                 curr_chi2,
                 new_chi2,
-                Some(delta.amax()),
+                Some(delta.norm()),
                 0.0,
                 &lm,
                 true,
@@ -176,7 +177,7 @@ impl SolverTraits<GN> for SparseSolver<'_> {
                     }
                 }
                 crate::solvers::lm_policy::StepDecision::Reject { stop_reason, .. } => {
-                    self.base.restore(saved);
+                    self.base.restore_from_backup(&vertex_backup);
                     if let Some(stop_reason) = stop_reason {
                         return Ok(SolveResult {
                             chi: curr_chi2,
@@ -215,6 +216,7 @@ impl SolverTraits<LM> for SparseSolver<'_> {
         let mut assembler = SparseAssembler::try_new(self.base, self.ordering)?;
         t.now_and_reset("build_ws");
         let mut curr_chi2 = self.base.chi2()?;
+        let mut vertex_backup = crate::solvers::graph::VertexStateBackup::default();
 
         for _ in 0..lm.max_iter {
             let max_abs_gradient = assembler.linearize(self.base)?;
@@ -242,17 +244,17 @@ impl SolverTraits<LM> for SparseSolver<'_> {
                 }
                 Err(e) => return Err(e),
             };
-            let saved = self.base.snapshot();
+            self.base.backup_into(&mut vertex_backup);
             self.base.update_delta(&delta)?;
             let new_chi2 = self.base.chi2()?;
             if !new_chi2.is_finite() {
-                self.base.restore(saved);
+                self.base.restore_from_backup(&vertex_backup);
                 return Err(SparseSolverError::Invariant {
                     message: format!("non-finite chi2 during solve step: {new_chi2}"),
                 });
             }
             if !new_chi2.is_finite() {
-                self.base.restore(saved);
+                self.base.restore_from_backup(&vertex_backup);
                 return Err(SparseSolverError::Invariant {
                     message: format!("non-finite chi2 during LM: {new_chi2}"),
                 });
@@ -260,7 +262,7 @@ impl SolverTraits<LM> for SparseSolver<'_> {
             match crate::solvers::lm_policy::decide_lm_step(
                 curr_chi2,
                 new_chi2,
-                Some(delta.amax()),
+                Some(delta.norm()),
                 lambda,
                 &lm,
                 false,
@@ -284,7 +286,7 @@ impl SolverTraits<LM> for SparseSolver<'_> {
                     stop_reason,
                     lambda: lambda_next,
                 } => {
-                    self.base.restore(saved);
+                    self.base.restore_from_backup(&vertex_backup);
                     lambda = lambda_next;
                     if let Some(stop_reason) = stop_reason {
                         return Ok(SolveResult {
@@ -322,6 +324,7 @@ impl SolverTraits<crate::solvers::solver_traits::Dogleg> for SparseSolver<'_> {
         let generation = self.base.generation();
         let mut assembler = SparseAssembler::try_new(self.base, self.ordering)?;
         let mut curr_chi2 = self.base.chi2()?;
+        let mut vertex_backup = crate::solvers::graph::VertexStateBackup::default();
         let mut radius = opts.radius_init;
 
         for _ in 0..opts.max_iter {
@@ -408,7 +411,7 @@ impl SolverTraits<crate::solvers::solver_traits::Dogleg> for SparseSolver<'_> {
                 });
             }
 
-            let pred_chi2 = 2.0 * pred_f;
+            let pred_chi2 = pred_f;
             if !pred_chi2.is_finite() || pred_chi2 <= 0.0 {
                 radius *= opts.shrink;
                 if radius < opts.radius_min {
@@ -421,17 +424,17 @@ impl SolverTraits<crate::solvers::solver_traits::Dogleg> for SparseSolver<'_> {
                 continue;
             }
 
-            let saved = self.base.snapshot();
+            self.base.backup_into(&mut vertex_backup);
             self.base.update_delta(&delta)?;
             let new_chi2 = self.base.chi2()?;
             if !new_chi2.is_finite() {
-                self.base.restore(saved);
+                self.base.restore_from_backup(&vertex_backup);
                 return Err(SparseSolverError::Invariant {
                     message: format!("non-finite chi2 during solve step: {new_chi2}"),
                 });
             }
             if !new_chi2.is_finite() {
-                self.base.restore(saved);
+                self.base.restore_from_backup(&vertex_backup);
                 return Err(SparseSolverError::Invariant {
                     message: format!("non-finite chi2 during LM: {new_chi2}"),
                 });
@@ -453,7 +456,7 @@ impl SolverTraits<crate::solvers::solver_traits::Dogleg> for SparseSolver<'_> {
                     });
                 }
             } else {
-                self.base.restore(saved);
+                self.base.restore_from_backup(&vertex_backup);
                 radius *= opts.shrink;
                 if radius < opts.radius_min {
                     return Ok(SolveResult {
@@ -601,8 +604,8 @@ mod tests {
     }
 
     impl EdgeTraitBase for FakeLinearFactor {
-        fn get_vertices(&self) -> Vec<usize> {
-            self.vertices.clone()
+        fn vertices(&self) -> &[usize] {
+            &self.vertices
         }
 
         fn get_vertices_size(&self) -> usize {

@@ -20,6 +20,26 @@ use crate::vertices::vertex::{DynEdgeId, DynVertexId, EdgeId, VertexId, VertexTr
 pub use error::GraphError;
 pub(crate) use layout::VertexLayout;
 
+/// Reusable flat backup of vertex mutable states for trial rollback.
+#[derive(Default)]
+pub(crate) struct VertexStateBackup {
+    ids: Vec<usize>,
+    /// (vertex_id, start, len) into `data` for flat-backed entries.
+    entries: Vec<(usize, usize, usize)>,
+    data: Vec<f64>,
+    /// Fallback for vertex types that don't support flat backup.
+    boxed: BTreeMap<usize, Box<dyn VertexTrait>>,
+}
+
+impl VertexStateBackup {
+    pub(crate) fn clear(&mut self) {
+        self.ids.clear();
+        self.entries.clear();
+        self.data.clear();
+        self.boxed.clear();
+    }
+}
+
 #[derive(Clone)]
 pub struct Graph {
     edges: BTreeMap<usize, Box<dyn EdgeTrait>>,
@@ -182,7 +202,7 @@ impl Graph {
             return Err(GraphError::DuplicateEdge { id: raw });
         }
         self.validate_edge_vertices(raw, edge.as_ref())?;
-        for v_id in edge.get_vertices() {
+        for &v_id in edge.vertices() {
             self.edges_by_vertex.entry(v_id).or_default().push(raw);
         }
         self.edges.insert(raw, edge);
@@ -196,7 +216,7 @@ impl Graph {
         let Some(edge) = self.edges.get(&raw) else {
             return Err(GraphError::UnknownEdge { id: raw });
         };
-        let var_ids = edge.get_vertices();
+        let var_ids = edge.vertices().to_vec();
         for v_id in var_ids {
             if let Some(list) = self.edges_by_vertex.get_mut(&v_id) {
                 list.retain(|&id| id != raw);
@@ -294,7 +314,7 @@ impl Graph {
         edge_id: usize,
         edge: &dyn EdgeTrait,
     ) -> Result<(), GraphError> {
-        let edge_vertices = edge.get_vertices();
+        let edge_vertices = edge.vertices();
         let expected_count = edge.get_vertices_size();
         if edge_vertices.len() != expected_count {
             return Err(GraphError::EdgeVertexCount {
@@ -387,8 +407,9 @@ impl Graph {
         }
         for edge in self.edges.values() {
             let vars: Vec<usize> = edge
-                .get_vertices()
-                .into_iter()
+                .vertices()
+                .iter()
+                .copied()
                 .filter(|v| optimizable.contains(v))
                 .collect();
             for i in 0..vars.len() {
@@ -489,7 +510,7 @@ impl Graph {
                     continue;
                 }
                 let mut inside = true;
-                for &x in &factor.get_vertices() {
+                for &x in factor.vertices() {
                     let vx = self
                         .vertices
                         .get(&x)
@@ -513,7 +534,7 @@ impl Graph {
             let factor = self
                 .factor_raw(*fid)
                 .ok_or(GraphError::UnknownEdge { id: *fid })?;
-            vertices.extend(factor.get_vertices());
+            vertices.extend(factor.vertices().iter().copied());
         }
         let mut vertex_ids: Vec<usize> = vertices.into_iter().collect();
         vertex_ids.sort_unstable();
@@ -541,9 +562,9 @@ impl Graph {
                 .edges
                 .get(&key)
                 .ok_or(GraphError::UnknownEdge { id: key })?
-                .get_vertices();
+                .vertices();
             let mut vvec: Vec<&dyn VertexTrait> = Vec::with_capacity(edge_vertices.len());
-            for id in edge_vertices {
+            for &id in edge_vertices {
                 let vertex = self
                     .vertices
                     .get(&id)
@@ -571,31 +592,32 @@ impl Graph {
     ///
     /// Returns [`GraphError`] if referenced vertices/edges are missing or edge evaluation fails.
     pub fn chi2(&self) -> Result<f64, GraphError> {
-        let ids = self.factor_ids();
         let mut absorbed_ids: HashSet<usize> = HashSet::new();
-        for &fid in &ids {
-            let edge = self
-                .factor_raw(fid)
-                .ok_or(GraphError::UnknownEdge { id: fid })?;
+        for edge in self.edges.values() {
             if edge.is_linear_factor() {
                 absorbed_ids.extend(edge.subsumed_factors().iter().copied());
             }
         }
 
         let mut acc = 0.0;
-        for &fid in &ids {
-            let edge = self
-                .factor_raw(fid)
-                .ok_or(GraphError::UnknownEdge { id: fid })?;
+        let mut vvec: Vec<&dyn VertexTrait> = Vec::with_capacity(4);
+        for (&fid, edge) in &self.edges {
             if edge.is_linear_factor() {
                 let mut marg_acc = 0.0;
                 for &af in edge.subsumed_factors() {
                     let factor = self
                         .factor_raw(af)
                         .ok_or(GraphError::UnknownEdge { id: af })?;
-                    let fv = self.query_vertices(&factor.get_vertices())?;
+                    vvec.clear();
+                    for &id in factor.vertices() {
+                        let v = self
+                            .vertices
+                            .get(&id)
+                            .ok_or(GraphError::UnknownVertex { id })?;
+                        vvec.push(v.as_ref());
+                    }
                     let chi2 = factor
-                        .try_get_chi2(fv.as_slice())
+                        .try_get_chi2(vvec.as_slice())
                         .map_err(|source| GraphError::EdgeVertexTuple { edge: af, source })?;
                     marg_acc += 2.0 * chi2;
                 }
@@ -605,7 +627,14 @@ impl Graph {
             if absorbed_ids.contains(&fid) {
                 continue;
             }
-            let vvec = self.query_vertices(&edge.get_vertices())?;
+            vvec.clear();
+            for &id in edge.vertices() {
+                let v = self
+                    .vertices
+                    .get(&id)
+                    .ok_or(GraphError::UnknownVertex { id })?;
+                vvec.push(v.as_ref());
+            }
             let chi2 = edge
                 .try_get_chi2(vvec.as_slice())
                 .map_err(|source| GraphError::EdgeVertexTuple { edge: fid, source })?;
@@ -615,6 +644,10 @@ impl Graph {
     }
 
     /// Stacked residuals of all factors in ascending factor-id order.
+    ///
+    /// This is the raw (unweighted, unrobustified) residual vector; it is
+    /// intentionally distinct from [`Self::chi2`], which returns the robust
+    /// weighted cost.
     pub(crate) fn residual(&self) -> Result<na::DVector<f64>, GraphError> {
         let ids = self.factor_ids();
         let mut total = 0usize;
@@ -626,7 +659,7 @@ impl Graph {
         let mut offset = 0usize;
         for id in ids {
             let edge = self.factor_raw(id).ok_or(GraphError::UnknownEdge { id })?;
-            let vvec = self.query_vertices(&edge.get_vertices())?;
+            let vvec = self.query_vertices(edge.vertices())?;
             let residual = edge
                 .try_get_residual(vvec.as_slice())
                 .map_err(|source| GraphError::EdgeVertexTuple { edge: id, source })?;
@@ -648,8 +681,7 @@ impl Graph {
     ///
     /// Returns [`GraphError::Invariant`] if the vertex map is inconsistent.
     pub(crate) fn update_delta(&mut self, delta: &na::DVector<f64>) -> Result<(), GraphError> {
-        let mut ids: Vec<usize> = self.vertices.keys().copied().collect();
-        ids.sort_unstable();
+        let ids: Vec<usize> = self.vertices.keys().copied().collect();
         let mut offset = 0usize;
         for id in ids {
             let vertex = self
@@ -660,14 +692,13 @@ impl Graph {
                 })?;
             let vtx_size = vertex.get_optim_size();
             if vertex.is_optimizable() {
-                let mut curr = na::DVector::<f64>::zeros(vtx_size);
-                curr.copy_from(&delta.view((offset, 0), (vtx_size, 1)));
-                if curr.iter().any(|v| !v.is_finite()) {
+                let d = delta.rows(offset, vtx_size);
+                if d.iter().any(|v| !v.is_finite()) {
                     return Err(GraphError::Invariant {
                         message: format!("non-finite delta for vertex {id}"),
                     });
                 }
-                vertex.delta_update(&curr);
+                vertex.delta_update_view(d);
             }
             offset += vtx_size;
         }
@@ -708,6 +739,39 @@ impl Graph {
         for (id, vertex) in snapshot {
             if let Some(slot) = self.vertices.get_mut(&id) {
                 *slot = vertex;
+            }
+        }
+    }
+
+    /// Backup all vertex states into a reusable buffer.
+    ///
+    /// Uses flat numeric backup when supported by the vertex type; falls back
+    /// to boxed cloning for unsupported vertex types.
+    pub(crate) fn backup_into(&self, backup: &mut VertexStateBackup) {
+        backup.clear();
+        backup.ids.extend(self.vertices.keys().copied());
+        for (&id, vertex) in &self.vertices {
+            let start = backup.data.len();
+            if vertex.backup_into(&mut backup.data) {
+                let len = backup.data.len() - start;
+                backup.entries.push((id, start, len));
+            } else {
+                backup.data.truncate(start);
+                backup.boxed.insert(id, vertex.clone_as_box());
+            }
+        }
+    }
+
+    /// Restore vertex states from a backup created by [`Self::backup_into`].
+    pub(crate) fn restore_from_backup(&mut self, backup: &VertexStateBackup) {
+        for &(id, start, len) in &backup.entries {
+            if let Some(slot) = self.vertices.get_mut(&id) {
+                slot.restore_from(&backup.data[start..start + len], 0);
+            }
+        }
+        for (id, vertex) in &backup.boxed {
+            if let Some(slot) = self.vertices.get_mut(id) {
+                *slot = vertex.clone_as_box();
             }
         }
     }
