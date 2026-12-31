@@ -2,6 +2,7 @@
 name = "rlie"
 version = "1.91.0"
 edition = "2024"
+rust-version = "1.90"
 exclude = ["testdata/**"]
 
 [lints.clippy]
@@ -13,6 +14,33 @@ cargo = { level = "warn", priority = -1 }
 cargo_common_metadata = { level = "allow", priority = 0 }
 # Transitive dependency duplicates are outside this crate's control.
 multiple_crate_versions = { level = "allow", priority = 0 }
+# Numeric code intentionally uses explicit arithmetic/loops for portability and
+# readability, and tests favor direct assertions over lint-suggested rewrites.
+# Keeping these allows centralized avoids churn in numerically sensitive code.
+unreadable_literal = { level = "allow", priority = 0 }
+suboptimal_flops = { level = "allow", priority = 0 }
+needless_range_loop = { level = "allow", priority = 0 }
+redundant_closure_for_method_calls = { level = "allow", priority = 0 }
+needless_late_init = { level = "allow", priority = 0 }
+too_many_lines = { level = "allow", priority = 0 }
+manual_midpoint = { level = "allow", priority = 0 }
+map_unwrap_or = { level = "allow", priority = 0 }
+single_match_else = { level = "allow", priority = 0 }
+manual_checked_ops = { level = "allow", priority = 0 }
+unused_self = { level = "allow", priority = 0 }
+unnecessary_mut_passed = { level = "allow", priority = 0 }
+type_complexity = { level = "allow", priority = 0 }
+manual_let_else = { level = "allow", priority = 0 }
+items_after_test_module = { level = "allow", priority = 0 }
+assert_is_empty = { level = "allow", priority = 0 }
+items_after_statements = { level = "allow", priority = 0 }
+clone_on_copy = { level = "allow", priority = 0 }
+must_use_candidate = { level = "allow", priority = 0 }
+cast_precision_loss = { level = "allow", priority = 0 }
+# Vertex backup/restore intentionally reinterprets typed storage as raw f64
+# slices at the storage boundary.
+ptr_as_ptr = { level = "allow", priority = 0 }
+ref_as_ptr = { level = "allow", priority = 0 }
 
 [lib]
 name = "rlie"

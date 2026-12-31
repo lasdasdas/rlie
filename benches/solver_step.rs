@@ -1,4 +1,6 @@
-use criterion::{Criterion, black_box, criterion_group, criterion_main};
+use std::hint::black_box;
+
+use criterion::{Criterion, criterion_group, criterion_main};
 
 use rlie::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
 use rlie::lie_types::lie::{LieTrait, ManifoldW, TangentW};
@@ -59,7 +61,7 @@ fn bench_sparse_lm(c: &mut Criterion) {
                 },
             )
             .unwrap();
-            black_box(res.chi);
+            let _ = black_box(res.chi);
         });
     });
 }

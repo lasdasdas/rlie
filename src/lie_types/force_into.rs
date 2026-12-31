@@ -10,7 +10,7 @@
 //! escape hatch: there are no internal callers, but external users with custom
 //! Lie markers may need to reuse an existing payload across markers without
 //! copying. The only `unsafe` operation in this module is the layout-preserving
-//! pointer cast in [`ForceIntoRef::finto`], accompanied by a `SAFETY` proof and
+//! pointer cast in [`ForceIntoRef::finto_ref`], accompanied by a `SAFETY` proof and
 //! dedicated tests. Callers remain responsible for the semantic contract: the
 //! target marker's invariants must hold for the carried value.
 

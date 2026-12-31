@@ -25,7 +25,7 @@ pub enum Ordering {
     /// METIS nested dissection on the vertex-block graph, expanded back to a
     /// scalar permutation while keeping each vertex's DOFs contiguous.
     BlockMetis,
-    /// Graph-shape heuristic for tuned defaults. See [`GraphShape`] for the
+    /// Graph-shape heuristic for tuned defaults. See `GraphShape` for the
     /// cheap shape metrics used to select defaults.
     AutoSelect,
 }

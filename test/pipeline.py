@@ -6,10 +6,10 @@ def main() -> None:
     xi_np = np.array([1.0, 2.0, 1.5])
     xi_rlie = rlie.PySE2T(xi_np)
 
-    j_l = np.asarray(xi_rlie.left_jacobian())
-    j_r = np.asarray(xi_rlie.right_jacobian())
-    j_l_inv = np.asarray(xi_rlie.left_jacobian_inv())
-    j_r_inv = np.asarray(xi_rlie.right_jacobian_inv())
+    j_l = xi_rlie.left_jacobian().to_array()
+    j_r = xi_rlie.right_jacobian().to_array()
+    j_l_inv = xi_rlie.left_jacobian_inv().to_array()
+    j_r_inv = xi_rlie.right_jacobian_inv().to_array()
 
     assert j_l.shape == (3, 3)
     assert j_r.shape == (3, 3)
@@ -24,11 +24,11 @@ def main() -> None:
     tangent = rlie.PySE2T(np.array([0.1, -0.2, 0.3]))
     algebra = tangent.hat()
     tangent_back = algebra.vee()
-    assert np.allclose(np.asarray(tangent_back), np.array([0.1, -0.2, 0.3]), atol=1e-12)
+    assert np.allclose(tangent_back.to_array().ravel(), np.array([0.1, -0.2, 0.3]), atol=1e-12)
 
     manifold = tangent.eexp()
     log_back = manifold.llog()
-    assert np.allclose(np.asarray(log_back), np.array([0.1, -0.2, 0.3]), atol=1e-10)
+    assert np.allclose(log_back.to_array().ravel(), np.array([0.1, -0.2, 0.3]), atol=1e-10)
 
     print("pipeline.py: ok")
 
