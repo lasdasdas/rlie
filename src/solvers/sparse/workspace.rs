@@ -150,22 +150,81 @@ impl SparseWorkspace {
         Ok(())
     }
 
-    // This operation runs once before starting the LM loop.
-    // Created from a SymbolicSparseColMat that has both sides
-    // filled
+    /// Builds workspace with a fresh fill-reducing ordering (METIS/AMD).
     pub(crate) fn new_with_ordering(
         spmap: SymbolicSparseColMat<usize>,
         ordering: Ordering,
     ) -> Result<Self, SparseSolverError> {
-        // Size constants
-        let rows = spmap.ncols();
         let dim = spmap.nrows();
         let nnz = spmap.compute_nnz();
+        let smat = SparseColMat::new(spmap, vec![0.0; nnz]);
+        let perm = Self::compute_perm(&smat, ordering, dim, nnz)?;
+        Self::build_from_smat(smat, perm)
+    }
 
-        // A value vector to upgrade the symbolic to full sparsecolmatfull sparsecolmat
-        let vec = vec![0.0; nnz];
-        let smat = SparseColMat::new(spmap, vec);
+    /// Builds workspace reusing an existing permutation.
+    ///
+    /// If the dimension grew, the existing permutation is extended by appending
+    /// the new indices in identity order (preserving the old ordering prefix and
+    /// avoiding an expensive METIS/AMD recomputation). If the dimension matches,
+    /// the permutation is reused as-is. Returns `Ok(None)` when the dimension
+    /// shrank (caller should fall back to a full rebuild).
+    pub(crate) fn new_reusing_perm(
+        spmap: SymbolicSparseColMat<usize>,
+        old_perm: &faer::perm::Perm<usize>,
+    ) -> Result<Option<Self>, SparseSolverError> {
+        let dim = spmap.nrows();
+        let Some(perm) = Self::extend_perm(old_perm, dim) else {
+            return Ok(None);
+        };
+        let nnz = spmap.compute_nnz();
+        let smat = SparseColMat::new(spmap, vec![0.0; nnz]);
+        Ok(Some(Self::build_from_smat(smat, perm)?))
+    }
 
+    #[must_use]
+    pub(crate) fn perm(&self) -> &faer::perm::Perm<usize> {
+        &self.perm
+    }
+
+    #[must_use]
+    pub(crate) fn dim(&self) -> usize {
+        self.mat.nrows()
+    }
+
+    fn extend_perm(
+        old_perm: &faer::perm::Perm<usize>,
+        dim: usize,
+    ) -> Option<faer::perm::Perm<usize>> {
+        let old_dim = old_perm.as_ref().arrays().0.len();
+        if old_dim == dim {
+            return Some(old_perm.to_owned());
+        }
+        if old_dim > dim {
+            // Shrink would require remapping; not supported incrementally.
+            return None;
+        }
+        let (fwd, inv) = old_perm.as_ref().arrays();
+        let mut new_fwd = fwd.to_vec();
+        let mut new_inv = inv.to_vec();
+        // Append new indices in identity order at the end of the ordering.
+        for i in old_dim..dim {
+            new_fwd.push(i);
+            new_inv.push(i);
+        }
+        // SAFETY: extending a valid permutation with identity-mapped new indices
+        // preserves the permutation/inverse property over [0, dim).
+        Some(unsafe {
+            faer::perm::Perm::new_unchecked(new_fwd.into_boxed_slice(), new_inv.into_boxed_slice())
+        })
+    }
+
+    fn compute_perm(
+        smat: &SparseColMat<usize, f64>,
+        ordering: Ordering,
+        dim: usize,
+        nnz: usize,
+    ) -> Result<faer::perm::Perm<usize>, SparseSolverError> {
         // Fill-reducing ordering. faer only consumes the permuted matrix, so
         // the ordering does not have to come from faer.
         let metis_perm = if ordering == Ordering::Metis {
@@ -259,7 +318,16 @@ impl SparseWorkspace {
                     }
                 }
             };
+        Ok(perm)
+    }
 
+    fn build_from_smat(
+        smat: SparseColMat<usize, f64>,
+        perm: faer::perm::Perm<usize>,
+    ) -> Result<Self, SparseSolverError> {
+        let rows = smat.nrows();
+        let dim = smat.ncols();
+        let nnz = smat.compute_nnz();
         let mut perm_col_ptrs = vec![0; dim + 1];
         let mut perm_row_indices = vec![0usize; nnz];
         let mut perm_values = vec![0.0f64; nnz];
@@ -381,7 +449,7 @@ impl SparseWorkspace {
             mat: smat,
             neg_grad: na::DVector::zeros(rows),
             sym_cho: symbolic,
-            perm: perm.to_owned(),
+            perm,
             perm_col_ptrs: out_col_ptrs,
             perm_row_indices: out_row_indices,
             perm_values: val_part,

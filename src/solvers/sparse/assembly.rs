@@ -6,7 +6,6 @@ use nalgebra as na;
 use crate::solvers::graph::Graph;
 use crate::solvers::sparse::error::SparseSolverError;
 use crate::solvers::sparse::workspace::{Ordering, SparseWorkspace};
-use crate::utils::Timer;
 
 #[derive(Clone, Copy, Debug)]
 struct Interval {
@@ -99,161 +98,7 @@ impl SparseAssembler {
             }
         }
 
-        let mut t = Timer::new("create_symbolic");
-        // Capacity estimate: factor blocks + per-vertex diagonal blocks.
-        let mut intervals = Vec::with_capacity(factor_ids.len().saturating_mul(16) + cols);
-        for &edge_id in &factor_ids {
-            let Some(edge) = graph.factor_raw(edge_id) else {
-                return Err(SparseSolverError::MissingFactor { edge: edge_id });
-            };
-            let ii = edge.get_vertices();
-            for i in 0..ii.len() {
-                let v_i = ii[i];
-                let Some(vtx_i) = graph.vertex_raw(v_i) else {
-                    return Err(SparseSolverError::MissingVertexMap {
-                        edge: edge_id,
-                        slot: i,
-                        vertex: v_i,
-                    });
-                };
-                let offset_i =
-                    *vertex_map
-                        .get(&v_i)
-                        .ok_or(SparseSolverError::MissingVertexMap {
-                            edge: edge_id,
-                            slot: i,
-                            vertex: v_i,
-                        })?;
-                let width = edge
-                    .try_get_jacobian(i)
-                    .map_err(|source| SparseSolverError::EdgeEvaluation {
-                        edge: edge_id,
-                        source,
-                    })?
-                    .ncols();
-                let i_optimizable = vtx_i.is_optimizable();
-
-                #[allow(clippy::needless_range_loop)]
-                for j in 0..ii.len() {
-                    let v_j = ii[j];
-                    let Some(vtx_j) = graph.vertex_raw(v_j) else {
-                        return Err(SparseSolverError::MissingVertexMap {
-                            edge: edge_id,
-                            slot: j,
-                            vertex: v_j,
-                        });
-                    };
-                    // Only include blocks that touch at least one optimizable variable.
-                    // Fixed-fixed blocks are irrelevant to the solve and would create
-                    // structural entries that GN pinning cannot meaningfully use.
-                    if !i_optimizable && !vtx_j.is_optimizable() {
-                        continue;
-                    }
-                    let offset_j =
-                        *vertex_map
-                            .get(&v_j)
-                            .ok_or(SparseSolverError::MissingVertexMap {
-                                edge: edge_id,
-                                slot: j,
-                                vertex: v_j,
-                            })?;
-                    let height = edge
-                        .try_get_jacobian(j)
-                        .map_err(|source| SparseSolverError::EdgeEvaluation {
-                            edge: edge_id,
-                            source,
-                        })?
-                        .ncols();
-                    let normal_start = offset_j;
-                    let normal_end = offset_j + height;
-
-                    for c in 0..width {
-                        let col_idx = offset_i + c;
-                        if col_idx >= cols {
-                            continue;
-                        }
-                        let clamped_start = normal_start.max(col_idx);
-                        if clamped_start <= normal_end {
-                            intervals.push(Interval {
-                                col: col_idx,
-                                start: clamped_start,
-                                end: normal_end,
-                            });
-                        }
-                    }
-                }
-            }
-        }
-
-        // Every vertex needs its diagonal block in the pattern even when no factor
-        // touches it: LM adds damping there, GN pins fixed vertices there, and a
-        // missing entry leaves a structurally zero pivot.
-        for (&v_id, &offset) in &vertex_map {
-            let Some(vertex) = graph.vertex_raw(v_id) else {
-                return Err(SparseSolverError::Invariant {
-                    message: format!("vertex {v_id} missing from graph during sparse assembly"),
-                });
-            };
-            let dof = vertex.get_optim_size();
-            for c in 0..dof {
-                intervals.push(Interval {
-                    col: offset + c,
-                    start: offset + c,
-                    end: offset + dof,
-                });
-            }
-        }
-        t.now_and_reset("pt1: intervals generated");
-
-        intervals.sort_unstable_by_key(|k| k.col);
-        t.now_and_reset("pt2: global sort");
-
-        let mut row_i = Vec::with_capacity(intervals.len() * 4);
-        let add_row_i = |curr_start: usize, curr_end: usize, vec: &mut Vec<usize>| {
-            vec.extend(curr_start..curr_end);
-        };
-
-        let mut col_i = Vec::with_capacity(cols + 1);
-        col_i.push(0);
-
-        let mut end_idx = 0;
-        while end_idx < intervals.len() {
-            let current_col = intervals[end_idx].col;
-            while col_i.len() < current_col + 1 {
-                col_i.push(row_i.len());
-            }
-
-            let start_idx = end_idx;
-            while end_idx < intervals.len() && intervals[end_idx].col == current_col {
-                end_idx += 1;
-            }
-
-            let col_intervals = &mut intervals[start_idx..end_idx];
-            col_intervals.sort_unstable_by_key(|a| a.start);
-
-            if let Some(first_interval) = col_intervals.first() {
-                let mut curr_start = first_interval.start;
-                let mut curr_end = first_interval.end;
-
-                for next in col_intervals.iter().skip(1) {
-                    if next.start < curr_end {
-                        curr_end = curr_end.max(next.end);
-                    } else {
-                        add_row_i(curr_start, curr_end, &mut row_i);
-                        curr_start = next.start;
-                        curr_end = next.end;
-                    }
-                }
-                add_row_i(curr_start, curr_end, &mut row_i);
-            }
-        }
-
-        while col_i.len() < cols + 1 {
-            col_i.push(row_i.len());
-        }
-        t.now_and_reset("pt3: merge and emit");
-
-        let symbolic = SymbolicSparseColMat::<usize>::new_checked(cols, cols, col_i, None, row_i);
+        let symbolic = Self::build_symbolic(graph, &vertex_map, cols, &factor_ids)?;
         let workspace = SparseWorkspace::new_with_ordering(symbolic, ordering)?;
         let layout_sig = LayoutSignature::from_graph(graph)?;
         let mut assembler = Self {
@@ -274,15 +119,25 @@ impl SparseAssembler {
         }
 
         let new_layout = LayoutSignature::from_graph(graph)?;
-        if new_layout != self.layout_sig {
-            // Vertex layout / optimizability / dimension changed: symbolic shape and
-            // ordering may be invalid, so do a full rebuild.
+        let layout_changed = new_layout != self.layout_sig;
+
+        if layout_changed {
+            // Supported layout edit: append new vertices at the end while preserving
+            // all existing vertex offsets/dofs/optimizable flags. We can extend the
+            // existing permutation and rebuild symbolic structure without an
+            // expensive METIS/AMD recomputation.
+            if Self::is_layout_append_compatible(&self.layout_sig, &new_layout)
+                && self.rebuild_keeping_perm(graph, new_layout.clone())?
+            {
+                return Ok(());
+            }
+            // Unsupported layout change (removed/moved/shrunk/retyped vertices): full rebuild.
             *self = Self::try_new(graph, self.ordering)?;
             return Ok(());
         }
 
         // Layout unchanged: structural edit is an edge add/remove (or equivalent).
-        // Try an incremental symbolic/LUT update before falling back to full rebuild.
+        // Try an incremental symbolic/LUT update before falling back.
         let new_factor_ids: HashSet<usize> = graph.factor_ids().into_iter().collect();
         let old_factor_ids: HashSet<usize> = self.jacobian_ws.data.keys().copied().collect();
 
@@ -307,7 +162,7 @@ impl SparseAssembler {
 
         if !added.is_empty() {
             let mut new_entries = Vec::with_capacity(added.len());
-            let mut needs_full_rebuild = false;
+            let mut needs_pattern_rebuild = false;
             for edge_id in added {
                 match self.build_jacobian_lut_for_edge(graph, edge_id)? {
                     IncrementalLut::Covered {
@@ -316,14 +171,19 @@ impl SparseAssembler {
                         max_residual,
                     } => new_entries.push((edge_id, entry, max_block, max_residual)),
                     IncrementalLut::NeedsFullRebuild => {
-                        needs_full_rebuild = true;
+                        needs_pattern_rebuild = true;
                         break;
                     }
                 }
             }
 
-            if needs_full_rebuild {
-                *self = Self::try_new(graph, self.ordering)?;
+            if needs_pattern_rebuild {
+                // New edge introduces blocks outside the existing symbolic pattern.
+                // Rebuild pattern+symbolic factorization but REUSE the existing
+                // permutation (skip METIS/AMD), which is the expensive part.
+                if !self.rebuild_keeping_perm(graph, new_layout.clone())? {
+                    *self = Self::try_new(graph, self.ordering)?;
+                }
                 return Ok(());
             }
 
@@ -338,6 +198,52 @@ impl SparseAssembler {
         self.generation = graph.generation();
         self.layout_sig = new_layout;
         Ok(())
+    }
+
+    fn is_layout_append_compatible(old: &LayoutSignature, new: &LayoutSignature) -> bool {
+        if new.total_dof < old.total_dof || new.entries.len() < old.entries.len() {
+            return false;
+        }
+        let new_map: HashMap<usize, (usize, usize, bool)> =
+            new.entries.iter().map(|e| (e.0, (e.1, e.2, e.3))).collect();
+        for (id, off, dof, opt) in &old.entries {
+            match new_map.get(id) {
+                Some(&(no, nd, nopt)) if no == *off && nd == *dof && nopt == *opt => {}
+                _ => return false,
+            }
+        }
+        for (id, off, _dof, _opt) in &new.entries {
+            if old.entries.binary_search_by_key(id, |e| e.0).is_ok() {
+                continue;
+            }
+            // New vertex must be appended at/after old total_dof.
+            if *off < old.total_dof {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn rebuild_keeping_perm(
+        &mut self,
+        graph: &Graph,
+        new_layout: LayoutSignature,
+    ) -> Result<bool, SparseSolverError> {
+        let layout = graph.vertex_layout()?;
+        let vertex_map = layout.offsets.clone();
+        let cols = layout.total_dof;
+        let factor_ids = graph.factor_ids();
+        let symbolic = Self::build_symbolic(graph, &vertex_map, cols, &factor_ids)?;
+        let Some(workspace) = SparseWorkspace::new_reusing_perm(symbolic, self.workspace.perm())?
+        else {
+            return Ok(false);
+        };
+        self.workspace = workspace;
+        self.vertex_map = vertex_map;
+        self.layout_sig = new_layout;
+        self.generation = graph.generation();
+        self.rebuild_jacobian_ws(graph)?;
+        Ok(true)
     }
 
     fn build_jacobian_lut_for_edge(
@@ -436,6 +342,166 @@ impl SparseAssembler {
         })
     }
 
+    fn build_symbolic(
+        graph: &Graph,
+        vertex_map: &HashMap<usize, usize>,
+        cols: usize,
+        factor_ids: &[usize],
+    ) -> Result<SymbolicSparseColMat<usize>, SparseSolverError> {
+        // Capacity estimate: factor blocks + per-vertex diagonal blocks.
+        let mut intervals = Vec::with_capacity(factor_ids.len().saturating_mul(16) + cols);
+        for &edge_id in factor_ids {
+            let Some(edge) = graph.factor_raw(edge_id) else {
+                return Err(SparseSolverError::MissingFactor { edge: edge_id });
+            };
+            let ii = edge.get_vertices();
+            for i in 0..ii.len() {
+                let v_i = ii[i];
+                let Some(vtx_i) = graph.vertex_raw(v_i) else {
+                    return Err(SparseSolverError::MissingVertexMap {
+                        edge: edge_id,
+                        slot: i,
+                        vertex: v_i,
+                    });
+                };
+                let offset_i =
+                    *vertex_map
+                        .get(&v_i)
+                        .ok_or(SparseSolverError::MissingVertexMap {
+                            edge: edge_id,
+                            slot: i,
+                            vertex: v_i,
+                        })?;
+                let width = edge
+                    .try_get_jacobian(i)
+                    .map_err(|source| SparseSolverError::EdgeEvaluation {
+                        edge: edge_id,
+                        source,
+                    })?
+                    .ncols();
+                let i_optimizable = vtx_i.is_optimizable();
+
+                #[allow(clippy::needless_range_loop)]
+                for j in 0..ii.len() {
+                    let v_j = ii[j];
+                    let Some(vtx_j) = graph.vertex_raw(v_j) else {
+                        return Err(SparseSolverError::MissingVertexMap {
+                            edge: edge_id,
+                            slot: j,
+                            vertex: v_j,
+                        });
+                    };
+                    // Only include blocks that touch at least one optimizable variable.
+                    // Fixed-fixed blocks are irrelevant to the solve and would create
+                    // structural entries that GN pinning cannot meaningfully use.
+                    if !i_optimizable && !vtx_j.is_optimizable() {
+                        continue;
+                    }
+                    let offset_j =
+                        *vertex_map
+                            .get(&v_j)
+                            .ok_or(SparseSolverError::MissingVertexMap {
+                                edge: edge_id,
+                                slot: j,
+                                vertex: v_j,
+                            })?;
+                    let height = edge
+                        .try_get_jacobian(j)
+                        .map_err(|source| SparseSolverError::EdgeEvaluation {
+                            edge: edge_id,
+                            source,
+                        })?
+                        .ncols();
+                    let normal_start = offset_j;
+                    let normal_end = offset_j + height;
+
+                    for c in 0..width {
+                        let col_idx = offset_i + c;
+                        if col_idx >= cols {
+                            continue;
+                        }
+                        let clamped_start = normal_start.max(col_idx);
+                        if clamped_start <= normal_end {
+                            intervals.push(Interval {
+                                col: col_idx,
+                                start: clamped_start,
+                                end: normal_end,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        // Every vertex needs its diagonal block in the pattern even when no factor
+        // touches it: LM adds damping there, GN pins fixed vertices there, and a
+        // missing entry leaves a structurally zero pivot.
+        for (&v_id, &offset) in vertex_map {
+            let Some(vertex) = graph.vertex_raw(v_id) else {
+                return Err(SparseSolverError::Invariant {
+                    message: format!("vertex {v_id} missing from graph during sparse assembly"),
+                });
+            };
+            let dof = vertex.get_optim_size();
+            for c in 0..dof {
+                intervals.push(Interval {
+                    col: offset + c,
+                    start: offset + c,
+                    end: offset + dof,
+                });
+            }
+        }
+
+        intervals.sort_unstable_by_key(|k| k.col);
+
+        let mut row_i = Vec::with_capacity(intervals.len() * 4);
+        let add_row_i = |curr_start: usize, curr_end: usize, vec: &mut Vec<usize>| {
+            vec.extend(curr_start..curr_end);
+        };
+
+        let mut col_i = Vec::with_capacity(cols + 1);
+        col_i.push(0);
+
+        let mut end_idx = 0;
+        while end_idx < intervals.len() {
+            let current_col = intervals[end_idx].col;
+            while col_i.len() < current_col + 1 {
+                col_i.push(row_i.len());
+            }
+
+            let start_idx = end_idx;
+            while end_idx < intervals.len() && intervals[end_idx].col == current_col {
+                end_idx += 1;
+            }
+
+            let col_intervals = &mut intervals[start_idx..end_idx];
+            col_intervals.sort_unstable_by_key(|a| a.start);
+
+            if let Some(first_interval) = col_intervals.first() {
+                let mut curr_start = first_interval.start;
+                let mut curr_end = first_interval.end;
+
+                for next in col_intervals.iter().skip(1) {
+                    if next.start < curr_end {
+                        curr_end = curr_end.max(next.end);
+                    } else {
+                        add_row_i(curr_start, curr_end, &mut row_i);
+                        curr_start = next.start;
+                        curr_end = next.end;
+                    }
+                }
+                add_row_i(curr_start, curr_end, &mut row_i);
+            }
+        }
+
+        while col_i.len() < cols + 1 {
+            col_i.push(row_i.len());
+        }
+
+        Ok(SymbolicSparseColMat::<usize>::new_checked(
+            cols, cols, col_i, None, row_i,
+        ))
+    }
     fn rebuild_jacobian_ws(&mut self, graph: &Graph) -> Result<(), SparseSolverError> {
         let mut jws = JacobianWorkspace::default();
 
@@ -764,4 +830,204 @@ struct JacobianWorkspace {
 #[derive(Default, Debug, Clone)]
 struct JacobianElement {
     data_j_v: Vec<(bool, Vec<usize>)>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
+    use crate::lie_types::lie::{LieTrait, ManifoldW, TangentW};
+    use crate::lie_types::matrix::SqMatrixTrait;
+    use crate::lie_types::se2::SE2;
+    use crate::vertices::vertex::{SE2Vertex, VertexId};
+    use nalgebra as na;
+
+    fn add_between(g: &mut Graph, a: usize, b: usize, dx: f64, dy: f64, dtheta: f64) -> usize {
+        let e = BetweenSE2EdgeAnalytic::try_new_raw(
+            TangentW::<SE2>::na_new([dx, dy, dtheta]).eexp(),
+            [a, b],
+            <SE2 as LieTrait>::JacobianT::identity(),
+        )
+        .unwrap();
+        g.add_edge(e).unwrap().as_usize()
+    }
+
+    fn perm_fwd(a: &SparseAssembler) -> Vec<usize> {
+        a.workspace.perm().as_ref().arrays().0.to_vec()
+    }
+
+    fn build_chain3() -> (Graph, usize, usize, usize) {
+        let mut g = Graph::default();
+        let v0 = g
+            .add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), false))
+            .unwrap()
+            .as_usize();
+        let v1 = g
+            .add_vertex(SE2Vertex::new(
+                TangentW::<SE2>::na_new([0.1, 0.0, 0.0]).eexp(),
+                true,
+            ))
+            .unwrap()
+            .as_usize();
+        let v2 = g
+            .add_vertex(SE2Vertex::new(
+                TangentW::<SE2>::na_new([0.2, 0.0, 0.0]).eexp(),
+                true,
+            ))
+            .unwrap()
+            .as_usize();
+        add_between(&mut g, v0, v1, 1.0, 0.0, 0.0);
+        add_between(&mut g, v1, v2, 1.0, 0.0, 0.0);
+        (g, v0, v1, v2)
+    }
+
+    fn solve_delta(g: &mut Graph, a: &mut SparseAssembler) -> na::DVector<f64> {
+        let _ = a.linearize(g).unwrap();
+        let delta = a.solve(g, None).unwrap();
+        assert!(delta.iter().all(|v| v.is_finite()));
+        delta
+    }
+
+    #[test]
+    fn edge_removal_is_incremental_and_keeps_solution() {
+        let (mut g, v0, _v1, v2) = build_chain3();
+        let e02 = add_between(&mut g, v0, v2, 2.0, 0.0, 0.0);
+        let mut a = SparseAssembler::try_new(&g, Ordering::Amd).unwrap();
+        let perm_before = perm_fwd(&a);
+        solve_delta(&mut g, &mut a);
+
+        g.remove_edge_raw(e02).unwrap();
+        a.ensure_current(&g).unwrap();
+        assert_eq!(
+            perm_before,
+            perm_fwd(&a),
+            "removal should keep perm/symbolic"
+        );
+        let delta = solve_delta(&mut g, &mut a);
+        assert_eq!(delta.len(), a.workspace.dim());
+    }
+
+    #[test]
+    fn edge_add_covered_by_existing_pattern_is_incremental() {
+        let (mut g, v0, _v1, v2) = build_chain3();
+        let e02 = add_between(&mut g, v0, v2, 2.0, 0.0, 0.0);
+        let mut a = SparseAssembler::try_new(&g, Ordering::Amd).unwrap();
+        g.remove_edge_raw(e02).unwrap();
+        a.ensure_current(&g).unwrap();
+        let perm_before = perm_fwd(&a);
+
+        let _e02b = add_between(&mut g, v0, v2, 2.1, 0.0, 0.0);
+        a.ensure_current(&g).unwrap();
+        assert_eq!(
+            perm_before,
+            perm_fwd(&a),
+            "covered edge add should not rebuild perm"
+        );
+        let delta = solve_delta(&mut g, &mut a);
+        assert_eq!(delta.len(), a.workspace.dim());
+    }
+
+    #[test]
+    fn edge_add_new_block_reuses_perm_without_metis() {
+        let (mut g, v0, _v1, v2) = build_chain3();
+        let mut a = SparseAssembler::try_new(&g, Ordering::Amd).unwrap();
+        let perm_before = perm_fwd(&a);
+        let dim_before = a.workspace.dim();
+
+        // Adds a new 0-2 block not present before: pattern grows, but perm can be reused.
+        let _e02 = add_between(&mut g, v0, v2, 2.0, 0.0, 0.0);
+        a.ensure_current(&g).unwrap();
+        assert_eq!(dim_before, a.workspace.dim());
+        assert_eq!(
+            perm_before,
+            perm_fwd(&a),
+            "same-dim new block should reuse perm"
+        );
+
+        let delta = solve_delta(&mut g, &mut a);
+        assert_eq!(delta.len(), dim_before);
+    }
+
+    #[test]
+    fn append_vertex_layout_reuses_perm_prefix() {
+        let (mut g, _v0, _v1, v2) = build_chain3();
+        let mut a = SparseAssembler::try_new(&g, Ordering::Amd).unwrap();
+        let perm_before = perm_fwd(&a);
+        let dim_before = a.workspace.dim();
+
+        let v3 = g
+            .add_vertex(SE2Vertex::new(
+                TangentW::<SE2>::na_new([0.3, 0.0, 0.0]).eexp(),
+                true,
+            ))
+            .unwrap()
+            .as_usize();
+        add_between(&mut g, v2, v3, 1.0, 0.0, 0.0);
+
+        a.ensure_current(&g).unwrap();
+        let perm_after = perm_fwd(&a);
+        assert!(a.workspace.dim() > dim_before);
+        assert_eq!(
+            &perm_after[..perm_before.len()],
+            &perm_before[..],
+            "prefix perm preserved"
+        );
+        assert_eq!(
+            perm_after[perm_before.len()..].to_vec(),
+            (dim_before..a.workspace.dim()).collect::<Vec<_>>(),
+            "new dims appended in identity order"
+        );
+
+        let delta = solve_delta(&mut g, &mut a);
+        assert_eq!(delta.len(), a.workspace.dim());
+    }
+
+    #[test]
+    fn layout_change_not_append_compatible_rebuilds_but_is_correct() {
+        let (mut g, v0, v1, v2) = build_chain3();
+        let mut a = SparseAssembler::try_new(&g, Ordering::Amd).unwrap();
+        solve_delta(&mut g, &mut a);
+
+        // Toggle optimizability (layout entry changes, not append-compatible).
+        if let Some(v) = g.vertex_mut(VertexId::<()>::from_raw(v1)) {
+            v.optimizable(false);
+        }
+        // toggle doesn't bump generation; force a structural bump so ensure_current runs.
+        let e_tmp = add_between(&mut g, v0, v2, 2.0, 0.0, 0.0);
+        g.remove_edge_raw(e_tmp).unwrap();
+        a.ensure_current(&g).unwrap();
+
+        let delta = solve_delta(&mut g, &mut a);
+        assert!(delta.iter().all(|v| v.is_finite()));
+        assert_eq!(delta.len(), a.workspace.dim());
+    }
+
+    #[test]
+    fn generation_guard_skips_when_unchanged() {
+        let (mut g, _v0, _v1, _v2) = build_chain3();
+        let mut a = SparseAssembler::try_new(&g, Ordering::Amd).unwrap();
+        let generation = g.generation();
+        let perm_before = perm_fwd(&a);
+        let dim_before = a.workspace.dim();
+        a.ensure_current(&g).unwrap();
+        assert_eq!(a.generation, generation);
+        assert_eq!(g.generation(), generation);
+        assert_eq!(perm_before, perm_fwd(&a));
+        assert_eq!(dim_before, a.workspace.dim());
+    }
+
+    #[test]
+    fn same_edge_ids_generation_desync_forces_safe_rebuild() {
+        let (mut g, _v0, _v1, _v2) = build_chain3();
+        let mut a = SparseAssembler::try_new(&g, Ordering::Amd).unwrap();
+        solve_delta(&mut g, &mut a);
+        // Simulate desynced generation (e.g. unchecked replacement): generation differs but ids same.
+        a.generation = a.generation.wrapping_sub(1);
+        let old_gen = a.generation;
+        a.ensure_current(&g).unwrap();
+        assert_eq!(a.generation, g.generation());
+        assert_ne!(old_gen, a.generation);
+        let delta = solve_delta(&mut g, &mut a);
+        assert!(delta.iter().all(|v| v.is_finite()));
+    }
 }
