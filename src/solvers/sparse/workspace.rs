@@ -17,17 +17,16 @@ use crate::utils::Timer;
 /// Fill-reducing ordering for the sparse Cholesky.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ordering {
-    /// Approximate minimum degree: the better choice on sparse/2-D-like graphs.
+    /// Approximate minimum degree: the tuned default across tested graph shapes
+    /// with faer's default supernodal relaxation.
     Amd,
-    /// METIS nested dissection on the scalar Hessian graph: the better choice on
-    /// denser 3-D-like graphs.
+    /// METIS nested dissection on the scalar Hessian graph.
     Metis,
     /// METIS nested dissection on the vertex-block graph, expanded back to a
     /// scalar permutation while keeping each vertex's DOFs contiguous.
     BlockMetis,
-    /// Cheap graph-shape heuristic over vertex/factor counts, block dimensions,
-    /// and Hessian sparsity. Chooses [`Ordering::BlockMetis`] for large graphs
-    /// with SE3-sized blocks, otherwise [`Ordering::Amd`] or [`Ordering::Metis`].
+    /// Graph-shape heuristic for tuned defaults. See [`GraphShape`] for the
+    /// cheap shape metrics used to select defaults.
     AutoSelect,
 }
 
@@ -41,28 +40,102 @@ pub(crate) struct OrderingStats {
     pub max_block_dim: usize,
 }
 
-impl Ordering {
-    /// Resolves `AutoSelect` to a concrete fill-reducing ordering.
+/// Cheap graph-shape analysis used to select tuning defaults.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct GraphShape {
+    pub vertices: usize,
+    pub factors: usize,
+    pub dim: usize,
+    pub nnz: usize,
+    pub max_block_dim: usize,
+}
+
+impl GraphShape {
+    #[must_use]
+    pub(crate) const fn from_stats(stats: OrderingStats) -> Self {
+        Self {
+            vertices: stats.vertices,
+            factors: stats.factors,
+            dim: stats.dim,
+            nnz: stats.nnz,
+            max_block_dim: stats.max_block_dim,
+        }
+    }
+
+    /// Total optimization DOFs per vertex block, scaled by 100 (integer-only).
+    #[must_use]
+    pub(crate) const fn avg_block_dim_x100(self) -> usize {
+        if self.vertices == 0 {
+            0
+        } else {
+            self.dim.saturating_mul(100) / self.vertices
+        }
+    }
+
+    /// Factor incidence per vertex, scaled by 1000 (integer-only).
+    #[must_use]
+    pub(crate) const fn factor_incidence_x1000(self) -> usize {
+        if self.vertices == 0 {
+            0
+        } else {
+            self.factors.saturating_mul(1000) / self.vertices
+        }
+    }
+
+    /// Average lower-Hessian nonzeros per DOF, scaled by 100 (integer-only).
+    #[must_use]
+    pub(crate) const fn nnz_per_dof_x100(self) -> usize {
+        if self.dim == 0 {
+            0
+        } else {
+            self.nnz.saturating_mul(100) / self.dim
+        }
+    }
+
+    #[must_use]
+    pub(crate) const fn is_large(self) -> bool {
+        self.vertices >= 512
+    }
+
+    #[must_use]
+    #[allow(dead_code)] // Shape signal retained for future tuned profiles.
+    pub(crate) const fn is_se3_block_graph(self) -> bool {
+        self.max_block_dim >= 6
+    }
+
+    #[must_use]
+    #[allow(dead_code)] // Shape signal retained for future tuned profiles.
+    pub(crate) const fn is_dense_hessian(self) -> bool {
+        self.nnz_per_dof_x100() > 20 * 100
+    }
+
+    /// Resolves tuning defaults from the analyzed shape.
     ///
-    /// The heuristic is O(1) arithmetic using counts/symbolic nnz plus the
-    /// maximum vertex optimization dimension. Dense graphs keep scalar METIS
-    /// ordering. Sparse large graphs with SE3-sized variable blocks use block
-    /// METIS instead of scalar AMD, keeping each vertex's DOFs contiguous.
+    /// Experiments across SE2/SE3, sparse and dense pose graphs with faer's
+    /// default supernodal relaxation showed scalar AMD as the best overall
+    /// default. Keep the shape signals here so future faer-dependent profiles
+    /// can be introduced in one place; explicit `Metis` / `BlockMetis` remain
+    /// available for callers with specialized workloads.
+    #[must_use]
+    pub(crate) const fn default_ordering(self) -> Ordering {
+        Ordering::Amd
+    }
+
+    #[must_use]
+    pub(crate) fn supernodal_params(
+        self,
+    ) -> faer::sparse::linalg::SymbolicSupernodalParams<'static> {
+        let _ = self;
+        faer::sparse::linalg::SymbolicSupernodalParams::default()
+    }
+}
+
+impl Ordering {
+    /// Resolves `AutoSelect` to a concrete fill-reducing ordering using the
+    /// graph-shape helper.
     pub(crate) const fn resolve(self, stats: OrderingStats) -> Self {
         match self {
-            Self::AutoSelect => {
-                let large_enough = stats.vertices >= 512;
-                let high_edge_incidence =
-                    stats.factors.saturating_mul(2) > stats.vertices.saturating_mul(5);
-                let high_column_density = stats.nnz > stats.dim.saturating_mul(20);
-                if large_enough && high_edge_incidence && high_column_density {
-                    Self::Metis
-                } else if large_enough && stats.max_block_dim >= 6 {
-                    Self::BlockMetis
-                } else {
-                    Self::Amd
-                }
-            }
+            Self::AutoSelect => GraphShape::from_stats(stats).default_ordering(),
             explicit => explicit,
         }
     }
@@ -182,6 +255,7 @@ impl SparseWorkspace {
         stats: OrderingStats,
         block_graph: Option<&BlockGraph>,
     ) -> Result<(Self, Vec<usize>), SparseSolverError> {
+        let shape = GraphShape::from_stats(stats);
         let ordering = ordering.resolve(stats);
         let dim = spmap.nrows();
         let nnz = spmap.compute_nnz();
@@ -195,7 +269,7 @@ impl SparseWorkspace {
             }
             _ => Self::compute_perm(&smat, ordering, dim, nnz)?,
         };
-        Self::build_from_smat(smat, perm)
+        Self::build_from_smat(smat, perm, shape)
     }
 
     /// Builds workspace reusing an existing permutation.
@@ -208,6 +282,7 @@ impl SparseWorkspace {
     pub(crate) fn new_reusing_perm(
         spmap: SymbolicSparseColMat<usize>,
         old_perm: &faer::perm::Perm<usize>,
+        shape: GraphShape,
     ) -> Result<Option<(Self, Vec<usize>)>, SparseSolverError> {
         let dim = spmap.nrows();
         let Some(perm) = Self::extend_perm(old_perm, dim) else {
@@ -215,7 +290,7 @@ impl SparseWorkspace {
         };
         let nnz = spmap.compute_nnz();
         let smat = SparseColMat::new(spmap, vec![0.0; nnz]);
-        Ok(Some(Self::build_from_smat(smat, perm)?))
+        Ok(Some(Self::build_from_smat(smat, perm, shape)?))
     }
 
     #[must_use]
@@ -546,6 +621,7 @@ impl SparseWorkspace {
     fn build_from_smat(
         mut smat: SparseColMat<usize, f64>,
         perm: faer::perm::Perm<usize>,
+        shape: GraphShape,
     ) -> Result<(Self, Vec<usize>), SparseSolverError> {
         let rows = smat.nrows();
         let dim = smat.ncols();
@@ -659,9 +735,7 @@ impl SparseWorkspace {
                 unsafe { simplicial::EliminationTreeRef::from_inner(&etree) },
                 &col_counts,
                 stack,
-                faer::sparse::linalg::SymbolicSupernodalParams {
-                    relax: Some(&[(usize::MAX, 1.0)]),
-                },
+                shape.supernodal_params(),
             )
             .map_err(|_| SparseSolverError::Invariant {
                 message: "symbolic supernodal Cholesky factorization failed".to_string(),
@@ -812,53 +886,43 @@ mod tests {
     }
 
     #[test]
-    fn autoselect_uses_block_metis_for_sparse_se3_pose_graphs() {
-        // sphere2500: 2500 vertices, 4949 factors, 6 DoF/vertex, lower Hessian nnz ~230k.
-        assert_eq!(
-            Ordering::AutoSelect.resolve(stats(2500, 4949, 15_000, 230_664, 6)),
-            Ordering::BlockMetis
-        );
-        // torus3D-like sparse SE3 graph.
-        assert_eq!(
-            Ordering::AutoSelect.resolve(stats(5000, 9048, 30_000, 300_000, 6)),
-            Ordering::BlockMetis
-        );
+    fn graph_shape_classifies_representative_pose_graphs() {
+        // sphere2500: sparse SE3 graph.
+        let sphere = GraphShape::from_stats(stats(2500, 4949, 15_000, 230_664, 6));
+        assert!(sphere.is_large());
+        assert!(sphere.is_se3_block_graph());
+        assert!(!sphere.is_dense_hessian());
+        assert_eq!(sphere.avg_block_dim_x100(), 600);
+        assert_eq!(sphere.factor_incidence_x1000(), 1979);
+        assert_eq!(sphere.nnz_per_dof_x100(), 1537);
+
+        // parking-garage: dense SE3 graph.
+        let parking = GraphShape::from_stats(stats(1661, 6275, 9966, 260_781, 6));
+        assert!(parking.is_large());
+        assert!(parking.is_se3_block_graph());
+        assert!(parking.is_dense_hessian());
+
+        // M3500: SE2 graph.
+        let m3500 = GraphShape::from_stats(stats(3500, 5453, 10_500, 70_077, 3));
+        assert!(!m3500.is_se3_block_graph());
+        assert!(!m3500.is_dense_hessian());
     }
 
     #[test]
-    fn autoselect_uses_scalar_metis_for_dense_se3_graphs() {
-        // parking-garage: 1661 vertices, 6275 factors, 6 DoF/vertex, lower Hessian nnz ~260k.
-        assert_eq!(
-            Ordering::AutoSelect.resolve(stats(1661, 6275, 9966, 260_781, 6)),
-            Ordering::Metis
-        );
-        // sphere_bignoise/grid3D-like dense SE3 graph.
-        assert_eq!(
-            Ordering::AutoSelect.resolve(stats(2200, 8647, 13_200, 400_000, 6)),
-            Ordering::Metis
-        );
+    fn autoselect_uses_tuned_amd_default_for_all_shapes() {
+        for shape in [
+            stats(2500, 4949, 15_000, 230_664, 6),
+            stats(1661, 6275, 9966, 260_781, 6),
+            stats(3500, 5453, 10_500, 70_077, 3),
+            stats(2000, 20_000, 6000, 500_000, 3),
+            stats(100, 500, 600, 100_000, 6),
+        ] {
+            assert_eq!(Ordering::AutoSelect.resolve(shape), Ordering::Amd);
+        }
     }
 
     #[test]
-    fn autoselect_keeps_scalar_ordering_for_2d_graphs() {
-        // M3500: 3500 vertices, 5453 factors, 3 DoF/vertex, lower Hessian nnz ~70k.
-        assert_eq!(
-            Ordering::AutoSelect.resolve(stats(3500, 5453, 10_500, 70_077, 3)),
-            Ordering::Amd
-        );
-        // A dense 3-DoF graph still uses scalar heuristic.
-        assert_eq!(
-            Ordering::AutoSelect.resolve(stats(2000, 20_000, 6000, 500_000, 3)),
-            Ordering::Metis
-        );
-    }
-
-    #[test]
-    fn autoselect_keeps_small_or_explicit_orderings() {
-        assert_eq!(
-            Ordering::AutoSelect.resolve(stats(100, 500, 600, 100_000, 6)),
-            Ordering::Amd
-        );
+    fn explicit_orderings_are_preserved() {
         assert_eq!(
             Ordering::Amd.resolve(stats(1661, 6275, 9966, 260_781, 6)),
             Ordering::Amd
@@ -948,7 +1012,15 @@ mod tests {
                 vec![1usize, 2, 0].into_boxed_slice(),
             )
         };
-        let (mut ws, _orig_to_factored) = SparseWorkspace::build_from_smat(smat, perm).unwrap();
+        let shape = GraphShape {
+            vertices: 0,
+            factors: 0,
+            dim,
+            nnz: 6,
+            max_block_dim: 3,
+        };
+        let (mut ws, _orig_to_factored) =
+            SparseWorkspace::build_from_smat(smat, perm, shape).unwrap();
 
         let h = [[4.0, 1.0, 2.0], [1.0, 5.0, 0.5], [2.0, 0.5, 6.0]];
         for i in 0..dim {

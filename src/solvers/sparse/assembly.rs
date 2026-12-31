@@ -6,7 +6,9 @@ use nalgebra as na;
 use crate::edges::edge::EdgeTrait;
 use crate::solvers::graph::{Graph, GraphError};
 use crate::solvers::sparse::error::SparseSolverError;
-use crate::solvers::sparse::workspace::{BlockGraph, Ordering, OrderingStats, SparseWorkspace};
+use crate::solvers::sparse::workspace::{
+    BlockGraph, GraphShape, Ordering, OrderingStats, SparseWorkspace,
+};
 use crate::vertices::vertex::VertexTrait;
 
 #[derive(Clone, Copy, Debug)]
@@ -559,8 +561,16 @@ impl SparseAssembler {
             symbolic,
             mut jacobian_ws,
         } = Self::build_symbolic(graph, &vertex_map, cols, &factor_ids)?;
+        let stats = OrderingStats {
+            vertices: layout.ids.len(),
+            factors: factor_ids.len(),
+            dim: cols,
+            nnz: symbolic.compute_nnz(),
+            max_block_dim: layout.dims.values().copied().max().unwrap_or(0),
+        };
+        let shape = GraphShape::from_stats(stats);
         let Some((workspace, orig_to_factored)) =
-            SparseWorkspace::new_reusing_perm(symbolic, self.workspace.perm())?
+            SparseWorkspace::new_reusing_perm(symbolic, self.workspace.perm(), shape)?
         else {
             return Ok(false);
         };
