@@ -31,8 +31,6 @@ metis-sys = "0.3"
 
 pyo3 = { version = "0.27.0", features = ["extension-module", "multiple-pymethods"], optional=true }
 numpy = { version = "0.27", features = ["nalgebra"] , optional=true}
-paste = {version = "1.0.15", optional=true}
-
 
 [profile.release]
 debug = false
@@ -56,7 +54,6 @@ path = "integration/jacobian_oracle.rs"
 pymodule = [
     "dep:pyo3",
     "dep:numpy",
-    "dep:paste",
 ]
 
 [[test]]
