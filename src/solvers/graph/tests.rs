@@ -783,3 +783,98 @@ fn for_each_linearized_factor_visits_in_id_order_and_stops_on_error() {
     assert!(stopped.is_err());
     assert_eq!(seen, vec![3]);
 }
+
+#[test]
+fn chi2_and_residual_norm_match_separate_passes_with_robust_kernel() {
+    use crate::kernels::huber::Huber;
+
+    let mut g = Graph::default();
+    let v0 = g
+        .add_vertex(LieVertex::<SE2>::new(ManifoldW::<SE2>::identity(), false))
+        .unwrap();
+    let v1 = g
+        .add_vertex(LieVertex::<SE2>::new(
+            TangentW::<SE2>::na_new([0.8, -0.2, 0.1]).eexp(),
+            true,
+        ))
+        .unwrap();
+    let v2 = g
+        .add_vertex(LieVertex::<SE2>::new(
+            TangentW::<SE2>::na_new([1.7, 0.3, -0.2]).eexp(),
+            true,
+        ))
+        .unwrap();
+    let info = <SE2 as LieTrait>::JacobianT::identity();
+    let mut e1 = BetweenSE2EdgeAnalytic::try_new_raw(
+        TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp(),
+        [v0.as_usize(), v1.as_usize()],
+        info,
+    )
+    .unwrap();
+    e1.set_kernel(Some(std::sync::Arc::new(Huber::try_new(0.5).unwrap())));
+    g.add_edge(e1).unwrap();
+    g.add_edge(
+        BetweenSE2EdgeAnalytic::try_new_raw(
+            TangentW::<SE2>::na_new([1.0, 0.1, 0.0]).eexp(),
+            [v1.as_usize(), v2.as_usize()],
+            info,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+
+    let chi2 = g.chi2().unwrap();
+    let err = g.residual().unwrap().norm();
+    let (combined_chi2, combined_err) = g.chi2_and_residual_norm().unwrap();
+    assert!((combined_chi2 - chi2).abs() <= 1e-12);
+    assert!((combined_err - err).abs() <= 1e-12);
+}
+
+#[test]
+fn linear_factor_count_tracks_insert_remove_clone_and_filtering() {
+    let mut g = Graph::default();
+    let v0 = g
+        .add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), true))
+        .unwrap();
+    let v1 = g
+        .add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), true))
+        .unwrap();
+    let e = g
+        .add_edge(
+            BetweenSE2EdgeAnalytic::try_new(
+                TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp(),
+                (v0, v1),
+                <SE2 as LieTrait>::JacobianT::identity(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(g.linear_factor_count, 0);
+
+    let linear = g
+        .insert_edge(
+            EdgeId::<()>::from_raw(99),
+            Box::new(LinearTestFactor {
+                vertices: vec![v0.as_usize()],
+                hessian: na::DMatrix::identity(3, 3),
+                identity: na::DMatrix::identity(3, 3),
+            }),
+        )
+        .unwrap();
+    assert_eq!(g.linear_factor_count, 1);
+    assert_eq!(g.clone().linear_factor_count, 1);
+    assert_eq!(g.without_linear_factors().unwrap().linear_factor_count, 0);
+
+    let chi2 = g.chi2().unwrap();
+    let residual_norm = g.residual().unwrap().norm();
+    let (combined_chi2, combined_err) = g.chi2_and_residual_norm().unwrap();
+    assert!((combined_chi2 - chi2).abs() <= 1e-12);
+    assert!((combined_err - residual_norm).abs() <= 1e-12);
+
+    g.remove_edge(linear).unwrap();
+    assert_eq!(g.linear_factor_count, 0);
+    assert!(g.factor(e).is_some());
+    let (combined_chi2, combined_err) = g.chi2_and_residual_norm().unwrap();
+    assert!((combined_chi2 - g.chi2().unwrap()).abs() <= 1e-12);
+    assert!((combined_err - g.residual().unwrap().norm()).abs() <= 1e-12);
+}

@@ -76,6 +76,10 @@ pub(crate) struct SparseAssembler {
     fixed_diag: Vec<usize>,
     // Reused damping/pinning backup buffer (no per-solve allocation).
     diag_backup: Vec<f64>,
+    /// Robust chi2 accumulated during the most recent successful `linearize`.
+    last_chi2: f64,
+    /// Squared raw residual norm accumulated during the most recent successful `linearize`.
+    last_residual_norm_sq: f64,
 }
 
 fn build_block_graph(
@@ -171,6 +175,8 @@ fn assemble_factor(
     h: &mut na::DMatrix<f64>,
     info_r: &mut na::DVector<f64>,
     jt_r: &mut na::DVector<f64>,
+    chi2_acc: &mut f64,
+    residual_norm_sq: &mut f64,
 ) -> Result<(), SparseSolverError> {
     let slots = &plan.slots;
     if slots.len() != edge.vertices().len() {
@@ -201,10 +207,20 @@ fn assemble_factor(
             .map_err(|source| SparseSolverError::Graph(GraphError::from_edge_error(key, source)))?;
         &residual_owned
     };
+    for &x in residual.iter() {
+        *residual_norm_sq += x * x;
+    }
     let info_view = edge.get_info();
     let m = residual.len();
     info_r.rows_mut(0, m).gemv(1.0, &info_view, residual, 0.0);
     let chi2_unhalved = residual.dot(&info_r.rows(0, m));
+    let edge_chi2 = 0.5 * edge.robust_rho(chi2_unhalved);
+    if !edge_chi2.is_finite() {
+        return Err(SparseSolverError::Graph(GraphError::NonFinite {
+            message: format!("edge {key} produced non-finite chi2"),
+        }));
+    }
+    *chi2_acc += 2.0 * edge_chi2;
     let w = edge.robust_weight(chi2_unhalved);
 
     let mut count = 0usize;
@@ -354,6 +370,8 @@ impl SparseAssembler {
             optimizable_diag: Vec::new(),
             fixed_diag: Vec::new(),
             diag_backup: Vec::new(),
+            last_chi2: 0.0,
+            last_residual_norm_sq: 0.0,
         };
         assembler.rebuild_jacobian_ws(graph)?;
         let (optimizable_diag, fixed_diag) =
@@ -884,11 +902,15 @@ impl SparseAssembler {
             h,
             info_r,
             jt_r,
+            last_chi2,
+            last_residual_norm_sq,
             ..
         } = self;
         let plans = &jacobian_ws.plans;
         let mut plan_idx = 0usize;
         let mut deferred_error: Option<SparseSolverError> = None;
+        let mut chi2_acc = 0.0;
+        let mut residual_norm_sq = 0.0;
 
         graph.for_each_linearized_factor::<SparseSolverError, _>(|key, edge, vvec| {
             let plan = plans
@@ -911,9 +933,19 @@ impl SparseAssembler {
             if deferred_error.is_some() {
                 return Ok(());
             }
-            if let Err(err) =
-                assemble_factor(key, edge, vvec, plan, workspace, jt_info, h, info_r, jt_r)
-            {
+            if let Err(err) = assemble_factor(
+                key,
+                edge,
+                vvec,
+                plan,
+                workspace,
+                jt_info,
+                h,
+                info_r,
+                jt_r,
+                &mut chi2_acc,
+                &mut residual_norm_sq,
+            ) {
                 deferred_error = Some(err);
             }
             Ok(())
@@ -931,11 +963,28 @@ impl SparseAssembler {
             });
         }
 
+        let total_chi2 = chi2_acc / 2.0;
+        if !total_chi2.is_finite() {
+            return Err(SparseSolverError::Graph(GraphError::NonFinite {
+                message: "graph chi2 is non-finite".to_owned(),
+            }));
+        }
+        *last_chi2 = total_chi2;
+        *last_residual_norm_sq = residual_norm_sq;
+
         Ok(workspace
             .neg_grad
             .iter()
             .map(|t| t.abs())
             .fold(0.0, f64::max))
+    }
+
+    pub(crate) const fn chi2(&self) -> f64 {
+        self.last_chi2
+    }
+
+    pub(crate) fn residual_norm(&self) -> f64 {
+        self.last_residual_norm_sq.sqrt()
     }
 
     pub(crate) const fn gradient(&self) -> &na::DVector<f64> {

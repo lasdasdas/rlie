@@ -227,6 +227,33 @@ impl EdgeVertexBinding {
     }
 }
 
+/// Result of evaluating an edge once for both robust cost and raw residual norm.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EdgeCost {
+    /// Robustified edge chi2 (half of the convention accumulated by `Graph::chi2`).
+    pub chi2: f64,
+    /// Squared Euclidean norm of the raw (unweighted) residual.
+    pub residual_norm_sq: f64,
+}
+
+/// Compute `r^T * info * r` without allocating temporary vectors.
+fn residual_quadratic_form(info: &DMatrixViewF64Dyn<'_>, r: &[f64]) -> f64 {
+    let n = r.len();
+    let mut acc = 0.0;
+    for i in 0..n {
+        let mut row_dot = 0.0;
+        for j in 0..n {
+            row_dot += info[(i, j)] * r[j];
+        }
+        acc += r[i] * row_dot;
+    }
+    acc
+}
+
+fn residual_norm_sq(r: &[f64]) -> f64 {
+    r.iter().map(|x| x * x).sum()
+}
+
 fn assemble_linear_term(
     edge: &(impl EdgeTraitBase + ?Sized),
     binding: &EdgeVertexBinding,
@@ -494,10 +521,7 @@ where
         Ok(())
     }
 
-    fn validate_residual_length(
-        residual: &na::DVector<f64>,
-        expected: usize,
-    ) -> Result<(), EdgeError> {
+    fn validate_residual_slice(residual: &[f64], expected: usize) -> Result<(), EdgeError> {
         if residual.len() != expected {
             return Err(EdgeError::ResidualLengthMismatch {
                 len: residual.len(),
@@ -508,6 +532,13 @@ where
             return Err(EdgeError::NonFiniteResidual);
         }
         Ok(())
+    }
+
+    fn validate_residual_length(
+        residual: &na::DVector<f64>,
+        expected: usize,
+    ) -> Result<(), EdgeError> {
+        Self::validate_residual_slice(residual.as_slice(), expected)
     }
 
     pub const fn meas(&self) -> &T {
@@ -1000,6 +1031,25 @@ pub trait EdgeEvaluateTrait: EdgeTraitBase {
         Ok(chi2)
     }
 
+    /// Evaluate robust chi2 and raw residual norm together.
+    ///
+    /// The default preserves custom [`Self::try_get_chi2`] overrides and
+    /// evaluates the residual separately; fixed-layout edges override this
+    /// with a single allocation-free evaluation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EdgeError`] when residual evaluation fails or the resulting
+    /// chi2 is non-finite.
+    fn try_get_cost(&self, v: &[&dyn VertexTrait]) -> Result<EdgeCost, EdgeError> {
+        let chi2 = self.try_get_chi2(v)?;
+        let residual = self.try_get_residual(v)?;
+        Ok(EdgeCost {
+            chi2,
+            residual_norm_sq: residual.norm_squared(),
+        })
+    }
+
     /// Fallible residual evaluation.
     ///
     /// # Errors
@@ -1137,6 +1187,37 @@ where
     Mode: JacobianMode,
     Self: EdgeTraitBase + TypedEdge<VertexTypes>,
 {
+    fn try_get_chi2(&self, v: &[&dyn VertexTrait]) -> Result<f64, EdgeError> {
+        let refs = VertexTypes::try_downcast(v).map_err(EdgeError::from)?;
+        let data = VertexTypes::lift_data::<f64>(&refs);
+        let r = self.residual(&data, &refs);
+        let values = r.residual_slice();
+        Self::validate_residual_slice(values, self.info_rows)?;
+        let info = self.get_info();
+        let chi2 = 0.5 * self.robust_rho(residual_quadratic_form(&info, values));
+        if !chi2.is_finite() {
+            return Err(EdgeError::NonFiniteChi2);
+        }
+        Ok(chi2)
+    }
+
+    fn try_get_cost(&self, v: &[&dyn VertexTrait]) -> Result<EdgeCost, EdgeError> {
+        let refs = VertexTypes::try_downcast(v).map_err(EdgeError::from)?;
+        let data = VertexTypes::lift_data::<f64>(&refs);
+        let r = self.residual(&data, &refs);
+        let values = r.residual_slice();
+        Self::validate_residual_slice(values, self.info_rows)?;
+        let info = self.get_info();
+        let chi2 = 0.5 * self.robust_rho(residual_quadratic_form(&info, values));
+        if !chi2.is_finite() {
+            return Err(EdgeError::NonFiniteChi2);
+        }
+        Ok(EdgeCost {
+            chi2,
+            residual_norm_sq: residual_norm_sq(values),
+        })
+    }
+
     fn try_get_residual(&self, v: &[&dyn VertexTrait]) -> Result<na::DVector<f64>, EdgeError> {
         let refs = VertexTypes::try_downcast(v).map_err(EdgeError::from)?;
         let data = VertexTypes::lift_data::<f64>(&refs);
@@ -1895,5 +1976,35 @@ mod tests {
             assert!(max_r <= 1e-12, "se3 residual {label} max |diff| {max_r}");
             assert_blocks_close_dyn(&auto_blocks, &blocks, 1e-12, &format!("se3 {label}"));
         }
+    }
+
+    #[test]
+    fn try_get_cost_matches_chi2_and_residual_norm_with_robust_kernel() {
+        use crate::edges::impls::binary_lie_between::BetweenSE2EdgeAnalytic;
+        use crate::kernels::huber::Huber;
+
+        let mut edge = BetweenSE2EdgeAnalytic::try_new_raw(
+            TangentW::<SE2>::na_new([1.0, 0.2, 0.1]).eexp(),
+            [0, 1],
+            <SE2 as crate::lie_types::lie::LieTrait>::JacobianT::from_diagonal(&na::Vector3::new(
+                4.0, 3.0, 2.0,
+            )),
+        )
+        .unwrap();
+        edge.set_kernel(Some(std::sync::Arc::new(Huber::try_new(0.5).unwrap())));
+        let v0 = LieVertex::<SE2>::new(TangentW::<SE2>::na_new([0.2, -0.1, 0.3]).eexp(), true);
+        let v1 = LieVertex::<SE2>::new(TangentW::<SE2>::na_new([1.4, 0.5, -0.2]).eexp(), true);
+        let verts: Vec<&dyn VertexTrait> = vec![&v0, &v1];
+
+        let residual = edge.try_get_residual(&verts).unwrap();
+        let info = edge.get_info();
+        let expected_chi2 = 0.5 * edge.robust_rho(residual.dot(&(info * &residual)));
+        let expected_norm_sq = residual.norm_squared();
+        let chi2 = edge.try_get_chi2(&verts).unwrap();
+        let cost = edge.try_get_cost(&verts).unwrap();
+
+        assert!((chi2 - expected_chi2).abs() <= 1e-12);
+        assert!((cost.chi2 - expected_chi2).abs() <= 1e-12);
+        assert!((cost.residual_norm_sq - expected_norm_sq).abs() <= 1e-12);
     }
 }

@@ -65,6 +65,9 @@ pub struct Graph {
     edges: BTreeMap<usize, BoxedEdge>,
     vertices: BTreeMap<usize, BoxedVertex>,
     edges_by_vertex: BTreeMap<usize, Vec<usize>>,
+    /// Number of linear separator/marginal factors currently stored.
+    /// Kept as metadata so `chi2` can skip its linear-factor prepass when zero.
+    linear_factor_count: usize,
     next_vertex_id: usize,
     next_edge_id: usize,
     generation: u64,
@@ -76,6 +79,7 @@ impl Default for Graph {
             edges: BTreeMap::new(),
             vertices: BTreeMap::new(),
             edges_by_vertex: BTreeMap::new(),
+            linear_factor_count: 0,
             next_vertex_id: 1,
             next_edge_id: 1,
             generation: 0,
@@ -323,6 +327,9 @@ impl Graph {
         for &v_id in edge.vertices() {
             self.edges_by_vertex.entry(v_id).or_default().push(raw);
         }
+        if edge.as_ref().is_linear_factor() {
+            self.linear_factor_count += 1;
+        }
         self.edges.insert(raw, edge);
         self.next_edge_id = self.next_edge_id.max(next);
         self.bump_generation();
@@ -334,6 +341,7 @@ impl Graph {
         let Some(edge) = self.edges.get(&raw) else {
             return Err(GraphError::UnknownEdge { id: raw });
         };
+        let is_linear = edge.is_linear_factor();
         let var_ids = edge.vertices().to_vec();
         for v_id in var_ids {
             if let Some(list) = self.edges_by_vertex.get_mut(&v_id) {
@@ -341,6 +349,9 @@ impl Graph {
             }
         }
         self.edges.remove(&raw);
+        if is_linear {
+            self.linear_factor_count -= 1;
+        }
         self.bump_generation();
         Ok(())
     }
@@ -733,11 +744,13 @@ impl Graph {
     /// Returns [`GraphError`] if referenced vertices/edges are missing or edge evaluation fails.
     pub fn chi2(&self) -> Result<f64, GraphError> {
         let mut absorbed_ids: Option<HashSet<usize>> = None;
-        for edge in self.edges.values() {
-            if edge.is_linear_factor() {
-                absorbed_ids
-                    .get_or_insert_with(HashSet::new)
-                    .extend(edge.subsumed_factors().iter().copied());
+        if self.linear_factor_count != 0 {
+            for edge in self.edges.values() {
+                if edge.is_linear_factor() {
+                    absorbed_ids
+                        .get_or_insert_with(HashSet::new)
+                        .extend(edge.subsumed_factors().iter().copied());
+                }
             }
         }
 
@@ -804,6 +817,53 @@ impl Graph {
             });
         }
         Ok(total)
+    }
+
+    /// Robust graph chi2 and raw residual norm from one pass over the factors.
+    ///
+    /// This mirrors [`Self::chi2`] and [`Self::residual`] for ordinary sparse
+    /// solver graphs. Graphs carrying linear/marginal factors fall back to the
+    /// separate passes because their chi2 and residual traversals differ.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError`] if referenced vertices/edges are missing, edge
+    /// evaluation fails, or a chi2 value is non-finite.
+    pub(crate) fn chi2_and_residual_norm(&self) -> Result<(f64, f64), GraphError> {
+        if self.linear_factor_count != 0 {
+            return Ok((self.chi2()?, self.residual()?.norm()));
+        }
+
+        let mut acc = 0.0;
+        let mut residual_norm_sq = 0.0;
+        let mut vvec: Vec<&dyn VertexTrait> = Vec::with_capacity(4);
+        for (&fid, edge) in &self.edges {
+            vvec.clear();
+            for &id in edge.vertices() {
+                let v = self
+                    .vertices
+                    .get(&id)
+                    .ok_or(GraphError::UnknownVertex { id })?;
+                vvec.push(v.as_ref());
+            }
+            let cost = edge
+                .try_get_cost(vvec.as_slice())
+                .map_err(|source| GraphError::from_edge_error(fid, source))?;
+            if !cost.chi2.is_finite() {
+                return Err(GraphError::NonFinite {
+                    message: format!("edge {fid} produced non-finite chi2"),
+                });
+            }
+            acc += 2.0 * cost.chi2;
+            residual_norm_sq += cost.residual_norm_sq;
+        }
+        let total = acc / 2.0;
+        if !total.is_finite() {
+            return Err(GraphError::NonFinite {
+                message: "graph chi2 is non-finite".to_owned(),
+            });
+        }
+        Ok((total, residual_norm_sq.sqrt()))
     }
 
     /// Stacked residuals of all factors in ascending factor-id order.
@@ -1036,6 +1096,9 @@ impl Graph {
 
     #[cfg(test)]
     pub(crate) fn insert_edge_unchecked(&mut self, id: usize, edge: BoxedEdge) {
+        if edge.as_ref().is_linear_factor() {
+            self.linear_factor_count += 1;
+        }
         self.edges.insert(id, edge);
         self.next_edge_id = self.next_edge_id.max(id + 1);
         self.bump_generation();

@@ -148,15 +148,22 @@ impl SolverTraits<GN> for SparseSolver<'_> {
         let mut t = Timer::new("gn_setup");
         let (base, assembler) = self.assembler_and_base()?;
         t.now_and_reset("build_ws");
-        let mut curr_chi2 = base.chi2()?;
         let mut vertex_backup = VertexStateBackup::default();
+        let mut curr_chi2 = 0.0;
+        let mut curr_err = 0.0;
+        let mut state_evaluated = false;
 
         for _ in 0..gn.max_iter {
             let max_abs_gradient = assembler.linearize(base)?;
+            if !state_evaluated {
+                curr_chi2 = assembler.chi2();
+                curr_err = assembler.residual_norm();
+                state_evaluated = true;
+            }
             if gradient_converged(max_abs_gradient, gn.grad_tol) {
                 return Ok(SolveResult {
                     chi: curr_chi2,
-                    err: base.residual()?.norm(),
+                    err: curr_err,
                     stop_reason: StopReason::GradientThresh,
                 });
             }
@@ -166,7 +173,7 @@ impl SolverTraits<GN> for SparseSolver<'_> {
                 base.restore_from_backup(&vertex_backup);
                 return Err(e.into());
             }
-            let new_chi2 = match base.chi2() {
+            let (new_chi2, new_err) = match base.chi2_and_residual_norm() {
                 Ok(v) => v,
                 Err(e) => {
                     base.restore_from_backup(&vertex_backup);
@@ -194,10 +201,11 @@ impl SolverTraits<GN> for SparseSolver<'_> {
                     ..
                 } => {
                     curr_chi2 = new_chi2;
+                    curr_err = new_err;
                     if converged {
                         return Ok(SolveResult {
                             chi: curr_chi2,
-                            err: base.residual()?.norm(),
+                            err: curr_err,
                             stop_reason,
                         });
                     }
@@ -207,7 +215,7 @@ impl SolverTraits<GN> for SparseSolver<'_> {
                     if let Some(stop_reason) = stop_reason {
                         return Ok(SolveResult {
                             chi: curr_chi2,
-                            err: base.residual()?.norm(),
+                            err: curr_err,
                             stop_reason,
                         });
                     }
@@ -221,9 +229,13 @@ impl SolverTraits<GN> for SparseSolver<'_> {
                 message: "graph topology changed during solve".to_string(),
             });
         }
+        if !state_evaluated {
+            curr_chi2 = base.chi2()?;
+            curr_err = base.residual()?.norm();
+        }
         Ok(SolveResult {
             chi: curr_chi2,
-            err: base.residual()?.norm(),
+            err: curr_err,
             stop_reason: StopReason::IterReached,
         })
     }
@@ -242,17 +254,24 @@ impl SolverTraits<LM> for SparseSolver<'_> {
         let mut t = Timer::new("gn_setup");
         let (base, assembler) = self.assembler_and_base()?;
         t.now_and_reset("build_ws");
-        let mut curr_chi2 = base.chi2()?;
         let mut vertex_backup = VertexStateBackup::default();
+        let mut curr_chi2 = 0.0;
+        let mut curr_err = 0.0;
+        let mut state_evaluated = false;
         let mut needs_linearize = true;
 
         for _ in 0..lm.max_iter {
             if needs_linearize {
                 let max_abs_gradient = assembler.linearize(base)?;
+                if !state_evaluated {
+                    curr_chi2 = assembler.chi2();
+                    curr_err = assembler.residual_norm();
+                    state_evaluated = true;
+                }
                 if gradient_converged(max_abs_gradient, lm.grad_tol) {
                     return Ok(SolveResult {
                         chi: curr_chi2,
-                        err: base.residual()?.norm(),
+                        err: curr_err,
                         stop_reason: StopReason::GradientThresh,
                     });
                 }
@@ -268,7 +287,7 @@ impl SolverTraits<LM> for SparseSolver<'_> {
                     if lambda > lm.lambda_max {
                         return Ok(SolveResult {
                             chi: curr_chi2,
-                            err: base.residual()?.norm(),
+                            err: curr_err,
                             stop_reason: StopReason::MaxLambda,
                         });
                     }
@@ -280,7 +299,7 @@ impl SolverTraits<LM> for SparseSolver<'_> {
                 base.restore_from_backup(&vertex_backup);
                 return Err(e.into());
             }
-            let new_chi2 = match base.chi2() {
+            let (new_chi2, new_err) = match base.chi2_and_residual_norm() {
                 Ok(v) => v,
                 Err(e) => {
                     base.restore_from_backup(&vertex_backup);
@@ -308,11 +327,12 @@ impl SolverTraits<LM> for SparseSolver<'_> {
                     lambda: lambda_next,
                 } => {
                     curr_chi2 = new_chi2;
+                    curr_err = new_err;
                     lambda = lambda_next;
                     if converged {
                         return Ok(SolveResult {
                             chi: curr_chi2,
-                            err: base.residual()?.norm(),
+                            err: curr_err,
                             stop_reason,
                         });
                     }
@@ -327,7 +347,7 @@ impl SolverTraits<LM> for SparseSolver<'_> {
                     if let Some(stop_reason) = stop_reason {
                         return Ok(SolveResult {
                             chi: curr_chi2,
-                            err: base.residual()?.norm(),
+                            err: curr_err,
                             stop_reason,
                         });
                     }
@@ -341,9 +361,13 @@ impl SolverTraits<LM> for SparseSolver<'_> {
                 message: "graph topology changed during solve".to_string(),
             });
         }
+        if !state_evaluated {
+            curr_chi2 = base.chi2()?;
+            curr_err = base.residual()?.norm();
+        }
         Ok(SolveResult {
             chi: curr_chi2,
-            err: base.residual()?.norm(),
+            err: curr_err,
             stop_reason: StopReason::IterReached,
         })
     }
@@ -357,16 +381,23 @@ impl SolverTraits<Dogleg> for SparseSolver<'_> {
         opts.validate()?;
         let generation = self.base.generation();
         let (base, assembler) = self.assembler_and_base()?;
-        let mut curr_chi2 = base.chi2()?;
         let mut vertex_backup = VertexStateBackup::default();
+        let mut curr_chi2 = 0.0;
+        let mut curr_err = 0.0;
+        let mut state_evaluated = false;
         let mut radius = opts.radius_init;
 
         for _ in 0..opts.max_iter {
             let max_abs_gradient = assembler.linearize(base)?;
+            if !state_evaluated {
+                curr_chi2 = assembler.chi2();
+                curr_err = assembler.residual_norm();
+                state_evaluated = true;
+            }
             if gradient_converged(max_abs_gradient, opts.grad_tol) {
                 return Ok(SolveResult {
                     chi: curr_chi2,
-                    err: base.residual()?.norm(),
+                    err: curr_err,
                     stop_reason: StopReason::GradientThresh,
                 });
             }
@@ -377,7 +408,7 @@ impl SolverTraits<Dogleg> for SparseSolver<'_> {
             if !gg.is_finite() || gg <= 0.0 {
                 return Ok(SolveResult {
                     chi: curr_chi2,
-                    err: base.residual()?.norm(),
+                    err: curr_err,
                     stop_reason: StopReason::GradientThresh,
                 });
             }
@@ -440,7 +471,7 @@ impl SolverTraits<Dogleg> for SparseSolver<'_> {
             if step_norm < opts.step_tol {
                 return Ok(SolveResult {
                     chi: curr_chi2,
-                    err: base.residual()?.norm(),
+                    err: curr_err,
                     stop_reason: StopReason::StepThresh,
                 });
             }
@@ -451,7 +482,7 @@ impl SolverTraits<Dogleg> for SparseSolver<'_> {
                 if radius < opts.radius_min {
                     return Ok(SolveResult {
                         chi: curr_chi2,
-                        err: base.residual()?.norm(),
+                        err: curr_err,
                         stop_reason: StopReason::TrustRegionTooSmall,
                     });
                 }
@@ -462,7 +493,7 @@ impl SolverTraits<Dogleg> for SparseSolver<'_> {
                 base.restore_from_backup(&vertex_backup);
                 return Err(e.into());
             }
-            let new_chi2 = match base.chi2() {
+            let (new_chi2, new_err) = match base.chi2_and_residual_norm() {
                 Ok(v) => v,
                 Err(e) => {
                     base.restore_from_backup(&vertex_backup);
@@ -481,13 +512,14 @@ impl SolverTraits<Dogleg> for SparseSolver<'_> {
             if rho >= opts.eta && actual.is_finite() && actual > 0.0 {
                 let prev = curr_chi2;
                 curr_chi2 = new_chi2;
+                curr_err = new_err;
                 if gn_norm <= radius + 1e-12 || rho > 0.75 {
                     radius = (radius * opts.grow).min(opts.radius_max);
                 }
                 if chi2_converged(prev, curr_chi2, opts.chi2_tol) {
                     return Ok(SolveResult {
                         chi: curr_chi2,
-                        err: base.residual()?.norm(),
+                        err: curr_err,
                         stop_reason: StopReason::ChiThresh,
                     });
                 }
@@ -497,7 +529,7 @@ impl SolverTraits<Dogleg> for SparseSolver<'_> {
                 if radius < opts.radius_min {
                     return Ok(SolveResult {
                         chi: curr_chi2,
-                        err: base.residual()?.norm(),
+                        err: curr_err,
                         stop_reason: StopReason::TrustRegionTooSmall,
                     });
                 }
@@ -509,9 +541,13 @@ impl SolverTraits<Dogleg> for SparseSolver<'_> {
                 message: "graph topology changed during solve".to_string(),
             });
         }
+        if !state_evaluated {
+            curr_chi2 = base.chi2()?;
+            curr_err = base.residual()?.norm();
+        }
         Ok(SolveResult {
             chi: curr_chi2,
-            err: base.residual()?.norm(),
+            err: curr_err,
             stop_reason: StopReason::IterReached,
         })
     }
@@ -532,7 +568,7 @@ mod tests {
     use crate::lie_types::lie::{LieTrait, ManifoldW, TangentW};
     use crate::lie_types::matrix::{DMatrixViewF64Dyn, SqMatrixTrait};
     use crate::lie_types::se2::SE2;
-    use crate::vertices::vertex::{SE2Vertex, VertexTrait};
+    use crate::vertices::vertex::{LieVertex, SE2Vertex, VertexTrait};
     use nalgebra as na;
     use std::sync::Arc;
     use std::sync::atomic::AtomicUsize;
@@ -1062,5 +1098,163 @@ mod tests {
             (t_huber - 1.0).abs() < 0.2,
             "huber should stay near inlier: {t_huber}"
         );
+    }
+
+    fn build_se2_chain_graph(robust: bool) -> Graph {
+        use crate::kernels::huber::Huber;
+
+        let mut g = Graph::default();
+        let v0 = g
+            .add_vertex(LieVertex::<SE2>::new(
+                TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(),
+                false,
+            ))
+            .unwrap();
+        let v1 = g
+            .add_vertex(LieVertex::<SE2>::new(
+                TangentW::<SE2>::na_new([0.8, 0.2, 0.1]).eexp(),
+                true,
+            ))
+            .unwrap();
+        let v2 = g
+            .add_vertex(LieVertex::<SE2>::new(
+                TangentW::<SE2>::na_new([1.9, -0.1, 0.2]).eexp(),
+                true,
+            ))
+            .unwrap();
+        let info = <SE2 as LieTrait>::JacobianT::identity();
+        let mut e1 = BetweenSE2EdgeAnalytic::try_new_raw(
+            TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp(),
+            [v0.as_usize(), v1.as_usize()],
+            info,
+        )
+        .unwrap();
+        if robust {
+            e1.set_kernel(Some(std::sync::Arc::new(Huber::try_new(0.5).unwrap())));
+        }
+        g.add_edge(e1).unwrap();
+        g.add_edge(
+            BetweenSE2EdgeAnalytic::try_new_raw(
+                TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp(),
+                [v1.as_usize(), v2.as_usize()],
+                info,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        g
+    }
+
+    fn assert_result_matches_graph(graph: &Graph, res: &SolveResult) {
+        let chi = graph.chi2().unwrap();
+        let err = graph.residual().unwrap().norm();
+        assert!(
+            (res.chi - chi).abs() <= 1e-9,
+            "result chi {} vs graph chi {chi}",
+            res.chi
+        );
+        assert!(
+            (res.err - err).abs() <= 1e-9,
+            "result err {} vs graph err {err}",
+            res.err
+        );
+    }
+
+    #[test]
+    fn sparse_solver_results_report_graph_cost_and_residual_norm() {
+        for robust in [false, true] {
+            for solver_kind in 0..3 {
+                let mut g = build_se2_chain_graph(robust);
+                let res = {
+                    let mut solver = SparseSolver::new(&mut g).unwrap();
+                    match solver_kind {
+                        0 => solver
+                            .solve_gn(GNOpts {
+                                max_iter: 2,
+                                ..GNOpts::default()
+                            })
+                            .unwrap(),
+                        1 => solver
+                            .solve_lm(LMOpts {
+                                max_iter: 2,
+                                ..LMOpts::default()
+                            })
+                            .unwrap(),
+                        _ => solver
+                            .solve_dogleg(DoglegOpts {
+                                max_iter: 2,
+                                ..DoglegOpts::default()
+                            })
+                            .unwrap(),
+                    }
+                };
+                assert_result_matches_graph(&g, &res);
+            }
+        }
+    }
+
+    #[test]
+    fn sparse_solver_zero_iterations_still_reports_initial_cost_and_err() {
+        let mut g = build_se2_chain_graph(true);
+        let res = {
+            let mut solver = SparseSolver::new(&mut g).unwrap();
+            solver
+                .solve_gn(GNOpts {
+                    max_iter: 0,
+                    ..GNOpts::default()
+                })
+                .unwrap()
+        };
+        assert_result_matches_graph(&g, &res);
+    }
+
+    #[test]
+    fn sparse_solver_repeated_solves_and_lm_rejection_report_current_cost_and_err() {
+        let mut g = build_se2_chain_graph(true);
+        let opts = LMOpts {
+            max_iter: 3,
+            ..LMOpts::default()
+        };
+        let mut solver = SparseSolver::new(&mut g).unwrap();
+        let first = solver.solve_lm(opts.clone()).unwrap();
+        assert_result_matches_graph(solver.graph(), &first);
+        let second = solver.solve_lm(opts).unwrap();
+        assert_result_matches_graph(solver.graph(), &second);
+        assert!(second.chi <= first.chi + 1e-12);
+        drop(solver);
+
+        let mut graph = Graph::default();
+        let v0 = graph
+            .add_vertex(SE2Vertex::new(
+                TangentW::<SE2>::na_new([0.1, 0.05, 0.02]).eexp(),
+                true,
+            ))
+            .unwrap();
+        let linearizations = Arc::new(AtomicUsize::new(0));
+        let inner = UnarySE2EdgeAnalytic::try_new_raw(
+            ManifoldW::<SE2>::identity(),
+            [v0.into()],
+            <SE2 as LieTrait>::JacobianT::identity(),
+        )
+        .unwrap();
+        graph
+            .add_edge(CountingUnaryEdge::new(
+                inner,
+                Arc::clone(&linearizations),
+                0.1,
+            ))
+            .unwrap();
+        let result = {
+            let mut solver = SparseSolver::new(&mut graph).unwrap();
+            solver
+                .solve_lm(LMOpts {
+                    max_iter: 2,
+                    lambda_init: 1.0,
+                    ..LMOpts::default()
+                })
+                .unwrap()
+        };
+        assert_eq!(linearizations.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_result_matches_graph(&graph, &result);
     }
 }

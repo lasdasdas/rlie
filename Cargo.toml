@@ -87,6 +87,10 @@ path = "integration/autodiff_alloc_count.rs"
 name = "vertex_alloc_count"
 path = "integration/vertex_alloc_count.rs"
 
+[[test]]
+name = "graph_chi2_alloc"
+path = "integration/graph_chi2_alloc.rs"
+
 [dev-dependencies]
 criterion = "0.5"
 
