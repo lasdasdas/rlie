@@ -28,6 +28,7 @@ pub use crate::solvers::sparse::error::SparseSolverError;
 pub struct SparseSolver<'a> {
     base: &'a mut Graph,
     ordering: Ordering,
+    assembler: Option<SparseAssembler>,
 }
 
 impl<'a> SparseSolver<'a> {
@@ -105,7 +106,28 @@ impl<'a> SparseSolver<'a> {
                 return Err(SparseSolverError::UnsupportedFactorKind { edge: edge_id });
             }
         }
-        Ok(Self { base, ordering })
+        Ok(Self {
+            base,
+            ordering,
+            assembler: None,
+        })
+    }
+
+    fn assembler_and_base(
+        &mut self,
+    ) -> Result<(&mut Graph, &mut SparseAssembler), SparseSolverError> {
+        if self.assembler.is_none() {
+            self.assembler = Some(SparseAssembler::try_new(self.base, self.ordering)?);
+        }
+        let Self {
+            base, assembler, ..
+        } = self;
+        let Some(assembler) = assembler.as_mut() else {
+            return Err(SparseSolverError::Invariant {
+                message: "sparse assembler was not initialized".to_string(),
+            });
+        };
+        Ok((&mut **base, assembler))
     }
 }
 
@@ -124,36 +146,36 @@ impl SolverTraits<GN> for SparseSolver<'_> {
         };
 
         let mut t = Timer::new("gn_setup");
-        let mut assembler = SparseAssembler::try_new(self.base, self.ordering)?;
+        let (base, assembler) = self.assembler_and_base()?;
         t.now_and_reset("build_ws");
-        let mut curr_chi2 = self.base.chi2()?;
+        let mut curr_chi2 = base.chi2()?;
         let mut vertex_backup = VertexStateBackup::default();
 
         for _ in 0..gn.max_iter {
-            let max_abs_gradient = assembler.linearize(self.base)?;
+            let max_abs_gradient = assembler.linearize(base)?;
             if gradient_converged(max_abs_gradient, gn.grad_tol) {
                 return Ok(SolveResult {
                     chi: curr_chi2,
-                    err: self.base.residual()?.norm(),
+                    err: base.residual()?.norm(),
                     stop_reason: StopReason::GradientThresh,
                 });
             }
 
-            let delta = assembler.solve(self.base, None)?;
-            self.base.backup_into(&mut vertex_backup);
-            if let Err(e) = self.base.update_delta(&delta) {
-                self.base.restore_from_backup(&vertex_backup);
+            let delta = assembler.solve(base, None)?;
+            base.backup_into(&mut vertex_backup);
+            if let Err(e) = base.update_delta(&delta) {
+                base.restore_from_backup(&vertex_backup);
                 return Err(e.into());
             }
-            let new_chi2 = match self.base.chi2() {
+            let new_chi2 = match base.chi2() {
                 Ok(v) => v,
                 Err(e) => {
-                    self.base.restore_from_backup(&vertex_backup);
+                    base.restore_from_backup(&vertex_backup);
                     return Err(e.into());
                 }
             };
             if !new_chi2.is_finite() {
-                self.base.restore_from_backup(&vertex_backup);
+                base.restore_from_backup(&vertex_backup);
                 return Err(SparseSolverError::Invariant {
                     message: format!("non-finite chi2 during solve step: {new_chi2}"),
                 });
@@ -176,17 +198,17 @@ impl SolverTraits<GN> for SparseSolver<'_> {
                     if converged {
                         return Ok(SolveResult {
                             chi: curr_chi2,
-                            err: self.base.residual()?.norm(),
+                            err: base.residual()?.norm(),
                             stop_reason,
                         });
                     }
                 }
                 StepDecision::Reject { stop_reason, .. } => {
-                    self.base.restore_from_backup(&vertex_backup);
+                    base.restore_from_backup(&vertex_backup);
                     if let Some(stop_reason) = stop_reason {
                         return Ok(SolveResult {
                             chi: curr_chi2,
-                            err: self.base.residual()?.norm(),
+                            err: base.residual()?.norm(),
                             stop_reason,
                         });
                     }
@@ -195,14 +217,14 @@ impl SolverTraits<GN> for SparseSolver<'_> {
             }
         }
 
-        if generation != self.base.generation() {
+        if generation != base.generation() {
             return Err(SparseSolverError::Invariant {
                 message: "graph topology changed during solve".to_string(),
             });
         }
         Ok(SolveResult {
             chi: curr_chi2,
-            err: self.base.residual()?.norm(),
+            err: base.residual()?.norm(),
             stop_reason: StopReason::IterReached,
         })
     }
@@ -211,6 +233,7 @@ impl SolverTraits<GN> for SparseSolver<'_> {
 impl SolverTraits<LM> for SparseSolver<'_> {
     type Error = SparseSolverError;
 
+    #[allow(clippy::too_many_lines)] // Keeps rollback/damping retry state explicit.
     fn solve(&mut self, opts: LMOpts) -> Result<SolveResult, Self::Error> {
         opts.validate()?;
         let lm = opts;
@@ -218,30 +241,35 @@ impl SolverTraits<LM> for SparseSolver<'_> {
         let mut lambda = lm.lambda_init.max(lm.lambda_min);
 
         let mut t = Timer::new("gn_setup");
-        let mut assembler = SparseAssembler::try_new(self.base, self.ordering)?;
+        let (base, assembler) = self.assembler_and_base()?;
         t.now_and_reset("build_ws");
-        let mut curr_chi2 = self.base.chi2()?;
+        let mut curr_chi2 = base.chi2()?;
         let mut vertex_backup = VertexStateBackup::default();
+        let mut needs_linearize = true;
 
         for _ in 0..lm.max_iter {
-            let max_abs_gradient = assembler.linearize(self.base)?;
-            if gradient_converged(max_abs_gradient, lm.grad_tol) {
-                return Ok(SolveResult {
-                    chi: curr_chi2,
-                    err: self.base.residual()?.norm(),
-                    stop_reason: StopReason::GradientThresh,
-                });
+            if needs_linearize {
+                let max_abs_gradient = assembler.linearize(base)?;
+                if gradient_converged(max_abs_gradient, lm.grad_tol) {
+                    return Ok(SolveResult {
+                        chi: curr_chi2,
+                        err: base.residual()?.norm(),
+                        stop_reason: StopReason::GradientThresh,
+                    });
+                }
+                needs_linearize = false;
             }
 
-            let delta = match assembler.solve(self.base, Some(lambda)) {
+            let delta = match assembler.solve(base, Some(lambda)) {
                 Ok(d) => d,
                 Err(SparseSolverError::FactorizationFailed { .. }) => {
-                    // Damping recovery: increase lambda and retry instead of aborting.
+                    // Damping recovery: increase lambda and retry the damped solve
+                    // at the unchanged linearization instead of re-linearizing.
                     lambda *= lm.lambda_factor.max(2.0);
                     if lambda > lm.lambda_max {
                         return Ok(SolveResult {
                             chi: curr_chi2,
-                            err: self.base.residual()?.norm(),
+                            err: base.residual()?.norm(),
                             stop_reason: StopReason::MaxLambda,
                         });
                     }
@@ -249,20 +277,20 @@ impl SolverTraits<LM> for SparseSolver<'_> {
                 }
                 Err(e) => return Err(e),
             };
-            self.base.backup_into(&mut vertex_backup);
-            if let Err(e) = self.base.update_delta(&delta) {
-                self.base.restore_from_backup(&vertex_backup);
+            base.backup_into(&mut vertex_backup);
+            if let Err(e) = base.update_delta(&delta) {
+                base.restore_from_backup(&vertex_backup);
                 return Err(e.into());
             }
-            let new_chi2 = match self.base.chi2() {
+            let new_chi2 = match base.chi2() {
                 Ok(v) => v,
                 Err(e) => {
-                    self.base.restore_from_backup(&vertex_backup);
+                    base.restore_from_backup(&vertex_backup);
                     return Err(e.into());
                 }
             };
             if !new_chi2.is_finite() {
-                self.base.restore_from_backup(&vertex_backup);
+                base.restore_from_backup(&vertex_backup);
                 return Err(SparseSolverError::Invariant {
                     message: format!("non-finite chi2 during solve step: {new_chi2}"),
                 });
@@ -286,36 +314,38 @@ impl SolverTraits<LM> for SparseSolver<'_> {
                     if converged {
                         return Ok(SolveResult {
                             chi: curr_chi2,
-                            err: self.base.residual()?.norm(),
+                            err: base.residual()?.norm(),
                             stop_reason,
                         });
                     }
+                    needs_linearize = true;
                 }
                 StepDecision::Reject {
                     stop_reason,
                     lambda: lambda_next,
                 } => {
-                    self.base.restore_from_backup(&vertex_backup);
+                    base.restore_from_backup(&vertex_backup);
                     lambda = lambda_next;
                     if let Some(stop_reason) = stop_reason {
                         return Ok(SolveResult {
                             chi: curr_chi2,
-                            err: self.base.residual()?.norm(),
+                            err: base.residual()?.norm(),
                             stop_reason,
                         });
                     }
+                    // State rolled back: reuse H/g/J and retry only the damped solve.
                 }
             }
         }
 
-        if generation != self.base.generation() {
+        if generation != base.generation() {
             return Err(SparseSolverError::Invariant {
                 message: "graph topology changed during solve".to_string(),
             });
         }
         Ok(SolveResult {
             chi: curr_chi2,
-            err: self.base.residual()?.norm(),
+            err: base.residual()?.norm(),
             stop_reason: StopReason::IterReached,
         })
     }
@@ -328,17 +358,17 @@ impl SolverTraits<Dogleg> for SparseSolver<'_> {
     fn solve(&mut self, opts: DoglegOpts) -> Result<SolveResult, Self::Error> {
         opts.validate()?;
         let generation = self.base.generation();
-        let mut assembler = SparseAssembler::try_new(self.base, self.ordering)?;
-        let mut curr_chi2 = self.base.chi2()?;
+        let (base, assembler) = self.assembler_and_base()?;
+        let mut curr_chi2 = base.chi2()?;
         let mut vertex_backup = VertexStateBackup::default();
         let mut radius = opts.radius_init;
 
         for _ in 0..opts.max_iter {
-            let max_abs_gradient = assembler.linearize(self.base)?;
+            let max_abs_gradient = assembler.linearize(base)?;
             if gradient_converged(max_abs_gradient, opts.grad_tol) {
                 return Ok(SolveResult {
                     chi: curr_chi2,
-                    err: self.base.residual()?.norm(),
+                    err: base.residual()?.norm(),
                     stop_reason: StopReason::GradientThresh,
                 });
             }
@@ -349,7 +379,7 @@ impl SolverTraits<Dogleg> for SparseSolver<'_> {
             if !gg.is_finite() || gg <= 0.0 {
                 return Ok(SolveResult {
                     chi: curr_chi2,
-                    err: self.base.residual()?.norm(),
+                    err: base.residual()?.norm(),
                     stop_reason: StopReason::GradientThresh,
                 });
             }
@@ -366,7 +396,7 @@ impl SolverTraits<Dogleg> for SparseSolver<'_> {
                 &g * (-(radius / n))
             };
 
-            let delta_gn = assembler.solve(self.base, None)?;
+            let delta_gn = assembler.solve(base, None)?;
             let gn_norm = delta_gn.norm();
             let sd_norm = delta_sd.norm();
 
@@ -412,7 +442,7 @@ impl SolverTraits<Dogleg> for SparseSolver<'_> {
             if step_norm < opts.step_tol {
                 return Ok(SolveResult {
                     chi: curr_chi2,
-                    err: self.base.residual()?.norm(),
+                    err: base.residual()?.norm(),
                     stop_reason: StopReason::StepThresh,
                 });
             }
@@ -423,27 +453,27 @@ impl SolverTraits<Dogleg> for SparseSolver<'_> {
                 if radius < opts.radius_min {
                     return Ok(SolveResult {
                         chi: curr_chi2,
-                        err: self.base.residual()?.norm(),
+                        err: base.residual()?.norm(),
                         stop_reason: StopReason::TrustRegionTooSmall,
                     });
                 }
                 continue;
             }
 
-            self.base.backup_into(&mut vertex_backup);
-            if let Err(e) = self.base.update_delta(&delta) {
-                self.base.restore_from_backup(&vertex_backup);
+            base.backup_into(&mut vertex_backup);
+            if let Err(e) = base.update_delta(&delta) {
+                base.restore_from_backup(&vertex_backup);
                 return Err(e.into());
             }
-            let new_chi2 = match self.base.chi2() {
+            let new_chi2 = match base.chi2() {
                 Ok(v) => v,
                 Err(e) => {
-                    self.base.restore_from_backup(&vertex_backup);
+                    base.restore_from_backup(&vertex_backup);
                     return Err(e.into());
                 }
             };
             if !new_chi2.is_finite() {
-                self.base.restore_from_backup(&vertex_backup);
+                base.restore_from_backup(&vertex_backup);
                 return Err(SparseSolverError::Invariant {
                     message: format!("non-finite chi2 during solve step: {new_chi2}"),
                 });
@@ -460,31 +490,31 @@ impl SolverTraits<Dogleg> for SparseSolver<'_> {
                 if chi2_converged(prev, curr_chi2, opts.chi2_tol) {
                     return Ok(SolveResult {
                         chi: curr_chi2,
-                        err: self.base.residual()?.norm(),
+                        err: base.residual()?.norm(),
                         stop_reason: StopReason::ChiThresh,
                     });
                 }
             } else {
-                self.base.restore_from_backup(&vertex_backup);
+                base.restore_from_backup(&vertex_backup);
                 radius *= opts.shrink;
                 if radius < opts.radius_min {
                     return Ok(SolveResult {
                         chi: curr_chi2,
-                        err: self.base.residual()?.norm(),
+                        err: base.residual()?.norm(),
                         stop_reason: StopReason::TrustRegionTooSmall,
                     });
                 }
             }
         }
 
-        if generation != self.base.generation() {
+        if generation != base.generation() {
             return Err(SparseSolverError::Invariant {
                 message: "graph topology changed during solve".to_string(),
             });
         }
         Ok(SolveResult {
             chi: curr_chi2,
-            err: self.base.residual()?.norm(),
+            err: base.residual()?.norm(),
             stop_reason: StopReason::IterReached,
         })
     }
@@ -500,12 +530,15 @@ mod tests {
     )] // Test assertions use exact numeric comparisons/casts/indexing.
     use super::*;
     use crate::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
-    use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
+    use crate::edges::edge::{ComputeJacobianTrait, EdgeError, EdgeEvaluateTrait, EdgeTraitBase};
+    use crate::edges::unary_lie::UnarySE2EdgeAnalytic;
     use crate::lie_types::lie::{LieTrait, ManifoldW, TangentW};
     use crate::lie_types::matrix::{DMatrixViewF64Dyn, SqMatrixTrait};
     use crate::lie_types::se2::SE2;
     use crate::vertices::vertex::{SE2Vertex, VertexTrait};
     use nalgebra as na;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
 
     #[test]
     fn assembler_incremental_structural_edits_keep_results() {
@@ -684,6 +717,241 @@ mod tests {
             panic!("expected unsupported-factor error")
         };
         assert_eq!(err, SparseSolverError::UnsupportedFactorKind { edge: 1 });
+    }
+
+    /// Unary SE2 edge wrapper that counts linearizations and optionally scales
+    /// its Jacobian blocks (used to force a deterministic LM step rejection).
+    #[derive(Clone)]
+    struct CountingUnaryEdge {
+        inner: UnarySE2EdgeAnalytic,
+        linearizations: Arc<AtomicUsize>,
+        jacobian_scale: f64,
+        stored_jacobian: Option<na::DMatrix<f64>>,
+    }
+
+    impl CountingUnaryEdge {
+        fn new(
+            inner: UnarySE2EdgeAnalytic,
+            linearizations: Arc<AtomicUsize>,
+            jacobian_scale: f64,
+        ) -> Self {
+            Self {
+                inner,
+                linearizations,
+                jacobian_scale,
+                stored_jacobian: None,
+            }
+        }
+    }
+
+    impl EdgeTraitBase for CountingUnaryEdge {
+        fn vertices(&self) -> &[usize] {
+            self.inner.vertices()
+        }
+
+        fn get_vertices_size(&self) -> usize {
+            self.inner.get_vertices_size()
+        }
+
+        fn get_residual_size(&self) -> usize {
+            self.inner.get_residual_size()
+        }
+
+        fn vertex_type_id(&self, idx: usize) -> Option<std::any::TypeId> {
+            self.inner.vertex_type_id(idx)
+        }
+
+        fn vertex_type_name(&self, idx: usize) -> Option<&'static str> {
+            self.inner.vertex_type_name(idx)
+        }
+
+        fn get_info(&self) -> DMatrixViewF64Dyn<'_> {
+            self.inner.get_info()
+        }
+
+        fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
+            self.try_get_jacobian(idx)
+                .unwrap_or_else(|err| panic!("jacobian unavailable: {err}"))
+        }
+
+        fn try_get_jacobian(&self, idx: usize) -> Result<DMatrixViewF64Dyn<'_>, EdgeError> {
+            self.stored_jacobian.as_ref().map_or_else(
+                || self.inner.try_get_jacobian(idx),
+                |j| {
+                    if idx == 0 {
+                        Ok(j.as_view())
+                    } else {
+                        Err(EdgeError::JacobianSlotOutOfRange {
+                            slot: idx,
+                            expected: 1,
+                        })
+                    }
+                },
+            )
+        }
+
+        fn jacobian_cols(&self, idx: usize) -> Result<usize, EdgeError> {
+            self.inner.jacobian_cols(idx)
+        }
+
+        fn get_hessian(&self) -> na::DMatrix<f64> {
+            self.inner.get_hessian()
+        }
+
+        fn try_get_hessian(&self) -> Result<na::DMatrix<f64>, EdgeError> {
+            self.inner.try_get_hessian()
+        }
+
+        fn cached_residual(&self) -> Option<&na::DVector<f64>> {
+            self.inner.cached_residual()
+        }
+
+        fn is_linearized(&self) -> bool {
+            self.inner.is_linearized()
+        }
+    }
+
+    impl EdgeEvaluateTrait for CountingUnaryEdge {
+        fn robust_weight(&self, chi2: f64) -> f64 {
+            self.inner.robust_weight(chi2)
+        }
+
+        fn robust_rho(&self, chi2: f64) -> f64 {
+            self.inner.robust_rho(chi2)
+        }
+
+        fn try_get_residual(&self, v: &[&dyn VertexTrait]) -> Result<na::DVector<f64>, EdgeError> {
+            self.inner.try_get_residual(v)
+        }
+
+        fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
+            self.inner.get_residual(v)
+        }
+
+        fn try_get_linear_term(
+            &self,
+            v: &[&dyn VertexTrait],
+        ) -> Result<na::DVector<f64>, EdgeError> {
+            self.inner.try_get_linear_term(v)
+        }
+
+        fn get_linear_term(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
+            self.inner.get_linear_term(v)
+        }
+    }
+
+    impl ComputeJacobianTrait for CountingUnaryEdge {
+        fn try_compute_jacobians(&mut self, v: &[&dyn VertexTrait]) -> Result<(), EdgeError> {
+            self.linearizations
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.inner.try_compute_jacobians(v)?;
+            let scaled = {
+                let jac = self.inner.try_get_jacobian(0)?;
+                let mut m = na::DMatrix::<f64>::zeros(jac.nrows(), jac.ncols());
+                m.copy_from(&jac);
+                m *= self.jacobian_scale;
+                m
+            };
+            self.stored_jacobian = Some(scaled);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn lm_rejected_step_retries_without_relinearizing() {
+        let mut graph = Graph::default();
+        let v0 = graph
+            .add_vertex(SE2Vertex::new(
+                TangentW::<SE2>::na_new([0.1, 0.05, 0.02]).eexp(),
+                true,
+            ))
+            .unwrap();
+        let linearizations = Arc::new(AtomicUsize::new(0));
+        let inner = UnarySE2EdgeAnalytic::try_new_raw(
+            ManifoldW::<SE2>::identity(),
+            [v0.into()],
+            <SE2 as LieTrait>::JacobianT::identity(),
+        )
+        .unwrap();
+        // Undersized Jacobian makes the lambda=1 step overshoot (chi2 rises) so
+        // LM must reject once, raise lambda, and retry at the same state.
+        graph
+            .add_edge(CountingUnaryEdge::new(
+                inner,
+                Arc::clone(&linearizations),
+                0.1,
+            ))
+            .unwrap();
+
+        let chi_before = graph.chi2().unwrap();
+        let mut solver = SparseSolver::new(&mut graph).unwrap();
+        let result = solver
+            .solve_lm(LMOpts {
+                max_iter: 2,
+                lambda_init: 1.0,
+                ..LMOpts::default()
+            })
+            .unwrap();
+        let chi_after = graph.chi2().unwrap();
+
+        assert_eq!(
+            linearizations.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "rejected step and damped retry at unchanged state must not re-linearize"
+        );
+        assert!(
+            chi_after < chi_before,
+            "retry should be accepted: before={chi_before} after={chi_after}"
+        );
+        assert_eq!(result.stop_reason, StopReason::IterReached);
+    }
+
+    #[test]
+    fn solver_reuses_assembler_across_repeated_solves() {
+        let mut graph = Graph::default();
+        let v0 = graph
+            .add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), false))
+            .unwrap();
+        let v1 = graph
+            .add_vertex(SE2Vertex::new(
+                TangentW::<SE2>::na_new([0.8, 0.2, 0.1]).eexp(),
+                true,
+            ))
+            .unwrap();
+        let measurement = TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp();
+        let info = <SE2 as LieTrait>::JacobianT::identity();
+        graph
+            .add_edge(BetweenSE2EdgeAnalytic::try_new(measurement, (v0, v1), info).unwrap())
+            .unwrap();
+
+        let mut solver = SparseSolver::new(&mut graph).unwrap();
+        assert!(solver.assembler.is_none());
+        let opts = LMOpts {
+            max_iter: 100,
+            ..LMOpts::default()
+        };
+        let first = solver.solve_lm(opts.clone()).unwrap();
+        let ptr_first = solver
+            .assembler
+            .as_ref()
+            .expect("assembler built on first solve")
+            .workspace_values_ptr();
+        let second = solver.solve_lm(opts).unwrap();
+        let ptr_second = solver
+            .assembler
+            .as_ref()
+            .expect("assembler retained after second solve")
+            .workspace_values_ptr();
+
+        assert!(
+            first.chi.is_finite() && second.chi.is_finite(),
+            "repeated solves should return finite costs"
+        );
+        assert_eq!(
+            ptr_first, ptr_second,
+            "repeated solve must reuse the same analysis/workspace"
+        );
+        assert!(second.chi <= first.chi + 1e-12);
     }
 
     #[test]

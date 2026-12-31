@@ -860,6 +860,11 @@ impl SparseAssembler {
         &self.workspace.neg_grad
     }
 
+    #[cfg(test)]
+    pub(crate) fn workspace_values_ptr(&self) -> *const f64 {
+        self.workspace.mat.val().as_ptr()
+    }
+
     pub(crate) fn hessian_mul(&self, x: &na::DVector<f64>) -> na::DVector<f64> {
         self.workspace.sym_mul_lower(x)
     }
@@ -949,7 +954,11 @@ impl SparseAssembler {
             }
         }
 
+        // Preserve the assembled gradient so a damped retry at the same linearization
+        // can solve from the same right-hand side without re-linearizing.
+        let grad = self.workspace.neg_grad.clone();
         let solve_res = self.workspace.solve();
+        let sol = std::mem::replace(&mut self.workspace.neg_grad, grad);
         // Restore diagonal so repeated solves / next linearization see the original Hessian.
         for (idx, old) in diag_backup {
             if let Some(v) = self.workspace.mat.get_mut(idx, idx) {
@@ -957,7 +966,6 @@ impl SparseAssembler {
             }
         }
         solve_res?;
-        let sol = std::mem::take(&mut self.workspace.neg_grad);
         Ok(sol)
     }
 }
@@ -1041,6 +1049,31 @@ mod tests {
         let delta = a.solve(g, None).unwrap();
         assert!(delta.iter().all(|v| v.is_finite()));
         delta
+    }
+
+    #[test]
+    fn repeated_damped_solves_reuse_same_linearization() {
+        let (mut g, _v0, _v1, _v2) = build_chain3();
+        let mut a = SparseAssembler::try_new(&g, Ordering::Amd).unwrap();
+        let _ = a.linearize(&mut g).unwrap();
+        let grad_before = a.gradient().clone();
+        let d1 = a.solve(&g, Some(1e-3)).unwrap();
+        let d2 = a.solve(&g, Some(1e-3)).unwrap();
+        let d3 = a.solve(&g, Some(1.0)).unwrap();
+        let grad_after = a.gradient().clone();
+        assert!(d1.iter().all(|v| v.is_finite()));
+        assert_eq!(
+            grad_before, grad_after,
+            "damped solve must preserve the assembled gradient for retries"
+        );
+        assert!(
+            (&d1 - &d2).norm() < 1e-12,
+            "same damping on the same linearization should reproduce the delta"
+        );
+        assert!(
+            (&d1 - &d3).norm() > 1e-6,
+            "changing damping should change the retried delta"
+        );
     }
 
     #[test]
