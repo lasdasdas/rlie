@@ -32,15 +32,21 @@ pub struct CompositionAdditive;
 
 /// Planar rigid composition for a scalar-parameterized `SE2`.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct CompositionSE2<S: LieScalar + RealLift + RealPart>(core::marker::PhantomData<S>);
+pub struct CompositionSE2<S: LieScalar + RealLift + RealPart + 'static>(
+    core::marker::PhantomData<S>,
+);
 
 /// Rigid composition for a scalar-parameterized `SE3`.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct CompositionSE3<S: LieScalar + RealLift + RealPart>(core::marker::PhantomData<S>);
+pub struct CompositionSE3<S: LieScalar + RealLift + RealPart + 'static>(
+    core::marker::PhantomData<S>,
+);
 
 /// Rotation composition for a scalar-parameterized `SO3`.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct CompositionSO3<S: LieScalar + RealLift + RealPart>(core::marker::PhantomData<S>);
+pub struct CompositionSO3<S: LieScalar + RealLift + RealPart + 'static>(
+    core::marker::PhantomData<S>,
+);
 
 impl<T: LieTrait> CompositionTrait<T> for CompositionAdditive
 where
@@ -66,7 +72,7 @@ where
     }
 }
 
-impl<S: LieScalar + RealLift + RealPart> CompositionTrait<SE2<S>> for CompositionSE2<S> {
+impl<S: LieScalar + RealLift + RealPart + 'static> CompositionTrait<SE2<S>> for CompositionSE2<S> {
     fn comp(lhs: ManifoldW<SE2<S>>, rhs: ManifoldW<SE2<S>>) -> ManifoldW<SE2<S>> {
         ManifoldW::new(lhs.into_inner() * rhs.into_inner())
     }
@@ -89,7 +95,7 @@ impl<S: LieScalar + RealLift + RealPart> CompositionTrait<SE2<S>> for Compositio
     }
 }
 
-impl<S: LieScalar + RealLift + RealPart> CompositionTrait<SE3<S>> for CompositionSE3<S> {
+impl<S: LieScalar + RealLift + RealPart + 'static> CompositionTrait<SE3<S>> for CompositionSE3<S> {
     fn comp(lhs: ManifoldW<SE3<S>>, rhs: ManifoldW<SE3<S>>) -> ManifoldW<SE3<S>> {
         ManifoldW::new(lhs.into_inner() * rhs.into_inner())
     }
@@ -113,7 +119,7 @@ impl<S: LieScalar + RealLift + RealPart> CompositionTrait<SE3<S>> for Compositio
     }
 }
 
-impl<S: LieScalar + RealLift + RealPart> CompositionTrait<SO3<S>> for CompositionSO3<S> {
+impl<S: LieScalar + RealLift + RealPart + 'static> CompositionTrait<SO3<S>> for CompositionSO3<S> {
     fn comp(lhs: ManifoldW<SO3<S>>, rhs: ManifoldW<SO3<S>>) -> ManifoldW<SO3<S>> {
         ManifoldW::new(lhs.into_inner() * rhs.into_inner())
     }

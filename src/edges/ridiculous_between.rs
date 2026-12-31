@@ -40,7 +40,7 @@ pub type RidiculousBetweenSE3EdgeAutodiff = RidiculousBetweenSE3Edge<Autodiff>;
 /// and a saturating cubic, so the analytic Jacobian would be a page of chain
 /// rule for no reason. Written over any scalar, so the dual instantiation
 /// differentiates it automatically.
-fn ridiculous<S: LieScalar + RealLift + RealPart>(r: &OVectorf<S, 6>) -> OVectorf<S, 6> {
+fn ridiculous<S: LieScalar + RealLift + RealPart + 'static>(r: &OVectorf<S, 6>) -> OVectorf<S, 6> {
     OVectorf::<S, 6>::from_fn(|i, _| {
         let a = r[i];
         let b = r[(i + 1) % 6];

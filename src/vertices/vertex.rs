@@ -486,9 +486,10 @@ impl<LieType, MarkerT, StorageT> VertexTrait
     for BaseVertex<PointW<LieType>, PointW<LieType>, StorageT, MarkerT>
 where
     MarkerT: 'static + Clone + Send + Sync,
-    LieType: LieTrait + Send + Sync,
+    LieType: LieTrait + Send + Sync + 'static,
     PointW<LieType>: FromDMatrix + crate::lie_types::lie::VertexDataFamily + RealNorm,
     StorageT: 'static + Clone + Send + Sync + Default,
+    LieType::PointT: Send + Sync + 'static,
 {
     fn get_optim_size(&self) -> usize {
         <PointW<LieType> as crate::lie_types::lie::VertexDataFamily>::OPTIM_SIZE
@@ -541,12 +542,15 @@ where
 impl<LieType, StorageT, MarkerT> VertexTrait
     for BaseVertex<ManifoldW<LieType>, TangentW<LieType>, StorageT, MarkerT>
 where
-    LieType: LieTrait,
+    LieType: LieTrait + Send + Sync + 'static,
     ManifoldW<LieType>: FromDMatrix + crate::lie_types::lie::VertexDataFamily,
     TangentW<LieType>: FromDMatrix,
     crate::lie_types::lie::AlgebraW<LieType>: RealNorm,
     MarkerT: 'static + Clone + Send + Sync,
     StorageT: 'static + Clone + Send + Sync + Default,
+    LieType::ManifoldT: Send + Sync + 'static,
+    LieType::TangentT: Send + Sync + 'static,
+    LieType::AlgebraT: Send + Sync + 'static,
 {
     fn get_optim_size(&self) -> usize {
         <ManifoldW<LieType> as crate::lie_types::lie::VertexDataFamily>::OPTIM_SIZE

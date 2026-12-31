@@ -67,7 +67,7 @@ pub fn depth_is_valid_with(z: f64, min_depth: f64) -> bool {
 
 #[inline]
 #[must_use]
-fn depth_is_valid_scalar<S: LieScalar + RealLift>(z: S, min_depth: f64) -> bool {
+fn depth_is_valid_scalar<S: LieScalar + RealLift + 'static>(z: S, min_depth: f64) -> bool {
     // Compare as the scalar itself (never narrowing through f64) so dual values
     // keep their derivative lanes through the projection branch.
     z > S::from_f64(min_depth)
@@ -77,7 +77,7 @@ fn intrinsics_are_valid(intrinsics: &CameraIntrinsics) -> bool {
     intrinsics.validate().is_ok()
 }
 
-fn point_in_camera<S: LieScalar + RealLift + RealPart>(
+fn point_in_camera<S: LieScalar + RealLift + 'static + RealPart + 'static>(
     cam: &crate::lie_types::lie::ManifoldW<SE3<S>>,
     point: &PointW<SE3<S>>,
 ) -> na::Vector3<S> {
@@ -165,7 +165,7 @@ where
     Mode: JacobianMode,
     Kind: CamDepthPolicy,
 {
-    fn eval<S: LieScalar + RealLift + RealPart>(
+    fn eval<S: LieScalar + RealLift + 'static + RealPart + 'static>(
         &self,
         (point, cam): &(PointW<SE3<S>>, crate::lie_types::lie::ManifoldW<SE3<S>>),
         refs: &<VertexTypes as VertexTuple>::RefTuple<'_>,
@@ -266,7 +266,7 @@ pub type PointCamCalib3dEdgeAnalytic = PointCamCalib3dEdge<Analytic>;
 /// Dual/autodiff counterpart of [`PointCamCalib3dEdge`].
 pub type PointCamCalib3dEdgeAutodiff = PointCamCalib3dEdge<Autodiff>;
 
-fn calib_is_valid<S: LieScalar + RealPart>(calib: &na::SVector<S, 4>) -> bool {
+fn calib_is_valid<S: LieScalar + RealPart + 'static>(calib: &na::SVector<S, 4>) -> bool {
     let fx = calib[0].real_f64();
     let fy = calib[1].real_f64();
     let cx = calib[2].real_f64();
@@ -280,7 +280,7 @@ where
     Mode: JacobianMode,
     Kind: CamDepthPolicy,
 {
-    fn eval<S: LieScalar + RealLift + RealPart>(
+    fn eval<S: LieScalar + RealLift + 'static + RealPart + 'static>(
         &self,
         (point, cam, calib): &(
             PointW<SE3<S>>,

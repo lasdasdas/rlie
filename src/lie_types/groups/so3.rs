@@ -15,7 +15,9 @@ use crate::lie_types::scalar::{LieScalar, RealLift, RealPart};
 use crate::na::types::{OMatrixf, OVectorf};
 
 #[derive(Debug, Copy, Clone)]
-pub struct SO3<S: LieScalar + RealLift + RealPart = f64>(core::marker::PhantomData<fn() -> S>);
+pub struct SO3<S: LieScalar + RealLift + RealPart + 'static = f64>(
+    core::marker::PhantomData<fn() -> S>,
+);
 
 //Jblanco eq: TODO
 #[allow(clippy::suboptimal_flops)]
@@ -68,9 +70,9 @@ impl TangentW<SO3<f64>> {
 }
 
 #[allow(clippy::suboptimal_flops)]
-impl<S: LieScalar + RealLift + RealPart> LieTrait for SO3<S> {
+impl<S: LieScalar + RealLift + RealPart + 'static> LieTrait for SO3<S> {
     type Scalar = S;
-    type Of<S2: LieScalar + RealLift + RealPart> = SO3<S2>;
+    type Of<S2: LieScalar + RealLift + RealPart + 'static> = SO3<S2>;
 
     type ManifoldT = OMatrixf<S, 3, 3>;
     type TangentT = OMatrixf<S, 3, 1>;

@@ -17,7 +17,7 @@ pub mod lie_part {
     use super::LieTrait;
 
     /// Maps a Lie-part marker to the corresponding storage type for a group.
-    pub trait LiePartMarker: 'static {
+    pub trait LiePartMarker {
         type Storage<G: LieTrait>;
     }
 
@@ -138,7 +138,7 @@ pub use crate::lie_types::force_into::{ForceInto, ForceIntoRef};
 /// and group operations (`eexp`/`llog`, Jacobians, adjoint, action). Production code uses
 /// `f64` instantiations; autodiff uses `Of<Dual>`.
 #[allow(clippy::type_repetition_in_bounds)]
-pub trait LieTrait: Sized + Copy + Clone + 'static + Send + Sync
+pub trait LieTrait: Sized + Copy + Clone
 where
     //
     // Common traits for underlying storage types.
@@ -180,14 +180,15 @@ where
     /// `RealLift` is required for constant lifting in formulas; `RealPart` is
     /// required for real-part norm/validation at boundaries. Strided f64 memory
     /// views (`F64View`) are NOT required here.
-    type Scalar: LieScalar + RealLift + RealPart;
+    type Scalar: LieScalar + RealLift + RealPart + 'static;
 
     /// The same group over any scalar: `<SE3 as LieTrait>::Of<Dual>` is
     /// `SE3<Dual>`, the differentiable instantiation of the production type.
     /// Its storage is the scalar-lifted version of `Self`'s storage.
     ///
     /// `S: RealLift` is required because Lie formulas lift real constants.
-    type Of<S: LieScalar + RealLift + RealPart>: LieTrait<
+    /// `'static` is required by nalgebra's scalar/storage bounds.
+    type Of<S: LieScalar + RealLift + RealPart + 'static>: LieTrait<
         Scalar = S,
         ActJacobianManifoldT =
             <<Self::ActJacobianManifoldT as ScalarMatrix>::Shape as ScalarMatrix>::With<S>,
@@ -355,11 +356,11 @@ pub const fn assert_lie_shapes<G: LieTrait>() {
 /// use rsophus::lie_types::scalar::{LieScalar, RealLift, RealPart};
 ///
 /// #[derive(Clone, Copy, Debug, Default)]
-/// struct Bad<S: LieScalar + RealLift + RealPart = f64>(core::marker::PhantomData<S>);
+/// struct Bad<S: LieScalar + RealLift + RealPart + 'static = f64>(core::marker::PhantomData<S>);
 ///
-/// impl<S: LieScalar + RealLift + RealPart> LieTrait for Bad<S> {
+/// impl<S: LieScalar + RealLift + RealPart + 'static> LieTrait for Bad<S> {
 ///     type Scalar = S;
-///     type Of<S2: LieScalar + RealLift + RealPart> = Bad<S2>;
+///     type Of<S2: LieScalar + RealLift + RealPart + 'static> = Bad<S2>;
 ///     // Shapes satisfy the associated-type bounds...
 ///     type ActJacobianManifoldT = na::SMatrix<S, 3, 2>; // PtODim x ODim
 ///     type ActJacobianPointT = na::SMatrix<S, 3, 3>;    // PtODim x PtODim
@@ -404,7 +405,7 @@ pub const fn assert_lie_shapes_all<G: LieTrait>() {
 //
 impl<LieType: LieTrait> ManifoldW<LieType> {
     #[must_use]
-    pub fn map_scalar<S2: LieScalar + RealLift + RealPart>(
+    pub fn map_scalar<S2: LieScalar + RealLift + RealPart + 'static>(
         &self,
         f: impl Fn(LieType::Scalar) -> S2,
     ) -> ManifoldOf<LieType, S2> {
@@ -485,7 +486,7 @@ impl<LieType: LieTrait> TangentW<LieType> {
     }
 
     #[must_use]
-    pub fn map_scalar<S2: LieScalar + RealLift + RealPart>(
+    pub fn map_scalar<S2: LieScalar + RealLift + RealPart + 'static>(
         &self,
         f: impl Fn(LieType::Scalar) -> S2,
     ) -> TangentOf<LieType, S2> {
@@ -573,7 +574,7 @@ impl<LieType: LieTrait> PointW<LieType> {
     }
 
     #[must_use]
-    pub fn map_scalar<S2: LieScalar + RealLift + RealPart>(
+    pub fn map_scalar<S2: LieScalar + RealLift + RealPart + 'static>(
         &self,
         f: impl Fn(LieType::Scalar) -> S2,
     ) -> PointOf<LieType, S2> {
@@ -615,11 +616,13 @@ mod vector_manifold_contract_tests {
     /// vectors (not square matrices). This compiles because `LieTrait` supports
     /// vector-manifold/vector-algebra representations via shape contracts.
     #[derive(Debug, Copy, Clone)]
-    struct R2<S: LieScalar + RealLift + RealPart = f64>(core::marker::PhantomData<fn() -> S>);
+    struct R2<S: LieScalar + RealLift + RealPart + 'static = f64>(
+        core::marker::PhantomData<fn() -> S>,
+    );
 
-    impl<S: LieScalar + RealLift + RealPart> LieTrait for R2<S> {
+    impl<S: LieScalar + RealLift + RealPart + 'static> LieTrait for R2<S> {
         type Scalar = S;
-        type Of<S2: LieScalar + RealLift + RealPart> = R2<S2>;
+        type Of<S2: LieScalar + RealLift + RealPart + 'static> = R2<S2>;
 
         type ActJacobianManifoldT = OMatrixf<S, 2, 2>;
         type ActJacobianPointT = OMatrixf<S, 2, 2>;

@@ -59,13 +59,12 @@ pub trait F64View {
 /// - [`F64View`] exposes a borrowed strided `f64` view (solver/IO boundary)
 ///
 /// Generic Lie formulas that need real constants should bound on
-/// `LieScalar + RealLift + RealPart`; solver/IO boundaries additionally bound on
+/// `LieScalar + RealLift + RealPart + 'static`; solver/IO boundaries additionally bound on
 /// `RealPart`/`F64View` as needed.
 pub trait LieScalar:
     Copy
     + PartialOrd
     + core::fmt::Debug
-    + 'static
     + Add<Output = Self>
     + Sub<Output = Self>
     + Mul<Output = Self>
@@ -78,8 +77,6 @@ pub trait LieScalar:
     + Zero
     + One
     + core::fmt::Display
-    + Send
-    + Sync
 {
     /// True when a reciprocal exists (for `Dual`, its real part is nonzero).
     fn is_invertible(self) -> bool;

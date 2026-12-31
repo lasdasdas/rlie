@@ -42,11 +42,14 @@ pub type BetweenSE2EdgeAutodiff = BetweenEdge<SE2, Autodiff>;
 
 impl<T, Mode> TypedEdge<VertexTypes<T>> for BetweenEdge<T, Mode>
 where
-    T: LieTrait<Of<f64> = T, Scalar = f64>,
-    T::JacobianT: crate::lie_types::matrix::ToDMatrix,
+    T: LieTrait<Of<f64> = T, Scalar = f64> + Send + Sync + 'static,
+    T::JacobianT: crate::lie_types::matrix::ToDMatrix + Send + Sync + 'static,
+    T::ManifoldT: Send + Sync + 'static,
+    T::TangentT: Send + Sync + 'static,
+    T::AlgebraT: Send + Sync + 'static,
     Mode: JacobianMode,
 {
-    fn eval<S: LieScalar + RealLift + RealPart>(
+    fn eval<S: LieScalar + RealLift + RealPart + 'static>(
         &self,
         (xi, xj): &(ManifoldOf<T, S>, ManifoldOf<T, S>),
         _refs: &<VertexTypes<T> as VertexTuple>::RefTuple<'_>,
@@ -57,7 +60,7 @@ where
         (z_inv * (xi.inverse() * *xj)).llog().to_opt_dvector()
     }
 
-    fn eval_into<S: LieScalar + RealLift + RealPart>(
+    fn eval_into<S: LieScalar + RealLift + RealPart + 'static>(
         &self,
         out: &mut na::DVector<S>,
         (xi, xj): &(ManifoldOf<T, S>, ManifoldOf<T, S>),
@@ -77,8 +80,11 @@ where
 
 impl<T> AnalyticJacobian<VertexTypes<T>> for BetweenEdgeAnalytic<T>
 where
-    T: LieTrait<Of<f64> = T, Scalar = f64>,
-    T::JacobianT: crate::lie_types::matrix::ToDMatrix,
+    T: LieTrait<Of<f64> = T, Scalar = f64> + Send + Sync + 'static,
+    T::JacobianT: crate::lie_types::matrix::ToDMatrix + Send + Sync + 'static,
+    T::ManifoldT: Send + Sync + 'static,
+    T::TangentT: Send + Sync + 'static,
+    T::AlgebraT: Send + Sync + 'static,
 {
     fn compute_jacobians_typed(
         &mut self,

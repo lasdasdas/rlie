@@ -40,11 +40,14 @@ pub type UnarySE2EdgeAutodiff = UnaryEdge<SE2, Autodiff>;
 
 impl<T, Mode> TypedEdge<VertexTypes<T>> for UnaryEdge<T, Mode>
 where
-    T: LieTrait<Of<f64> = T, Scalar = f64>,
-    T::JacobianT: crate::lie_types::matrix::ToDMatrix,
+    T: LieTrait<Of<f64> = T, Scalar = f64> + Send + Sync + 'static,
+    T::JacobianT: crate::lie_types::matrix::ToDMatrix + Send + Sync + 'static,
+    T::ManifoldT: Send + Sync + 'static,
+    T::TangentT: Send + Sync + 'static,
+    T::AlgebraT: Send + Sync + 'static,
     Mode: crate::edges::edge::JacobianMode,
 {
-    fn eval<S: LieScalar + RealLift + RealPart>(
+    fn eval<S: LieScalar + RealLift + RealPart + 'static>(
         &self,
         (xi,): &(ManifoldOf<T, S>,),
         _refs: &<VertexTypes<T> as VertexTuple>::RefTuple<'_>,
@@ -56,8 +59,11 @@ where
 
 impl<T> AnalyticJacobian<VertexTypes<T>> for UnaryEdgeAnalytic<T>
 where
-    T: LieTrait<Of<f64> = T, Scalar = f64>,
-    T::JacobianT: crate::lie_types::matrix::ToDMatrix,
+    T: LieTrait<Of<f64> = T, Scalar = f64> + Send + Sync + 'static,
+    T::JacobianT: crate::lie_types::matrix::ToDMatrix + Send + Sync + 'static,
+    T::ManifoldT: Send + Sync + 'static,
+    T::TangentT: Send + Sync + 'static,
+    T::AlgebraT: Send + Sync + 'static,
 {
     fn compute_jacobians_typed(
         &mut self,

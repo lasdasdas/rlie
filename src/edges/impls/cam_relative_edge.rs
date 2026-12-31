@@ -36,7 +36,7 @@ impl<Mode> TypedEdge<VertexTypes> for CamRelativeSE3Edge<Mode>
 where
     Mode: crate::edges::edge::JacobianMode,
 {
-    fn eval<S: LieScalar + RealLift + RealPart>(
+    fn eval<S: LieScalar + RealLift + 'static + RealPart + 'static>(
         &self,
         (xi, xj): &(ManifoldW<SE3<S>>, ManifoldW<SE3<S>>),
         _refs: &<VertexTypes as VertexTuple>::RefTuple<'_>,

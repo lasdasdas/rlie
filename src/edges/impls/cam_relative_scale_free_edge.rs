@@ -72,17 +72,17 @@ pub type CamRelativeScaleFreeSE3EdgeAnalytic = CamRelativeScaleFreeSE3Edge<Analy
 /// Dual-autodiff variant of [`CamRelativeScaleFreeSE3Edge`].
 pub type CamRelativeScaleFreeSE3EdgeAutodiff = CamRelativeScaleFreeSE3Edge<Autodiff>;
 
-fn translation_s<S: LieScalar + RealLift + RealPart>(
+fn translation_s<S: LieScalar + RealLift + 'static + RealPart + 'static>(
     pose: &ManifoldW<SE3<S>>,
 ) -> na::SVector<S, 3> {
     pose.as_inner().fixed_view::<3, 1>(0, 3).into_owned()
 }
 
-fn norm_s<S: LieScalar + RealLift + RealPart>(v: &na::SVector<S, 3>) -> S {
+fn norm_s<S: LieScalar + RealLift + 'static + RealPart + 'static>(v: &na::SVector<S, 3>) -> S {
     (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
 }
 
-fn project_perp<S: LieScalar + RealLift + RealPart>(
+fn project_perp<S: LieScalar + RealLift + 'static + RealPart + 'static>(
     d: &na::SVector<S, 3>,
     v: &na::SVector<S, 3>,
 ) -> na::SVector<S, 3> {
@@ -94,7 +94,7 @@ impl<Mode> TypedEdge<VertexTypes> for CamRelativeScaleFreeSE3Edge<Mode>
 where
     Mode: JacobianMode,
 {
-    fn eval<S: LieScalar + RealLift + RealPart>(
+    fn eval<S: LieScalar + RealLift + 'static + RealPart + 'static>(
         &self,
         (xi, xj): &(ManifoldW<SE3<S>>, ManifoldW<SE3<S>>),
         _refs: &<VertexTypes as VertexTuple>::RefTuple<'_>,

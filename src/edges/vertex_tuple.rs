@@ -87,7 +87,7 @@ impl std::error::Error for VertexTupleError {
 pub trait VertexTuple: 'static + Send + Sync {
     const LEN: usize;
     type RefTuple<'a>;
-    type DataTuple<S: LieScalar + RealLift + RealPart>;
+    type DataTuple<S: LieScalar + RealLift + RealPart + 'static>;
 
     fn type_id_at(idx: usize) -> Option<std::any::TypeId>;
     fn type_name_at(idx: usize) -> Option<&'static str>;
@@ -106,7 +106,7 @@ pub trait VertexTuple: 'static + Send + Sync {
         v: &'s [&'v dyn VertexTrait],
     ) -> Result<Self::RefTuple<'v>, VertexTupleError>;
 
-    fn lift_data<S: LieScalar + RealLift + RealPart>(
+    fn lift_data<S: LieScalar + RealLift + RealPart + 'static>(
         refs: &Self::RefTuple<'_>,
     ) -> Self::DataTuple<S>;
     /// Apply a single-lane perturbation to vertex slot `vi`.
@@ -151,7 +151,8 @@ impl<V0: VertexSpec> VertexTuple for (V0,) {
     type DataTuple<
         S: crate::lie_types::scalar::LieScalar
             + crate::lie_types::scalar::RealLift
-            + crate::lie_types::scalar::RealPart,
+            + crate::lie_types::scalar::RealPart
+            + 'static,
     > = (<V0::Data as crate::lie_types::lie::VertexDataFamily>::Of<S>,);
 
     fn type_id_at(idx: usize) -> Option<std::any::TypeId> {
@@ -198,7 +199,8 @@ impl<V0: VertexSpec> VertexTuple for (V0,) {
     fn lift_data<
         S: crate::lie_types::scalar::LieScalar
             + crate::lie_types::scalar::RealLift
-            + crate::lie_types::scalar::RealPart,
+            + crate::lie_types::scalar::RealPart
+            + 'static,
     >(
         refs: &Self::RefTuple<'_>,
     ) -> Self::DataTuple<S> {
@@ -240,7 +242,8 @@ impl<V0: VertexSpec, V1: VertexSpec> VertexTuple for (V0, V1) {
     type DataTuple<
         S: crate::lie_types::scalar::LieScalar
             + crate::lie_types::scalar::RealLift
-            + crate::lie_types::scalar::RealPart,
+            + crate::lie_types::scalar::RealPart
+            + 'static,
     > = (
         <V0::Data as crate::lie_types::lie::VertexDataFamily>::Of<S>,
         <V1::Data as crate::lie_types::lie::VertexDataFamily>::Of<S>,
@@ -300,7 +303,8 @@ impl<V0: VertexSpec, V1: VertexSpec> VertexTuple for (V0, V1) {
     fn lift_data<
         S: crate::lie_types::scalar::LieScalar
             + crate::lie_types::scalar::RealLift
-            + crate::lie_types::scalar::RealPart,
+            + crate::lie_types::scalar::RealPart
+            + 'static,
     >(
         refs: &Self::RefTuple<'_>,
     ) -> Self::DataTuple<S> {
@@ -351,7 +355,8 @@ impl<V0: VertexSpec, V1: VertexSpec, V2: VertexSpec> VertexTuple for (V0, V1, V2
     type DataTuple<
         S: crate::lie_types::scalar::LieScalar
             + crate::lie_types::scalar::RealLift
-            + crate::lie_types::scalar::RealPart,
+            + crate::lie_types::scalar::RealPart
+            + 'static,
     > = (
         <V0::Data as crate::lie_types::lie::VertexDataFamily>::Of<S>,
         <V1::Data as crate::lie_types::lie::VertexDataFamily>::Of<S>,
@@ -422,7 +427,8 @@ impl<V0: VertexSpec, V1: VertexSpec, V2: VertexSpec> VertexTuple for (V0, V1, V2
     fn lift_data<
         S: crate::lie_types::scalar::LieScalar
             + crate::lie_types::scalar::RealLift
-            + crate::lie_types::scalar::RealPart,
+            + crate::lie_types::scalar::RealPart
+            + 'static,
     >(
         refs: &Self::RefTuple<'_>,
     ) -> Self::DataTuple<S> {
@@ -484,7 +490,8 @@ impl<V0: VertexSpec, V1: VertexSpec, V2: VertexSpec, V3: VertexSpec> VertexTuple
     type DataTuple<
         S: crate::lie_types::scalar::LieScalar
             + crate::lie_types::scalar::RealLift
-            + crate::lie_types::scalar::RealPart,
+            + crate::lie_types::scalar::RealPart
+            + 'static,
     > = (
         <V0::Data as crate::lie_types::lie::VertexDataFamily>::Of<S>,
         <V1::Data as crate::lie_types::lie::VertexDataFamily>::Of<S>,
@@ -566,7 +573,8 @@ impl<V0: VertexSpec, V1: VertexSpec, V2: VertexSpec, V3: VertexSpec> VertexTuple
     fn lift_data<
         S: crate::lie_types::scalar::LieScalar
             + crate::lie_types::scalar::RealLift
-            + crate::lie_types::scalar::RealPart,
+            + crate::lie_types::scalar::RealPart
+            + 'static,
     >(
         refs: &Self::RefTuple<'_>,
     ) -> Self::DataTuple<S> {
@@ -612,14 +620,14 @@ impl<V0: VertexSpec, V1: VertexSpec, V2: VertexSpec, V3: VertexSpec> VertexTuple
 
 /// A residual formula written once over any scalar of the edge's vertex types.
 pub trait TypedEdge<VertexTypes: VertexTuple> {
-    fn eval<S: LieScalar + RealLift + RealPart>(
+    fn eval<S: LieScalar + RealLift + RealPart + 'static>(
         &self,
         data: &VertexTypes::DataTuple<S>,
         refs: &VertexTypes::RefTuple<'_>,
     ) -> na::DVector<S>;
 
     /// Evaluate into a reusable buffer. Default delegates to [`Self::eval`].
-    fn eval_into<S: LieScalar + RealLift + RealPart>(
+    fn eval_into<S: LieScalar + RealLift + RealPart + 'static>(
         &self,
         out: &mut na::DVector<S>,
         data: &VertexTypes::DataTuple<S>,

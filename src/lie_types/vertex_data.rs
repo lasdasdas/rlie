@@ -15,20 +15,20 @@ use crate::na::types::OVectorf;
 /// This deliberately excludes vertex *storage* (e.g. camera intrinsics):
 /// storage is f64 metadata, borrowed as-is by the residual and never lifted.
 pub trait VertexDataFamily {
-    type Of<S: LieScalar + RealLift + RealPart>: Copy;
+    type Of<S: LieScalar + RealLift + RealPart + 'static>: Copy;
     const OPTIM_SIZE: usize;
 
-    fn lift<S: LieScalar + RealLift + RealPart>(x: Self::Of<f64>) -> Self::Of<S>;
+    fn lift<S: LieScalar + RealLift + RealPart + 'static>(x: Self::Of<f64>) -> Self::Of<S>;
 
     /// Right-perturb component `k` in derivative lane `lane` with a seeded dual.
     fn perturb<const LANES: usize>(k: usize, lane: usize, x: &mut Self::Of<DualN<LANES>>);
 }
 
 impl<const N: usize> VertexDataFamily for OVectorf<f64, N> {
-    type Of<S: LieScalar + RealLift + RealPart> = OVectorf<S, N>;
+    type Of<S: LieScalar + RealLift + RealPart + 'static> = OVectorf<S, N>;
     const OPTIM_SIZE: usize = N;
 
-    fn lift<S: LieScalar + RealLift + RealPart>(x: Self::Of<f64>) -> Self::Of<S> {
+    fn lift<S: LieScalar + RealLift + RealPart + 'static>(x: Self::Of<f64>) -> Self::Of<S> {
         x.map_scalar(S::from_f64)
     }
 
@@ -50,10 +50,10 @@ impl<T> VertexDataFamily for ManifoldW<T>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64>,
 {
-    type Of<S: LieScalar + RealLift + RealPart> = ManifoldW<T::Of<S>>;
+    type Of<S: LieScalar + RealLift + RealPart + 'static> = ManifoldW<T::Of<S>>;
     const OPTIM_SIZE: usize = T::OSIZE;
 
-    fn lift<S: LieScalar + RealLift + RealPart>(x: Self) -> ManifoldOf<T, S> {
+    fn lift<S: LieScalar + RealLift + RealPart + 'static>(x: Self) -> ManifoldOf<T, S> {
         x.map_scalar(S::from_f64)
     }
 
@@ -66,10 +66,10 @@ impl<T> VertexDataFamily for PointW<T>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64>,
 {
-    type Of<S: LieScalar + RealLift + RealPart> = PointW<T::Of<S>>;
+    type Of<S: LieScalar + RealLift + RealPart + 'static> = PointW<T::Of<S>>;
     const OPTIM_SIZE: usize = T::PTOSIZE;
 
-    fn lift<S: LieScalar + RealLift + RealPart>(x: Self) -> PointOf<T, S> {
+    fn lift<S: LieScalar + RealLift + RealPart + 'static>(x: Self) -> PointOf<T, S> {
         x.map_scalar(S::from_f64)
     }
 

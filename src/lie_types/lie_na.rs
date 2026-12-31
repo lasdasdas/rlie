@@ -16,7 +16,7 @@ fn abs_real<S: LieScalar + RealPart>(x: S) -> f64 {
     x.real_f64().abs()
 }
 
-impl<S: LieScalar, LieGroup, LiePart, const MZ: usize, const NZ: usize>
+impl<S: LieScalar + 'static, LieGroup, LiePart, const MZ: usize, const NZ: usize>
     Wrapper<OMatrixf<S, MZ, NZ>, LieGroup, LiePart>
 {
     /// Construct from anything convertible into the underlying nalgebra matrix.
@@ -55,7 +55,9 @@ where
     }
 }
 
-impl<S: RealLift + na::Scalar, const N: usize, const M: usize> FromDMatrix for OMatrixf<S, N, M> {
+impl<S: RealLift + na::Scalar + 'static, const N: usize, const M: usize> FromDMatrix
+    for OMatrixf<S, N, M>
+{
     fn from_dm(dmatrix: na::DMatrix<f64>) -> Self {
         assert_eq!(dmatrix.shape(), (N, M));
         Self::from_fn(|r, c| S::from_f64(dmatrix[(r, c)]))
@@ -67,13 +69,15 @@ impl<S: RealLift + na::Scalar, const N: usize, const M: usize> FromDMatrix for O
     }
 }
 
-impl<S: LieScalar, const N: usize> ToDVector<S> for na::SVector<S, N> {
+impl<S: LieScalar + 'static, const N: usize> ToDVector<S> for na::SVector<S, N> {
     fn to_dvector_s(&self) -> na::DVector<S> {
         na::DVector::from_iterator(N, self.iter().copied())
     }
 }
 
-impl<S: F64View + na::Scalar, const N: usize, const M: usize> ToDMatrix for OMatrixf<S, N, M> {
+impl<S: F64View + na::Scalar + 'static, const N: usize, const M: usize> ToDMatrix
+    for OMatrixf<S, N, M>
+{
     fn to_dm(&self) -> na::DMatrix<f64> {
         self.to_dmv().into_owned()
     }
@@ -85,7 +89,7 @@ impl<S: F64View + na::Scalar, const N: usize, const M: usize> ToDMatrix for OMat
 }
 
 /// Blanket implementation for any square na\:\:\SMatrix over a Lie scalar.
-impl<S: LieScalar + RealPart, const M: usize> SqMatrixTrait for OMatrixf<S, M, M> {
+impl<S: LieScalar + RealPart + 'static, const M: usize> SqMatrixTrait for OMatrixf<S, M, M> {
     fn identity() -> Self {
         Self::identity()
     }
@@ -150,7 +154,7 @@ impl<S: LieScalar + RealPart, const M: usize> SqMatrixTrait for OMatrixf<S, M, M
 }
 
 /// Blanket implementation for any na\:\:\SMatrix.
-impl<S: LieScalar, const M: usize, const N: usize> MatrixTrait for OMatrixf<S, M, N> {
+impl<S: LieScalar + 'static, const M: usize, const N: usize> MatrixTrait for OMatrixf<S, M, N> {
     fn zeros() -> Self {
         Self::zeros()
     }
@@ -162,8 +166,8 @@ impl<S: LieScalar, const M: usize, const N: usize> MatrixTrait for OMatrixf<S, M
     }
 }
 
-impl<S: LieScalar + crate::lie_types::scalar::RealPart, const M: usize, const N: usize> RealNorm
-    for OMatrixf<S, M, N>
+impl<S: LieScalar + crate::lie_types::scalar::RealPart + 'static, const M: usize, const N: usize>
+    RealNorm for OMatrixf<S, M, N>
 {
     fn norm_f64(&self) -> f64 {
         let mut sum = 0.0f64;
@@ -176,14 +180,14 @@ impl<S: LieScalar + crate::lie_types::scalar::RealPart, const M: usize, const N:
 }
 
 // Scalar-lift blanket impls (nalgebra backend).
-impl<S: LieScalar, const R: usize, const C: usize> ScalarMatrix for OMatrixf<S, R, C> {
+impl<S: LieScalar + 'static, const R: usize, const C: usize> ScalarMatrix for OMatrixf<S, R, C> {
     type Scalar = S;
     type Rows = na::Const<R>;
     type Cols = na::Const<C>;
     type Shape = OMatrixf<f64, R, C>;
-    type With<S2: LieScalar> = OMatrixf<S2, R, C>;
+    type With<S2: LieScalar + 'static> = OMatrixf<S2, R, C>;
 
-    fn map_scalar<S2: LieScalar, F: Fn(S) -> S2>(
+    fn map_scalar<S2: LieScalar + 'static, F: Fn(S) -> S2>(
         &self,
         f: F,
     ) -> <OMatrixf<f64, R, C> as ScalarMatrix>::With<S2> {
@@ -220,11 +224,11 @@ impl<S: LieScalar, const R: usize, const C: usize> ScalarMatrix for OMatrixf<S, 
     }
 }
 
-impl<S: LieScalar, const M: usize> SqScalarMatrix for OMatrixf<S, M, M> {
+impl<S: LieScalar + 'static, const M: usize> SqScalarMatrix for OMatrixf<S, M, M> {
     type SqShape = OMatrixf<f64, M, M>;
-    type SqWith<S2: LieScalar + RealPart> = OMatrixf<S2, M, M>;
+    type SqWith<S2: LieScalar + RealPart + 'static> = OMatrixf<S2, M, M>;
 
-    fn map_sq_scalar<S2: LieScalar + RealPart, F: Fn(S) -> S2>(
+    fn map_sq_scalar<S2: LieScalar + RealPart + 'static, F: Fn(S) -> S2>(
         &self,
         f: F,
     ) -> <OMatrixf<f64, M, M> as SqScalarMatrix>::SqWith<S2> {

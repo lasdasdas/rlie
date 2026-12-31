@@ -12,15 +12,9 @@ use crate::lie_types::lie::Wrapper;
 use crate::lie_types::scalar::{Dual, LieScalar, RealPart};
 
 /// Common non-math bounds shared by Lie-group storage and wrapper types.
-pub trait LieTypeTrait:
-    Copy + core::fmt::Debug + core::fmt::Display + 'static + Send + Sync
-{
-}
+pub trait LieTypeTrait: Copy + core::fmt::Debug + core::fmt::Display {}
 
-impl<T> LieTypeTrait for T where
-    T: Copy + core::fmt::Debug + core::fmt::Display + 'static + Send + Sync
-{
-}
+impl<T> LieTypeTrait for T where T: Copy + core::fmt::Debug + core::fmt::Display {}
 
 // Matrix properties that we will need.
 //
@@ -131,7 +125,7 @@ pub trait ToDVector<S> {
 /// are separate boundary traits implemented for storage whose scalar supports
 /// [`F64View`](crate::lie_types::scalar::F64View)/[`RealLift`](crate::lie_types::scalar::RealLift). This keeps scalar-generic Lie/storage math free of
 /// f64-layout coupling.
-pub trait ScalarMatrix: LieTypeTrait + MatrixTrait {
+pub trait ScalarMatrix: LieTypeTrait + MatrixTrait + 'static {
     type Scalar: LieScalar;
     /// Type-level row dimension, used to tie storage shapes to `LieTrait` size markers.
     type Rows: na::DimName;
@@ -146,12 +140,12 @@ pub trait ScalarMatrix: LieTypeTrait + MatrixTrait {
     /// Canonical `f64` storage of the same shape. Routing lifted types through
     /// `Shape` avoids nested GAT projections (`With<S1>::With<S2>`).
     type Shape: ScalarMatrix<Scalar = f64, Shape = Self::Shape>;
-    type With<S2: LieScalar>: ScalarMatrix<Scalar = S2, Shape = Self::Shape>
+    type With<S2: LieScalar + 'static>: ScalarMatrix<Scalar = S2, Shape = Self::Shape>
         + core::ops::Add<Output = Self::With<S2>>
         + core::ops::Sub<Output = Self::With<S2>>
         + core::ops::Neg<Output = Self::With<S2>>;
 
-    fn map_scalar<S2: LieScalar, F: Fn(Self::Scalar) -> S2>(
+    fn map_scalar<S2: LieScalar + 'static, F: Fn(Self::Scalar) -> S2>(
         &self,
         f: F,
     ) -> <Self::Shape as ScalarMatrix>::With<S2>;
@@ -173,12 +167,12 @@ pub trait ScalarMatrix: LieTypeTrait + MatrixTrait {
 /// Square [`ScalarMatrix`] storage, lifted with square-matrix operations intact.
 pub trait SqScalarMatrix: ScalarMatrix {
     type SqShape: SqScalarMatrix<Scalar = f64, SqShape = Self::SqShape>;
-    type SqWith<S2: LieScalar + RealPart>: SqScalarMatrix<Scalar = S2, SqShape = Self::SqShape>
+    type SqWith<S2: LieScalar + RealPart + 'static>: SqScalarMatrix<Scalar = S2, SqShape = Self::SqShape>
         + SqMatrixTrait
         + core::ops::Mul<Self::SqWith<S2>, Output = Self::SqWith<S2>>
         + core::ops::MulAssign<Self::SqWith<S2>>;
 
-    fn map_sq_scalar<S2: LieScalar + RealPart, F: Fn(Self::Scalar) -> S2>(
+    fn map_sq_scalar<S2: LieScalar + RealPart + 'static, F: Fn(Self::Scalar) -> S2>(
         &self,
         f: F,
     ) -> <Self::SqShape as SqScalarMatrix>::SqWith<S2>;
