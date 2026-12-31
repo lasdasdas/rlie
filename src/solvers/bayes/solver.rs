@@ -46,7 +46,7 @@ impl<'a> BayesSolver<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`GraphError`] if the graph is structurally invalid.
+    /// Returns [`GraphError`](crate::solvers::graph::GraphError) if the graph is structurally invalid.
     pub fn new(base: &'a mut Graph) -> Result<Self, crate::solvers::graph::GraphError> {
         Self::with_config(base, BayesSolverConfig::default())
     }
@@ -55,7 +55,7 @@ impl<'a> BayesSolver<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`GraphError`] if the graph is structurally invalid or config is invalid.
+    /// Returns [`GraphError`](crate::solvers::graph::GraphError) if the graph is structurally invalid or config is invalid.
     pub fn with_config(
         base: &'a mut Graph,
         config: BayesSolverConfig,
@@ -91,7 +91,7 @@ impl<'a> BayesSolver<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`GraphError`] on graph/linearization/factorization failures.
+    /// Returns [`GraphError`](crate::solvers::graph::GraphError) on graph/linearization/factorization failures.
     pub fn solve_gn(
         &mut self,
         opts: GNOpts,
@@ -103,7 +103,7 @@ impl<'a> BayesSolver<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`GraphError`] on graph/linearization/factorization failures.
+    /// Returns [`GraphError`](crate::solvers::graph::GraphError) on graph/linearization/factorization failures.
     pub fn solve_lm(
         &mut self,
         opts: LMOpts,
@@ -115,7 +115,7 @@ impl<'a> BayesSolver<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`GraphError`] on graph/linearization/factorization failures.
+    /// Returns [`GraphError`](crate::solvers::graph::GraphError) on graph/linearization/factorization failures.
     pub fn solve_dogleg(
         &mut self,
         opts: crate::solvers::solver_traits::DoglegOpts,
@@ -132,7 +132,7 @@ impl<'a> BayesSolver<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`GraphError::Invariant`] for invalid threshold values.
+    /// Returns [`GraphError::Invariant`](crate::solvers::graph::GraphError::Invariant) for invalid threshold values.
     pub fn try_set_relinearize_threshold(
         &mut self,
         threshold: f64,

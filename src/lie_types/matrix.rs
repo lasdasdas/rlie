@@ -129,7 +129,7 @@ pub trait ToDVector<S> {
 ///
 /// f64 solver/IO interop is *not* required here: [`ToDMatrix`]/[`FromDMatrix`]
 /// are separate boundary traits implemented for storage whose scalar supports
-/// [`F64View`]/[`RealLift`]. This keeps scalar-generic Lie/storage math free of
+/// [`F64View`](crate::lie_types::scalar::F64View)/[`RealLift`](crate::lie_types::scalar::RealLift). This keeps scalar-generic Lie/storage math free of
 /// f64-layout coupling.
 pub trait ScalarMatrix: LieTypeTrait + MatrixTrait {
     type Scalar: LieScalar;
