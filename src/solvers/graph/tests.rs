@@ -1,7 +1,8 @@
 use super::*;
 use crate::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
-use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
+use crate::edges::edge::{ComputeJacobianTrait, EdgeError, EdgeEvaluateTrait, EdgeTraitBase};
 use crate::edges::unary_lie::UnaryEdgeAnalytic;
+use crate::kernels::Kernel;
 use crate::lie_types::lie::{LieTrait, ManifoldW, TangentW};
 use crate::lie_types::matrix::{DMatrixViewF64Dyn, SqMatrixTrait};
 use crate::lie_types::se2::SE2;
@@ -367,10 +368,7 @@ impl EdgeEvaluateTrait for LinearTestFactor {
 }
 
 impl ComputeJacobianTrait for LinearTestFactor {
-    fn try_compute_jacobians(
-        &mut self,
-        _v: &[&dyn VertexTrait],
-    ) -> Result<(), crate::edges::edge::EdgeError> {
+    fn try_compute_jacobians(&mut self, _v: &[&dyn VertexTrait]) -> Result<(), EdgeError> {
         Ok(())
     }
 }
@@ -396,10 +394,7 @@ impl EdgeTraitBase for LinearTestFactor {
         self.identity.as_view()
     }
 
-    fn try_get_jacobian(
-        &self,
-        _idx: usize,
-    ) -> Result<DMatrixViewF64Dyn<'_>, crate::edges::edge::EdgeError> {
+    fn try_get_jacobian(&self, _idx: usize) -> Result<DMatrixViewF64Dyn<'_>, EdgeError> {
         Ok(self.identity.as_view())
     }
 
@@ -407,7 +402,7 @@ impl EdgeTraitBase for LinearTestFactor {
         self.hessian.clone()
     }
 
-    fn try_get_hessian(&self) -> Result<na::DMatrix<f64>, crate::edges::edge::EdgeError> {
+    fn try_get_hessian(&self) -> Result<na::DMatrix<f64>, EdgeError> {
         Ok(self.hessian.clone())
     }
 
@@ -520,7 +515,7 @@ fn non_send_sync_kernel_can_be_used_outside_graph_storage() {
     struct LocalKernel {
         _marker: Rc<()>,
     }
-    impl crate::kernels::Kernel for LocalKernel {
+    impl Kernel for LocalKernel {
         fn weight(&self, chi2: f64) -> f64 {
             1.0 / (1.0 + chi2)
         }
@@ -531,5 +526,77 @@ fn non_send_sync_kernel_can_be_used_outside_graph_storage() {
     let k = LocalKernel {
         _marker: Rc::new(()),
     };
-    assert_eq!(crate::kernels::Kernel::weight(&k, 0.0), 1.0);
+    assert_eq!(Kernel::weight(&k, 0.0), 1.0);
+}
+
+#[test]
+fn bayes_solver_dogleg_handles_linear_marginal_factors() {
+    use crate::edges::edge::BoxedEdge;
+    use crate::solvers::bayes::solver::BayesSolver;
+    use crate::solvers::solver_traits::DoglegOpts;
+    use crate::vertices::vertex::BoxedVertex;
+
+    let mut g = Graph::default();
+    let info = <SE2 as LieTrait>::JacobianT::identity();
+    let m1 = TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp();
+    let m2 = TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp();
+    let loop_meas = TangentW::<SE2>::na_new([2.0, 0.0, 0.0]).eexp();
+
+    let mut solver = BayesSolver::new(&mut g).unwrap();
+    solver
+        .update(
+            vec![
+                (
+                    1,
+                    Box::new(SE2Vertex::new(ManifoldW::<SE2>::identity(), false)) as BoxedVertex,
+                ),
+                (
+                    2,
+                    Box::new(SE2Vertex::new(
+                        TangentW::<SE2>::na_new([0.1, -0.05, 0.02]).eexp(),
+                        true,
+                    )),
+                ),
+            ],
+            vec![
+                Box::new(BetweenSE2EdgeAnalytic::try_new_raw(m1, [1, 2], info).unwrap())
+                    as BoxedEdge,
+            ],
+        )
+        .unwrap();
+    solver
+        .update(
+            vec![(
+                3,
+                Box::new(SE2Vertex::new(
+                    TangentW::<SE2>::na_new([2.1, 0.2, -0.1]).eexp(),
+                    true,
+                )),
+            )],
+            vec![
+                Box::new(BetweenSE2EdgeAnalytic::try_new_raw(m2, [2, 3], info).unwrap())
+                    as BoxedEdge,
+                Box::new(BetweenSE2EdgeAnalytic::try_new_raw(loop_meas, [1, 3], info).unwrap())
+                    as BoxedEdge,
+            ],
+        )
+        .unwrap();
+
+    let has_linear = solver.graph().factor_ids().into_iter().any(|id| {
+        solver
+            .graph()
+            .factor_raw(id)
+            .is_some_and(|e| e.is_linear_factor())
+    });
+    assert!(
+        has_linear,
+        "test setup should produce linear/marginal factors in Bayes graph"
+    );
+
+    let chi_before = solver.graph().chi2().unwrap();
+    let res = solver.solve_dogleg(DoglegOpts::default()).unwrap();
+    assert!(res.chi.is_finite());
+    assert!(res.err.is_finite());
+    assert!(res.chi <= chi_before + 1e-6);
+    assert!(solver.graph().chi2().unwrap().is_finite());
 }

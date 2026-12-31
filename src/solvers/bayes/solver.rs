@@ -11,9 +11,12 @@ use crate::solvers::graph::Graph;
 use crate::solvers::graph::GraphError;
 
 pub use crate::solvers::bayes::error::BayesSolverError;
+use crate::solvers::lm_policy::{StepDecision, decide_lm_step};
 use crate::solvers::solver_traits::{
-    GN, GNOpts, LM, LMOpts, OptValidationError, SolveResult, SolverTraits, StopReason,
+    Dogleg, DoglegOpts, GN, GNOpts, LM, LMOpts, OptValidationError, SolveResult, SolverTraits,
+    StopReason,
 };
+use crate::solvers::sparse::solver::SparseSolver;
 use crate::vertices::vertex::{BoxedVertex, VertexId};
 
 /// Configuration for [`BayesSolver`].
@@ -132,11 +135,8 @@ impl<'a> BayesSolver<'a> {
     /// # Errors
     ///
     /// Returns [`BayesSolverError`] on graph/linearization/factorization/option failures.
-    pub fn solve_dogleg(
-        &mut self,
-        opts: crate::solvers::solver_traits::DoglegOpts,
-    ) -> Result<SolveResult, BayesSolverError> {
-        <Self as SolverTraits<crate::solvers::solver_traits::Dogleg>>::solve(self, opts)
+    pub fn solve_dogleg(&mut self, opts: DoglegOpts) -> Result<SolveResult, BayesSolverError> {
+        <Self as SolverTraits<Dogleg>>::solve(self, opts)
     }
 
     /// Sets the relinearization threshold.
@@ -222,8 +222,24 @@ impl<'a> BayesSolver<'a> {
             }
 
             let saved = self.base.snapshot();
-            let maxd = work.apply_conditionals(self.base)?;
-            let chi2 = self.base.chi2()?;
+            let maxd = match work.apply_conditionals(self.base) {
+                Ok(v) => v,
+                Err(e) => {
+                    self.base.restore(saved);
+                    work.discard_pending_linpoint();
+                    self.tree.swap_elim_scratch(&mut work);
+                    return Err(e.into());
+                }
+            };
+            let chi2 = match self.base.chi2() {
+                Ok(v) => v,
+                Err(e) => {
+                    self.base.restore(saved);
+                    work.discard_pending_linpoint();
+                    self.tree.swap_elim_scratch(&mut work);
+                    return Err(e.into());
+                }
+            };
             if !chi2.is_finite() {
                 self.base.restore(saved);
                 work.discard_pending_linpoint();
@@ -233,16 +249,8 @@ impl<'a> BayesSolver<'a> {
                 }
                 .into());
             }
-            match crate::solvers::lm_policy::decide_lm_step(
-                prev_chi2,
-                chi2,
-                Some(maxd),
-                lambda,
-                &opts,
-                gn,
-                None,
-            ) {
-                crate::solvers::lm_policy::StepDecision::Accept {
+            match decide_lm_step(prev_chi2, chi2, Some(maxd), lambda, &opts, gn, None) {
+                StepDecision::Accept {
                     converged,
                     stop_reason,
                     lambda: lambda_next,
@@ -263,7 +271,7 @@ impl<'a> BayesSolver<'a> {
                         return self.result(prev_chi2, stop_reason);
                     }
                 }
-                crate::solvers::lm_policy::StepDecision::Reject {
+                StepDecision::Reject {
                     stop_reason,
                     lambda: lambda_next,
                 } => {
@@ -315,36 +323,46 @@ impl SolverTraits<LM> for BayesSolver<'_> {
     }
 }
 
-impl SolverTraits<crate::solvers::solver_traits::Dogleg> for BayesSolver<'_> {
+impl SolverTraits<Dogleg> for BayesSolver<'_> {
     type Error = BayesSolverError;
 
-    fn solve(
-        &mut self,
-        opts: crate::solvers::solver_traits::DoglegOpts,
-    ) -> Result<SolveResult, Self::Error> {
+    fn solve(&mut self, opts: DoglegOpts) -> Result<SolveResult, Self::Error> {
         self.run_dogleg(&opts)
     }
 }
 
 impl BayesSolver<'_> {
-    fn run_dogleg(
-        &mut self,
-        opts: &crate::solvers::solver_traits::DoglegOpts,
-    ) -> Result<SolveResult, BayesSolverError> {
+    fn run_dogleg(&mut self, opts: &DoglegOpts) -> Result<SolveResult, BayesSolverError> {
         self.ensure_graph_generation()?;
         opts.validate()?;
         let opts = opts.clone();
-        // Use the shared sparse Dogleg implementation to avoid dense O(n^2)/O(n^3)
-        // assembly and to keep stop-reason semantics unified.
-        let mut solver = crate::solvers::sparse::solver::SparseSolver::new(self.base)?;
-        let res = <crate::solvers::sparse::solver::SparseSolver<'_> as crate::solvers::solver_traits::SolverTraits<
-            crate::solvers::solver_traits::Dogleg,
-        >>::solve(&mut solver, opts)?;
+        let base_generation = self.base.generation();
+
+        // Bayes graphs may contain marginal/linear factors from tree elimination.
+        // Solve on a nonlinear-only copy, then copy vertex states back.
+        let mut work = self.base.without_linear_factors()?;
+        let mut solver = SparseSolver::new(&mut work)?;
+        let res = <SparseSolver<'_> as SolverTraits<Dogleg>>::solve(&mut solver, opts)?;
+
+        self.base.restore(work.snapshot());
+        if self.base.generation() != base_generation {
+            return Err(GraphError::Invariant {
+                message: "graph topology changed during solve".to_string(),
+            }
+            .into());
+        }
+
         // Dogleg mutates graph state directly; reset Bayes tree so future
         // incremental operations rebuild from current graph/linpoint state.
         self.tree = BayesTree::default();
         self.graph_generation = self.base.generation();
-        Ok(res)
+
+        // Report chi/err on the full graph (including any linear factors).
+        Ok(SolveResult {
+            chi: self.base.chi2()?,
+            err: self.base.residual()?.norm(),
+            stop_reason: res.stop_reason,
+        })
     }
 
     /// Incrementally adds new vertices/factors and runs one LM-style update.
@@ -412,25 +430,38 @@ impl BayesSolver<'_> {
         let mut stop = StopReason::IterReached;
 
         for _ in 0..opts.max_iter {
-            if self.tree.relinearize(self.base, &new_factor_vars, lambda)? == 0 {
+            let n = match self.tree.relinearize(self.base, &new_factor_vars, lambda) {
+                Ok(n) => n,
+                Err(e) => {
+                    self.tree.discard_pending_linpoint();
+                    return Err(e.into());
+                }
+            };
+            if n == 0 {
                 self.graph_generation = self.base.generation();
                 stop = StopReason::ChiThresh;
                 break;
             }
             self.graph_generation = self.base.generation();
             let saved = self.base.snapshot();
-            let maxd = self.tree.apply_conditionals(self.base)?;
-            let chi2 = self.base.chi2()?;
-            match crate::solvers::lm_policy::decide_lm_step(
-                prev_chi2,
-                chi2,
-                Some(maxd),
-                lambda,
-                &opts,
-                false,
-                None,
-            ) {
-                crate::solvers::lm_policy::StepDecision::Accept {
+            let maxd = match self.tree.apply_conditionals(self.base) {
+                Ok(v) => v,
+                Err(e) => {
+                    self.base.restore(saved);
+                    self.tree.discard_pending_linpoint();
+                    return Err(e.into());
+                }
+            };
+            let chi2 = match self.base.chi2() {
+                Ok(v) => v,
+                Err(e) => {
+                    self.base.restore(saved);
+                    self.tree.discard_pending_linpoint();
+                    return Err(e.into());
+                }
+            };
+            match decide_lm_step(prev_chi2, chi2, Some(maxd), lambda, &opts, false, None) {
+                StepDecision::Accept {
                     converged,
                     stop_reason,
                     lambda: lambda_next,
@@ -443,7 +474,7 @@ impl BayesSolver<'_> {
                         break;
                     }
                 }
-                crate::solvers::lm_policy::StepDecision::Reject {
+                StepDecision::Reject {
                     stop_reason,
                     lambda: lambda_next,
                 } => {

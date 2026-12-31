@@ -827,11 +827,13 @@ impl Graph {
                 actual: delta.len(),
             });
         }
+
+        // Prevalidate before mutating any vertex so failures leave the graph unchanged.
         let mut offset = 0usize;
-        for id in ids {
+        for &id in &ids {
             let vertex = self
                 .vertices
-                .get_mut(&id)
+                .get(&id)
                 .ok_or_else(|| GraphError::Invariant {
                     message: format!("vertex id {id} disappeared during delta update"),
                 })?;
@@ -843,6 +845,21 @@ impl Graph {
                         message: format!("non-finite delta for vertex {id}"),
                     });
                 }
+            }
+            offset += vtx_size;
+        }
+
+        let mut offset = 0usize;
+        for id in ids {
+            let vertex = self
+                .vertices
+                .get_mut(&id)
+                .ok_or_else(|| GraphError::Invariant {
+                    message: format!("vertex id {id} disappeared during delta update"),
+                })?;
+            let vtx_size = vertex.get_optim_size();
+            if vertex.is_optimizable() {
+                let d = delta.rows(offset, vtx_size);
                 vertex.delta_update_view(d);
             }
             offset += vtx_size;
@@ -862,9 +879,9 @@ impl Graph {
         &mut self,
         deltas: &HashMap<usize, na::DVector<f64>>,
     ) -> Result<f64, GraphError> {
-        let mut maxd: f64 = 0.0;
+        // Prevalidate all entries before mutating so failures leave the graph unchanged.
         for (id, delta) in deltas {
-            let Some(vertex) = self.vertices.get_mut(id) else {
+            let Some(vertex) = self.vertices.get(id) else {
                 return Err(GraphError::UnknownVertex { id: *id });
             };
             if !vertex.is_optimizable() {
@@ -881,6 +898,16 @@ impl Graph {
                 return Err(GraphError::NonFinite {
                     message: format!("non-finite delta for vertex {id}"),
                 });
+            }
+        }
+
+        let mut maxd: f64 = 0.0;
+        for (id, delta) in deltas {
+            let Some(vertex) = self.vertices.get_mut(id) else {
+                return Err(GraphError::UnknownVertex { id: *id });
+            };
+            if !vertex.is_optimizable() {
+                continue;
             }
             let before = vertex.clone_as_box();
             vertex.delta_update(delta);
