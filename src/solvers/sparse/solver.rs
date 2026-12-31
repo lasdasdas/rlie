@@ -162,8 +162,7 @@ impl SolverTraits<GN> for SparseSolver<'_> {
             }
 
             let delta = assembler.solve(base, None)?;
-            base.backup_into(&mut vertex_backup);
-            if let Err(e) = base.update_delta(&delta) {
+            if let Err(e) = base.backup_and_update_delta(&delta, &mut vertex_backup) {
                 base.restore_from_backup(&vertex_backup);
                 return Err(e.into());
             }
@@ -277,8 +276,7 @@ impl SolverTraits<LM> for SparseSolver<'_> {
                 }
                 Err(e) => return Err(e),
             };
-            base.backup_into(&mut vertex_backup);
-            if let Err(e) = base.update_delta(&delta) {
+            if let Err(e) = base.backup_and_update_delta(&delta, &mut vertex_backup) {
                 base.restore_from_backup(&vertex_backup);
                 return Err(e.into());
             }
@@ -460,8 +458,7 @@ impl SolverTraits<Dogleg> for SparseSolver<'_> {
                 continue;
             }
 
-            base.backup_into(&mut vertex_backup);
-            if let Err(e) = base.update_delta(&delta) {
+            if let Err(e) = base.backup_and_update_delta(&delta, &mut vertex_backup) {
                 base.restore_from_backup(&vertex_backup);
                 return Err(e.into());
             }

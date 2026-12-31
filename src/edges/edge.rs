@@ -480,6 +480,20 @@ where
         Ok(())
     }
 
+    /// Validate cached Jacobian values for finiteness.
+    ///
+    /// Shapes are fixed by the compile-time `JacobianTypes` layout and already
+    /// validated at construction and on any state-replacing mutation, so the
+    /// per-linearization hot path only rescans values.
+    fn validate_jacobian_values(jacobians: &JacobianTypes) -> Result<(), EdgeError> {
+        for idx in 0..ARITY {
+            if jacobians.get_jacobian(idx).iter().any(|v| !v.is_finite()) {
+                return Err(EdgeError::NonFiniteJacobian { slot: idx });
+            }
+        }
+        Ok(())
+    }
+
     fn validate_residual_length(
         residual: &na::DVector<f64>,
         expected: usize,
@@ -1192,7 +1206,7 @@ where
         let data = VertexTypes::lift_data::<f64>(&refs);
         self.compute_residual_and_jacobians_typed(&mut residual, &data, &refs);
         Self::validate_residual_length(&residual, self.info_rows)?;
-        Self::validate_jacobian_shapes(self.info_rows, &self.jacobians, &self.slot_dims)?;
+        Self::validate_jacobian_values(&self.jacobians)?;
         self.cached_residual = Some(residual);
         self.linearized = Some(());
         Ok(())
@@ -1223,7 +1237,7 @@ where
             &mut residual,
         );
         Self::validate_residual_length(&residual, self.info_rows)?;
-        Self::validate_jacobian_shapes(self.info_rows, &blocks, &self.slot_dims)?;
+        Self::validate_jacobian_values(&blocks)?;
         self.jacobians = blocks;
         self.cached_residual = Some(residual);
         self.linearized = Some(());
@@ -1493,6 +1507,46 @@ mod tests {
         let lin = edge2.try_compute_jacobians(&verts);
         assert!(matches!(lin, Err(EdgeError::NonFiniteResidual)));
         assert!(!edge2.is_linearized());
+    }
+
+    #[test]
+    fn nonfinite_computed_jacobian_is_rejected_during_linearization() {
+        struct NanJacFormula;
+        impl EdgeFormula<(), (LieVertex<SE2>,)> for NanJacFormula {
+            type Residual<S: LieScalar + RealLift + RealPart + 'static> = na::SVector<S, 3>;
+
+            fn residual<S: LieScalar + RealLift + RealPart + 'static>(
+                _measurement: &(),
+                _data: &<(LieVertex<SE2>,) as VertexTuple>::DataTuple<S>,
+                _refs: &<(LieVertex<SE2>,) as VertexTuple>::RefTuple<'_>,
+            ) -> Self::Residual<S> {
+                na::SVector::<S, 3>::zeros()
+            }
+        }
+        impl AnalyticEdgeFormula<(), (LieVertex<SE2>,), (na::SMatrix<f64, 3, 3>,)> for NanJacFormula {
+            fn compute_jacobians(
+                _measurement: &(),
+                _data: &<(LieVertex<SE2>,) as VertexTuple>::DataTuple<f64>,
+                _refs: &<(LieVertex<SE2>,) as VertexTuple>::RefTuple<'_>,
+            ) -> (na::SMatrix<f64, 3, 3>,) {
+                (na::SMatrix::<f64, 3, 3>::from_element(f64::NAN),)
+            }
+        }
+
+        type E = FormulaEdge<
+            (),
+            na::Matrix3<f64>,
+            1,
+            (na::SMatrix<f64, 3, 3>,),
+            (LieVertex<SE2>,),
+            Analytic,
+            NanJacFormula,
+        >;
+        let mut edge = E::try_new_raw((), [0], na::Matrix3::identity()).unwrap();
+        let v0 = LieVertex::<SE2>::new(TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(), true);
+        let err = edge.try_compute_jacobians(&[&v0]).unwrap_err();
+        assert!(matches!(err, EdgeError::NonFiniteJacobian { slot: 0 }));
+        assert!(!edge.is_linearized());
     }
 
     #[test]

@@ -117,6 +117,39 @@ pub trait ToDMatrix {
 pub trait FromDMatrix: Sized {
     fn from_dm(dmatrix: na::DMatrix<f64>) -> Self;
     fn from_dv(vector: na::DVector<f64>) -> Self;
+
+    /// Rebuilds from a borrowed column-major slice.
+    ///
+    /// Fixed-size implementors parse the slice in place without allocating a
+    /// temporary dynamic vector. The default fallback allocates.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `slice.len()` does not match the storage length.
+    fn from_dv_slice(slice: &[f64]) -> Self {
+        Self::from_dv(na::DVector::from_column_slice(slice))
+    }
+
+    /// Rebuilds from a borrowed column-major prefix, zero-padding the remaining
+    /// storage entries up to `storage_len`.
+    ///
+    /// Fixed-size implementors parse the prefix in place without allocating.
+    /// The default fallback allocates.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `slice.len() > storage_len` or `storage_len` does not match the
+    /// fixed storage length.
+    fn from_dv_slice_padded(slice: &[f64], storage_len: usize) -> Self {
+        assert!(
+            slice.len() <= storage_len,
+            "slice length {} exceeds storage length {storage_len}",
+            slice.len()
+        );
+        let mut vector = na::DVector::zeros(storage_len);
+        vector.as_mut_slice()[..slice.len()].copy_from_slice(slice);
+        Self::from_dv(vector)
+    }
 }
 
 /// Copy a fixed-size vector into a dynamic vector.

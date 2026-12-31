@@ -25,7 +25,6 @@ pub(crate) use layout::VertexLayout;
 /// Reusable flat backup of vertex mutable states for trial rollback.
 #[derive(Default)]
 pub(crate) struct VertexStateBackup {
-    ids: Vec<usize>,
     /// (`vertex_id`, start, len) into `data` for flat-backed entries.
     entries: Vec<(usize, usize, usize)>,
     data: Vec<f64>,
@@ -35,10 +34,20 @@ pub(crate) struct VertexStateBackup {
 
 impl VertexStateBackup {
     pub(crate) fn clear(&mut self) {
-        self.ids.clear();
         self.entries.clear();
         self.data.clear();
         self.boxed.clear();
+    }
+
+    fn push_vertex(&mut self, id: usize, vertex: &dyn GraphVertex) {
+        let start = self.data.len();
+        if vertex.backup_into(&mut self.data) {
+            let len = self.data.len() - start;
+            self.entries.push((id, start, len));
+        } else {
+            self.data.truncate(start);
+            self.boxed.insert(id, vertex.clone_as_box());
+        }
     }
 }
 
@@ -832,15 +841,11 @@ impl Graph {
     /// # Errors
     ///
     /// Returns [`GraphError::DimensionMismatch`] when `delta.len()` does not match
-    /// the graph's total vertex DOF, [`GraphError::NonFinite`] when a delta
-    /// applied to an optimizable vertex contains non-finite values, or
-    /// [`GraphError::Invariant`] if the vertex map is inconsistent.
+    /// the graph's total vertex DOF, or [`GraphError::NonFinite`] when a delta
+    /// applied to an optimizable vertex contains non-finite values.
+    #[cfg_attr(not(test), allow(dead_code))] // Used by tests/dense parity; solvers use fused backup+update.
     pub(crate) fn update_delta(&mut self, delta: &na::DVector<f64>) -> Result<(), GraphError> {
-        let ids: Vec<usize> = self.vertices.keys().copied().collect();
-        let expected: usize = ids
-            .iter()
-            .map(|id| self.vertices.get(id).map_or(0, |v| v.get_optim_size()))
-            .sum();
+        let expected: usize = self.vertices.values().map(|v| v.get_optim_size()).sum();
         if delta.len() != expected {
             return Err(GraphError::DimensionMismatch {
                 expected,
@@ -850,13 +855,7 @@ impl Graph {
 
         // Prevalidate before mutating any vertex so failures leave the graph unchanged.
         let mut offset = 0usize;
-        for &id in &ids {
-            let vertex = self
-                .vertices
-                .get(&id)
-                .ok_or_else(|| GraphError::Invariant {
-                    message: format!("vertex id {id} disappeared during delta update"),
-                })?;
+        for (&id, vertex) in &self.vertices {
             let vtx_size = vertex.get_optim_size();
             if vertex.is_optimizable() {
                 let d = delta.rows(offset, vtx_size);
@@ -870,14 +869,62 @@ impl Graph {
         }
 
         let mut offset = 0usize;
-        for id in ids {
-            let vertex = self
-                .vertices
-                .get_mut(&id)
-                .ok_or_else(|| GraphError::Invariant {
-                    message: format!("vertex id {id} disappeared during delta update"),
-                })?;
+        for vertex in self.vertices.values_mut() {
             let vtx_size = vertex.get_optim_size();
+            if vertex.is_optimizable() {
+                let d = delta.rows(offset, vtx_size);
+                vertex.delta_update_view(d);
+            }
+            offset += vtx_size;
+        }
+        Ok(())
+    }
+
+    /// Back up every vertex and apply a flat delta in one mutation traversal.
+    ///
+    /// Validation happens before backup capture and mutation, so invalid deltas
+    /// leave the graph and any previous backup cleared. On success, `backup`
+    /// holds the pre-update state for rollback with
+    /// [`Self::restore_from_backup`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError::DimensionMismatch`] when `delta.len()` does not match
+    /// the graph's total vertex DOF, or [`GraphError::NonFinite`] when a delta
+    /// applied to an optimizable vertex contains non-finite values.
+    pub(crate) fn backup_and_update_delta(
+        &mut self,
+        delta: &na::DVector<f64>,
+        backup: &mut VertexStateBackup,
+    ) -> Result<(), GraphError> {
+        backup.clear();
+        let expected: usize = self.vertices.values().map(|v| v.get_optim_size()).sum();
+        if delta.len() != expected {
+            return Err(GraphError::DimensionMismatch {
+                expected,
+                actual: delta.len(),
+            });
+        }
+
+        // Prevalidate before capturing backup or mutating any vertex.
+        let mut offset = 0usize;
+        for (&id, vertex) in &self.vertices {
+            let vtx_size = vertex.get_optim_size();
+            if vertex.is_optimizable() {
+                let d = delta.rows(offset, vtx_size);
+                if d.iter().any(|v| !v.is_finite()) {
+                    return Err(GraphError::NonFinite {
+                        message: format!("non-finite delta for vertex {id}"),
+                    });
+                }
+            }
+            offset += vtx_size;
+        }
+
+        let mut offset = 0usize;
+        for (&id, vertex) in &mut self.vertices {
+            let vtx_size = vertex.get_optim_size();
+            backup.push_vertex(id, vertex.as_ref());
             if vertex.is_optimizable() {
                 let d = delta.rows(offset, vtx_size);
                 vertex.delta_update_view(d);
@@ -961,22 +1008,16 @@ impl Graph {
     ///
     /// Uses flat numeric backup when supported by the vertex type; falls back
     /// to boxed cloning for unsupported vertex types.
+    #[cfg_attr(not(test), allow(dead_code))] // Solver steps use fused backup+update.
     pub(crate) fn backup_into(&self, backup: &mut VertexStateBackup) {
         backup.clear();
-        backup.ids.extend(self.vertices.keys().copied());
         for (&id, vertex) in &self.vertices {
-            let start = backup.data.len();
-            if vertex.backup_into(&mut backup.data) {
-                let len = backup.data.len() - start;
-                backup.entries.push((id, start, len));
-            } else {
-                backup.data.truncate(start);
-                backup.boxed.insert(id, vertex.clone_as_box());
-            }
+            backup.push_vertex(id, vertex.as_ref());
         }
     }
 
-    /// Restore vertex states from a backup created by [`Self::backup_into`].
+    /// Restore vertex states from a backup created by [`Self::backup_into`] or
+    /// [`Self::backup_and_update_delta`].
     pub(crate) fn restore_from_backup(&mut self, backup: &VertexStateBackup) {
         for &(id, start, len) in &backup.entries {
             if let Some(slot) = self.vertices.get_mut(&id) {

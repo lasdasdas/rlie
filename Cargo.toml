@@ -83,6 +83,10 @@ path = "integration/sparse_ordering.rs"
 name = "autodiff_alloc_count"
 path = "integration/autodiff_alloc_count.rs"
 
+[[test]]
+name = "vertex_alloc_count"
+path = "integration/vertex_alloc_count.rs"
+
 [dev-dependencies]
 criterion = "0.5"
 

@@ -4,7 +4,7 @@ use crate::edges::edge::{ComputeJacobianTrait, EdgeError, EdgeEvaluateTrait, Edg
 use crate::edges::unary_lie::UnaryEdgeAnalytic;
 use crate::kernels::Kernel;
 use crate::lie_types::lie::{LieTrait, ManifoldW, TangentW};
-use crate::lie_types::matrix::{DMatrixViewF64Dyn, SqMatrixTrait};
+use crate::lie_types::matrix::{DMatrixViewF64Dyn, RealNorm, SqMatrixTrait};
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::{LieVertex, SE2Vertex, VertexMeta, VertexTrait};
@@ -185,6 +185,135 @@ fn update_delta_validates_length_and_nonfinite() {
         GraphError::NonFinite { message } => assert!(message.contains("non-finite delta")),
         other => panic!("unexpected error: {other:?}"),
     }
+}
+
+fn se2_state(g: &Graph, id: VertexId<SE2Vertex>) -> na::Matrix3<f64> {
+    g.try_vertex(id).unwrap().data.as_inner().clone()
+}
+
+#[test]
+fn update_delta_failure_leaves_all_vertices_unchanged() {
+    let mut g = Graph::default();
+    let id0 = g
+        .add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), true))
+        .unwrap();
+    let id1 = g
+        .add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), true))
+        .unwrap();
+    let before = (se2_state(&g, id0), se2_state(&g, id1));
+
+    let err = g
+        .update_delta(&nalgebra::DVector::from_vec(vec![
+            0.0,
+            0.0,
+            0.0,
+            f64::NAN,
+            0.0,
+            0.0,
+        ]))
+        .unwrap_err();
+    match err {
+        GraphError::NonFinite { message } => assert!(message.contains("vertex 2")),
+        other => panic!("unexpected error: {other:?}"),
+    }
+    assert_eq!(se2_state(&g, id0), before.0);
+    assert_eq!(se2_state(&g, id1), before.1);
+}
+
+#[test]
+fn update_delta_skips_fixed_vertex_values_but_keeps_layout_offset() {
+    let mut g = Graph::default();
+    let fixed = g
+        .add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), false))
+        .unwrap();
+    let free = g
+        .add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), true))
+        .unwrap();
+
+    g.update_delta(&nalgebra::DVector::from_vec(vec![
+        f64::NAN,
+        0.0,
+        0.0,
+        0.1,
+        0.2,
+        0.3,
+    ]))
+    .unwrap();
+
+    assert_eq!(
+        se2_state(&g, fixed),
+        ManifoldW::<SE2>::identity().as_inner().clone()
+    );
+    let expected = ManifoldW::<SE2>::identity() * TangentW::<SE2>::na_new([0.1, 0.2, 0.3]).eexp();
+    assert!(
+        (g.try_vertex(free).unwrap().data * expected.inverse())
+            .log()
+            .norm_f64()
+            < 1e-12
+    );
+}
+
+#[test]
+fn backup_into_and_update_delta_roundtrip_rollback() {
+    let mut g = Graph::default();
+    let id = g
+        .add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), true))
+        .unwrap();
+    let before = se2_state(&g, id);
+    let mut backup = VertexStateBackup::default();
+    g.backup_into(&mut backup);
+    g.update_delta(&nalgebra::DVector::from_vec(vec![0.1, -0.2, 0.3]))
+        .unwrap();
+    assert_ne!(se2_state(&g, id), before);
+    g.restore_from_backup(&backup);
+    assert_eq!(se2_state(&g, id), before);
+}
+
+#[test]
+fn backup_and_update_delta_roundtrips_rollback_and_invalid_delta() {
+    let mut g = Graph::default();
+    let id0 = g
+        .add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), true))
+        .unwrap();
+    let id1 = g
+        .add_vertex(SE2Vertex::new(
+            TangentW::<SE2>::na_new([0.2, -0.1, 0.05]).eexp(),
+            true,
+        ))
+        .unwrap();
+    let before = (se2_state(&g, id0), se2_state(&g, id1));
+
+    let mut backup = VertexStateBackup::default();
+    g.backup_and_update_delta(
+        &nalgebra::DVector::from_vec(vec![0.1, 0.0, 0.0, -0.2, 0.3, 0.0]),
+        &mut backup,
+    )
+    .unwrap();
+    assert_ne!(se2_state(&g, id0), before.0);
+    assert_ne!(se2_state(&g, id1), before.1);
+
+    g.restore_from_backup(&backup);
+    assert_eq!(se2_state(&g, id0), before.0);
+    assert_eq!(se2_state(&g, id1), before.1);
+
+    // Invalid deltas must leave vertices unchanged and clear any stale backup.
+    let err = g
+        .backup_and_update_delta(
+            &nalgebra::DVector::from_vec(vec![0.0, 0.0, 0.0, f64::INFINITY, 0.0, 0.0]),
+            &mut backup,
+        )
+        .unwrap_err();
+    assert!(matches!(err, GraphError::NonFinite { .. }));
+    g.restore_from_backup(&backup);
+    assert_eq!(se2_state(&g, id0), before.0);
+    assert_eq!(se2_state(&g, id1), before.1);
+
+    let err = g
+        .backup_and_update_delta(&nalgebra::DVector::from_vec(vec![0.0]), &mut backup)
+        .unwrap_err();
+    assert!(matches!(err, GraphError::DimensionMismatch { .. }));
+    assert_eq!(se2_state(&g, id0), before.0);
+    assert_eq!(se2_state(&g, id1), before.1);
 }
 
 #[test]

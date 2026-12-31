@@ -40,6 +40,12 @@ where
     fn from_dv(vector: na::DVector<f64>) -> Self {
         Self::new(T::from_dv(vector))
     }
+    fn from_dv_slice(slice: &[f64]) -> Self {
+        Self::new(T::from_dv_slice(slice))
+    }
+    fn from_dv_slice_padded(slice: &[f64], storage_len: usize) -> Self {
+        Self::new(T::from_dv_slice_padded(slice, storage_len))
+    }
 }
 
 impl<T, LieGroup, LiePart> ToDMatrix for Wrapper<T, LieGroup, LiePart>
@@ -66,6 +72,27 @@ impl<S: RealLift + na::Scalar + 'static, const N: usize, const M: usize> FromDMa
     fn from_dv(vector: na::DVector<f64>) -> Self {
         assert_eq!(vector.len(), N * M);
         Self::from_fn(|r, c| S::from_f64(vector[r + c * N]))
+    }
+    fn from_dv_slice(slice: &[f64]) -> Self {
+        assert_eq!(slice.len(), N * M);
+        Self::from_fn(|r, c| S::from_f64(slice[r + c * N]))
+    }
+    fn from_dv_slice_padded(slice: &[f64], storage_len: usize) -> Self {
+        assert_eq!(storage_len, N * M);
+        assert!(
+            slice.len() <= storage_len,
+            "slice length {} exceeds storage length {storage_len}",
+            slice.len()
+        );
+        let prefix_len = slice.len();
+        Self::from_fn(|r, c| {
+            let idx = r + c * N;
+            if idx < prefix_len {
+                S::from_f64(slice[idx])
+            } else {
+                S::from_f64(0.0)
+            }
+        })
     }
 }
 
@@ -311,6 +338,22 @@ mod tests {
         // roundtrip via to_dm column-major storage
         let dm = m.to_dm();
         assert_eq!(dm.as_slice(), v.as_slice());
+    }
+
+    #[test]
+    fn from_dv_slice_matches_owned_and_zero_pads_prefix() {
+        let v = na::DVector::<f64>::from_vec(vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+        let owned = na::SMatrix::<f64, 2, 3>::from_dv(v.clone());
+        let borrowed = na::SMatrix::<f64, 2, 3>::from_dv_slice(v.as_slice());
+        assert_eq!(borrowed, owned);
+
+        let padded = na::SMatrix::<f64, 2, 3>::from_dv_slice_padded(&[9.0, 8.0], 6);
+        assert_eq!(padded[(0, 0)], 9.0);
+        assert_eq!(padded[(1, 0)], 8.0);
+        for c in 1..3 {
+            assert_eq!(padded[(0, c)], 0.0);
+            assert_eq!(padded[(1, c)], 0.0);
+        }
     }
 
     #[test]

@@ -496,9 +496,8 @@ where
         "point delta length must match PTOSIZE ({})",
         LieType::PTOSIZE
     );
-    let mut v = na::DVector::<f64>::zeros(LieType::PTSIZE);
-    v.rows_mut(0, LieType::PTOSIZE).copy_from(&delta);
-    PointW::<LieType>::from_dv(v)
+    let slice: &[f64] = delta.into();
+    PointW::<LieType>::from_dv_slice_padded(slice, LieType::PTSIZE)
 }
 
 // Blanket PointW implementation
@@ -572,11 +571,12 @@ where
         <ManifoldW<LieType> as VertexDataFamily>::OPTIM_SIZE
     }
     fn delta_update(&mut self, delta: &na::DVector<f64>) {
-        let t = TangentW::<LieType>::from_dv(delta.clone());
+        let t = TangentW::<LieType>::from_dv_slice(delta.as_slice());
         self.data.delta_update(t);
     }
     fn delta_update_view(&mut self, delta: na::DVectorView<'_, f64>) {
-        let t = TangentW::<LieType>::from_dv(delta.into_owned());
+        let slice: &[f64] = delta.into();
+        let t = TangentW::<LieType>::from_dv_slice(slice);
         self.data.delta_update(t);
     }
     fn delta_update_c(&mut self) {
@@ -586,7 +586,7 @@ where
         self.data.delta_update(t);
     }
     fn delta_cache_c(&mut self, d: &na::DVector<f64>) {
-        self.delta_cache = Some(TangentW::<LieType>::from_dv(d.clone()));
+        self.delta_cache = Some(TangentW::<LieType>::from_dv_slice(d.as_slice()));
     }
     fn cmp(&self, v: &dyn VertexTrait) -> f64 {
         let v2 = v
@@ -620,6 +620,22 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn manifold_delta_update_view_matches_owned_delta_update_from_offset_view() {
+        let start = TangentW::<SE3>::na_new([0.1, -0.2, 0.3, 0.02, 0.01, -0.03]).eexp();
+        let mut owned = LieVertex::<SE3>::new(start, true);
+        let mut viewed = LieVertex::<SE3>::new(start, true);
+        let delta = na::DVector::from_vec(vec![0.01, -0.02, 0.03, 0.04, -0.05, 0.06]);
+        owned.delta_update(&delta);
+
+        let padded = na::DVector::from_vec(vec![99.0, 0.01, -0.02, 0.03, 0.04, -0.05, 0.06]);
+        viewed.delta_update_view(padded.rows(1, 6));
+        assert!(
+            (owned.data * viewed.data.inverse()).llog().norm_f64() < 1e-12,
+            "borrowed delta update must match owned delta update"
+        );
+    }
 
     #[test]
     fn point_lie_vertex_so3_delta_update_uses_optim_size() {
