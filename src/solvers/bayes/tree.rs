@@ -801,13 +801,9 @@ impl BayesTree {
                 let dim = if linear {
                     vertex.get_optim_size()
                 } else {
-                    factor
-                        .try_get_jacobian(i)
-                        .map_err(|source| crate::solvers::graph::GraphError::EdgeEvaluation {
-                            edge: *fid,
-                            source,
-                        })?
-                        .ncols()
+                    factor.jacobian_cols(i).map_err(|source| {
+                        crate::solvers::graph::GraphError::EdgeEvaluation { edge: *fid, source }
+                    })?
                 };
                 scratch.block_offsets.push(acc);
                 scratch.optimized.push(vertex.is_optimizable());
@@ -820,12 +816,9 @@ impl BayesTree {
                 let vvec = graph.query_vertices(&f_vars)?;
                 let (_residual, gradient) = factor
                     .try_get_residual_and_linear_term(vvec.as_slice())
-                    .map_err(
-                        |source| crate::solvers::graph::GraphError::EdgeVertexTuple {
-                            edge: *fid,
-                            source,
-                        },
-                    )?;
+                    .map_err(|source| {
+                        crate::solvers::graph::GraphError::from_edge_error(*fid, source)
+                    })?;
                 let hessian = factor.try_get_hessian().map_err(|source| {
                     crate::solvers::graph::GraphError::EdgeEvaluation { edge: *fid, source }
                 })?;
@@ -882,7 +875,7 @@ impl BayesTree {
             } else {
                 let vvec = graph.query_vertices(&f_vars)?;
                 factor.try_get_residual(vvec.as_slice()).map_err(|source| {
-                    crate::solvers::graph::GraphError::EdgeVertexTuple { edge: *fid, source }
+                    crate::solvers::graph::GraphError::from_edge_error(*fid, source)
                 })?
             };
             let chi2_unhalved = residual.dot(&(info_view * &residual));
@@ -895,10 +888,10 @@ impl BayesTree {
 
             let mut max_dim = 0usize;
             for (i, &vid) in f_vars.iter().enumerate() {
-                if scratch.optimized[i] {
-                    if let Some(dim) = layout.dim(vid) {
-                        max_dim = max_dim.max(dim);
-                    }
+                if scratch.optimized[i]
+                    && let Some(dim) = layout.dim(vid)
+                {
+                    max_dim = max_dim.max(dim);
                 }
             }
             EliminationScratch::ensure_mat(&mut scratch.omega, m, max_dim);

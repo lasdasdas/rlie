@@ -6,17 +6,23 @@ use crate::lie_types::matrix::{DMatrixViewF64Dyn, FromDMatrix, MatrixTrait, ToDM
 pub trait JacobianTuple {
     const LEN: usize;
     fn new_empty() -> Self;
-    /// The `idx`-th jacobian block. Panics if `idx` is out of range.
+    /// The `idx`-th jacobian block.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `idx` is out of range for this tuple.
     fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_>;
 
     /// Fallible access to the `idx`-th jacobian block.
     ///
-    /// # Errors
-    ///
-    /// Returns `Err(expected_arity)` when `idx` is out of range.
-    fn try_get_jacobian(&self, idx: usize) -> Result<DMatrixViewF64Dyn<'_>, usize>;
+    /// Returns `None` when `idx` is out of range.
+    fn try_get_jacobian(&self, idx: usize) -> Option<DMatrixViewF64Dyn<'_>>;
 
     /// Replace the `idx`-th jacobian block from an owned f64 matrix.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `idx` is out of range for this tuple.
     fn set_jacobian(&mut self, idx: usize, block: &na::DMatrix<f64>);
 }
 
@@ -48,15 +54,15 @@ impl<T1: JacobianEntry> JacobianTuple for (T1,) {
     }
 
     fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
-        self.try_get_jacobian(idx).unwrap_or_else(|expected| {
-            panic!("Called out of range in get_jacobian: {idx}, tuple has {expected} blocks")
+        self.try_get_jacobian(idx).unwrap_or_else(|| {
+            panic!("Called out of range in get_jacobian: {idx}, tuple has 1 blocks")
         })
     }
 
-    fn try_get_jacobian(&self, idx: usize) -> Result<DMatrixViewF64Dyn<'_>, usize> {
+    fn try_get_jacobian(&self, idx: usize) -> Option<DMatrixViewF64Dyn<'_>> {
         match idx {
-            0 => Ok(self.0.as_view()),
-            _ => Err(1),
+            0 => Some(self.0.as_view()),
+            _ => None,
         }
     }
 
@@ -78,16 +84,16 @@ impl<T1: JacobianEntry, T2: JacobianEntry> JacobianTuple for (T1, T2) {
     }
 
     fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
-        self.try_get_jacobian(idx).unwrap_or_else(|expected| {
-            panic!("Called out of range in get_jacobian: {idx}, tuple has {expected} blocks")
+        self.try_get_jacobian(idx).unwrap_or_else(|| {
+            panic!("Called out of range in get_jacobian: {idx}, tuple has 2 blocks")
         })
     }
 
-    fn try_get_jacobian(&self, idx: usize) -> Result<DMatrixViewF64Dyn<'_>, usize> {
+    fn try_get_jacobian(&self, idx: usize) -> Option<DMatrixViewF64Dyn<'_>> {
         match idx {
-            0 => Ok(self.0.as_view()),
-            1 => Ok(self.1.as_view()),
-            _ => Err(2),
+            0 => Some(self.0.as_view()),
+            1 => Some(self.1.as_view()),
+            _ => None,
         }
     }
 
@@ -110,17 +116,17 @@ impl<T1: JacobianEntry, T2: JacobianEntry, T3: JacobianEntry> JacobianTuple for 
     }
 
     fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
-        self.try_get_jacobian(idx).unwrap_or_else(|expected| {
-            panic!("Called out of range in get_jacobian: {idx}, tuple has {expected} blocks")
+        self.try_get_jacobian(idx).unwrap_or_else(|| {
+            panic!("Called out of range in get_jacobian: {idx}, tuple has 3 blocks")
         })
     }
 
-    fn try_get_jacobian(&self, idx: usize) -> Result<DMatrixViewF64Dyn<'_>, usize> {
+    fn try_get_jacobian(&self, idx: usize) -> Option<DMatrixViewF64Dyn<'_>> {
         match idx {
-            0 => Ok(self.0.as_view()),
-            1 => Ok(self.1.as_view()),
-            2 => Ok(self.2.as_view()),
-            _ => Err(3),
+            0 => Some(self.0.as_view()),
+            1 => Some(self.1.as_view()),
+            2 => Some(self.2.as_view()),
+            _ => None,
         }
     }
 
@@ -146,18 +152,18 @@ impl<T1: JacobianEntry, T2: JacobianEntry, T3: JacobianEntry, T4: JacobianEntry>
     }
 
     fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
-        self.try_get_jacobian(idx).unwrap_or_else(|expected| {
-            panic!("Called out of range in get_jacobian: {idx}, tuple has {expected} blocks")
+        self.try_get_jacobian(idx).unwrap_or_else(|| {
+            panic!("Called out of range in get_jacobian: {idx}, tuple has 4 blocks")
         })
     }
 
-    fn try_get_jacobian(&self, idx: usize) -> Result<DMatrixViewF64Dyn<'_>, usize> {
+    fn try_get_jacobian(&self, idx: usize) -> Option<DMatrixViewF64Dyn<'_>> {
         match idx {
-            0 => Ok(self.0.as_view()),
-            1 => Ok(self.1.as_view()),
-            2 => Ok(self.2.as_view()),
-            3 => Ok(self.3.as_view()),
-            _ => Err(4),
+            0 => Some(self.0.as_view()),
+            1 => Some(self.1.as_view()),
+            2 => Some(self.2.as_view()),
+            3 => Some(self.3.as_view()),
+            _ => None,
         }
     }
 

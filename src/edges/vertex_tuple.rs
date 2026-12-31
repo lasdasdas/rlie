@@ -34,6 +34,7 @@ where
 
 /// Error raised when runtime vertex references do not match a typed edge tuple.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum VertexTupleError {
     LengthMismatch {
         expected: usize,
@@ -90,6 +91,11 @@ pub trait VertexTuple: 'static + Send + Sync {
 
     fn type_id_at(idx: usize) -> Option<std::any::TypeId>;
     fn type_name_at(idx: usize) -> Option<&'static str>;
+    /// Optimization dimension for the vertex slot `idx`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `idx` is out of range for this tuple.
     fn optim_size_at(idx: usize) -> usize;
     /// Downcast erased vertices to the typed vertex tuple.
     ///
@@ -103,6 +109,11 @@ pub trait VertexTuple: 'static + Send + Sync {
     fn lift_data<S: LieScalar + RealLift + RealPart>(
         refs: &Self::RefTuple<'_>,
     ) -> Self::DataTuple<S>;
+    /// Apply a single-lane perturbation to vertex slot `vi`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `vi` is out of range for this tuple.
     fn perturb<const LANES: usize>(
         data: &mut Self::DataTuple<DualN<LANES>>,
         vi: usize,
@@ -174,7 +185,7 @@ impl<V0: VertexSpec> VertexTuple for (V0,) {
             });
         }
         Ok((
-            crate::utils::try_downcast_vertex::<V0>(v[0].as_any()).map_err(|_| {
+            crate::utils::try_downcast_vertex::<V0>(v[0].as_any()).ok_or_else(|| {
                 VertexTupleError::TypeMismatch {
                     slot: 0,
                     expected: std::any::type_name::<V0>(),
@@ -269,14 +280,14 @@ impl<V0: VertexSpec, V1: VertexSpec> VertexTuple for (V0, V1) {
             });
         }
         Ok((
-            crate::utils::try_downcast_vertex::<V0>(v[0].as_any()).map_err(|_| {
+            crate::utils::try_downcast_vertex::<V0>(v[0].as_any()).ok_or_else(|| {
                 VertexTupleError::TypeMismatch {
                     slot: 0,
                     expected: std::any::type_name::<V0>(),
                     actual: v[0].type_name(),
                 }
             })?,
-            crate::utils::try_downcast_vertex::<V1>(v[1].as_any()).map_err(|_| {
+            crate::utils::try_downcast_vertex::<V1>(v[1].as_any()).ok_or_else(|| {
                 VertexTupleError::TypeMismatch {
                     slot: 1,
                     expected: std::any::type_name::<V1>(),
@@ -384,21 +395,21 @@ impl<V0: VertexSpec, V1: VertexSpec, V2: VertexSpec> VertexTuple for (V0, V1, V2
             });
         }
         Ok((
-            crate::utils::try_downcast_vertex::<V0>(v[0].as_any()).map_err(|_| {
+            crate::utils::try_downcast_vertex::<V0>(v[0].as_any()).ok_or_else(|| {
                 VertexTupleError::TypeMismatch {
                     slot: 0,
                     expected: std::any::type_name::<V0>(),
                     actual: v[0].type_name(),
                 }
             })?,
-            crate::utils::try_downcast_vertex::<V1>(v[1].as_any()).map_err(|_| {
+            crate::utils::try_downcast_vertex::<V1>(v[1].as_any()).ok_or_else(|| {
                 VertexTupleError::TypeMismatch {
                     slot: 1,
                     expected: std::any::type_name::<V1>(),
                     actual: v[1].type_name(),
                 }
             })?,
-            crate::utils::try_downcast_vertex::<V2>(v[2].as_any()).map_err(|_| {
+            crate::utils::try_downcast_vertex::<V2>(v[2].as_any()).ok_or_else(|| {
                 VertexTupleError::TypeMismatch {
                     slot: 2,
                     expected: std::any::type_name::<V2>(),
@@ -521,28 +532,28 @@ impl<V0: VertexSpec, V1: VertexSpec, V2: VertexSpec, V3: VertexSpec> VertexTuple
             });
         }
         Ok((
-            crate::utils::try_downcast_vertex::<V0>(v[0].as_any()).map_err(|_| {
+            crate::utils::try_downcast_vertex::<V0>(v[0].as_any()).ok_or_else(|| {
                 VertexTupleError::TypeMismatch {
                     slot: 0,
                     expected: std::any::type_name::<V0>(),
                     actual: v[0].type_name(),
                 }
             })?,
-            crate::utils::try_downcast_vertex::<V1>(v[1].as_any()).map_err(|_| {
+            crate::utils::try_downcast_vertex::<V1>(v[1].as_any()).ok_or_else(|| {
                 VertexTupleError::TypeMismatch {
                     slot: 1,
                     expected: std::any::type_name::<V1>(),
                     actual: v[1].type_name(),
                 }
             })?,
-            crate::utils::try_downcast_vertex::<V2>(v[2].as_any()).map_err(|_| {
+            crate::utils::try_downcast_vertex::<V2>(v[2].as_any()).ok_or_else(|| {
                 VertexTupleError::TypeMismatch {
                     slot: 2,
                     expected: std::any::type_name::<V2>(),
                     actual: v[2].type_name(),
                 }
             })?,
-            crate::utils::try_downcast_vertex::<V3>(v[3].as_any()).map_err(|_| {
+            crate::utils::try_downcast_vertex::<V3>(v[3].as_any()).ok_or_else(|| {
                 VertexTupleError::TypeMismatch {
                     slot: 3,
                     expected: std::any::type_name::<V3>(),

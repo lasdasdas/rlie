@@ -59,7 +59,12 @@ impl EdgeEvaluateTrait for MarginalEdge {
 }
 
 impl ComputeJacobianTrait for MarginalEdge {
-    fn compute_jacobians(&mut self, _v: &[&dyn VertexTrait]) {}
+    fn try_compute_jacobians(
+        &mut self,
+        _v: &[&dyn VertexTrait],
+    ) -> Result<(), crate::edges::edge::EdgeError> {
+        Ok(())
+    }
 }
 
 impl EdgeTraitBase for MarginalEdge {
@@ -81,15 +86,32 @@ impl EdgeTraitBase for MarginalEdge {
     }
 
     /// Always the whole separator identity, not a per-vertex block.
-    fn get_jacobian(&self, _idx: usize) -> DMatrixViewF64Dyn<'_> {
-        self.jac.as_view()
+    fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
+        self.try_get_jacobian(idx)
+            .unwrap_or_else(|err| panic!("marginal edge jacobian unavailable: {err}"))
     }
 
     fn try_get_jacobian(
         &self,
-        _idx: usize,
+        idx: usize,
     ) -> Result<DMatrixViewF64Dyn<'_>, crate::edges::edge::EdgeError> {
+        if idx >= self.neighbor_ids.len() {
+            return Err(crate::edges::edge::EdgeError::JacobianSlotOutOfRange {
+                slot: idx,
+                expected: self.neighbor_ids.len(),
+            });
+        }
         Ok(self.jac.as_view())
+    }
+
+    fn jacobian_cols(&self, idx: usize) -> Result<usize, crate::edges::edge::EdgeError> {
+        if idx >= self.neighbor_ids.len() {
+            return Err(crate::edges::edge::EdgeError::JacobianSlotOutOfRange {
+                slot: idx,
+                expected: self.neighbor_ids.len(),
+            });
+        }
+        Ok(self.jac.ncols())
     }
 
     fn get_vertices_size(&self) -> usize {

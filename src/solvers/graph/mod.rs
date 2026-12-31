@@ -24,7 +24,7 @@ pub(crate) use layout::VertexLayout;
 #[derive(Default)]
 pub(crate) struct VertexStateBackup {
     ids: Vec<usize>,
-    /// (vertex_id, start, len) into `data` for flat-backed entries.
+    /// (`vertex_id`, start, len) into `data` for flat-backed entries.
     entries: Vec<(usize, usize, usize)>,
     data: Vec<f64>,
     /// Fallback for vertex types that don't support flat backup.
@@ -576,7 +576,7 @@ impl Graph {
                 .get_mut(&key)
                 .ok_or(GraphError::UnknownEdge { id: key })?;
             edge.try_compute_jacobians(&vvec)
-                .map_err(|source| GraphError::EdgeVertexTuple { edge: key, source })?;
+                .map_err(|source| GraphError::from_edge_error(key, source))?;
             if !edge.is_linearized() {
                 return Err(GraphError::Invariant {
                     message: format!("edge {key} was not linearized after compute_jacobians"),
@@ -618,8 +618,18 @@ impl Graph {
                     }
                     let chi2 = factor
                         .try_get_chi2(vvec.as_slice())
-                        .map_err(|source| GraphError::EdgeVertexTuple { edge: af, source })?;
+                        .map_err(|source| GraphError::from_edge_error(af, source))?;
+                    if !chi2.is_finite() {
+                        return Err(GraphError::NonFinite {
+                            message: format!("edge {af} produced non-finite chi2"),
+                        });
+                    }
                     marg_acc += 2.0 * chi2;
+                }
+                if !marg_acc.is_finite() {
+                    return Err(GraphError::NonFinite {
+                        message: format!("factor {fid} accumulated non-finite chi2"),
+                    });
                 }
                 acc += marg_acc;
                 continue;
@@ -637,10 +647,21 @@ impl Graph {
             }
             let chi2 = edge
                 .try_get_chi2(vvec.as_slice())
-                .map_err(|source| GraphError::EdgeVertexTuple { edge: fid, source })?;
+                .map_err(|source| GraphError::from_edge_error(fid, source))?;
+            if !chi2.is_finite() {
+                return Err(GraphError::NonFinite {
+                    message: format!("edge {fid} produced non-finite chi2"),
+                });
+            }
             acc += 2.0 * chi2;
         }
-        Ok(acc / 2.0)
+        let total = acc / 2.0;
+        if !total.is_finite() {
+            return Err(GraphError::NonFinite {
+                message: "graph chi2 is non-finite".to_owned(),
+            });
+        }
+        Ok(total)
     }
 
     /// Stacked residuals of all factors in ascending factor-id order.
@@ -662,9 +683,9 @@ impl Graph {
             let vvec = self.query_vertices(edge.vertices())?;
             let residual = edge
                 .try_get_residual(vvec.as_slice())
-                .map_err(|source| GraphError::EdgeVertexTuple { edge: id, source })?;
+                .map_err(|source| GraphError::from_edge_error(id, source))?;
             if residual.iter().any(|v| !v.is_finite()) {
-                return Err(GraphError::Invariant {
+                return Err(GraphError::NonFinite {
                     message: format!("edge {id} produced non-finite residual"),
                 });
             }

@@ -1,5 +1,6 @@
 /// Error returned when a [`Graph`](super::Graph) insertion or structural validation fails.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum GraphError {
     /// A vertex with this id already exists.
     DuplicateVertex { id: usize },
@@ -39,12 +40,28 @@ pub enum GraphError {
         edge: usize,
         source: crate::edges::edge::EdgeError,
     },
+    /// A non-finite numerical value was produced during evaluation.
+    NonFinite { message: String },
     /// Numerical factorization failed (e.g. rank-deficient/indefinite/NaN-contaminated system).
     FactorizationFailed { message: String },
     /// An internal graph invariant was violated.
     Invariant { message: String },
     /// Solver options were invalid.
     InvalidOptions { message: String },
+}
+
+impl GraphError {
+    pub(crate) const fn from_edge_error(edge: usize, err: crate::edges::edge::EdgeError) -> Self {
+        match err {
+            crate::edges::edge::EdgeError::VertexTuple(source) => {
+                Self::EdgeVertexTuple { edge, source }
+            }
+            other => Self::EdgeEvaluation {
+                edge,
+                source: other,
+            },
+        }
+    }
 }
 
 impl std::fmt::Display for GraphError {
@@ -82,6 +99,7 @@ impl std::fmt::Display for GraphError {
             Self::EdgeEvaluation { edge, source } => {
                 write!(f, "edge {edge} evaluation failed: {source}")
             }
+            Self::NonFinite { message } => write!(f, "non-finite value: {message}"),
             Self::FactorizationFailed { message } => {
                 write!(f, "factorization failed: {message}")
             }
@@ -103,6 +121,7 @@ impl std::error::Error for GraphError {
             | Self::VertexTypeMismatch { .. }
             | Self::UnknownVertex { .. }
             | Self::UnknownEdge { .. }
+            | Self::NonFinite { .. }
             | Self::FactorizationFailed { .. }
             | Self::Invariant { .. }
             | Self::InvalidOptions { .. } => None,

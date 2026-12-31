@@ -17,6 +17,7 @@ pub use crate::edges::vertex_tuple::{
 
 /// Structural validation failure raised while constructing a [`BaseEdge`].
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum EdgeError {
     NonSquareInformation {
         rows: usize,
@@ -43,6 +44,12 @@ pub enum EdgeError {
         expected: usize,
     },
     NotLinearized,
+    VertexTuple(VertexTupleError),
+    NonFiniteResidual,
+    NonFiniteChi2,
+    NonFiniteJacobian {
+        slot: usize,
+    },
 }
 
 impl std::fmt::Display for EdgeError {
@@ -86,13 +93,28 @@ impl std::fmt::Display for EdgeError {
                 f,
                 "edge was not linearized: compute_jacobians was never called"
             ),
+            Self::VertexTuple(source) => write!(f, "edge vertex tuple mismatch: {source}"),
+            Self::NonFiniteResidual => write!(f, "edge residual contains non-finite values"),
+            Self::NonFiniteChi2 => write!(f, "edge chi2 is non-finite"),
+            Self::NonFiniteJacobian { slot } => {
+                write!(f, "jacobian block {slot} contains non-finite values")
+            }
         }
     }
 }
 
 impl std::error::Error for EdgeError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        None
+        match self {
+            Self::VertexTuple(source) => Some(source),
+            _ => None,
+        }
+    }
+}
+
+impl From<VertexTupleError> for EdgeError {
+    fn from(value: VertexTupleError) -> Self {
+        Self::VertexTuple(value)
     }
 }
 
@@ -199,16 +221,16 @@ fn assemble_linear_term(
     edge: &(impl EdgeTraitBase + ?Sized),
     binding: &EdgeVertexBinding,
     weighted_residual: &na::DVector<f64>,
-) -> na::DVector<f64> {
+) -> Result<na::DVector<f64>, EdgeError> {
     let mut b = na::DVector::zeros(binding.total_dof());
     for i in 0..binding.len() {
-        let jacobian_i = edge.get_jacobian(i);
+        let jacobian_i = edge.try_get_jacobian(i)?;
         let dim_i = binding.dim(i);
         let offset = binding.offset(i);
         let mut b_segment = b.rows_mut(offset, dim_i);
         b_segment.gemv(-1.0, &jacobian_i.transpose(), weighted_residual, 0.0);
     }
-    b
+    Ok(b)
 }
 
 /// Mode-generic [`BaseEdge`] builder alias used by every edge family.
@@ -349,7 +371,7 @@ where
         Ok(view.nrows())
     }
 
-    /// Validate cached Jacobian block row counts against `info_rows`.
+    /// Validate cached Jacobian block row counts and finiteness against `info_rows`.
     fn validate_jacobian_rows(
         info_rows: usize,
         jacobians: &JacobianTypes,
@@ -362,6 +384,9 @@ where
                     rows: block.nrows(),
                     expected: info_rows,
                 });
+            }
+            if block.iter().any(|v| !v.is_finite()) {
+                return Err(EdgeError::NonFiniteJacobian { slot: idx });
             }
         }
         Ok(())
@@ -462,7 +487,8 @@ where
     ///
     /// # Errors
     ///
-    /// Returns [`EdgeError`] when block shapes do not match the edge state.
+    /// Returns [`EdgeError`] when block shapes do not match the edge state or
+    /// when a block contains non-finite values.
     pub fn try_set_jacobians(&mut self, jacobians: JacobianTypes) -> Result<(), EdgeError> {
         Self::validate_state(&self.info, &jacobians)?;
         self.jacobians = jacobians;
@@ -475,8 +501,9 @@ where
     ///
     /// # Errors
     ///
-    /// Returns [`EdgeError`] when `idx` is out of range or `block` does not
-    /// match the residual rows and expected per-vertex columns.
+    /// Returns [`EdgeError`] when `idx` is out of range, `block` does not
+    /// match the residual rows and expected per-vertex columns, or `block`
+    /// contains non-finite values.
     pub fn try_set_jacobian(
         &mut self,
         idx: usize,
@@ -503,6 +530,9 @@ where
                 cols: block.ncols(),
                 expected: current_cols,
             });
+        }
+        if block.iter().any(|v| !v.is_finite()) {
+            return Err(EdgeError::NonFiniteJacobian { slot: idx });
         }
         self.jacobians.set_jacobian(idx, block);
         self.invalidate();
@@ -570,27 +600,54 @@ pub trait EdgeTraitBase: Any + CastAsAny {
     /// `idx` is a position in the edge's vertex tuple, not a global vertex id.
     /// Blocks follow `get_vertices()` order and have one row per residual
     /// component ([`Self::get_residual_size`]) and one column per
-    /// optimization coordinate of that vertex. An out-of-range index panics.
+    /// optimization coordinate of that vertex.
     ///
     /// Like [`Self::get_info`], this returns a borrowed dynamic view across
     /// the object-safe edge boundary; fixed-size storage remains in the
     /// edge's concrete Jacobian tuple.
     ///
     /// Prefer [`Self::try_get_jacobian`] in fallible code paths.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the edge is not linearized or if `idx` is out of range.
     fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_>;
     /// Returns a Jacobian block view for vertex slot `idx`.
     ///
     /// # Errors
     ///
-    /// Returns [`EdgeError::NotLinearized`] if not linearized, or
-    /// [`EdgeError::JacobianSlotOutOfRange`] for an invalid slot.
+    /// Returns [`EdgeError::NotLinearized`] if the edge has not been
+    /// linearized, or [`EdgeError::JacobianSlotOutOfRange`] if `idx` is out of
+    /// range.
     fn try_get_jacobian(&self, idx: usize) -> Result<DMatrixViewF64Dyn<'_>, EdgeError>;
+    /// Returns the column count (optimization dimension) for vertex slot `idx`.
+    ///
+    /// This is available before linearization and is intended for structural
+    /// assembly/symbolic sizing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EdgeError::JacobianSlotOutOfRange`] for an invalid slot.
+    fn jacobian_cols(&self, idx: usize) -> Result<usize, EdgeError> {
+        self.try_get_jacobian(idx).map(|j| j.ncols())
+    }
+    /// Returns the cached linearized Hessian approximation `J^T * info * J`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the edge is not linearized or if cached edge state fails
+    /// validation (for example invalid/non-finite information or Jacobian
+    /// blocks).
     fn get_hessian(&self) -> na::DMatrix<f64>;
     /// Returns the cached linearized Hessian approximation `J^T * info * J`.
     ///
     /// # Errors
     ///
-    /// Returns [`EdgeError::NotLinearized`] if the edge has not been linearized.
+    /// Returns [`EdgeError::NotLinearized`] if the edge has not been
+    /// linearized. Also returns validation errors (such as
+    /// [`EdgeError::NonFiniteInformation`], [`EdgeError::NonSymmetricInformation`],
+    /// [`EdgeError::JacobianTupleArity`], [`EdgeError::JacobianRowMismatch`], or
+    /// [`EdgeError::NonFiniteJacobian`]) when cached edge state is invalid.
     fn try_get_hessian(&self) -> Result<na::DMatrix<f64>, EdgeError>;
 
     /// Whether this factor is a linear separator/marginal factor rather than
@@ -698,11 +755,24 @@ where
     }
 
     fn try_get_jacobian(&self, idx: usize) -> Result<DMatrixViewF64Dyn<'_>, EdgeError> {
+        if self.linearized.is_none() {
+            return Err(EdgeError::NotLinearized);
+        }
         self.jacobians
             .try_get_jacobian(idx)
-            .map_err(|expected| EdgeError::JacobianSlotOutOfRange {
+            .ok_or(EdgeError::JacobianSlotOutOfRange {
                 slot: idx,
-                expected,
+                expected: <JacobianTypes as JacobianTuple>::LEN,
+            })
+    }
+
+    fn jacobian_cols(&self, idx: usize) -> Result<usize, EdgeError> {
+        self.jacobians
+            .try_get_jacobian(idx)
+            .map(|j| j.ncols())
+            .ok_or(EdgeError::JacobianSlotOutOfRange {
+                slot: idx,
+                expected: <JacobianTypes as JacobianTuple>::LEN,
             })
     }
 
@@ -726,38 +796,42 @@ pub trait EdgeEvaluateTrait: EdgeTraitBase + Send + Sync {
         chi2
     }
 
+    /// Evaluate the robustified chi2 for the edge's vertices.
+    ///
+    /// # Panics
+    ///
+    /// Panics if residual evaluation fails (vertex tuple length/type mismatch
+    /// or non-finite residual) or if the resulting chi2 is non-finite.
     fn get_chi2(&self, v: &[&dyn VertexTrait]) -> f64 {
-        let info = self.get_info();
-        let r = self.get_residual(v);
-        let chi2 = r.dot(&(info * &r));
-        0.5 * self.robust_rho(chi2)
+        self.try_get_chi2(v)
+            .unwrap_or_else(|err| panic!("edge chi2 unavailable: {err}"))
     }
 
     /// Fallible chi2 evaluation.
     ///
     /// # Errors
     ///
-    /// Returns [`VertexTupleError`] when the vertex slice does not match the edge.
-    fn try_get_chi2(
-        &self,
-        v: &[&dyn VertexTrait],
-    ) -> Result<f64, crate::edges::vertex_tuple::VertexTupleError> {
+    /// Returns [`EdgeError`] when residual evaluation fails or the resulting
+    /// chi2 is non-finite.
+    fn try_get_chi2(&self, v: &[&dyn VertexTrait]) -> Result<f64, EdgeError> {
         let info = self.get_info();
         let r = self.try_get_residual(v)?;
         let chi2 = r.dot(&(info * &r));
-        Ok(0.5 * self.robust_rho(chi2))
+        let chi2 = 0.5 * self.robust_rho(chi2);
+        if !chi2.is_finite() {
+            return Err(EdgeError::NonFiniteChi2);
+        }
+        Ok(chi2)
     }
 
     /// Fallible residual evaluation.
     ///
     /// # Errors
     ///
-    /// Returns [`VertexTupleError`] when the vertex slice length/order/types do
-    /// not match the edge's typed vertex tuple.
-    fn try_get_residual(
-        &self,
-        v: &[&dyn VertexTrait],
-    ) -> Result<na::DVector<f64>, crate::edges::vertex_tuple::VertexTupleError> {
+    /// Returns [`EdgeError`] when the vertex slice does not match the edge's
+    /// typed vertex tuple ([`EdgeError::VertexTuple`]) or when the evaluated
+    /// residual contains non-finite values ([`EdgeError::NonFiniteResidual`]).
+    fn try_get_residual(&self, v: &[&dyn VertexTrait]) -> Result<na::DVector<f64>, EdgeError> {
         Ok(self.get_residual(v))
     }
 
@@ -767,13 +841,13 @@ pub trait EdgeEvaluateTrait: EdgeTraitBase + Send + Sync {
     ///
     /// # Errors
     ///
-    /// Returns [`VertexTupleError`] when the vertex slice length/order/types do
-    /// not match the edge's typed vertex tuple.
+    /// Returns [`EdgeError`] when evaluation fails (for example vertex tuple
+    /// mismatch or non-finite residual) or when the edge is not linearized
+    /// ([`EdgeError::NotLinearized`]).
     fn try_get_residual_and_linear_term(
         &self,
         v: &[&dyn VertexTrait],
-    ) -> Result<(na::DVector<f64>, na::DVector<f64>), crate::edges::vertex_tuple::VertexTupleError>
-    {
+    ) -> Result<(na::DVector<f64>, na::DVector<f64>), EdgeError> {
         let residual = self.try_get_residual(v)?;
         let linear_term = self.try_get_linear_term(v)?;
         Ok((residual, linear_term))
@@ -784,11 +858,22 @@ pub trait EdgeEvaluateTrait: EdgeTraitBase + Send + Sync {
     /// `v` must contain exactly [`EdgeTraitBase::get_vertices_size`] vertices
     /// in [`EdgeTraitBase::get_vertices`] order, and every reference must have
     /// the concrete vertex type expected by the edge's `VertexTypes` tuple.
-    /// The vertex tuple downcast panics on a length, order, or type mismatch;
-    /// this slice contract is shared by residual evaluation, Jacobian
+    /// This slice contract is shared by residual evaluation, Jacobian
     /// computation, and [`Self::get_linear_term`].
+    ///
+    /// # Panics
+    ///
+    /// Panics when the vertex slice length/types do not match the edge's
+    /// typed vertex tuple, or when the evaluated residual contains non-finite
+    /// values.
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64>;
 
+    /// Evaluate the robustified, information-weighted residual.
+    ///
+    /// # Panics
+    ///
+    /// Panics when residual evaluation fails (vertex tuple length/type mismatch
+    /// or non-finite residual).
     fn get_weighted_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
         let info = self.get_info();
         let r = self.get_residual(v);
@@ -803,30 +888,22 @@ pub trait EdgeEvaluateTrait: EdgeTraitBase + Send + Sync {
     ///
     /// `v` must be built from [`EdgeTraitBase::get_vertices`] in the **same
     /// order** and with **exactly** the edge's vertex count, and each element
-    /// must be the concrete vertex type expected at that position. This method
-    /// first obtains `weighted_residual` through
-    /// [`Self::get_weighted_residual`] -> [`Self::get_residual`] (which
-    /// downcasts `v` through `VertexTypes`), then iterates `i in 0..v.len()`,
-    /// calling `self.get_jacobian(i)` and using `v[i].get_optim_size()` for
-    /// that segment.
-    ///
-    /// In release builds, infallible wrappers may panic on mismatched slices;
-    /// use [`Self::try_get_linear_term`] in fallible code paths.
+    /// must be the concrete vertex type expected at that position.
     ///
     /// # Errors
     ///
-    /// Returns [`VertexTupleError`] when vertex slice evaluation fails.
-    fn try_get_linear_term(
-        &self,
-        v: &[&dyn VertexTrait],
-    ) -> Result<na::DVector<f64>, crate::edges::vertex_tuple::VertexTupleError> {
+    /// Returns [`EdgeError`] when evaluation fails or the edge is not linearized.
+    fn try_get_linear_term(&self, v: &[&dyn VertexTrait]) -> Result<na::DVector<f64>, EdgeError> {
         Ok(self.get_linear_term(v))
     }
 
-    fn get_linear_term(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        self.try_get_linear_term(v)
-            .unwrap_or_else(|err| panic!("{err}"))
-    }
+    /// Infallible linear-term evaluation.
+    ///
+    /// # Panics
+    ///
+    /// Panics when evaluation fails (for example: vertex mismatch, not
+    /// linearized, or non-finite residual).
+    fn get_linear_term(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64>;
 }
 
 /// Jacobian linearization: analytic for f64 edges, blanket autodiff for dual
@@ -836,24 +913,22 @@ pub trait ComputeJacobianTrait: EdgeTraitBase + Send + Sync {
     ///
     /// # Errors
     ///
-    /// Returns [`VertexTupleError`] when the vertex slice length/order/types do
-    /// not match the edge's typed vertex tuple.
-    fn try_compute_jacobians(
-        &mut self,
-        v: &[&dyn VertexTrait],
-    ) -> Result<(), crate::edges::vertex_tuple::VertexTupleError> {
-        self.compute_jacobians(v);
-        Ok(())
-    }
+    /// Returns [`EdgeError`] when the vertex slice length/order/types do not
+    /// match the edge's typed vertex tuple or linearization produces invalid
+    /// residual/Jacobian values.
+    fn try_compute_jacobians(&mut self, v: &[&dyn VertexTrait]) -> Result<(), EdgeError>;
 
     /// Recompute and store the edge's Jacobian blocks at the states in `v`.
     ///
-    /// `v` must satisfy the same contract as
-    /// [`EdgeEvaluateTrait::get_residual`]: exact length, order matching
-    /// [`EdgeTraitBase::get_vertices`], and expected concrete vertex types.
-    /// Infallible wrappers panic on mismatch; prefer
-    /// [`ComputeJacobianTrait::try_compute_jacobians`] in fallible paths.
-    fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]);
+    /// # Panics
+    ///
+    /// Panics when linearization fails, for example due to vertex tuple
+    /// length/type mismatch, non-finite residual/Jacobian values, or invalid
+    /// cached edge state.
+    fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
+        self.try_compute_jacobians(v)
+            .unwrap_or_else(|err| panic!("edge linearization failed: {err}"));
+    }
 }
 
 /// Solver-facing edge: residual evaluation plus Jacobian linearization.
@@ -885,13 +960,14 @@ where
     Kind: Send + Sync + 'static,
     Self: EdgeTraitBase + TypedEdge<VertexTypes>,
 {
-    fn try_get_residual(
-        &self,
-        v: &[&dyn VertexTrait],
-    ) -> Result<na::DVector<f64>, crate::edges::vertex_tuple::VertexTupleError> {
-        let refs = VertexTypes::try_downcast(v)?;
+    fn try_get_residual(&self, v: &[&dyn VertexTrait]) -> Result<na::DVector<f64>, EdgeError> {
+        let refs = VertexTypes::try_downcast(v).map_err(EdgeError::from)?;
         let data = VertexTypes::lift_data::<f64>(&refs);
-        Ok(self.eval::<f64>(&data, &refs))
+        let r = self.eval::<f64>(&data, &refs);
+        if r.iter().any(|x| !x.is_finite()) {
+            return Err(EdgeError::NonFiniteResidual);
+        }
+        Ok(r)
     }
 
     fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
@@ -899,30 +975,37 @@ where
             .unwrap_or_else(|err| panic!("{err}"))
     }
 
-    fn try_get_linear_term(
-        &self,
-        v: &[&dyn VertexTrait],
-    ) -> Result<na::DVector<f64>, crate::edges::vertex_tuple::VertexTupleError> {
+    fn try_get_linear_term(&self, v: &[&dyn VertexTrait]) -> Result<na::DVector<f64>, EdgeError> {
         let (_, linear_term) = self.try_get_residual_and_linear_term(v)?;
         Ok(linear_term)
+    }
+
+    fn get_linear_term(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
+        self.try_get_linear_term(v)
+            .unwrap_or_else(|err| panic!("edge linear term unavailable: {err}"))
     }
 
     fn try_get_residual_and_linear_term(
         &self,
         v: &[&dyn VertexTrait],
-    ) -> Result<(na::DVector<f64>, na::DVector<f64>), crate::edges::vertex_tuple::VertexTupleError>
-    {
+    ) -> Result<(na::DVector<f64>, na::DVector<f64>), EdgeError> {
+        if self.linearized.is_none() {
+            return Err(EdgeError::NotLinearized);
+        }
         // Single downcast + single residual evaluation. Binding/layout comes from
         // compile-time vertex tuple metadata (no runtime type-id scan).
-        let refs = VertexTypes::try_downcast(v)?;
+        let refs = VertexTypes::try_downcast(v).map_err(EdgeError::from)?;
         let binding = EdgeVertexBinding::from_dims(self.slot_dims);
         let data = VertexTypes::lift_data::<f64>(&refs);
         let r = self.eval::<f64>(&data, &refs);
+        if r.iter().any(|x| !x.is_finite()) {
+            return Err(EdgeError::NonFiniteResidual);
+        }
         let info = self.get_info();
         let chi2 = r.dot(&(info * &r));
         let w = self.robust_weight(chi2);
         let weighted_residual = info * (&r * w);
-        let linear_term = assemble_linear_term(self, &binding, &weighted_residual);
+        let linear_term = assemble_linear_term(self, &binding, &weighted_residual)?;
         Ok((r, linear_term))
     }
 
@@ -945,22 +1028,19 @@ where
     VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>,
     Self: EdgeTraitBase + AnalyticJacobian<VertexTypes> + TypedEdge<VertexTypes>,
 {
-    fn try_compute_jacobians(
-        &mut self,
-        v: &[&dyn VertexTrait],
-    ) -> Result<(), crate::edges::vertex_tuple::VertexTupleError> {
-        let refs = VertexTypes::try_downcast(v)?;
+    fn try_compute_jacobians(&mut self, v: &[&dyn VertexTrait]) -> Result<(), EdgeError> {
+        self.invalidate();
+        let refs = VertexTypes::try_downcast(v).map_err(EdgeError::from)?;
         let data = VertexTypes::lift_data::<f64>(&refs);
         let residual = self.eval::<f64>(&data, &refs);
+        if residual.iter().any(|x| !x.is_finite()) {
+            return Err(EdgeError::NonFiniteResidual);
+        }
         self.compute_jacobians_typed(&data, &refs);
+        Self::validate_state(&self.info, &self.jacobians)?;
         self.cached_residual = Some(residual);
         self.linearized = Some(());
         Ok(())
-    }
-
-    fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
-        self.try_compute_jacobians(v)
-            .unwrap_or_else(|err| panic!("{err}"));
     }
 }
 
@@ -977,28 +1057,26 @@ where
     >: Copy,
     Self: EdgeTraitBase + TypedEdge<VertexTypes>,
 {
-    fn try_compute_jacobians(
-        &mut self,
-        v: &[&dyn VertexTrait],
-    ) -> Result<(), crate::edges::vertex_tuple::VertexTupleError> {
-        let refs = VertexTypes::try_downcast(v)?;
+    fn try_compute_jacobians(&mut self, v: &[&dyn VertexTrait]) -> Result<(), EdgeError> {
+        self.invalidate();
+        let refs = VertexTypes::try_downcast(v).map_err(EdgeError::from)?;
         let mut scratch = core::mem::replace(
             &mut self.ad_scratch,
             core::array::from_fn(|_| na::DMatrix::<f64>::zeros(0, 0)),
         );
         let residual = dual_jacobian::<Self, VertexTypes, ARITY>(self, &refs, &mut scratch);
+        if residual.iter().any(|x| !x.is_finite()) {
+            self.ad_scratch = scratch;
+            return Err(EdgeError::NonFiniteResidual);
+        }
         for (i, block) in scratch.iter().enumerate() {
             self.jacobians.set_jacobian(i, block);
         }
         self.ad_scratch = scratch;
+        Self::validate_state(&self.info, &self.jacobians)?;
         self.cached_residual = Some(residual);
         self.linearized = Some(());
         Ok(())
-    }
-
-    fn compute_jacobians(&mut self, v: &[&dyn VertexTrait]) {
-        self.try_compute_jacobians(v)
-            .unwrap_or_else(|err| panic!("{err}"));
     }
 }
 
@@ -1089,5 +1167,195 @@ mod tests {
         assert_eq!(b.offset(1), 3);
         assert_eq!(b.offset(2), 6);
         assert_eq!(b.total_dof(), 12);
+    }
+
+    #[test]
+    fn try_get_jacobian_requires_linearization_and_invalidates() {
+        use crate::edges::impls::binary_lie_between::BetweenSE2EdgeAnalytic;
+
+        let mut edge = BetweenSE2EdgeAnalytic::try_new_raw(
+            TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(),
+            [0, 1],
+            <SE2 as crate::lie_types::lie::LieTrait>::JacobianT::identity(),
+        )
+        .unwrap();
+        let v0 = LieVertex::<SE2>::new(TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(), true);
+        let v1 = LieVertex::<SE2>::new(TangentW::<SE2>::na_new([0.1, 0.0, 0.0]).eexp(), true);
+        let verts: Vec<&dyn VertexTrait> = vec![&v0, &v1];
+
+        assert!(matches!(
+            edge.try_get_jacobian(0),
+            Err(EdgeError::NotLinearized)
+        ));
+
+        edge.try_compute_jacobians(&verts).unwrap();
+        assert!(edge.try_get_jacobian(0).is_ok());
+
+        edge.set_data(TangentW::<SE2>::na_new([0.0, 0.0, 0.1]).eexp());
+        assert!(matches!(
+            edge.try_get_jacobian(0),
+            Err(EdgeError::NotLinearized)
+        ));
+
+        edge.try_compute_jacobians(&verts).unwrap();
+        edge.set_vertices([1, 0]);
+        assert!(matches!(
+            edge.try_get_jacobian(1),
+            Err(EdgeError::NotLinearized)
+        ));
+
+        edge.try_compute_jacobians(&[&v1, &v0]).unwrap();
+        edge.try_set_info(<SE2 as crate::lie_types::lie::LieTrait>::JacobianT::identity() * 2.0)
+            .unwrap();
+        assert!(matches!(
+            edge.try_get_jacobian(0),
+            Err(EdgeError::NotLinearized)
+        ));
+    }
+
+    #[test]
+    fn try_get_linear_term_requires_linearization() {
+        use crate::edges::impls::binary_lie_between::BetweenSE2EdgeAnalytic;
+
+        let mut edge = BetweenSE2EdgeAnalytic::try_new_raw(
+            TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(),
+            [0, 1],
+            <SE2 as crate::lie_types::lie::LieTrait>::JacobianT::identity(),
+        )
+        .unwrap();
+        let v0 = LieVertex::<SE2>::new(TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(), true);
+        let v1 = LieVertex::<SE2>::new(TangentW::<SE2>::na_new([0.1, 0.0, 0.0]).eexp(), true);
+        let verts: Vec<&dyn VertexTrait> = vec![&v0, &v1];
+
+        assert!(matches!(
+            edge.try_get_linear_term(&verts),
+            Err(EdgeError::NotLinearized)
+        ));
+        assert!(matches!(
+            edge.try_get_residual_and_linear_term(&verts),
+            Err(EdgeError::NotLinearized)
+        ));
+
+        edge.try_compute_jacobians(&verts).unwrap();
+        assert!(edge.try_get_linear_term(&verts).is_ok());
+        assert!(edge.try_get_residual_and_linear_term(&verts).is_ok());
+
+        edge.set_data(TangentW::<SE2>::na_new([0.0, 0.0, 0.2]).eexp());
+        assert!(matches!(
+            edge.try_get_linear_term(&verts),
+            Err(EdgeError::NotLinearized)
+        ));
+    }
+
+    #[test]
+    fn jacobian_cols_works_before_linearization_and_checks_slot() {
+        use crate::edges::impls::binary_lie_between::BetweenSE2EdgeAnalytic;
+
+        let edge = BetweenSE2EdgeAnalytic::try_new_raw(
+            TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(),
+            [0, 1],
+            <SE2 as crate::lie_types::lie::LieTrait>::JacobianT::identity(),
+        )
+        .unwrap();
+        assert_eq!(edge.jacobian_cols(0).unwrap(), 3);
+        assert_eq!(edge.jacobian_cols(1).unwrap(), 3);
+        assert!(matches!(
+            edge.jacobian_cols(2),
+            Err(EdgeError::JacobianSlotOutOfRange {
+                slot: 2,
+                expected: 2
+            })
+        ));
+    }
+
+    #[derive(Clone)]
+    struct NanResidualEdge;
+
+    impl EdgeTraitBase for NanResidualEdge {
+        fn vertices(&self) -> &[usize] {
+            &[]
+        }
+        fn get_vertices_size(&self) -> usize {
+            0
+        }
+        fn get_residual_size(&self) -> usize {
+            1
+        }
+        fn get_info(&self) -> DMatrixViewF64Dyn<'_> {
+            unimplemented!()
+        }
+        fn get_jacobian(&self, _idx: usize) -> DMatrixViewF64Dyn<'_> {
+            unimplemented!()
+        }
+        fn try_get_jacobian(&self, idx: usize) -> Result<DMatrixViewF64Dyn<'_>, EdgeError> {
+            Err(EdgeError::JacobianSlotOutOfRange {
+                slot: idx,
+                expected: 0,
+            })
+        }
+        fn get_hessian(&self) -> na::DMatrix<f64> {
+            unimplemented!()
+        }
+        fn try_get_hessian(&self) -> Result<na::DMatrix<f64>, EdgeError> {
+            Err(EdgeError::NotLinearized)
+        }
+        fn is_linearized(&self) -> bool {
+            false
+        }
+    }
+
+    impl EdgeEvaluateTrait for NanResidualEdge {
+        fn get_residual(&self, _v: &[&dyn VertexTrait]) -> na::DVector<f64> {
+            na::DVector::from_vec(vec![f64::NAN])
+        }
+        fn get_linear_term(&self, _v: &[&dyn VertexTrait]) -> na::DVector<f64> {
+            na::DVector::zeros(0)
+        }
+        fn try_get_residual(&self, _v: &[&dyn VertexTrait]) -> Result<na::DVector<f64>, EdgeError> {
+            Err(EdgeError::NonFiniteResidual)
+        }
+        fn try_get_chi2(&self, _v: &[&dyn VertexTrait]) -> Result<f64, EdgeError> {
+            Err(EdgeError::NonFiniteChi2)
+        }
+    }
+
+    impl ComputeJacobianTrait for NanResidualEdge {
+        fn try_compute_jacobians(&mut self, _v: &[&dyn VertexTrait]) -> Result<(), EdgeError> {
+            Err(EdgeError::NonFiniteResidual)
+        }
+    }
+
+    #[test]
+    fn nonfinite_residual_and_chi2_return_edge_error() {
+        let edge = NanResidualEdge;
+        let verts: Vec<&dyn VertexTrait> = vec![];
+        assert!(matches!(
+            edge.try_get_residual(&verts),
+            Err(EdgeError::NonFiniteResidual)
+        ));
+        assert!(matches!(
+            edge.try_get_chi2(&verts),
+            Err(EdgeError::NonFiniteChi2)
+        ));
+
+        let mut edge2 = NanResidualEdge;
+        let lin = edge2.try_compute_jacobians(&verts);
+        assert!(matches!(lin, Err(EdgeError::NonFiniteResidual)));
+        assert!(!edge2.is_linearized());
+    }
+
+    #[test]
+    fn nonfinite_jacobian_is_rejected() {
+        use crate::edges::impls::binary_lie_between::BetweenSE2EdgeAnalytic;
+
+        let mut edge = BetweenSE2EdgeAnalytic::try_new_raw(
+            TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(),
+            [0, 1],
+            <SE2 as crate::lie_types::lie::LieTrait>::JacobianT::identity(),
+        )
+        .unwrap();
+        let bad = na::DMatrix::<f64>::from_element(3, 3, f64::NAN);
+        let err = edge.try_set_jacobian(0, &bad).unwrap_err();
+        assert!(matches!(err, EdgeError::NonFiniteJacobian { slot: 0 }));
     }
 }

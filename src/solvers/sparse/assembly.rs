@@ -86,13 +86,12 @@ impl SparseAssembler {
                         vertex: v_id,
                     });
                 };
-                let dof = edge
-                    .try_get_jacobian(slot)
-                    .map_err(|source| SparseSolverError::EdgeEvaluation {
+                let dof = edge.jacobian_cols(slot).map_err(|source| {
+                    SparseSolverError::EdgeEvaluation {
                         edge: edge_id,
                         source,
-                    })?
-                    .ncols();
+                    }
+                })?;
                 if offset + dof > cols {
                     return Err(SparseSolverError::Topology {
                         edge: edge_id,
@@ -263,19 +262,18 @@ impl SparseAssembler {
             return Err(SparseSolverError::MissingFactor { edge: edge_id });
         };
         let ii = edge.vertices();
-        let vvec = graph.query_vertices(&ii).map_err(SparseSolverError::from)?;
+        let vvec = graph.query_vertices(ii).map_err(SparseSolverError::from)?;
         let is_optimizable: Vec<bool> = vvec.iter().map(|v| v.is_optimizable()).collect();
 
         let max_residual = edge.get_info().ncols();
         let mut max_block = 0usize;
         for i in 0..ii.len() {
-            let ncols = edge
-                .try_get_jacobian(i)
-                .map_err(|source| SparseSolverError::EdgeEvaluation {
-                    edge: edge_id,
-                    source,
-                })?
-                .ncols();
+            let ncols =
+                edge.jacobian_cols(i)
+                    .map_err(|source| SparseSolverError::EdgeEvaluation {
+                        edge: edge_id,
+                        source,
+                    })?;
             max_block = max_block.max(ncols);
         }
 
@@ -298,12 +296,12 @@ impl SparseAssembler {
                 if !is_optimizable[j] {
                     continue;
                 }
-                let j_at_j = edge.try_get_jacobian(j).map_err(|source| {
-                    SparseSolverError::EdgeEvaluation {
-                        edge: edge_id,
-                        source,
-                    }
-                })?;
+                let hessian_cols =
+                    edge.jacobian_cols(j)
+                        .map_err(|source| SparseSolverError::EdgeEvaluation {
+                            edge: edge_id,
+                            source,
+                        })?;
                 let offset_j =
                     *self
                         .vertex_map
@@ -313,7 +311,6 @@ impl SparseAssembler {
                             slot: j,
                             vertex: ii[j],
                         })?;
-                let hessian_cols = j_at_j.ncols();
 
                 if offset_i == offset_j {
                     let mut indices = Vec::with_capacity(hessian_cols);
@@ -381,13 +378,12 @@ impl SparseAssembler {
                             slot: i,
                             vertex: v_i,
                         })?;
-                let width = edge
-                    .try_get_jacobian(i)
-                    .map_err(|source| SparseSolverError::EdgeEvaluation {
-                        edge: edge_id,
-                        source,
-                    })?
-                    .ncols();
+                let width =
+                    edge.jacobian_cols(i)
+                        .map_err(|source| SparseSolverError::EdgeEvaluation {
+                            edge: edge_id,
+                            source,
+                        })?;
                 let i_optimizable = vtx_i.is_optimizable();
 
                 #[allow(clippy::needless_range_loop)]
@@ -414,13 +410,12 @@ impl SparseAssembler {
                                 slot: j,
                                 vertex: v_j,
                             })?;
-                    let height = edge
-                        .try_get_jacobian(j)
-                        .map_err(|source| SparseSolverError::EdgeEvaluation {
+                    let height = edge.jacobian_cols(j).map_err(|source| {
+                        SparseSolverError::EdgeEvaluation {
                             edge: edge_id,
                             source,
-                        })?
-                        .ncols();
+                        }
+                    })?;
                     let normal_start = offset_j;
                     let normal_end = offset_j + height;
 
@@ -519,14 +514,13 @@ impl SparseAssembler {
                 continue;
             };
             let ii = edge.vertices();
-            let vvec = graph.query_vertices(&ii).map_err(SparseSolverError::from)?;
+            let vvec = graph.query_vertices(ii).map_err(SparseSolverError::from)?;
             let is_optimizable: Vec<bool> = vvec.iter().map(|v| v.is_optimizable()).collect();
             jws.max_residual = jws.max_residual.max(edge.get_info().ncols());
             for i in 0..ii.len() {
                 let ncols = edge
-                    .try_get_jacobian(i)
-                    .map_err(|source| SparseSolverError::EdgeEvaluation { edge: key, source })?
-                    .ncols();
+                    .jacobian_cols(i)
+                    .map_err(|source| SparseSolverError::EdgeEvaluation { edge: key, source })?;
                 jws.max_block = jws.max_block.max(ncols);
             }
 
@@ -549,7 +543,7 @@ impl SparseAssembler {
                     if !is_optimizable[j] {
                         continue;
                     }
-                    let j_at_j = edge.try_get_jacobian(j).map_err(|source| {
+                    let hessian_cols = edge.jacobian_cols(j).map_err(|source| {
                         SparseSolverError::EdgeEvaluation { edge: key, source }
                     })?;
                     let offset_j = *self.vertex_map.get(&ii[j]).ok_or(
@@ -559,7 +553,6 @@ impl SparseAssembler {
                             vertex: ii[j],
                         },
                     )?;
-                    let hessian_cols = j_at_j.ncols();
 
                     if offset_i == offset_j {
                         let indices = (0..hessian_cols)
@@ -635,10 +628,7 @@ impl SparseAssembler {
                     .try_get_residual(vvec_buf.as_slice())
                     .map_err(|source| {
                         SparseSolverError::Graph(
-                            crate::solvers::graph::GraphError::EdgeVertexTuple {
-                                edge: key,
-                                source,
-                            },
+                            crate::solvers::graph::GraphError::from_edge_error(key, source),
                         )
                     })?;
                 &residual_owned

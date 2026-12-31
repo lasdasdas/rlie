@@ -599,10 +599,19 @@ mod tests {
         fn get_residual(&self, _v: &[&dyn VertexTrait]) -> na::DVector<f64> {
             na::DVector::zeros(self.hessian.nrows())
         }
+
+        fn get_linear_term(&self, _v: &[&dyn VertexTrait]) -> na::DVector<f64> {
+            na::DVector::zeros(self.hessian.nrows())
+        }
     }
 
     impl ComputeJacobianTrait for FakeLinearFactor {
-        fn compute_jacobians(&mut self, _v: &[&dyn VertexTrait]) {}
+        fn try_compute_jacobians(
+            &mut self,
+            _v: &[&dyn VertexTrait],
+        ) -> Result<(), crate::edges::edge::EdgeError> {
+            Ok(())
+        }
     }
 
     impl EdgeTraitBase for FakeLinearFactor {
