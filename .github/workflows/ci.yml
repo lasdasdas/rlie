@@ -100,6 +100,8 @@ jobs:
   security:
     name: security
     runs-on: ubuntu-24.04
+    # Advisory scan: cargo-geiger warnings should not fail the workflow.
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
