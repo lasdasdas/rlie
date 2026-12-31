@@ -1,7 +1,9 @@
 #![allow(clippy::many_single_char_names)]
 use nalgebra as na;
 
-use crate::edges::edge::{AnalyticJacobian, JacobianMode, TypedEdge, VertexTuple};
+use crate::edges::edge::{
+    Analytic, AnalyticJacobian, Autodiff, EdgeOf, JacobianMode, TypedEdge, VertexTuple,
+};
 use crate::lie_types::lie::{JacobianW, LieScalar, ManifoldW, RealLift, RealPart};
 use crate::lie_types::matrix::ToDVector;
 use crate::lie_types::se3::SE3;
@@ -25,51 +27,50 @@ const MAGNITUDE_WEIGHT: f64 = 0.1;
 /// log-relative error. This is a deliberate non-differentiable fallback.
 const MIN_TRANSLATION_NORM: f64 = 1.0e-9;
 
-crate::define_edge_family! {
-    /// Relative pose constraint between two camera vertices that keeps the full
-    /// rotation and the translation *direction*, but not its magnitude.
-    ///
-    /// Camera vertices store `T_cw`, so the relative pose from keyframe `i` into
-    /// keyframe `j` is `T_j_i = xj * xi^-1` and the error transform is
-    /// `m = z^-1 * xj * xi^-1`. The residual is
-    ///
-    /// ```text
-    /// r = [ P(d_z) * t_m / |t_m| ; Log(R_m) ]
-    /// ```
-    ///
-    /// with `d_z = t_z / |t_z|` the measured translation direction and
-    /// `P(d) = I - d d^T`. The translation block is zero exactly when the
-    /// estimated direction is parallel to the measured one; its two effective
-    /// degrees of freedom are the direction, not the distance.
-    ///
-    /// This is the right constraint for a monocular pose graph: a two-view
-    /// estimate only knows the translation up to an arbitrary scale, and insisting
-    /// on its magnitude makes the optimizer satisfy the pose chain by sliding
-    /// landmarks along their viewing rays. The scale gauge then has to come from a
-    /// measurement that carries the map's own scale (a map-derived relative edge).
-    ///
-    /// A strictly direction-only constraint is not enough, though: with nothing
-    /// tying the keyframe spacing to the map, the whole pose chain can collapse
-    /// onto itself. So the residual carries a weak log-magnitude term along `d_z`:
-    /// it is invariant to a uniform rescaling of the measurement and the poses
-    /// (the gauge), but it anchors the *relative* scale between them.
-    ///
-    /// The translation Jacobian has a direction component in `P(d_z)` and a weak
-    /// magnitude component along `d_z`; isotropic information is not equivalent to a
-    /// projected one.
-    ///
-    /// If either translation norm falls below `MIN_TRANSLATION_NORM`, the
-    /// direction is undefined: the residual falls back to the full relative
-    /// `Log(m)` error and the Jacobian to its derivative. That switch is explicit
-    /// and intentionally non-differentiable at the threshold.
-    CamRelativeScaleFreeSE3Edge = (
-        ManifoldW<SE3>, InfoMat, 2, JacobianTypes, VertexTypes, CamRelativeScaleFreeKind
-    );
-    /// Analytic variant of [`CamRelativeScaleFreeSE3Edge`].
-    CamRelativeScaleFreeSE3EdgeAnalytic,
-    /// Dual-autodiff variant of [`CamRelativeScaleFreeSE3Edge`].
-    CamRelativeScaleFreeSE3EdgeAutodiff
-}
+/// Relative pose constraint between two camera vertices that keeps the full
+/// rotation and the translation *direction*, but not its magnitude.
+///
+/// Camera vertices store `T_cw`, so the relative pose from keyframe `i` into
+/// keyframe `j` is `T_j_i = xj * xi^-1` and the error transform is
+/// `m = z^-1 * xj * xi^-1`. The residual is
+///
+/// ```text
+/// r = [ P(d_z) * t_m / |t_m| ; Log(R_m) ]
+/// ```
+///
+/// with `d_z = t_z / |t_z|` the measured translation direction and
+/// `P(d) = I - d d^T`. The translation block is zero exactly when the
+/// estimated direction is parallel to the measured one; its two effective
+/// degrees of freedom are the direction, not the distance.
+///
+/// This is the right constraint for a monocular pose graph: a two-view
+/// estimate only knows the translation up to an arbitrary scale, and insisting
+/// on its magnitude makes the optimizer satisfy the pose chain by sliding
+/// landmarks along their viewing rays. The scale gauge then has to come from a
+/// measurement that carries the map's own scale (a map-derived relative edge).
+///
+/// A strictly direction-only constraint is not enough, though: with nothing
+/// tying the keyframe spacing to the map, the whole pose chain can collapse
+/// onto itself. So the residual carries a weak log-magnitude term along `d_z`:
+/// it is invariant to a uniform rescaling of the measurement and the poses
+/// (the gauge), but it anchors the *relative* scale between them.
+///
+/// The translation Jacobian has a direction component in `P(d_z)` and a weak
+/// magnitude component along `d_z`; isotropic information is not equivalent to a
+/// projected one.
+///
+/// If either translation norm falls below `MIN_TRANSLATION_NORM`, the
+/// direction is undefined: the residual falls back to the full relative
+/// `Log(m)` error and the Jacobian to its derivative. That switch is explicit
+/// and intentionally non-differentiable at the threshold.
+pub type CamRelativeScaleFreeSE3Edge<Mode> =
+    EdgeOf<ManifoldW<SE3>, InfoMat, 2, JacobianTypes, VertexTypes, Mode, CamRelativeScaleFreeKind>;
+
+/// Analytic variant of [`CamRelativeScaleFreeSE3Edge`].
+pub type CamRelativeScaleFreeSE3EdgeAnalytic = CamRelativeScaleFreeSE3Edge<Analytic>;
+
+/// Dual-autodiff variant of [`CamRelativeScaleFreeSE3Edge`].
+pub type CamRelativeScaleFreeSE3EdgeAutodiff = CamRelativeScaleFreeSE3Edge<Autodiff>;
 
 fn translation_s<S: LieScalar + RealLift + RealPart>(
     pose: &ManifoldW<SE3<S>>,

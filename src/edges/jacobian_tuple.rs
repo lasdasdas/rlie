@@ -38,48 +38,136 @@ where
     }
 }
 
-macro_rules! impl_jacobian_tuple {
-    ($len:expr; $($idx:tt : $T:ident),+) => {
-        impl<$($T),+> $crate::edges::jacobian_tuple::JacobianArity<$len> for ($($T,)+) {}
+impl<T1> JacobianArity<1> for (T1,) {}
 
-        impl<$($T: JacobianEntry),+> JacobianTuple for ($($T,)+) {
-            const LEN: usize = $len;
+impl<T1: JacobianEntry> JacobianTuple for (T1,) {
+    const LEN: usize = 1;
 
-            fn new_empty() -> Self {
-                ($($T::zeros(),)+)
-            }
+    fn new_empty() -> Self {
+        (T1::zeros(),)
+    }
 
-            fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
-                self.try_get_jacobian(idx).unwrap_or_else(|expected| {
-                    panic!("Called out of range in get_jacobian: {idx}, tuple has {expected} blocks")
-                })
-            }
+    fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
+        self.try_get_jacobian(idx).unwrap_or_else(|expected| {
+            panic!("Called out of range in get_jacobian: {idx}, tuple has {expected} blocks")
+        })
+    }
 
-            fn try_get_jacobian(&self, idx: usize) -> Result<DMatrixViewF64Dyn<'_>, usize> {
-                match idx {
-                    $($idx => Ok(self.$idx.as_view()),)+
-                    _ => Err($len),
-                }
-            }
-
-            fn set_jacobian(&mut self, idx: usize, block: &na::DMatrix<f64>) {
-                match idx {
-                    $($idx => self.$idx = $T::from_dm(block.clone()),)+
-                    _ => panic!(
-                        "Called out of range in set_jacobian: {idx}, tuple has {} blocks",
-                        $len
-                    ),
-                }
-            }
+    fn try_get_jacobian(&self, idx: usize) -> Result<DMatrixViewF64Dyn<'_>, usize> {
+        match idx {
+            0 => Ok(self.0.as_view()),
+            _ => Err(1),
         }
-    };
+    }
+
+    fn set_jacobian(&mut self, idx: usize, block: &na::DMatrix<f64>) {
+        match idx {
+            0 => self.0 = T1::from_dm(block.clone()),
+            _ => panic!("Called out of range in set_jacobian: {idx}, tuple has 1 blocks"),
+        }
+    }
 }
 
-impl_jacobian_tuple!(1; 0: T1);
-impl_jacobian_tuple!(2; 0: T1, 1: T2);
-impl_jacobian_tuple!(3; 0: T1, 1: T2, 2: T3);
-impl_jacobian_tuple!(4; 0: T1, 1: T2, 2: T3, 3: T4);
-impl_jacobian_tuple!(5; 0: T1, 1: T2, 2: T3, 3: T4, 4: T5);
-impl_jacobian_tuple!(6; 0: T1, 1: T2, 2: T3, 3: T4, 4: T5, 5: T6);
-impl_jacobian_tuple!(7; 0: T1, 1: T2, 2: T3, 3: T4, 4: T5, 5: T6, 6: T7);
-impl_jacobian_tuple!(8; 0: T1, 1: T2, 2: T3, 3: T4, 4: T5, 5: T6, 6: T7, 7: T8);
+impl<T1, T2> JacobianArity<2> for (T1, T2) {}
+
+impl<T1: JacobianEntry, T2: JacobianEntry> JacobianTuple for (T1, T2) {
+    const LEN: usize = 2;
+
+    fn new_empty() -> Self {
+        (T1::zeros(), T2::zeros())
+    }
+
+    fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
+        self.try_get_jacobian(idx).unwrap_or_else(|expected| {
+            panic!("Called out of range in get_jacobian: {idx}, tuple has {expected} blocks")
+        })
+    }
+
+    fn try_get_jacobian(&self, idx: usize) -> Result<DMatrixViewF64Dyn<'_>, usize> {
+        match idx {
+            0 => Ok(self.0.as_view()),
+            1 => Ok(self.1.as_view()),
+            _ => Err(2),
+        }
+    }
+
+    fn set_jacobian(&mut self, idx: usize, block: &na::DMatrix<f64>) {
+        match idx {
+            0 => self.0 = T1::from_dm(block.clone()),
+            1 => self.1 = T2::from_dm(block.clone()),
+            _ => panic!("Called out of range in set_jacobian: {idx}, tuple has 2 blocks"),
+        }
+    }
+}
+
+impl<T1, T2, T3> JacobianArity<3> for (T1, T2, T3) {}
+
+impl<T1: JacobianEntry, T2: JacobianEntry, T3: JacobianEntry> JacobianTuple for (T1, T2, T3) {
+    const LEN: usize = 3;
+
+    fn new_empty() -> Self {
+        (T1::zeros(), T2::zeros(), T3::zeros())
+    }
+
+    fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
+        self.try_get_jacobian(idx).unwrap_or_else(|expected| {
+            panic!("Called out of range in get_jacobian: {idx}, tuple has {expected} blocks")
+        })
+    }
+
+    fn try_get_jacobian(&self, idx: usize) -> Result<DMatrixViewF64Dyn<'_>, usize> {
+        match idx {
+            0 => Ok(self.0.as_view()),
+            1 => Ok(self.1.as_view()),
+            2 => Ok(self.2.as_view()),
+            _ => Err(3),
+        }
+    }
+
+    fn set_jacobian(&mut self, idx: usize, block: &na::DMatrix<f64>) {
+        match idx {
+            0 => self.0 = T1::from_dm(block.clone()),
+            1 => self.1 = T2::from_dm(block.clone()),
+            2 => self.2 = T3::from_dm(block.clone()),
+            _ => panic!("Called out of range in set_jacobian: {idx}, tuple has 3 blocks"),
+        }
+    }
+}
+
+impl<T1, T2, T3, T4> JacobianArity<4> for (T1, T2, T3, T4) {}
+
+impl<T1: JacobianEntry, T2: JacobianEntry, T3: JacobianEntry, T4: JacobianEntry> JacobianTuple
+    for (T1, T2, T3, T4)
+{
+    const LEN: usize = 4;
+
+    fn new_empty() -> Self {
+        (T1::zeros(), T2::zeros(), T3::zeros(), T4::zeros())
+    }
+
+    fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
+        self.try_get_jacobian(idx).unwrap_or_else(|expected| {
+            panic!("Called out of range in get_jacobian: {idx}, tuple has {expected} blocks")
+        })
+    }
+
+    fn try_get_jacobian(&self, idx: usize) -> Result<DMatrixViewF64Dyn<'_>, usize> {
+        match idx {
+            0 => Ok(self.0.as_view()),
+            1 => Ok(self.1.as_view()),
+            2 => Ok(self.2.as_view()),
+            3 => Ok(self.3.as_view()),
+            _ => Err(4),
+        }
+    }
+
+    fn set_jacobian(&mut self, idx: usize, block: &na::DMatrix<f64>) {
+        match idx {
+            0 => self.0 = T1::from_dm(block.clone()),
+            1 => self.1 = T2::from_dm(block.clone()),
+            2 => self.2 = T3::from_dm(block.clone()),
+            3 => self.3 = T4::from_dm(block.clone()),
+            _ => panic!("Called out of range in set_jacobian: {idx}, tuple has 4 blocks"),
+        }
+    }
+}

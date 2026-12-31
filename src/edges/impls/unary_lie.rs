@@ -1,6 +1,6 @@
 use nalgebra as na;
 
-use crate::edges::edge::{AnalyticJacobian, TypedEdge, VertexTuple};
+use crate::edges::edge::{Analytic, AnalyticJacobian, Autodiff, EdgeOf, TypedEdge, VertexTuple};
 use crate::lie_types::lie::{
     JacobianW, LieScalar, LieTrait, ManifoldOf, ManifoldW, RealLift, RealPart,
 };
@@ -16,25 +16,27 @@ pub type InfoMat<T> = <T as LieTrait>::JacobianT;
 pub type JacobianTypes<T> = (JacobianW<T>,);
 pub type VertexTypes<T> = (LieVertex<T>,);
 
-crate::define_edge_family! {
-    /// Represents the constraint a pose in N-space against its global position.
-    UnaryEdge<T> = (ManifoldW<T>, InfoMat<T>, 1, JacobianTypes<T>, VertexTypes<T>, UnaryKind);
-    /// Analytic variant of [`UnaryEdge`].
-    UnaryEdgeAnalytic,
-    /// Autodiff variant of [`UnaryEdge`].
-    UnaryEdgeAutodiff;
-    for
-        <SE3> =>
-        /// SE3 unary edge constraint
-        UnarySE3EdgeAnalytic,
-        /// SE3 unary edge constraint (autodiff Jacobians).
-        UnarySE3EdgeAutodiff;
-        <SE2> =>
-        /// SE2 unary edge constraint
-        UnarySE2EdgeAnalytic,
-        /// SE2 unary edge constraint (autodiff Jacobians).
-        UnarySE2EdgeAutodiff
-}
+/// Represents the constraint a pose in N-space against its global position.
+pub type UnaryEdge<T, Mode> =
+    EdgeOf<ManifoldW<T>, InfoMat<T>, 1, JacobianTypes<T>, VertexTypes<T>, Mode, UnaryKind>;
+
+/// Analytic variant of [`UnaryEdge`].
+pub type UnaryEdgeAnalytic<T> = UnaryEdge<T, Analytic>;
+
+/// Autodiff variant of [`UnaryEdge`].
+pub type UnaryEdgeAutodiff<T> = UnaryEdge<T, Autodiff>;
+
+/// SE3 unary edge constraint
+pub type UnarySE3EdgeAnalytic = UnaryEdge<SE3, Analytic>;
+
+/// SE3 unary edge constraint (autodiff Jacobians).
+pub type UnarySE3EdgeAutodiff = UnaryEdge<SE3, Autodiff>;
+
+/// SE2 unary edge constraint
+pub type UnarySE2EdgeAnalytic = UnaryEdge<SE2, Analytic>;
+
+/// SE2 unary edge constraint (autodiff Jacobians).
+pub type UnarySE2EdgeAutodiff = UnaryEdge<SE2, Autodiff>;
 
 impl<T, Mode> TypedEdge<VertexTypes<T>> for UnaryEdge<T, Mode>
 where

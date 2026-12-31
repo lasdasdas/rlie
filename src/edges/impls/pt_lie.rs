@@ -1,6 +1,8 @@
 use nalgebra as na;
 
-use crate::edges::edge::{AnalyticJacobian, JacobianMode, TypedEdge, VertexTuple};
+use crate::edges::edge::{
+    Analytic, AnalyticJacobian, Autodiff, EdgeOf, JacobianMode, TypedEdge, VertexTuple,
+};
 use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, LieScalar, LieTrait, ManifoldOf, ManifoldW, PointOf,
     PointW, RealLift, RealPart,
@@ -27,34 +29,41 @@ impl PointLieAnalyticSupported for SE2 {}
 impl PointLieAnalyticSupported for SE3 {}
 impl PointLieAnalyticSupported for crate::lie_types::so3::SO3 {}
 
-crate::define_edge_family! {
-    /// Pose-point edge family over the Jacobian mode.
-    ///
-    /// Analytic pose-point edges work for groups with point-action Jacobians;
-    /// for groups without them (notably `SO3`), use [`PointLieEdgeAutodiff`],
-    /// which differentiates the same residual with dual numbers.
-    PointLieEdge<T> = (
-        PointW<T>, ActJacobianPointW<T>, 2, JacobianTypes<T>, VertexTypes<T>, PointLieKind
-    );
-    /// Analytic variant of [`PointLieEdge`].
-    ///
-    /// Missing [`PointLieAnalyticSupported`] impls make this edge fail to
-    /// compile for unsupported groups.
-    PointLieEdgeAnalytic,
-    /// Autodiff variant of [`PointLieEdge`].
-    PointLieEdgeAutodiff;
-    for
-        <SE3> =>
-        /// SE3 pose-point edge constraint
-        PointLieSE3EdgeAnalytic,
-        /// Heterogeneous dual SE3 pose-point edge.
-        PointLieSE3EdgeAutodiff;
-        <SE2> =>
-        /// SE2 pose-point edge constraint
-        PointLieSE2EdgeAnalytic,
-        /// Heterogeneous dual SE2 pose-point edge.
-        PointLieSE2EdgeAutodiff
-}
+/// Pose-point edge family over the Jacobian mode.
+///
+/// Analytic pose-point edges work for groups with point-action Jacobians;
+/// for groups without them (notably `SO3`), use [`PointLieEdgeAutodiff`],
+/// which differentiates the same residual with dual numbers.
+pub type PointLieEdge<T, Mode> = EdgeOf<
+    PointW<T>,
+    ActJacobianPointW<T>,
+    2,
+    JacobianTypes<T>,
+    VertexTypes<T>,
+    Mode,
+    PointLieKind,
+>;
+
+/// Analytic variant of [`PointLieEdge`].
+///
+/// Missing [`PointLieAnalyticSupported`] impls make this edge fail to
+/// compile for unsupported groups.
+pub type PointLieEdgeAnalytic<T> = PointLieEdge<T, Analytic>;
+
+/// Autodiff variant of [`PointLieEdge`].
+pub type PointLieEdgeAutodiff<T> = PointLieEdge<T, Autodiff>;
+
+/// SE3 pose-point edge constraint
+pub type PointLieSE3EdgeAnalytic = PointLieEdge<SE3, Analytic>;
+
+/// Heterogeneous dual SE3 pose-point edge.
+pub type PointLieSE3EdgeAutodiff = PointLieEdge<SE3, Autodiff>;
+
+/// SE2 pose-point edge constraint
+pub type PointLieSE2EdgeAnalytic = PointLieEdge<SE2, Analytic>;
+
+/// Heterogeneous dual SE2 pose-point edge.
+pub type PointLieSE2EdgeAutodiff = PointLieEdge<SE2, Autodiff>;
 
 impl<T, Mode> TypedEdge<VertexTypes<T>> for PointLieEdge<T, Mode>
 where

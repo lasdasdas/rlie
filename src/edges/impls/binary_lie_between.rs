@@ -1,6 +1,8 @@
 use nalgebra as na;
 
-use crate::edges::edge::{AnalyticJacobian, JacobianMode, TypedEdge, VertexTuple};
+use crate::edges::edge::{
+    Analytic, AnalyticJacobian, Autodiff, EdgeOf, JacobianMode, TypedEdge, VertexTuple,
+};
 use crate::lie_types::lie::{
     JacobianW, LieScalar, LieTrait, ManifoldOf, ManifoldW, RealLift, RealPart,
 };
@@ -16,27 +18,27 @@ pub type InfoMat<T> = <T as LieTrait>::JacobianT;
 pub type JacobianTypes<T> = (JacobianW<T>, JacobianW<T>);
 pub type VertexTypes<T> = (LieVertex<T>, LieVertex<T>);
 
-crate::define_edge_family! {
-    /// Represents Manifold-Manifold binary constraints.
-    BetweenEdge<T> = (
-        ManifoldW<T>, InfoMat<T>, 2, JacobianTypes<T>, VertexTypes<T>, BetweenKind
-    );
-    /// Analytic variant of [`BetweenEdge`].
-    BetweenEdgeAnalytic,
-    /// Autodiff variant of [`BetweenEdge`].
-    BetweenEdgeAutodiff;
-    for
-        <SE3> =>
-        /// SE3-SE3 between edge constraint
-        BetweenSE3EdgeAnalytic,
-        /// SE3-SE3 between edge constraint (autodiff Jacobians).
-        BetweenSE3EdgeAutodiff;
-        <SE2> =>
-        /// SE2-SE2 between edge constraint
-        BetweenSE2EdgeAnalytic,
-        /// SE2-SE2 between edge constraint (autodiff Jacobians).
-        BetweenSE2EdgeAutodiff
-}
+/// Represents Manifold-Manifold binary constraints.
+pub type BetweenEdge<T, Mode> =
+    EdgeOf<ManifoldW<T>, InfoMat<T>, 2, JacobianTypes<T>, VertexTypes<T>, Mode, BetweenKind>;
+
+/// Analytic variant of [`BetweenEdge`].
+pub type BetweenEdgeAnalytic<T> = BetweenEdge<T, Analytic>;
+
+/// Autodiff variant of [`BetweenEdge`].
+pub type BetweenEdgeAutodiff<T> = BetweenEdge<T, Autodiff>;
+
+/// SE3-SE3 between edge constraint
+pub type BetweenSE3EdgeAnalytic = BetweenEdge<SE3, Analytic>;
+
+/// SE3-SE3 between edge constraint (autodiff Jacobians).
+pub type BetweenSE3EdgeAutodiff = BetweenEdge<SE3, Autodiff>;
+
+/// SE2-SE2 between edge constraint
+pub type BetweenSE2EdgeAnalytic = BetweenEdge<SE2, Analytic>;
+
+/// SE2-SE2 between edge constraint (autodiff Jacobians).
+pub type BetweenSE2EdgeAutodiff = BetweenEdge<SE2, Autodiff>;
 
 impl<T, Mode> TypedEdge<VertexTypes<T>> for BetweenEdge<T, Mode>
 where
