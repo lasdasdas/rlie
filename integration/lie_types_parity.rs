@@ -374,13 +374,13 @@ mod external_lie_type {
         let v = LieVertex::<R1>::new(ManifoldW::<R1>::new(OMatrixf::<f64, 1, 1>::new(2.0)), true);
         let vs: [&dyn VertexTrait; 1] = [&v];
         let refs = <(LieVertex<R1>,) as VertexTuple>::try_downcast(&vs).unwrap();
-        let mut blocks = [nalgebra::DMatrix::<f64>::zeros(1, 1)];
-        let _res = dual_jacobian::<NonlinearR1Edge, (LieVertex<R1>,), 1>(
+        let mut blocks = (nalgebra::SMatrix::<f64, 1, 1>::zeros(),);
+        let _res = dual_jacobian::<NonlinearR1Edge, (LieVertex<R1>,), _, 1>(
             &NonlinearR1Edge,
             &refs,
             &mut blocks,
         );
-        assert!((blocks[0][(0, 0)] - 12.0).abs() < 1e-12); // d/dx x^3 at x=2
+        assert!((blocks.0[(0, 0)] - 12.0).abs() < 1e-12); // d/dx x^3 at x=2
     }
 
     #[test]

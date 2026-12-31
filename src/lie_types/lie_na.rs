@@ -1,7 +1,7 @@
 use crate::lie_types::lie::Wrapper;
 use crate::lie_types::matrix::{
     DMatrixViewF64Dyn, FromDMatrix, MatrixTrait, RealNorm, ScalarMatrix, SqMatrixTrait,
-    SqScalarMatrix, ToDMatrix, ToDVector,
+    SqScalarMatrix, ToDMatrix, ToDMatrixMut, ToDVector,
 };
 use crate::lie_types::scalar::{Dual, DualN, F64View, LieScalar, RealLift, RealPart};
 use crate::na::types::OMatrixf;
@@ -85,6 +85,21 @@ impl<S: F64View + na::Scalar + 'static, const N: usize, const M: usize> ToDMatri
     fn to_dmv(&self) -> DMatrixViewF64Dyn<'_> {
         let (data, rstride) = S::as_f64_strided(self.as_slice());
         DMatrixViewF64Dyn::from_slice_with_strides(data, N, M, rstride, N * rstride)
+    }
+}
+
+impl<const N: usize, const M: usize> ToDMatrixMut for OMatrixf<f64, N, M> {
+    fn as_f64_slice_mut(&mut self) -> &mut [f64] {
+        self.as_mut_slice()
+    }
+}
+
+impl<T, LieGroup, LiePart> ToDMatrixMut for Wrapper<T, LieGroup, LiePart>
+where
+    T: ToDMatrixMut,
+{
+    fn as_f64_slice_mut(&mut self) -> &mut [f64] {
+        self.as_inner_mut().as_f64_slice_mut()
     }
 }
 

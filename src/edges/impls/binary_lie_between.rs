@@ -165,4 +165,29 @@ mod tests {
             SE3::from_xyzrpy(-0.2, 0.4, 0.1, -0.03, 0.01, 0.06),
         );
     }
+
+    #[test]
+    fn autodiff_relinearizes_into_fixed_jacobian_blocks() {
+        let z = SE3::from_xyzrpy(0.1, -0.2, 0.3, 0.02, 0.01, -0.03);
+        let info = na::Matrix6::<f64>::identity();
+        let v0 = LieVertex::<SE3>::new(SE3::from_xyzrpy(0.5, 0.1, -0.2, 0.03, -0.02, 0.05), true);
+        let v1a = LieVertex::<SE3>::new(SE3::from_xyzrpy(0.2, -0.1, 0.4, -0.01, 0.04, 0.02), true);
+        let v1b = LieVertex::<SE3>::new(SE3::from_xyzrpy(-0.4, 0.3, 0.15, 0.08, -0.05, 0.02), true);
+
+        let mut autodiff = BetweenSE3EdgeAutodiff::try_new_raw(z, [0, 1], info).unwrap();
+        autodiff.compute_jacobians(&[&v0, &v1a]);
+        let first_0 = *autodiff.jacobians().0.as_inner();
+        let first_1 = *autodiff.jacobians().1.as_inner();
+
+        autodiff.compute_jacobians(&[&v0, &v1b]);
+        let second_0 = *autodiff.jacobians().0.as_inner();
+        let second_1 = *autodiff.jacobians().1.as_inner();
+        assert!((second_0 - first_0).norm() > 1.0e-6);
+        assert!((second_1 - first_1).norm() > 1.0e-6);
+
+        let mut analytic = BetweenSE3EdgeAnalytic::try_new_raw(z, [0, 1], info).unwrap();
+        analytic.compute_jacobians(&[&v0, &v1b]);
+        assert!((second_0 - *analytic.jacobians().0.as_inner()).norm() < 1.0e-6);
+        assert!((second_1 - *analytic.jacobians().1.as_inner()).norm() < 1.0e-6);
+    }
 }

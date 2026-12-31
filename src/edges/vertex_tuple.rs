@@ -1,5 +1,6 @@
 use nalgebra as na;
 
+use crate::edges::jacobian_tuple::JacobianTupleMut;
 use crate::lie_types::lie::{LieTrait, PointW, TangentW, VertexDataFamily};
 use crate::lie_types::matrix::ScalarMatrix;
 use crate::lie_types::scalar::{DualN, LieScalar, RealLift, RealPart};
@@ -625,35 +626,52 @@ pub const DEFAULT_DUAL_LANES: usize = 4;
 /// Evaluates residuals with `LANES` derivative lanes at a time (multi-lane),
 /// reducing residual evaluations compared to one-lane-per-component AD. The
 /// base vertex data is lifted to `DualN<LANES>` once and copied per batched
-/// perturbation. `blocks` are resized/reused as scratch.
+/// perturbation. `blocks` is the fixed-size Jacobian tuple written in place.
 ///
 /// # Panics
 ///
-/// Panics if `LANES == 0`.
-pub fn dual_jacobian_lanes<E, VertexTypes, const V: usize, const LANES: usize>(
+/// Panics if `LANES == 0`, if `blocks` does not have `V` slots, or if a block's
+/// fixed dimensions do not match the residual/vertex dimensions.
+pub fn dual_jacobian_lanes<E, VertexTypes, JacobianTypes, const V: usize, const LANES: usize>(
     edge: &E,
     refs: &VertexTypes::RefTuple<'_>,
-    blocks: &mut [na::DMatrix<f64>; V],
+    blocks: &mut JacobianTypes,
 ) -> na::DVector<f64>
 where
     VertexTypes: VertexTuple,
     VertexTypes::DataTuple<DualN<LANES>>: Copy,
+    JacobianTypes: JacobianTupleMut,
     E: TypedEdge<VertexTypes>,
 {
     assert!(LANES > 0, "dual_jacobian_lanes requires LANES >= 1");
+    assert_eq!(
+        <JacobianTypes as JacobianTupleMut>::LEN,
+        V,
+        "dual_jacobian_lanes block tuple length mismatch"
+    );
     let base_f64 = VertexTypes::lift_data::<f64>(refs);
     let mut residual = na::DVector::<f64>::zeros(0);
     edge.eval_into::<f64>(&mut residual, &base_f64, refs);
     let residual_len = residual.len();
     let base_dual = VertexTypes::lift_data::<DualN<LANES>>(refs);
-    let mut dual_residual = na::DVector::<DualN<LANES>>::zeros(residual_len);
-    for (vi, block) in blocks.iter_mut().enumerate() {
+    for vi in 0..V {
         let dim = VertexTypes::optim_size_at(vi);
-        if block.nrows() != residual_len || block.ncols() != dim {
-            *block = na::DMatrix::zeros(residual_len, dim);
-        } else {
-            block.fill(0.0);
-        }
+        let (block, block_rows, block_cols) = blocks.get_jacobian_mut(vi);
+        assert_eq!(
+            block_rows, residual_len,
+            "dual_jacobian block {vi} row count mismatch: expected {residual_len}, got {block_rows}"
+        );
+        assert_eq!(
+            block_cols, dim,
+            "dual_jacobian block {vi} column count mismatch: expected {dim}, got {block_cols}"
+        );
+        assert_eq!(
+            block.len(),
+            residual_len * dim,
+            "dual_jacobian block {vi} storage length mismatch: expected {}, got {}",
+            residual_len * dim,
+            block.len()
+        );
         let mut k = 0usize;
         while k < dim {
             let mut data = base_dual;
@@ -661,16 +679,19 @@ where
             for lane in 0..lane_count {
                 VertexTypes::perturb::<LANES>(&mut data, vi, k + lane, lane);
             }
-            edge.eval_into::<DualN<LANES>>(&mut dual_residual, &data, refs);
+            let dual_residual = edge.residual::<DualN<LANES>>(&data, refs);
+            let dual_values = dual_residual.residual_slice();
             assert_eq!(
-                dual_residual.len(),
+                dual_values.len(),
                 residual_len,
                 "dual residual length changed for vertex {vi}, perturbation {k}: expected {residual_len}, got {}",
-                dual_residual.len()
+                dual_values.len()
             );
-            for row in 0..residual_len {
-                for lane in 0..lane_count {
-                    block[(row, k + lane)] = dual_residual[row].eps_lane(lane);
+            for lane in 0..lane_count {
+                let col = k + lane;
+                let dst = &mut block[col * residual_len..(col + 1) * residual_len];
+                for (row, slot) in dst.iter_mut().enumerate() {
+                    *slot = dual_values[row].eps_lane(lane);
                 }
             }
             k += lane_count;
@@ -680,15 +701,16 @@ where
 }
 
 /// Convenience wrapper using [`DEFAULT_DUAL_LANES`].
-pub fn dual_jacobian<E, VertexTypes, const V: usize>(
+pub fn dual_jacobian<E, VertexTypes, JacobianTypes, const V: usize>(
     edge: &E,
     refs: &VertexTypes::RefTuple<'_>,
-    blocks: &mut [na::DMatrix<f64>; V],
+    blocks: &mut JacobianTypes,
 ) -> na::DVector<f64>
 where
     VertexTypes: VertexTuple,
     VertexTypes::DataTuple<DualN<DEFAULT_DUAL_LANES>>: Copy,
+    JacobianTypes: JacobianTupleMut,
     E: TypedEdge<VertexTypes>,
 {
-    dual_jacobian_lanes::<E, VertexTypes, V, DEFAULT_DUAL_LANES>(edge, refs, blocks)
+    dual_jacobian_lanes::<E, VertexTypes, JacobianTypes, V, DEFAULT_DUAL_LANES>(edge, refs, blocks)
 }

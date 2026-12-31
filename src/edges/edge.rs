@@ -9,7 +9,9 @@ use crate::lie_types::scalar::{DualN, LieScalar, RealLift, RealPart};
 use crate::utils::is_symmetric_dmv;
 use crate::vertices::vertex::VertexTrait;
 
-pub use crate::edges::jacobian_tuple::{JacobianArity, JacobianEntry, JacobianTuple};
+pub use crate::edges::jacobian_tuple::{
+    JacobianArity, JacobianEntry, JacobianTuple, JacobianTupleMut,
+};
 pub use crate::edges::vertex_tuple::{
     AnalyticJacobian, ResidualSlice, TypedEdge, VertexArity, VertexSpec, VertexTuple,
     VertexTupleError, VertexTupleIds, dual_jacobian,
@@ -325,8 +327,6 @@ pub struct BaseEdge<
     linearized: Option<()>,
     /// Residual cached at the last successful linearization point.
     cached_residual: Option<na::DVector<f64>>,
-    /// Scratch Jacobian blocks reused by autodiff linearization.
-    ad_scratch: [na::DMatrix<f64>; ARITY],
     /// Robust kernel handle (graph-facing: `Send + Sync` at storage boundary).
     kernel: Option<SharedKernel>,
     _pd1: PhantomData<(VertexTypes, Marker)>,
@@ -409,7 +409,6 @@ where
             jacobians: <JacobianTypes as JacobianTuple>::new_empty(),
             linearized: None,
             cached_residual: None,
-            ad_scratch: core::array::from_fn(|_| na::DMatrix::<f64>::zeros(0, 0)),
             kernel,
             _pd1: PhantomData,
         };
@@ -1196,7 +1195,7 @@ impl<T, I, JacobianTypes, VertexTypes, Kind, const ARITY: usize> ComputeJacobian
     for BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, (Autodiff, Kind)>
 where
     I: ToDMatrix + SqMatrixTrait,
-    JacobianTypes: Copy + JacobianTuple + JacobianArity<ARITY>,
+    JacobianTypes: Copy + JacobianTuple + JacobianTupleMut + JacobianArity<ARITY>,
     VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>,
     VertexTypes::DataTuple<DualN<{ DEFAULT_DUAL_LANES }>>: Copy,
     Self: EdgeTraitBase + TypedEdge<VertexTypes>,
@@ -1204,20 +1203,12 @@ where
     fn try_compute_jacobians(&mut self, v: &[&dyn VertexTrait]) -> Result<(), EdgeError> {
         self.invalidate();
         let refs = VertexTypes::try_downcast(v).map_err(EdgeError::from)?;
-        let mut scratch = core::mem::replace(
-            &mut self.ad_scratch,
-            core::array::from_fn(|_| na::DMatrix::<f64>::zeros(0, 0)),
-        );
-        let residual = dual_jacobian::<Self, VertexTypes, ARITY>(self, &refs, &mut scratch);
-        if let Err(err) = Self::validate_residual_length(&residual, self.info.to_dmv().nrows()) {
-            self.ad_scratch = scratch;
-            return Err(err);
-        }
-        for (i, block) in scratch.iter().enumerate() {
-            self.jacobians.set_jacobian(i, block);
-        }
-        self.ad_scratch = scratch;
-        Self::validate_state(&self.info, &self.jacobians, &self.slot_dims)?;
+        let mut blocks = <JacobianTypes as JacobianTuple>::new_empty();
+        let residual =
+            dual_jacobian::<Self, VertexTypes, JacobianTypes, ARITY>(self, &refs, &mut blocks);
+        Self::validate_residual_length(&residual, self.info.to_dmv().nrows())?;
+        Self::validate_state(&self.info, &blocks, &self.slot_dims)?;
+        self.jacobians = blocks;
         self.cached_residual = Some(residual);
         self.linearized = Some(());
         Ok(())

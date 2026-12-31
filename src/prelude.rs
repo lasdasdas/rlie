@@ -12,7 +12,7 @@ pub use crate::edges::edge::{
     EdgeEvaluateTrait, EdgeFormula, EdgeTrait, EdgeTraitBase, FormulaEdge, JacobianMode,
     ResidualSlice, TypedEdge,
 };
-pub use crate::edges::jacobian_tuple::{JacobianEntry, JacobianTuple};
+pub use crate::edges::jacobian_tuple::{JacobianEntry, JacobianTuple, JacobianTupleMut};
 pub use crate::edges::pt_lie::{
     PointLieEdgeAnalytic, PointLieEdgeAutodiff, PointLieSE2EdgeAnalytic, PointLieSE2EdgeAutodiff,
     PointLieSE3EdgeAnalytic, PointLieSE3EdgeAutodiff,

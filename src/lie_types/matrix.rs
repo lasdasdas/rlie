@@ -89,6 +89,15 @@ where
 /// concrete edge type is known.
 pub type DMatrixViewF64Dyn<'a> = na::DMatrixView<'a, f64, na::Dyn, na::Dyn>;
 
+/// Mutable column-major `f64` storage for fixed-size Jacobian block writes.
+///
+/// The returned slice length equals [`MatrixTrait::nrows`] times
+/// [`MatrixTrait::ncols`] and uses column-major order, matching the shared
+/// solver/IO layout.
+pub trait ToDMatrixMut: MatrixTrait {
+    fn as_f64_slice_mut(&mut self) -> &mut [f64];
+}
+
 /// Conversion from fixed-size storage to dynamic `f64` matrices/views.
 pub trait ToDMatrix {
     /// Map-units conversion, defined for every scalar.
