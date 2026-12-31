@@ -82,39 +82,40 @@ pub(crate) struct BlockGraph {
 // Sparse workspace contains all necessary memory
 // for sparse computation.
 pub(crate) struct SparseWorkspace {
-    /// Mat is the main _value gathering structure, needs to be symbolic on upper and lower. Values
-    /// only need to be lower filled.
+    /// Main value-gathering structure, stored directly in the factored
+    /// (permuted) lower-triangular ordering so solves do not redo the sparse
+    /// matrix permutation. Rows are sorted within each column.
     pub(crate) mat: SparseColMat<usize, f64>,
     /// Gradient storage, its the negative of the residual acumulated over the edges.
     pub(crate) neg_grad: na::DVector<f64>,
     /// Symbolc structure of the supernodal cholesky factorization.
     sym_cho: SymbolicSupernodalCholesky<usize>,
     perm: faer::perm::Perm<usize>,
-    // Buffering workspace
-    /// A chunk of reusable memory for the `col_ptrs` in permutation.
-    perm_col_ptrs: Vec<usize>,
-    /// A chunk of reusable memory for the `row_indices` in permutation.
-    perm_row_indices: Vec<usize>,
-    /// A chunk of reusable memory for the values in permutation.
-    perm_values: Vec<f64>,
     /// Values of the factorization for LLT. Contains the values to `sym_cho` representation.
     l_values: Vec<f64>,
-    /// Memory buffer for permutation.
-    perm_memory_buffer: MemBuffer,
     /// Memory buffer to compute the solution.
     solve_memory_buffer: MemBuffer,
 }
 
 impl SparseWorkspace {
+    /// Looks up the stored CSC value index for the original-order entry `(i, j)`.
+    ///
+    /// Values live in the factored (permuted) lower-triangular ordering, so the
+    /// permutation and self-adjoint triangle normalization are applied before
+    /// searching the sorted CSC column.
     #[inline]
     pub(crate) fn try_get_value_index_k(&self, i: usize, j: usize) -> Option<usize> {
+        let (_, perm_inv) = self.perm.as_ref().arrays();
+        let pi = *perm_inv.get(i)?;
+        let pj = *perm_inv.get(j)?;
+        let (row, col) = if pi >= pj { (pi, pj) } else { (pj, pi) };
         let col_ptrs = &self.mat.as_ref().col_ptr();
         let row_indices = &self.mat.as_ref().row_idx();
-        let col_start = *col_ptrs.get(j)?;
-        let col_end = *col_ptrs.get(j + 1)?;
+        let col_start = *col_ptrs.get(col)?;
+        let col_end = *col_ptrs.get(col + 1)?;
         let column = row_indices.get(col_start..col_end)?;
-        let pos = column.partition_point(|&row| row < i);
-        if column.get(pos) == Some(&i) {
+        let pos = column.partition_point(|&r| r < row);
+        if column.get(pos) == Some(&row) {
             Some(col_start + pos)
         } else {
             None
@@ -125,43 +126,7 @@ impl SparseWorkspace {
     pub(crate) fn solve(&mut self) -> Result<(), SparseSolverError> {
         let mut s = Timer::new("in_solve_iter");
         let dim = self.neg_grad.nrows();
-
-        let smat = self.mat.as_ref();
-
-        let mat_perm = {
-            faer::sparse::utils::permute_self_adjoint_to_unsorted(
-                self.perm_values.as_mut_slice(),
-                self.perm_col_ptrs.as_mut_slice(),
-                self.perm_row_indices.as_mut_slice(),
-                smat.as_ref(),
-                self.perm.as_ref(),
-                faer::Side::Lower,
-                faer::Side::Lower,
-                MemStack::new(self.perm_memory_buffer.as_mut()),
-            );
-
-            // SAFETY:
-            // - `dim` is `self.neg_grad.nrows()` (the workspace dimension).
-            // - `perm_col_ptrs`, `perm_row_indices`, and `perm_values` were just filled by
-            //   `faer::sparse::utils::permute_self_adjoint_to_unsorted` for the same symbolic
-            //   matrix (`smat`) and permutation (`self.perm`), with buffers allocated in
-            //   `try_new` from `compute_self_adjoint_permutation_into/permute_*_symbolic` sizing.
-            // - Row indices/col ptrs therefore form a valid CSC structure for an nrows=ncols=dim
-            //   matrix, and `perm_values` has the matching length.
-            // - The slices remain valid/aligned for the duration of this call (owned by `self`).
-            let symbolic = unsafe {
-                faer::sparse::SymbolicSparseColMatRef::new_unchecked(
-                    dim,
-                    dim,
-                    self.perm_col_ptrs.as_ref(),
-                    None,
-                    self.perm_row_indices.as_ref(),
-                )
-            };
-            faer::sparse::SparseColMatRef::<_, f64>::new(symbolic, self.perm_values.as_ref())
-        };
-
-        s.now_and_reset("find_perm");
+        let mat_perm = self.mat.as_ref();
 
         // numerical factorization
         {
@@ -171,7 +136,7 @@ impl SparseWorkspace {
             // avoid hidden global rayon contention and keep runtime predictable.
             supernodal::factorize_supernodal_numeric_llt::<usize, f64>(
                 self.l_values.as_mut_slice(),
-                mat_perm.as_ref(),
+                mat_perm,
                 LltRegularization::default(),
                 &self.sym_cho,
                 faer::Par::Seq,
@@ -581,11 +546,13 @@ impl SparseWorkspace {
         let rows = smat.nrows();
         let dim = smat.ncols();
         let nnz = smat.compute_nnz();
-        let mut perm_col_ptrs = vec![0; dim + 1];
-        let mut perm_row_indices = vec![0usize; nnz];
-        let mut perm_values = vec![0.0f64; nnz];
 
-        let mat_perm_upper = {
+        // Persistent numeric matrix in factored ordering (sorted lower CSC).
+        let mut mat_col_ptrs = vec![0; dim + 1];
+        let mut mat_row_indices = vec![0usize; nnz];
+        let mut mat_values = vec![0.0f64; nnz];
+
+        {
             let mut mem = MemBuffer::try_new(faer::sparse::utils::permute_self_adjoint_scratch::<
                 usize,
             >(dim))
@@ -594,36 +561,53 @@ impl SparseWorkspace {
             })?;
 
             faer::sparse::utils::permute_self_adjoint_to_unsorted(
-                &mut perm_values,
-                &mut perm_col_ptrs,
-                &mut perm_row_indices,
+                &mut mat_values,
+                &mut mat_col_ptrs,
+                &mut mat_row_indices,
                 smat.as_ref(),
                 perm.as_ref(),
                 faer::Side::Lower,
-                faer::Side::Upper,
+                faer::Side::Lower,
                 MemStack::new(&mut mem),
             );
 
             faer::sparse::utils::sort_indices::<usize, f64>(
-                &perm_col_ptrs,
+                &mat_col_ptrs,
                 None,
-                &mut perm_row_indices,
-                &mut perm_values,
+                &mut mat_row_indices,
+                &mut mat_values,
             );
+        }
 
-            SparseColMat::<usize, f64>::new(
-                unsafe {
-                    SymbolicSparseColMat::new_unchecked(
-                        dim,
-                        dim,
-                        perm_col_ptrs,
-                        None,
-                        perm_row_indices,
-                    )
-                },
-                perm_values,
-            )
+        // The symbolic factorization consumes the upper triangle; transpose the
+        // sorted lower pattern directly instead of permuting the matrix again.
+        let mut upper_counts = vec![0usize; dim];
+        for &row in &mat_row_indices {
+            upper_counts[row] += 1;
+        }
+        let mut upper_col_ptrs = vec![0usize; dim + 1];
+        for (j, &count) in upper_counts.iter().enumerate() {
+            upper_col_ptrs[j + 1] = upper_col_ptrs[j] + count;
+        }
+        let mut upper_cursor = upper_col_ptrs[..dim].to_vec();
+        let mut upper_row_indices = vec![0usize; nnz];
+        for col in 0..dim {
+            for &row in &mat_row_indices[mat_col_ptrs[col]..mat_col_ptrs[col + 1]] {
+                let pos = upper_cursor[row];
+                upper_row_indices[pos] = col;
+                upper_cursor[row] = pos + 1;
+            }
+        }
+        let mat_perm_upper = unsafe {
+            SymbolicSparseColMat::new_unchecked(dim, dim, upper_col_ptrs, None, upper_row_indices)
         };
+
+        let mat = SparseColMat::<usize, f64>::new(
+            unsafe {
+                SymbolicSparseColMat::new_unchecked(dim, dim, mat_col_ptrs, None, mat_row_indices)
+            },
+            mat_values,
+        );
 
         // Symbolic decomposition
         let symbolic = {
@@ -642,12 +626,12 @@ impl SparseWorkspace {
             simplicial::prefactorize_symbolic_cholesky(
                 &mut etree,
                 &mut col_counts,
-                mat_perm_upper.symbolic().as_ref(),
+                mat_perm_upper.as_ref(),
                 stack,
             );
 
             supernodal::factorize_supernodal_symbolic_cholesky(
-                mat_perm_upper.symbolic().as_ref(),
+                mat_perm_upper.as_ref(),
                 unsafe { simplicial::EliminationTreeRef::from_inner(&etree) },
                 &col_counts,
                 stack,
@@ -684,31 +668,15 @@ impl SparseWorkspace {
             message: "failed to allocate solve scratch buffer".to_string(),
         })?;
 
-        let perm_mem = MemBuffer::try_new(
-            faer::sparse::utils::permute_self_adjoint_scratch::<usize>(dim),
-        )
-        .map_err(|_| SparseSolverError::Invariant {
-            message: "failed to allocate permutation scratch buffer".to_string(),
-        })?;
-
-        // Rest of allocations
-        // Grab back the row and col vector to use as permutation memory
-        let (sym_part, val_part) = mat_perm_upper.into_parts();
-        let (_, _, out_col_ptrs, _, out_row_indices) = sym_part.into_parts();
-
         // Chunk of memory to allocate factorized values.
         let l_values = vec![0.0; symbolic.len_val()];
         Ok(Self {
-            mat: smat,
+            mat,
             neg_grad: na::DVector::zeros(rows),
             sym_cho: symbolic,
             perm,
-            perm_col_ptrs: out_col_ptrs,
-            perm_row_indices: out_row_indices,
-            perm_values: val_part,
             l_values,
             solve_memory_buffer: solve_mem,
-            perm_memory_buffer: perm_mem,
         })
     }
 
@@ -725,31 +693,46 @@ impl SparseWorkspace {
         }
     }
 
-    /// Multiply symmetric matrix (stored as lower CSC) by vector.
+    /// Multiply symmetric matrix (stored as lower CSC in factored ordering) by an
+    /// original-order vector, returning the result in original ordering.
     pub(crate) fn sym_mul_lower(&self, x: &na::DVector<f64>) -> na::DVector<f64> {
         debug_assert_eq!(x.len(), self.mat.nrows());
-        let mut y = na::DVector::<f64>::zeros(x.len());
+        let dim = x.len();
+        let (fwd, inv) = self.perm.as_ref().arrays();
+        let mut x_perm = vec![0.0; dim];
+        for (new, &old) in fwd.iter().enumerate() {
+            x_perm[new] = x[old];
+        }
+        let mut y_perm = vec![0.0; dim];
         let col_ptrs = self.mat.as_ref().col_ptr();
         let row_indices = self.mat.as_ref().row_idx();
         let vals = self.mat.val();
         for j in 0..self.mat.ncols() {
-            let xj = x[j];
+            let xj = x_perm[j];
             for p in col_ptrs[j]..col_ptrs[j + 1] {
                 let i = row_indices[p];
                 let v = vals[p];
                 if i == j {
-                    y[j] += v * xj;
+                    y_perm[j] += v * xj;
                 } else {
-                    y[i] += v * xj;
-                    y[j] += v * x[i];
+                    y_perm[i] += v * xj;
+                    y_perm[j] += v * x_perm[i];
                 }
             }
         }
-        y
+        let mut y = vec![0.0; dim];
+        for (old, &new) in inv.iter().enumerate() {
+            y[old] = y_perm[new];
+        }
+        na::DVector::from_vec(y)
     }
 
     /// Generic over the storage so a stack-matrix view can be inserted without
     /// materializing a dynamic matrix first.
+    ///
+    /// `indices` stores an explicit factored-ordering CSC index per matrix entry,
+    /// in column-major block order (lower triangle only for diagonal blocks), so
+    /// assembly does not rely on contiguous unpermuted block rows.
     pub(crate) fn insert_matrix_lut<R: na::Dim, C: na::Dim, S>(
         &mut self,
         m: &na::Matrix<f64, R, C, S>,
@@ -760,22 +743,24 @@ impl SparseWorkspace {
     {
         let (rows, cols) = m.shape();
         let val_mut = self.mat.val_mut();
+        let mut flat = 0usize;
 
         if is_diag_block {
             for j in 0..cols {
-                let col_start_idx = indices[j];
                 for i in j..rows {
-                    val_mut[col_start_idx + (i - j)] += m[(i, j)];
+                    val_mut[indices[flat]] += m[(i, j)];
+                    flat += 1;
                 }
             }
         } else {
             for j in 0..cols {
-                let col_start_idx = indices[j];
                 for i in 0..rows {
-                    val_mut[col_start_idx + i] += m[(i, j)];
+                    val_mut[indices[flat]] += m[(i, j)];
+                    flat += 1;
                 }
             }
         }
+        debug_assert_eq!(flat, indices.len());
     }
 }
 
@@ -918,6 +903,54 @@ mod tests {
         };
         let perm = SparseWorkspace::compute_block_perm(&single, 6).unwrap();
         assert_eq!(perm.as_ref().arrays().0, &[0, 1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn permuted_workspace_solve_and_mul_match_dense() {
+        use faer::sparse::SymbolicSparseColMat;
+
+        let dim = 3;
+        let col_ptrs = vec![0usize, 3, 5, 6];
+        let row_idx = vec![0usize, 1, 2, 1, 2, 2];
+        let sym = SymbolicSparseColMat::new_checked(dim, dim, col_ptrs, None, row_idx);
+        let smat = SparseColMat::new(sym, vec![0.0; 6]);
+        // fwd[new] = old; inv[old] = new (a non-identity scrambling permutation).
+        let perm = unsafe {
+            faer::perm::Perm::new_unchecked(
+                vec![2usize, 0, 1].into_boxed_slice(),
+                vec![1usize, 2, 0].into_boxed_slice(),
+            )
+        };
+        let mut ws = SparseWorkspace::build_from_smat(smat, perm).unwrap();
+
+        let h = [[4.0, 1.0, 2.0], [1.0, 5.0, 0.5], [2.0, 0.5, 6.0]];
+        for i in 0..dim {
+            for j in 0..=i {
+                let idx = ws.try_get_value_index_k(i, j).unwrap();
+                ws.mat.val_mut()[idx] = h[i][j];
+            }
+        }
+
+        let x = na::DVector::from_column_slice(&[1.0, -2.0, 0.5]);
+        let y = ws.sym_mul_lower(&x);
+        let dense =
+            na::DMatrix::from_row_slice(3, 3, &[4.0, 1.0, 2.0, 1.0, 5.0, 0.5, 2.0, 0.5, 6.0]);
+        let y_ref = &dense * &x;
+        for i in 0..dim {
+            assert!((y[i] - y_ref[i]).abs() < 1e-12, "y={y:?} ref={y_ref:?}");
+        }
+
+        let b = na::DVector::from_column_slice(&[1.0, 2.0, 3.0]);
+        let x_ref = dense.lu().solve(&b).unwrap();
+        ws.neg_grad = b;
+        ws.solve().unwrap();
+        for i in 0..dim {
+            assert!(
+                (ws.neg_grad[i] - x_ref[i]).abs() < 1e-10,
+                "solve={:?} ref={x_ref:?}",
+                ws.neg_grad
+            );
+        }
     }
 
     #[test]

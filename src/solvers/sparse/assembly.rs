@@ -71,6 +71,11 @@ pub(crate) struct SparseAssembler {
     h: na::DMatrix<f64>,
     info_r: na::DVector<f64>,
     jt_r: na::DVector<f64>,
+    // Precomputed factored-ordering CSC positions for vertex diagonal entries.
+    optimizable_diag: Vec<usize>,
+    fixed_diag: Vec<usize>,
+    // Reused damping/pinning backup buffer (no per-solve allocation).
+    diag_backup: Vec<f64>,
 }
 
 fn build_block_graph(
@@ -251,7 +256,7 @@ fn assemble_factor(
                         plan.lut_blocks.len()
                     ),
                 })?;
-            let end = lut.start + lut.cols;
+            let end = lut.start + lut.len;
             let indices = plan.lut_indices.get(lut.start..end).ok_or_else(|| {
                 SparseSolverError::Invariant {
                     message: format!("jacobian LUT indices out of range for edge {key}"),
@@ -346,9 +351,43 @@ impl SparseAssembler {
             h: na::DMatrix::<f64>::zeros(0, 0),
             info_r: na::DVector::<f64>::zeros(0),
             jt_r: na::DVector::<f64>::zeros(0),
+            optimizable_diag: Vec::new(),
+            fixed_diag: Vec::new(),
+            diag_backup: Vec::new(),
         };
         assembler.rebuild_jacobian_ws(graph)?;
+        let (optimizable_diag, fixed_diag) =
+            Self::build_diag_plan(&assembler.workspace, &assembler.layout_sig)?;
+        assembler.optimizable_diag = optimizable_diag;
+        assembler.fixed_diag = fixed_diag;
         Ok(assembler)
+    }
+
+    fn build_diag_plan(
+        workspace: &SparseWorkspace,
+        layout_sig: &LayoutSignature,
+    ) -> Result<(Vec<usize>, Vec<usize>), SparseSolverError> {
+        let mut optimizable_diag = Vec::new();
+        let mut fixed_diag = Vec::new();
+        for (id, offset, dof, is_optimizable) in &layout_sig.entries {
+            let target = if *is_optimizable {
+                &mut optimizable_diag
+            } else {
+                &mut fixed_diag
+            };
+            for k in 0..*dof {
+                let idx = offset + k;
+                let pos = workspace.try_get_value_index_k(idx, idx).ok_or_else(|| {
+                    SparseSolverError::Invariant {
+                        message: format!(
+                            "missing diagonal entry for vertex {id} dof {k} in symbolic pattern"
+                        ),
+                    }
+                })?;
+                target.push(pos);
+            }
+        }
+        Ok((optimizable_diag, fixed_diag))
     }
 
     pub(crate) fn ensure_current(&mut self, graph: &Graph) -> Result<(), SparseSolverError> {
@@ -509,6 +548,10 @@ impl SparseAssembler {
         self.layout_sig = new_layout;
         self.generation = graph.generation();
         self.rebuild_jacobian_ws(graph)?;
+        let (optimizable_diag, fixed_diag) =
+            Self::build_diag_plan(&self.workspace, &self.layout_sig)?;
+        self.optimizable_diag = optimizable_diag;
+        self.fixed_diag = fixed_diag;
         Ok(true)
     }
 
@@ -572,13 +615,14 @@ impl SparseAssembler {
                         slot: i,
                         vertex: ii[i],
                     })?;
+            let rows_i = plan.slots[i].cols;
             plan.slots[i].offset = offset_i;
 
             for j in 0..ii.len() {
                 if !plan.slots[j].optimizable {
                     continue;
                 }
-                let hessian_cols = plan.slots[j].cols;
+                let cols_j = plan.slots[j].cols;
                 let offset_j =
                     *self
                         .vertex_map
@@ -592,32 +636,36 @@ impl SparseAssembler {
 
                 if offset_i == offset_j {
                     let start = plan.lut_indices.len();
-                    for j_idx in 0..hessian_cols {
-                        let row = offset_i + j_idx;
-                        let col = offset_j + j_idx;
-                        let Some(idx) = self.workspace.try_get_value_index_k(row, col) else {
-                            return Ok(FactorPlanBuild::MissingIndex { row, col });
-                        };
-                        plan.lut_indices.push(idx);
+                    for j_idx in 0..cols_j {
+                        for i_idx in j_idx..rows_i {
+                            let row = offset_i + i_idx;
+                            let col = offset_j + j_idx;
+                            let Some(idx) = self.workspace.try_get_value_index_k(row, col) else {
+                                return Ok(FactorPlanBuild::MissingIndex { row, col });
+                            };
+                            plan.lut_indices.push(idx);
+                        }
                     }
                     plan.lut_blocks.push(LutBlock {
                         is_diag: true,
-                        cols: hessian_cols,
+                        len: plan.lut_indices.len() - start,
                         start,
                     });
                 } else if offset_j < offset_i {
                     let start = plan.lut_indices.len();
-                    for j_idx in 0..hessian_cols {
-                        let row = offset_i;
-                        let col = offset_j + j_idx;
-                        let Some(idx) = self.workspace.try_get_value_index_k(row, col) else {
-                            return Ok(FactorPlanBuild::MissingIndex { row, col });
-                        };
-                        plan.lut_indices.push(idx);
+                    for j_idx in 0..cols_j {
+                        for i_idx in 0..rows_i {
+                            let row = offset_i + i_idx;
+                            let col = offset_j + j_idx;
+                            let Some(idx) = self.workspace.try_get_value_index_k(row, col) else {
+                                return Ok(FactorPlanBuild::MissingIndex { row, col });
+                            };
+                            plan.lut_indices.push(idx);
+                        }
                     }
                     plan.lut_blocks.push(LutBlock {
                         is_diag: false,
-                        cols: hessian_cols,
+                        len: plan.lut_indices.len() - start,
                         start,
                     });
                 }
@@ -915,92 +963,79 @@ impl SparseAssembler {
         damping: Option<f64>,
     ) -> Result<na::DVector<f64>, SparseSolverError> {
         self.ensure_current(graph)?;
-        let mut diag_backup: Vec<(usize, f64)> = Vec::with_capacity(self.workspace.neg_grad.len());
+        let Self {
+            workspace,
+            optimizable_diag,
+            fixed_diag,
+            diag_backup,
+            ..
+        } = self;
 
         match damping {
             Some(lambda) => {
-                for (&id, &offset) in &self.vertex_map {
-                    let Some(vertex) = graph.vertex_raw(id) else {
-                        return Err(SparseSolverError::Invariant {
-                            message: format!(
-                                "vertex {id} missing from graph during sparse assembly"
-                            ),
-                        });
-                    };
-                    let dof = vertex.get_optim_size();
-                    if vertex.is_optimizable() {
-                        for k in 0..dof {
-                            let idx = offset + k;
-                            let v = self.workspace.mat.get_mut(idx, idx).ok_or_else(|| {
-                                SparseSolverError::Invariant {
-                                    message: format!(
-                                        "missing diagonal entry for vertex {id} dof {k} during damping"
-                                    ),
-                                }
-                            })?;
-                            diag_backup.push((idx, *v));
-                            let scale = v.abs().max(1e-6);
-                            *v += lambda * scale;
-                        }
-                    } else {
-                        // Fixed vertices are pinned, not damped.
-                        for k in 0..dof {
-                            let idx = offset + k;
-                            let v = self.workspace.mat.get_mut(idx, idx).ok_or_else(|| {
-                                SparseSolverError::Invariant {
-                                    message: format!(
-                                        "missing diagonal entry for fixed vertex {id} dof {k} during GN pinning"
-                                    ),
-                                }
-                            })?;
-                            diag_backup.push((idx, *v));
-                            *v = 1.0;
-                        }
+                let opt_len = optimizable_diag.len();
+                let total = opt_len + fixed_diag.len();
+                diag_backup.resize(total, 0.0);
+
+                {
+                    let vals = workspace.mat.val_mut();
+                    for (slot, &idx) in optimizable_diag.iter().enumerate() {
+                        let v = &mut vals[idx];
+                        diag_backup[slot] = *v;
+                        let scale = v.abs().max(1e-6);
+                        *v += lambda * scale;
                     }
-                }
-            }
-            None => {
-                for (&id, &offset) in &self.vertex_map {
-                    let Some(vertex) = graph.vertex_raw(id) else {
-                        return Err(SparseSolverError::Invariant {
-                            message: format!(
-                                "vertex {id} missing from graph during sparse assembly"
-                            ),
-                        });
-                    };
-                    if vertex.is_optimizable() {
-                        continue;
-                    }
-                    let dof = vertex.get_optim_size();
-                    for k in 0..dof {
-                        let idx = offset + k;
-                        let v = self.workspace.mat.get_mut(idx, idx).ok_or_else(|| {
-                            SparseSolverError::Invariant {
-                                message: format!(
-                                    "missing diagonal entry for fixed vertex {id} dof {k} during GN pinning"
-                                ),
-                            }
-                        })?;
-                        diag_backup.push((idx, *v));
+                    for (k, &idx) in fixed_diag.iter().enumerate() {
+                        let v = &mut vals[idx];
+                        diag_backup[opt_len + k] = *v;
                         *v = 1.0;
                     }
                 }
-            }
-        }
 
-        // Preserve the assembled gradient so a damped retry at the same linearization
-        // can solve from the same right-hand side without re-linearizing.
-        let grad = self.workspace.neg_grad.clone();
-        let solve_res = self.workspace.solve();
-        let sol = std::mem::replace(&mut self.workspace.neg_grad, grad);
-        // Restore diagonal so repeated solves / next linearization see the original Hessian.
-        for (idx, old) in diag_backup {
-            if let Some(v) = self.workspace.mat.get_mut(idx, idx) {
-                *v = old;
+                // Preserve the assembled gradient so a damped retry at the same linearization
+                // can solve from the same right-hand side without re-linearizing.
+                let grad = workspace.neg_grad.clone();
+                let solve_res = workspace.solve();
+                let sol = std::mem::replace(&mut workspace.neg_grad, grad);
+                // Restore diagonal so repeated solves / next linearization see the original Hessian.
+                {
+                    let vals = workspace.mat.val_mut();
+                    for (slot, &idx) in optimizable_diag.iter().enumerate() {
+                        vals[idx] = diag_backup[slot];
+                    }
+                    for (k, &idx) in fixed_diag.iter().enumerate() {
+                        vals[idx] = diag_backup[opt_len + k];
+                    }
+                }
+                solve_res?;
+                Ok(sol)
+            }
+            None => {
+                let total = fixed_diag.len();
+                diag_backup.resize(total, 0.0);
+                {
+                    let vals = workspace.mat.val_mut();
+                    for (slot, &idx) in fixed_diag.iter().enumerate() {
+                        let v = &mut vals[idx];
+                        diag_backup[slot] = *v;
+                        *v = 1.0;
+                    }
+                }
+                // Preserve the assembled gradient so a repeated solve at the same linearization
+                // can solve from the same right-hand side without re-linearizing.
+                let grad = workspace.neg_grad.clone();
+                let solve_res = workspace.solve();
+                let sol = std::mem::replace(&mut workspace.neg_grad, grad);
+                {
+                    let vals = workspace.mat.val_mut();
+                    for (slot, &idx) in fixed_diag.iter().enumerate() {
+                        vals[idx] = diag_backup[slot];
+                    }
+                }
+                solve_res?;
+                Ok(sol)
             }
         }
-        solve_res?;
-        Ok(sol)
     }
 }
 
@@ -1046,7 +1081,8 @@ struct SlotPlan {
 #[derive(Default, Debug, Clone)]
 struct LutBlock {
     is_diag: bool,
-    cols: usize,
+    /// Number of flattened indices used by this block.
+    len: usize,
     /// Start offset into `FactorPlan::lut_indices`.
     start: usize,
 }
@@ -1350,6 +1386,64 @@ mod tests {
                 "incremental delta mismatch: {a_val} vs {b_val}"
             );
         }
+    }
+
+    #[test]
+    fn damping_and_pinning_restore_hessian_with_precomputed_diagonal_plan() {
+        let (mut g, _v0, _v1, _v2) = build_chain3();
+        let mut a = SparseAssembler::try_new(&g, Ordering::Amd).unwrap();
+        let _ = a.linearize(&mut g).unwrap();
+
+        assert!(!a.optimizable_diag.is_empty());
+        assert!(!a.fixed_diag.is_empty());
+        let hessian_before = a.workspace.mat.val().to_vec();
+        let gradient_before = a.gradient().clone();
+
+        let damped = a.solve(&g, Some(0.25)).unwrap();
+        assert_eq!(a.workspace.mat.val(), hessian_before.as_slice());
+        assert_eq!(a.gradient(), &gradient_before);
+        assert!(damped.iter().all(|v| v.is_finite()));
+
+        let damped_again = a.solve(&g, Some(0.25)).unwrap();
+        assert_eq!(damped, damped_again);
+        assert_eq!(a.workspace.mat.val(), hessian_before.as_slice());
+        assert_eq!(a.gradient(), &gradient_before);
+
+        let pinned = a.solve(&g, None).unwrap();
+        assert_eq!(a.workspace.mat.val(), hessian_before.as_slice());
+        assert_eq!(a.gradient(), &gradient_before);
+        assert!(pinned.iter().all(|v| v.is_finite()));
+        assert_ne!(damped, pinned);
+    }
+
+    #[test]
+    fn diagonal_plan_refreshes_after_layout_append() {
+        let (mut g, _v0, _v1, v2) = build_chain3();
+        let mut a = SparseAssembler::try_new(&g, Ordering::Amd).unwrap();
+        let opt_before = a.optimizable_diag.len();
+        let fixed_before = a.fixed_diag.len();
+        let _ = a.linearize(&mut g).unwrap();
+
+        let v3 = g
+            .add_vertex(SE2Vertex::new(
+                TangentW::<SE2>::na_new([0.3, 0.0, 0.0]).eexp(),
+                false,
+            ))
+            .unwrap()
+            .as_usize();
+        add_between(&mut g, v2, v3, 1.0, 0.0, 0.0);
+        let _ = a.linearize(&mut g).unwrap();
+
+        assert_eq!(a.optimizable_diag.len(), opt_before);
+        assert_eq!(a.fixed_diag.len(), fixed_before + 3);
+
+        let hessian_before = a.workspace.mat.val().to_vec();
+        let damped = a.solve(&g, Some(0.1)).unwrap();
+        assert_eq!(a.workspace.mat.val(), hessian_before.as_slice());
+        assert!(damped.iter().all(|v| v.is_finite()));
+
+        let damped_again = a.solve(&g, Some(0.1)).unwrap();
+        assert_eq!(damped, damped_again);
     }
 
     #[test]
