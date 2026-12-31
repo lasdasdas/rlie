@@ -94,8 +94,8 @@ impl<S: LieScalar + RealPart, const M: usize> SqMatrixTrait for OMatrixf<S, M, M
     ///
     /// Pivot selection and singularity detection use the real-part magnitude of
     /// scalars (for `Dual`, the value lane). A pivot is rejected when
-    /// `|re(pivot)| <= eps*scale + abs_tol`, which catches exact and near-singular
-    /// matrices without relying on derivative lanes.
+    /// `|re(pivot)| <= eps*scale*16`, which is scale-aware and does not reject
+    /// well-conditioned small matrices.
     fn inverse(&self) -> Self {
         let mut a = *self;
         let mut inv = Self::identity();
@@ -105,7 +105,7 @@ impl<S: LieScalar + RealPart, const M: usize> SqMatrixTrait for OMatrixf<S, M, M
                 scale = scale.max(abs_real(a[(r, c)]));
             }
         }
-        let tol = (f64::EPSILON * scale).mul_add(16.0, 1e-14);
+        let tol = f64::EPSILON * scale * 16.0;
         for col in 0..M {
             let mut pivot = col;
             for row in (col + 1)..M {
@@ -323,6 +323,21 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn inverse_accepts_small_scale_well_conditioned_matrix() {
+        let scale = 1e-15;
+        let m = na::SMatrix::<f64, 2, 2>::identity() * scale;
+        let inv = m.inverse();
+        let product = m * inv;
+        for r in 0..2 {
+            for c in 0..2 {
+                let expected = if r == c { 1.0 } else { 0.0 };
+                assert!((product[(r, c)] - expected).abs() < 1e-12);
+            }
+        }
+        assert!((inv[(0, 0)] - 1e15).abs() < 1.0);
     }
 
     #[test]

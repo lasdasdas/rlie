@@ -25,9 +25,8 @@ const SE2_SMALL_ANGLE_EPS_F64: f64 = 1.0e-3;
 fn get_v<S: LieScalar + RealLift + RealPart>(theta: S) -> OMatrixf<S, 2, 2> {
     let i = OMatrixf::<S, 2, 2>::identity();
     let x1 = skew_symmetric2(S::one());
-    let small = S::from_f64(SE2_SMALL_ANGLE_EPS_F64);
 
-    if theta > -small && theta < small {
+    if theta.real_f64().abs() < SE2_SMALL_ANGLE_EPS_F64 {
         let theta2 = theta * theta;
         let theta4 = theta2 * theta2;
         let a = S::one() - theta2 / S::from_f64(6.0) + theta4 / S::from_f64(120.0);
@@ -46,9 +45,8 @@ fn get_v<S: LieScalar + RealLift + RealPart>(theta: S) -> OMatrixf<S, 2, 2> {
 fn get_v_inv<S: LieScalar + RealLift + RealPart>(theta: S) -> OMatrixf<S, 2, 2> {
     let i = OMatrixf::<S, 2, 2>::identity();
     let x1 = skew_symmetric2(S::one());
-    let small = S::from_f64(SE2_SMALL_ANGLE_EPS_F64);
 
-    let (a, b) = if theta > -small && theta < small {
+    let (a, b) = if theta.real_f64().abs() < SE2_SMALL_ANGLE_EPS_F64 {
         let theta2 = theta * theta;
         let theta4 = theta2 * theta2;
         (

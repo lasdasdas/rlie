@@ -108,8 +108,9 @@ pub trait LieScalar:
 
     /// Clamp to `[-1, 1]`, as `acos` arguments need.
     ///
-    /// Values outside the interval are projected to the nearest constant
-    /// endpoint (derivative zero); exact boundary values are left unchanged.
+    /// Values outside the interval are projected to the nearest endpoint.
+    /// Exact boundary/inside values are left unchanged. Scalar-specific impls
+    /// may preserve derivative lanes for small roundoff overshoots.
     #[must_use]
     fn clamp_unit(self) -> Self {
         if self > Self::one() {
@@ -180,10 +181,16 @@ pub struct DualN<const N: usize> {
 pub type Dual = DualN<1>;
 
 // Guard the `[re, eps...]` layout that `as_f64_strided` relies on.
-const _: () = assert!(core::mem::size_of::<DualN<1>>() == 2 * core::mem::size_of::<f64>());
-const _: () = assert!(core::mem::align_of::<DualN<1>>() == core::mem::align_of::<f64>());
-const _: () = assert!(core::mem::offset_of!(DualN<1>, re) == 0);
-const _: () = assert!(core::mem::offset_of!(DualN<1>, eps) == core::mem::size_of::<f64>());
+const fn assert_dualn_layout<const N: usize>() {
+    assert!(core::mem::size_of::<DualN<N>>() == (1 + N) * core::mem::size_of::<f64>());
+    assert!(core::mem::align_of::<DualN<N>>() == core::mem::align_of::<f64>());
+    assert!(core::mem::offset_of!(DualN<N>, re) == 0);
+    assert!(core::mem::offset_of!(DualN<N>, eps) == core::mem::size_of::<f64>());
+}
+const _: () = assert_dualn_layout::<1>();
+const _: () = assert_dualn_layout::<2>();
+const _: () = assert_dualn_layout::<4>();
+const _: () = assert_dualn_layout::<8>();
 
 impl<const N: usize> Default for DualN<N> {
     fn default() -> Self {
@@ -275,23 +282,14 @@ impl<const N: usize> core::fmt::Display for DualN<N> {
 }
 
 impl<const N: usize> PartialOrd for DualN<N> {
-    /// Lexicographic ordering over `(re, eps[..])` for consistency with `PartialEq`.
+    /// Value-only ordering by the real part.
     ///
-    /// Note: this is a mathematical convenience, not a total domain order for NaN.
-    /// Callers that need value-only comparison should compare `.re` explicitly.
+    /// This intentionally ignores derivative lanes so branch decisions on dual
+    /// values (e.g. Lie small-angle thresholds) do not depend on which lane is
+    /// seeded. It is therefore not consistent with `PartialEq` when real parts
+    /// are equal but derivative lanes differ.
     fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
-        match self.re.partial_cmp(&other.re) {
-            Some(core::cmp::Ordering::Equal) => {
-                for i in 0..N {
-                    match self.eps[i].partial_cmp(&other.eps[i]) {
-                        Some(core::cmp::Ordering::Equal) => {}
-                        other => return other,
-                    }
-                }
-                Some(core::cmp::Ordering::Equal)
-            }
-            other => other,
-        }
+        self.re.partial_cmp(&other.re)
     }
 }
 
@@ -392,9 +390,13 @@ impl<const N: usize> F64View for DualN<N> {
     fn as_f64_strided(values: &[Self]) -> (&[f64], usize) {
         // SAFETY: `DualN<N>` is `#[repr(C)]` with `re: f64` followed by `eps: [f64; N]`,
         // so its layout is contiguous f64 lanes `[re, eps0, ..., epsN-1]` with
-        // alignment `align_of::<f64>()` and no padding. Reinterpreting the buffer
-        // as `[f64]` of length `values.len() * (1 + N)` is sound; real parts are
-        // at stride `1 + N`.
+        // alignment `align_of::<f64>()` and no padding. Layout is asserted at
+        // compile time for common N (1,2,4,8) and debug-checked here for all N.
+        debug_assert_eq!(
+            core::mem::size_of::<Self>(),
+            (1 + N) * core::mem::size_of::<f64>()
+        );
+        debug_assert_eq!(core::mem::align_of::<Self>(), core::mem::align_of::<f64>());
         let flat = unsafe {
             core::slice::from_raw_parts(values.as_ptr().cast::<f64>(), values.len() * (1 + N))
         };
@@ -414,13 +416,23 @@ impl<const N: usize> LieScalar for DualN<N> {
         let s = self.re.sin();
         self.map_lanes(self.re.cos(), |e| -e * s)
     }
-    /// Value clamp only: values outside `[-1, 1]` become constant endpoints;
-    /// exact boundary values retain their derivative.
+    /// Clamp to `[-1, 1]`.
+    ///
+    /// Small roundoff overshoots clamp the real part but preserve derivative
+    /// lanes; large overshoots saturate to a constant endpoint.
     fn clamp_unit(self) -> Self {
         if self.re > 1.0 {
-            Self::constant_n(1.0)
+            if self.re <= 1.0 + 1e-6 {
+                Self::from_lanes(1.0, self.eps)
+            } else {
+                Self::constant_n(1.0)
+            }
         } else if self.re < -1.0 {
-            Self::constant_n(-1.0)
+            if self.re >= -1.0 - 1e-6 {
+                Self::from_lanes(-1.0, self.eps)
+            } else {
+                Self::constant_n(-1.0)
+            }
         } else {
             self
         }
@@ -430,9 +442,8 @@ impl<const N: usize> LieScalar for DualN<N> {
             return Self::from_lanes(f64::NAN, [f64::NAN; N]);
         }
         if self.re.mul_add(-self.re, 1.0) == 0.0 {
-            if self.eps.iter().any(|e| *e != 0.0) {
-                return Self::from_lanes(self.re.acos(), [f64::NAN; N]);
-            }
+            // Endpoint derivative is singular; return constant endpoint to avoid
+            // NaN poisoning in Lie computations.
             return Self::constant_n(self.re.acos());
         }
         let denom = self.re.mul_add(-self.re, 1.0).sqrt();
@@ -525,17 +536,31 @@ mod tests {
         let inside = Dual::new(1.0, 2.0);
         assert_eq!(inside.clamp_unit(), Dual::new(1.0, 2.0));
         assert_eq!(Dual::new(-1.0, 3.0).clamp_unit(), Dual::new(-1.0, 3.0));
+        // Large overshoot: hard saturation.
         assert_eq!(Dual::new(1.5, 2.0).clamp_unit(), Dual::constant(1.0));
         assert_eq!(Dual::new(-1.5, 2.0).clamp_unit(), Dual::constant(-1.0));
+        // Small roundoff overshoot: clamp real part, preserve derivative lanes.
+        let overshoot = Dual::new(1.0 + 1e-12, 0.7);
+        let clamped = overshoot.clamp_unit();
+        assert_eq!(clamped.re, 1.0);
+        assert_eq!(clamped.eps_lane(0), 0.7);
+        let overshoot_neg = Dual::new(-1.0 - 1e-12, -0.3);
+        let clamped_neg = overshoot_neg.clamp_unit();
+        assert_eq!(clamped_neg.re, -1.0);
+        assert_eq!(clamped_neg.eps_lane(0), -0.3);
     }
 
     #[test]
-    fn dual_ord_is_consistent_with_partial_eq() {
+    fn dual_ord_is_value_only() {
         assert!(Dual::new(1.0, -5.0) < Dual::new(2.0, 100.0));
-        // Same real part but different epsilon: ordering is lexicographic (consistent with PartialEq).
+        // Same real part: value-only ordering ignores derivative lanes.
         assert_eq!(
             Dual::new(1.0, 2.0).partial_cmp(&Dual::new(1.0, 3.0)),
-            Some(core::cmp::Ordering::Less)
+            Some(core::cmp::Ordering::Equal)
+        );
+        assert_eq!(
+            Dual::new(1.0, -1.0).partial_cmp(&Dual::new(1.0, 1.0)),
+            Some(core::cmp::Ordering::Equal)
         );
     }
 
@@ -561,10 +586,10 @@ mod tests {
     }
 
     #[test]
-    fn dual_acos_seeded_boundary_returns_nan_derivative() {
+    fn dual_acos_seeded_boundary_returns_constant_endpoint() {
         let z = Dual::acos(Dual::seed(-1.0));
         assert!((z.re - core::f64::consts::PI).abs() < 1e-12);
-        assert!(z.eps_lane(0).is_nan());
+        assert_eq!(z.eps_lane(0), 0.0);
     }
 
     #[test]

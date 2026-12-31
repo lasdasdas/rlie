@@ -41,6 +41,9 @@ fn xyzquat_to_manifold(a: &OVectorf<f64, 7>) -> ManifoldW<SE3> {
     let qx = a[3];
     let qy = a[4];
     let qz = a[5];
+    let n2 = qw * qw + qx * qx + qy * qy + qz * qz;
+    let inv_n = if n2 > 0.0 { 1.0 / n2.sqrt() } else { 1.0 };
+    let (qw, qx, qy, qz) = (qw * inv_n, qx * inv_n, qy * inv_n, qz * inv_n);
 
     let qw2 = qw * qw;
     let qx2 = qx * qx;
@@ -68,6 +71,10 @@ impl crate::io::G2oParse for ManifoldW<SE3> {
             return Err(format!("SE3 expected 7 values, got {}", i.len()));
         }
         let d = OVectorf::<f64, 7>::from_column_slice(i);
+        let qn2 = d[3] * d[3] + d[4] * d[4] + d[5] * d[5] + d[6] * d[6];
+        if qn2 == 0.0 {
+            return Err("SE3 quaternion has zero norm".to_string());
+        }
         Ok(xyzquat_to_manifold(&d))
     }
 }
@@ -94,17 +101,18 @@ impl<S: LieScalar + RealLift + RealPart> SE3<S> {
         let b_arg;
         let c_arg;
         let d_arg;
-        // Use series below ~1e-3 to avoid catastrophic cancellation in the
+        // Use series below ~1e-2 to avoid catastrophic cancellation in the
         // closed-form coefficients (which subtract nearly-equal terms).
-        let small_theta = S::from_f64(1.0e-3);
-        if t_norm < small_theta {
+        if t_norm.real_f64().abs() < 1e-2 {
             // Taylor series in theta^2:
-            // b = 1/6 - theta^2/120 + ...
-            // c = 1/24 - theta^2/720 + ...  (matches closed-form c_arg)
-            // d = 1/120 - theta^2/2520 + ... (matches closed-form d_arg)
-            b_arg = S::from_f64(1.0 / 6.0) - t2 / S::from_f64(120.0);
-            c_arg = S::from_f64(1.0 / 24.0) - t2 / S::from_f64(720.0);
-            d_arg = S::from_f64(1.0 / 120.0) - t2 / S::from_f64(2520.0);
+            // b = 1/6 - theta^2/120 + theta^4/5040
+            // c = 1/24 - theta^2/720 + theta^4/40320
+            // d = 1/120 - theta^2/2520 + theta^4/120960
+            let t4 = t2 * t2;
+            b_arg = S::from_f64(1.0 / 6.0) - t2 / S::from_f64(120.0) + t4 / S::from_f64(5040.0);
+            c_arg = S::from_f64(1.0 / 24.0) - t2 / S::from_f64(720.0) + t4 / S::from_f64(40320.0);
+            d_arg =
+                S::from_f64(1.0 / 120.0) - t2 / S::from_f64(2520.0) + t4 / S::from_f64(120_960.0);
         } else {
             b_arg = (t_norm - t_norm.sin()) / t3;
             c_arg = -((S::one() - t2 / S::from_f64(2.0) - t_norm.cos()) / t4);
@@ -154,13 +162,19 @@ impl<S: LieScalar + RealLift + RealPart> LieTrait for SE3<S> {
         let theta = phi.dot(&phi).sqrt();
         let first = phi.cross(&translation);
         let second = phi.cross(&first);
-        let rho = if theta < S::eps() {
-            translation - first * S::from_f64(0.5) + second * S::from_f64(1.0 / 12.0)
+        let theta2 = theta * theta;
+        let c = if theta.real_f64().abs() < 1e-3 {
+            let theta4 = theta2 * theta2;
+            let theta6 = theta4 * theta2;
+            S::from_f64(1.0 / 12.0)
+                + theta2 / S::from_f64(720.0)
+                + theta4 / S::from_f64(30240.0)
+                + theta6 / S::from_f64(1_209_600.0)
         } else {
             let half = S::from_f64(0.5) * theta;
-            let c = (S::one() - half * half.cos() / half.sin()) / (theta * theta);
-            translation - first * S::from_f64(0.5) + second * c
+            (S::one() - half * half.cos() / half.sin()) / theta2
         };
+        let rho = translation - first * S::from_f64(0.5) + second * c;
         let xi = OVectorf::<S, 6>::from_fn(|i, _| if i < 3 { rho[i] } else { phi[i - 3] });
         let phi2 = OVectorf::<S, 3>::new(xi[3], xi[4], xi[5]);
         let mut alg = OMatrixf::<S, 4, 4>::zeros();
@@ -188,15 +202,23 @@ impl<S: LieScalar + RealLift + RealPart> LieTrait for SE3<S> {
         let rotation = TangentW::<SO3<S>>::new(phi).eexp().into_inner();
         let phi_hat = Self::skew3(phi);
         let phi_hat2 = phi_hat * phi_hat;
-        let jacobian = if theta < S::eps() {
-            OMatrixf::<S, 3, 3>::identity()
-                + phi_hat * S::from_f64(0.5)
-                + phi_hat2 * S::from_f64(1.0 / 6.0)
+        let theta2 = theta * theta;
+        let (b1, c2) = if theta.real_f64().abs() < 1e-3 {
+            let theta4 = theta2 * theta2;
+            let theta6 = theta4 * theta2;
+            (
+                S::from_f64(0.5) - theta2 / S::from_f64(24.0) + theta4 / S::from_f64(720.0)
+                    - theta6 / S::from_f64(40320.0),
+                S::from_f64(1.0 / 6.0) - theta2 / S::from_f64(120.0) + theta4 / S::from_f64(5040.0)
+                    - theta6 / S::from_f64(362880.0),
+            )
         } else {
-            OMatrixf::<S, 3, 3>::identity()
-                + phi_hat * ((S::one() - theta.cos()) / (theta * theta))
-                + phi_hat2 * ((theta - theta.sin()) / (theta * theta * theta))
+            (
+                (S::one() - theta.cos()) / theta2,
+                (theta - theta.sin()) / (theta2 * theta),
+            )
         };
+        let jacobian = OMatrixf::<S, 3, 3>::identity() + phi_hat * b1 + phi_hat2 * c2;
         let translation = jacobian * rho;
         let mut out = OMatrixf::<S, 4, 4>::identity();
         out.fixed_view_mut::<3, 3>(0, 0).copy_from(&rotation);
@@ -310,9 +332,18 @@ const _: () = {
 
 impl SE3<f64> {
     /// Build an SE3 pose from translation + roll/pitch/yaw (radians).
+    ///
+    /// Rotation uses the RPY convention `R = Rz(yaw) * Ry(pitch) * Rx(roll)`.
+    /// Translation is placed directly in the pose (not exponential coordinates).
     #[must_use]
     pub fn from_xyzrpy(x: f64, y: f64, z: f64, roll: f64, pitch: f64, yaw: f64) -> ManifoldW<Self> {
-        TangentW::<Self>::na_new([x, y, z, roll, pitch, yaw]).eexp()
+        let rot = nalgebra::Rotation3::from_euler_angles(roll, pitch, yaw).into_inner();
+        let mut out = OMatrixf::<f64, 4, 4>::identity();
+        out.fixed_view_mut::<3, 3>(0, 0).copy_from(&rot);
+        out[(0, 3)] = x;
+        out[(1, 3)] = y;
+        out[(2, 3)] = z;
+        ManifoldW::<Self>::new(out)
     }
 }
 
@@ -545,10 +576,54 @@ mod tests {
 
     #[test]
     fn se3_from_xyzrpy() {
-        let se3_1 = SE3::from_xyzrpy(1.0, 2.0, 3.0, 0.1, 0.2, 0.3);
-        let se3_2: TangentW<SE3> = TangentW::na_new([1.0, 2.0, 3.0, 0.1, 0.2, 0.3]);
-        let se3_2_exp = se3_2.eexp();
-        assert_matrices_approx_eq!(se3_1.as_inner(), se3_2_exp.as_inner(), 1e-10);
+        // Regression for L8: translation must be set directly and rotation must
+        // use RPY (Rz*yaw * Ry*pitch * Rx*roll), not exponential coordinates.
+        let se3 = SE3::from_xyzrpy(1.0, 0.0, 0.0, 0.0, 0.5, 0.0);
+        let t = se3.get_translation();
+        assert!((t.as_inner()[0] - 1.0).abs() < 1e-12);
+        assert!((t.as_inner()[1] - 0.0).abs() < 1e-12);
+        assert!((t.as_inner()[2] - 0.0).abs() < 1e-12);
+
+        let expected_rot = nalgebra::Rotation3::from_euler_angles(0.0, 0.5, 0.0).into_inner();
+        let rot = se3.as_inner().fixed_view::<3, 3>(0, 0).into_owned();
+        assert_matrices_approx_eq!(&rot, &expected_rot, 1e-12);
+
+        // Round-trip through log/exp should preserve the pose.
+        let back = se3.llog().eexp();
+        assert_matrices_approx_eq!(se3.as_inner(), back.as_inner(), 1e-10);
+    }
+
+    #[test]
+    fn se3_xyzquat_normalizes_quaternion() {
+        // Regression for L9: non-unit quaternion must be normalized.
+        let q = nalgebra::Vector4::new(0.0, 0.0, 0.0, 2.0); // w=2, identity direction
+        let m = <ManifoldW<SE3> as crate::io::G2oParse>::try_from_iterator(&[
+            1.0, 2.0, 3.0, q[0], q[1], q[2], q[3],
+        ])
+        .unwrap();
+        let t = m.get_translation();
+        assert!((t.as_inner()[0] - 1.0).abs() < 1e-12);
+        let rot = m.as_inner().fixed_view::<3, 3>(0, 0).into_owned();
+        let id = OMatrixf::<f64, 3, 3>::identity();
+        assert_matrices_approx_eq!(&rot, &id, 1e-12);
+    }
+
+    #[test]
+    fn se3_small_angle_jacobian_stability() {
+        // Regression for L1/L6: small rotation angles must not produce catastrophic
+        // cancellation in exp/log/jacobians.
+        for &theta in &[1e-8, 2e-8, 1e-6, 1e-4, 1e-3, 2e-3] {
+            let t: TangentW<SE3> = TangentW::na_new([0.1, -0.2, 0.3, theta, 0.0, 0.0]);
+            let m = t.eexp();
+            let t_back = m.llog();
+            assert_matrices_approx_eq!(t.as_inner(), t_back.as_inner(), 1e-9);
+
+            let jl = SE3::left_jacobian(&t);
+            let jl_inv = SE3::left_jacobian_inv(&t);
+            let id = nalgebra::SMatrix::<f64, 6, 6>::identity();
+            let prod = *jl.as_inner() * *jl_inv.as_inner();
+            assert_matrices_approx_eq!(&prod, &id, 1e-8);
+        }
     }
 
     #[test]

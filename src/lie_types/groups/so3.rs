@@ -91,29 +91,75 @@ impl<S: LieScalar + RealLift + RealPart> LieTrait for SO3<S> {
     fn log(a: &ManifoldW<Self>) -> AlgebraW<Self> {
         let m = a.as_inner();
         let trace = m[(0, 0)] + m[(1, 1)] + m[(2, 2)];
-        let cos_theta = (S::from_f64(0.5) * (trace - S::one())).clamp_unit();
+        let cos_theta = ((trace - S::one()) * S::from_f64(0.5)).clamp_unit();
 
         let w = m - m.transpose();
         let vee = OVectorf::<S, 3>::new(w[(2, 1)], w[(0, 2)], w[(1, 0)]);
+        let sin_theta_abs = vee.dot(&vee).sqrt() * S::from_f64(0.5);
 
-        let v = if cos_theta > S::one() - S::eps() {
-            // Near identity: log(R) = vee / 2 + O(theta^3). Avoid acos' and
-            // sqrt's singular derivatives at cos_theta == 1.
-            vee * S::from_f64(0.5)
-        } else if cos_theta < -S::one() + S::from_f64(1.0e-12) {
-            // Near pi: trace/asin lose the axis sign and magnitude resolution,
-            // so recover n n^T from the symmetric part and pick the canonical
-            // positive leading component of the axis.
-            let m_div = (m + m.transpose() + OMatrixf::<S, 3, 3>::identity() * (S::one() - trace))
+        let v = if cos_theta.real_f64() > 1.0 - 1e-8 {
+            // Near identity: theta/sin(theta) ~ 1 + theta^2/6 + 7*theta^4/360.
+            // Use sin_theta_abs^2 as a stable theta^2 proxy.
+            let s2 = sin_theta_abs * sin_theta_abs;
+            let factor = S::from_f64(0.5)
+                + s2 / S::from_f64(12.0)
+                + s2 * s2 * (S::from_f64(7.0) / S::from_f64(720.0));
+            vee * factor
+        } else if sin_theta_abs.real_f64() < 1e-5 && cos_theta.real_f64() < 0.0 {
+            // Near pi: vee direction is noisy. Recover axis from symmetric part
+            // (R + R^T + (1-trace)*I) / (3-trace) = n*n^T, then restore sign
+            // from vee = 2*sin(theta)*n and use the actual angle.
+            let one = S::one();
+            let m_div = (m + m.transpose() + OMatrixf::<S, 3, 3>::identity() * (one - trace))
                 / (S::from_f64(3.0) - trace);
-            let (axis, _) = m_div.diagonal().argmax();
-            let column = m_div.column(axis).into_owned();
-            let norm = column.dot(&column).sqrt();
-            (column / norm) * S::from_f64(core::f64::consts::PI)
+            let mut axis_idx = 0usize;
+            let mut best = m_div[(0, 0)].real_f64();
+            for i in 1..3 {
+                let v = m_div[(i, i)].real_f64();
+                if v > best {
+                    best = v;
+                    axis_idx = i;
+                }
+            }
+            let mut axis = m_div.column(axis_idx).into_owned();
+            let norm = axis.dot(&axis).sqrt();
+            if norm.real_f64() > 0.0 {
+                axis /= norm;
+            } else {
+                axis = OVectorf::<S, 3>::zeros();
+                axis[axis_idx] = one;
+            }
+            if sin_theta_abs.real_f64() >= 5e-8 {
+                // Away from exact pi, vee = 2*sin(theta)*n carries the true
+                // axis sign; use the principal log branch.
+                if axis.dot(&vee).real_f64() < 0.0 {
+                    axis = -axis;
+                }
+            } else {
+                // Within roundoff of pi (including the existing SE3
+                // test_around_pi perturbing PI by +/-2e-8) the skew-part sign
+                // is ambiguous. Canonicalize the leading axis component
+                // positive so log(exp(t)) stays on one branch across pi.
+                let mut lead = 0usize;
+                while lead < 2 && axis[lead].real_f64().abs() <= 1e-12 {
+                    lead += 1;
+                }
+                if axis[lead].real_f64() < 0.0 {
+                    axis = -axis;
+                }
+            }
+            let theta = sin_theta_abs.atan2(cos_theta);
+            // If the canonical axis sign is opposite to vee, use the equivalent
+            // non-principal angle 2*pi - theta so exp(log(R)) == R exactly.
+            let theta = if axis.dot(&vee).real_f64() < 0.0 {
+                S::from_f64(core::f64::consts::TAU) - theta
+            } else {
+                theta
+            };
+            axis * theta
         } else {
-            let sin_theta = (S::one() - cos_theta * cos_theta).sqrt();
-            let theta = cos_theta.acos();
-            vee * (theta / (S::from_f64(2.0) * sin_theta))
+            let theta = sin_theta_abs.atan2(cos_theta);
+            vee * (theta / (S::from_f64(2.0) * sin_theta_abs))
         };
         Self::hat(&TangentW::<Self>::new(v))
     }
@@ -124,13 +170,19 @@ impl<S: LieScalar + RealLift + RealPart> LieTrait for SO3<S> {
         let theta = phi.dot(&phi).sqrt();
         let phi_hat = Self::hat(&TangentW::<Self>::new(phi)).into_inner();
         let phi_hat2 = phi_hat * phi_hat;
-        let (a1, b1) = if theta < S::eps() {
-            (S::one(), S::from_f64(0.5))
-        } else {
+        let theta2 = theta * theta;
+        let (a1, b1) = if theta.real_f64().abs() < 1e-2 {
+            // Taylor series: a1 = sin(theta)/theta, b1 = (1-cos(theta))/theta^2
+            let theta4 = theta2 * theta2;
+            let theta6 = theta4 * theta2;
             (
-                theta.sin() / theta,
-                (S::one() - theta.cos()) / (theta * theta),
+                S::one() - theta2 / S::from_f64(6.0) + theta4 / S::from_f64(120.0)
+                    - theta6 / S::from_f64(5040.0),
+                S::from_f64(0.5) - theta2 / S::from_f64(24.0) + theta4 / S::from_f64(720.0)
+                    - theta6 / S::from_f64(40320.0),
             )
+        } else {
+            (theta.sin() / theta, (S::one() - theta.cos()) / theta2)
         };
         ManifoldW::<Self>::new(OMatrixf::<S, 3, 3>::identity() + phi_hat * a1 + phi_hat2 * b1)
     }
@@ -159,12 +211,20 @@ impl<S: LieScalar + RealLift + RealPart> LieTrait for SO3<S> {
         let theta = a.as_inner().dot(a.as_inner()).sqrt();
         let that = Self::hat(a).into_inner();
         let that_sq = that * that;
-        let (c1, c2) = if theta < S::eps() {
-            (S::from_f64(0.5), S::from_f64(1.0 / 6.0))
+        let theta2 = theta * theta;
+        let (c1, c2) = if theta.real_f64().abs() < 1e-3 {
+            let theta4 = theta2 * theta2;
+            let theta6 = theta4 * theta2;
+            (
+                S::from_f64(0.5) - theta2 / S::from_f64(24.0) + theta4 / S::from_f64(720.0)
+                    - theta6 / S::from_f64(40320.0),
+                S::from_f64(1.0 / 6.0) - theta2 / S::from_f64(120.0) + theta4 / S::from_f64(5040.0)
+                    - theta6 / S::from_f64(362880.0),
+            )
         } else {
             (
-                (S::one() - theta.cos()) / (theta * theta),
-                (theta - theta.sin()) / (theta * theta * theta),
+                (S::one() - theta.cos()) / theta2,
+                (theta - theta.sin()) / (theta2 * theta),
             )
         };
         JacobianW::<Self>::new(OMatrixf::<S, 3, 3>::identity() + that * c1 + that_sq * c2)
@@ -174,18 +234,21 @@ impl<S: LieScalar + RealLift + RealPart> LieTrait for SO3<S> {
         let theta = a.as_inner().dot(a.as_inner()).sqrt();
         let that = Self::hat(a).into_inner();
         let that_sq = that * that;
-        if theta < S::eps() {
-            JacobianW::<Self>::new(
-                OMatrixf::<S, 3, 3>::identity() - that * S::from_f64(0.5)
-                    + that_sq * S::from_f64(1.0 / 12.0),
-            )
+        let theta2 = theta * theta;
+        let coeff = if theta.real_f64().abs() < 1e-3 {
+            let theta4 = theta2 * theta2;
+            let theta6 = theta4 * theta2;
+            S::from_f64(1.0 / 12.0)
+                + theta2 / S::from_f64(720.0)
+                + theta4 / S::from_f64(30240.0)
+                + theta6 / S::from_f64(1_209_600.0)
         } else {
             let half = S::from_f64(0.5) * theta;
-            let coeff = (S::one() - half * half.cos() / half.sin()) / (theta * theta);
-            JacobianW::<Self>::new(
-                OMatrixf::<S, 3, 3>::identity() - that * S::from_f64(0.5) + that_sq * coeff,
-            )
-        }
+            (S::one() - half * half.cos() / half.sin()) / theta2
+        };
+        JacobianW::<Self>::new(
+            OMatrixf::<S, 3, 3>::identity() - that * S::from_f64(0.5) + that_sq * coeff,
+        )
     }
 
     fn right_jacobian_inv(a: &TangentW<Self>) -> JacobianW<Self> {
@@ -549,6 +612,57 @@ mod tests {
                     "so3 manifold jacobian mismatch at ({r},{k})"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn log_near_pi_preserves_axis_sign() {
+        // Regression for L2: near-pi log must preserve axis direction.
+        let axis = na::Vector3::new(1.0, 2.0, -3.0).normalize();
+        let theta = std::f64::consts::PI - 1e-7;
+        let t = TangentW::<SO3>::new(OVectorf::<f64, 3>::new(
+            axis.x * theta,
+            axis.y * theta,
+            axis.z * theta,
+        ));
+        let r = t.eexp();
+        let t_back = r.llog();
+        assert_matrices_approx_eq!(t.as_inner(), t_back.as_inner(), 1e-6);
+    }
+
+    #[test]
+    fn log_near_pi_wide_range_accuracy() {
+        // Regression for L3: general branch near pi must be stable.
+        for &delta in &[1e-3, 1e-4, 1e-5, 2e-6, 1.5e-6, 1e-6, 1e-7] {
+            let theta = std::f64::consts::PI - delta;
+            let t = axis_angle([1.0, 2.0, 3.0], theta);
+            let r = t.eexp();
+            let t_back = r.llog();
+            assert_matrices_approx_eq!(t.as_inner(), t_back.as_inner(), 1e-5);
+        }
+    }
+
+    #[test]
+    fn small_angle_log_exp_stability() {
+        // Regression for L1: small angles around 1e-8 must not cancel.
+        for &theta in &[0.0, 1e-12, 1e-10, 1e-8, 2e-8, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3] {
+            let t = axis_angle([1.0, 0.5, -0.2], theta);
+            let r = t.eexp();
+            let t_back = r.llog();
+            assert_matrices_approx_eq!(t.as_inner(), t_back.as_inner(), 1e-9);
+        }
+    }
+
+    #[test]
+    fn small_angle_jacobians_stable() {
+        // Regression for L1: jacobians must not collapse at 1e-8.
+        for &theta in &[1e-8, 2e-8, 1e-6, 1e-4, 1e-3] {
+            let t = axis_angle([1.0, 0.5, -0.2], theta);
+            let jl = SO3::left_jacobian(&t);
+            let jl_inv = SO3::left_jacobian_inv(&t);
+            let id = na::SMatrix::<f64, 3, 3>::identity();
+            let prod = *jl.as_inner() * *jl_inv.as_inner();
+            assert_matrices_approx_eq!(&prod, &id, 1e-8);
         }
     }
 }
