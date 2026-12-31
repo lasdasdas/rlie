@@ -121,3 +121,77 @@ shape on stable Rust. The `(Mode, Kind)` marker bundling is the low-risk
 reduction already applied; further reduction should be revisited when Rust
 supports associated consts in const-generic positions or when a breaking API
 redesign of edge aliases is scheduled.
+
+### D7 — Unsafe escape hatch decision (keep `ForceInto` / `ForceIntoRef`, documented and tested)
+
+`src/lie_types/force_into.rs` (re-exported at `src/lie_types/lie.rs`) stays
+public as a low-level marker re-tagging escape hatch: there are no internal
+callers, but external users defining custom Lie markers may need to reuse an
+existing payload across markers without copying, so removal would break that
+use case without improving internal safety.
+
+Decision details:
+
+- There is no public `unsafe fn`. The single `unsafe` operation in the public
+  API is the layout-preserving pointer cast inside `ForceIntoRef::finto`, with
+  `# Safety` documentation on the trait and method plus a full `SAFETY` proof
+  at the cast (`#[repr(transparent)]` over `T`, zero-sized `PhantomData`,
+  identical layout/alignment/valid bit patterns, preserved pointer provenance
+  and lifetime `'a`, shared-reference-only aliasing).
+- The *semantic* contract — target marker invariants (e.g. rotation
+  orthogonality, unit quaternion, homogeneous padding) must hold for the
+  stored value — belongs to the caller and is documented on `ForceIntoRef`.
+- Dedicated unit tests in `src/lie_types/force_into.rs` cover the transparent
+  layout, owned/ref `ForceInto`, shared-allocation identity of `ForceIntoRef`,
+  and dual-number payload preservation.
+- `cargo geiger` could not produce a full report in this offline environment
+  (`portable-atomic-util v0.2.6` unavailable for `--all-targets` deps; full run
+  aborted on a missing `integration/ridiculous_between.rs` path). Manual audit
+  of all 8 `unsafe` blocks in `src/` found 1 in the documented/tested escape
+  hatch, 1 in `F64View for DualN<N>` (`src/lie_types/scalar.rs`, guarded by
+  `#[repr(C)]` layout const assertions and a `SAFETY` comment), and 6 private
+  faer/METIS/AMD FFI blocks in `src/solvers/sparse/workspace.rs` with local
+  `SAFETY` justifications. None expose an unproven public unsafe API.
+
+### D8 — Scalar boundary contract and `f64`-only solver/IO decision
+
+Boundary architecture:
+
+1. **Generic Lie math** (`src/lie_types/scalar.rs`, `matrix.rs`, `lie.rs`):
+   `LieScalar` (arithmetic + transcendental), `RealLift`, `RealPart`,
+   `ScalarMatrix::With<S>`, `LieTrait::Of<S>`, and `SHAPE_CONTRACT` define
+   scalar-generic formulas with no strided-f64 layout requirement. Implemented
+   for `f64` and `DualN<N>`; `TypedEdge::eval<S>` is scalar-generic over
+   `LieScalar + RealLift + RealPart`.
+2. **f64 interop boundary**: `F64View` gives borrowed strided f64 views
+   (stride 1 for `f64`, `1 + N` for `DualN<N>`); `ToDMatrix` /
+   `FromDMatrix` / `DMatrixViewF64Dyn` / `RealNorm` convert or observe storage
+   at the solver and IO edge. `DualN<N>` layout is guarded by compile-time
+   size/align/offset assertions.
+3. **Solver / IO boundary (f64-only)**: `EdgeTraitBase`, `EdgeEvaluateTrait`,
+   and `ComputeJacobianTrait` are object-safe and return `DVector<f64>`,
+   `DMatrix<f64>`, and `DMatrixViewF64Dyn<'_>`; `Graph`, `Kernel`,
+   `SparseSolver`, `BayesSolver`, GN/LM/Dogleg options, and g2o parsing/workspace
+   storage are `f64`-typed. Residual evaluation lifts to `f64`, autodiff
+   linearization projects `DualN<DEFAULT_DUAL_LANES>` Jacobians to `f64` views,
+   and `faer` performs `f64` sparse Cholesky.
+
+Known residual coupling: `LieTrait` storage still bounds `FromDMatrix +
+RealNorm`. These are f64 construction/observation traits used by vertex
+storage (`src/vertices/vertex.rs`), `JacobianEntry`, and IO handlers; fully
+removing them from `LieTrait` requires propagating explicit bounds through
+those consumers and is left for a broader refactor rather than this
+documentation pass.
+
+**Decision:** keep the solver and IO stack `f64`-only; scalar-genericity is
+retained for Lie algebra and autodiff. Rationale: the object-safe
+`dyn EdgeTrait` boundary relies on one concrete dynamic f64 view type for
+zero-copy heterogeneous factor assembly; the sparse Cholesky/ordering backend,
+robust kernels, solver tolerances, and g2o format are f64-based; `DualN<N>`
+derivative lanes are f64, so the AD Jacobian path is f64 anyway; and f64
+precision is important for ill-conditioned SLAM/BA linear systems. A working
+`f32` solver would require an `f32` `LieScalar`/`RealLift`/`RealPart`/`F64View`
+family, generic `ToDMatrix`/`FromDMatrix`, generic kernels and edge/vertex
+trait objects (or a duplicated solver stack), and generic IO — a broad API
+break out of proportion to the benefit. Re-evaluate if a concrete non-f64
+consumer requirement appears.
