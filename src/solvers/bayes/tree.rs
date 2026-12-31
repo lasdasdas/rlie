@@ -11,7 +11,8 @@ use nalgebra as na;
 use crate::vertices::vertex::BoxedVertex;
 
 use super::separator::{GaussianConditional, MarginalEdge};
-use crate::solvers::graph::Graph;
+use crate::solvers::graph::{Graph, GraphError};
+use crate::solvers::solver_traits::OptValidationError;
 
 #[derive(Clone, Default)]
 struct Clique {
@@ -138,14 +139,14 @@ impl BayesTree {
     ///
     /// # Errors
     ///
-    /// Returns [`OptValidationError`](crate::solvers::solver_traits::OptValidationError)
+    /// Returns [`OptValidationError`](OptValidationError)
     /// when `threshold` is not finite or is negative.
     pub(crate) fn set_relinearize_threshold(
         &mut self,
         threshold: f64,
-    ) -> Result<(), crate::solvers::solver_traits::OptValidationError> {
+    ) -> Result<(), OptValidationError> {
         if !threshold.is_finite() || threshold < 0.0 {
-            return Err(crate::solvers::solver_traits::OptValidationError {
+            return Err(OptValidationError {
                 message: format!(
                     "relinearize_threshold must be finite and >= 0.0, got {threshold}"
                 ),
@@ -238,6 +239,14 @@ impl BayesTree {
         out
     }
 
+    fn root_of(&self, clique: usize) -> usize {
+        let mut cur = clique;
+        while let Some(p) = self.cliques[&cur].parent {
+            cur = p;
+        }
+        cur
+    }
+
     /// Lowest common ancestor of a set of cliques, if there is one.
     fn lca_of_cliques(&self, cliques: &[usize]) -> Option<usize> {
         let first = cliques.first()?;
@@ -275,8 +284,13 @@ impl BayesTree {
             .collect()
     }
 
-    /// Appends one clique per new variable and attaches it to the adjacent
-    /// cliques that are not its own descendants.
+    /// Appends one clique per new variable and attaches adjacent cliques while
+    /// preserving the elimination-order invariant (`parent` index > child index).
+    ///
+    /// New cliques are appended at the end of `order`, so they may become parents
+    /// of lower-indexed existing/new cliques but never children of them. This
+    /// keeps batch insertion acyclic even when new variables are connected to
+    /// each other.
     fn add_new_cliques(&mut self, graph: &Graph, new_vars: &[usize]) {
         for &nv in new_vars {
             let idx = self.order.len();
@@ -318,6 +332,12 @@ impl BayesTree {
             adjacent.dedup();
 
             for &a in &adjacent {
+                // Preserve parent-index > child-index invariant (same as build).
+                // New cliques are highest-indexed, so they can parent lower-indexed
+                // adjacents but must not be parented under a higher-indexed new clique.
+                if a >= my_idx {
+                    continue;
+                }
                 let is_descendant = adjacent
                     .iter()
                     .any(|&b| b != a && self.ancestors_of(a).contains(&b));
@@ -348,13 +368,8 @@ impl BayesTree {
 
     /// Eliminates the whole graph and lays out the clique forest.
     ///
-    /// # Panics
-    /// If the graph has no optimized variable to eliminate.
-    pub(crate) fn build(
-        &mut self,
-        graph: &mut Graph,
-        lambda: f64,
-    ) -> Result<(), crate::solvers::graph::GraphError> {
+    /// An empty graph (no optimized variables) produces an empty tree.
+    pub(crate) fn build(&mut self, graph: &mut Graph, lambda: f64) -> Result<(), GraphError> {
         let order = graph.elimination_order();
         let mut sub = graph.clone();
         sub.compute_all_jacobians()?;
@@ -419,13 +434,13 @@ impl BayesTree {
     }
 
     /// Adds cliques for newly inserted variables and re-linearizes the lowest
-    /// clique that sees all of them.
+    /// clique(s) that cover all touched attachment cliques.
     pub(crate) fn extend(
         &mut self,
         graph: &mut Graph,
         new_vars: &[usize],
         lambda: f64,
-    ) -> Result<(), crate::solvers::graph::GraphError> {
+    ) -> Result<(), GraphError> {
         self.add_new_cliques(graph, new_vars);
 
         let mut attachment: HashSet<usize> = HashSet::new();
@@ -448,6 +463,14 @@ impl BayesTree {
         cliques.sort_unstable();
         if let Some(top) = self.lca_of_cliques(&cliques) {
             self.reeliminate_subtree(graph, top, lambda)?;
+        } else if !cliques.is_empty() {
+            // Disconnected components have no common LCA; relinearize each root.
+            let mut roots: Vec<usize> = cliques.iter().map(|&c| self.root_of(c)).collect();
+            roots.sort_unstable();
+            roots.dedup();
+            for root in roots {
+                self.reeliminate_subtree(graph, root, lambda)?;
+            }
         }
         self.debug_verify_invariants(graph)?;
         Ok(())
@@ -463,7 +486,7 @@ impl BayesTree {
         graph: &mut Graph,
         top: usize,
         lambda: f64,
-    ) -> Result<(), crate::solvers::graph::GraphError> {
+    ) -> Result<(), GraphError> {
         let affected_targets = self.subtree_targets(top);
         // Boundary factor for subtree rooted at `top` is `top`'s own marginal
         // (separator to its parent), not the parent's marginal.
@@ -547,7 +570,7 @@ impl BayesTree {
         graph: &mut Graph,
         new_factor_vars: &HashSet<usize>,
         lambda: f64,
-    ) -> Result<usize, crate::solvers::graph::GraphError> {
+    ) -> Result<usize, GraphError> {
         let changed = self.relinearized_vars(graph, new_factor_vars);
         let affected = self.affected_cliques(&changed);
         let tops = self.top_affected_cliques(&affected);
@@ -574,7 +597,7 @@ impl BayesTree {
     pub(crate) fn compute_deltas(
         &self,
         graph: &Graph,
-    ) -> Result<HashMap<usize, na::DVector<f64>>, crate::solvers::graph::GraphError> {
+    ) -> Result<HashMap<usize, na::DVector<f64>>, GraphError> {
         let mut deltas: HashMap<usize, na::DVector<f64>> = HashMap::new();
         let mut dims: Vec<usize> = Vec::new();
         for cond in self.conditionals.iter().rev() {
@@ -583,7 +606,7 @@ impl BayesTree {
             for n in &cond.neighbor_ids {
                 let dim = graph
                     .vertex_raw(*n)
-                    .ok_or(crate::solvers::graph::GraphError::UnknownVertex { id: *n })?
+                    .ok_or(GraphError::UnknownVertex { id: *n })?
                     .get_optim_size();
                 dims.push(dim);
             }
@@ -594,10 +617,7 @@ impl BayesTree {
     }
 
     /// Applies the current conditionals to the graph.
-    pub(crate) fn apply_conditionals(
-        &self,
-        graph: &mut Graph,
-    ) -> Result<f64, crate::solvers::graph::GraphError> {
+    pub(crate) fn apply_conditionals(&self, graph: &mut Graph) -> Result<f64, GraphError> {
         let deltas = self.compute_deltas(graph)?;
         graph.apply_deltas(&deltas)
     }
@@ -608,10 +628,7 @@ impl BayesTree {
     ///
     /// Returns `GraphError::Invariant` when tree structure is inconsistent.
     #[allow(clippy::too_many_lines)]
-    pub(crate) fn debug_verify_invariants(
-        &self,
-        graph: &Graph,
-    ) -> Result<(), crate::solvers::graph::GraphError> {
+    pub(crate) fn debug_verify_invariants(&self, graph: &Graph) -> Result<(), GraphError> {
         #[cfg(not(debug_assertions))]
         {
             let _ = graph;
@@ -620,7 +637,7 @@ impl BayesTree {
 
         #[cfg(debug_assertions)]
         {
-            use crate::solvers::graph::GraphError;
+            use GraphError;
             if self.order.len() != self.cliques.len() {
                 return Err(GraphError::Invariant {
                     message: format!(
@@ -737,7 +754,7 @@ impl BayesTree {
         graph: &Graph,
         curr_id: usize,
         lambda: f64,
-    ) -> Result<(Option<MarginalEdge>, Vec<usize>), crate::solvers::graph::GraphError> {
+    ) -> Result<(Option<MarginalEdge>, Vec<usize>), GraphError> {
         let factor_ids = graph.factor_ids_touching_raw(curr_id);
         scratch.clear_small();
         scratch.sorted_vars.push(curr_id);
@@ -766,7 +783,7 @@ impl BayesTree {
         let total_dim = layout.total_dof;
         let target_dim = layout
             .dim(curr_id)
-            .ok_or(crate::solvers::graph::GraphError::UnknownVertex { id: curr_id })?;
+            .ok_or(GraphError::UnknownVertex { id: curr_id })?;
         let separator_dim = total_dim - target_dim;
 
         scratch.ensure_big(total_dim);
@@ -774,7 +791,7 @@ impl BayesTree {
         for fid in &factor_ids {
             let factor = graph
                 .factor_raw(*fid)
-                .ok_or(crate::solvers::graph::GraphError::UnknownEdge { id: *fid })?;
+                .ok_or(GraphError::UnknownEdge { id: *fid })?;
             let f_vars = factor.get_vertices();
             let linear = factor.is_linear_factor();
             let info_view = factor.get_info();
@@ -788,13 +805,13 @@ impl BayesTree {
             for (i, &vid) in f_vars.iter().enumerate() {
                 let vertex = graph
                     .vertex_raw(vid)
-                    .ok_or(crate::solvers::graph::GraphError::UnknownVertex { id: vid })?;
+                    .ok_or(GraphError::UnknownVertex { id: vid })?;
                 let dim = if linear {
                     vertex.get_optim_size()
                 } else {
-                    factor.jacobian_cols(i).map_err(|source| {
-                        crate::solvers::graph::GraphError::EdgeEvaluation { edge: *fid, source }
-                    })?
+                    factor
+                        .jacobian_cols(i)
+                        .map_err(|source| GraphError::EdgeEvaluation { edge: *fid, source })?
                 };
                 scratch.block_offsets.push(acc);
                 scratch.optimized.push(vertex.is_optimizable());
@@ -807,14 +824,12 @@ impl BayesTree {
                 let vvec = graph.query_vertices(&f_vars)?;
                 let (_residual, gradient) = factor
                     .try_get_residual_and_linear_term(vvec.as_slice())
-                    .map_err(|source| {
-                        crate::solvers::graph::GraphError::from_edge_error(*fid, source)
-                    })?;
-                let hessian = factor.try_get_hessian().map_err(|source| {
-                    crate::solvers::graph::GraphError::EdgeEvaluation { edge: *fid, source }
-                })?;
+                    .map_err(|source| GraphError::from_edge_error(*fid, source))?;
+                let hessian = factor
+                    .try_get_hessian()
+                    .map_err(|source| GraphError::EdgeEvaluation { edge: *fid, source })?;
                 if !hessian.is_square() || hessian.nrows() != acc || gradient.nrows() != acc {
-                    return Err(crate::solvers::graph::GraphError::Invariant {
+                    return Err(GraphError::Invariant {
                         message: format!(
                             "linear factor {fid} dimension mismatch: hessian {}x{}, gradient {}, expected {}",
                             hessian.nrows(),
@@ -828,22 +843,22 @@ impl BayesTree {
                     if !scratch.optimized[i] {
                         continue;
                     }
-                    let global_row = layout.offset(f_vars[i]).ok_or(
-                        crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[i] },
-                    )?;
-                    let row_dim = layout.dim(f_vars[i]).ok_or(
-                        crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[i] },
-                    )?;
+                    let global_row = layout
+                        .offset(f_vars[i])
+                        .ok_or(GraphError::UnknownVertex { id: f_vars[i] })?;
+                    let row_dim = layout
+                        .dim(f_vars[i])
+                        .ok_or(GraphError::UnknownVertex { id: f_vars[i] })?;
                     for j in 0..n {
                         if !scratch.optimized[j] {
                             continue;
                         }
-                        let global_col = layout.offset(f_vars[j]).ok_or(
-                            crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[j] },
-                        )?;
-                        let col_dim = layout.dim(f_vars[j]).ok_or(
-                            crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[j] },
-                        )?;
+                        let global_col = layout
+                            .offset(f_vars[j])
+                            .ok_or(GraphError::UnknownVertex { id: f_vars[j] })?;
+                        let col_dim = layout
+                            .dim(f_vars[j])
+                            .ok_or(GraphError::UnknownVertex { id: f_vars[j] })?;
                         let mut dst = scratch
                             .big_h
                             .view_mut((global_row, global_col), (row_dim, col_dim));
@@ -865,9 +880,9 @@ impl BayesTree {
                 r.clone()
             } else {
                 let vvec = graph.query_vertices(&f_vars)?;
-                factor.try_get_residual(vvec.as_slice()).map_err(|source| {
-                    crate::solvers::graph::GraphError::from_edge_error(*fid, source)
-                })?
+                factor
+                    .try_get_residual(vvec.as_slice())
+                    .map_err(|source| GraphError::from_edge_error(*fid, source))?
             };
             let chi2_unhalved = residual.dot(&(info_view * &residual));
             let w = factor.robust_weight(chi2_unhalved);
@@ -894,13 +909,13 @@ impl BayesTree {
                 }
                 let global_col = layout
                     .offset(f_vars[j])
-                    .ok_or(crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[j] })?;
+                    .ok_or(GraphError::UnknownVertex { id: f_vars[j] })?;
                 let col_dim = layout
                     .dim(f_vars[j])
-                    .ok_or(crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[j] })?;
-                let jac_j = factor.try_get_jacobian(j).map_err(|source| {
-                    crate::solvers::graph::GraphError::EdgeEvaluation { edge: *fid, source }
-                })?;
+                    .ok_or(GraphError::UnknownVertex { id: f_vars[j] })?;
+                let jac_j = factor
+                    .try_get_jacobian(j)
+                    .map_err(|source| GraphError::EdgeEvaluation { edge: *fid, source })?;
                 debug_assert_eq!(jac_j.nrows(), m);
                 debug_assert_eq!(jac_j.ncols(), col_dim);
 
@@ -922,15 +937,15 @@ impl BayesTree {
                     if !scratch.optimized[i] {
                         continue;
                     }
-                    let global_row = layout.offset(f_vars[i]).ok_or(
-                        crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[i] },
-                    )?;
-                    let row_dim = layout.dim(f_vars[i]).ok_or(
-                        crate::solvers::graph::GraphError::UnknownVertex { id: f_vars[i] },
-                    )?;
-                    let jac_i = factor.try_get_jacobian(i).map_err(|source| {
-                        crate::solvers::graph::GraphError::EdgeEvaluation { edge: *fid, source }
-                    })?;
+                    let global_row = layout
+                        .offset(f_vars[i])
+                        .ok_or(GraphError::UnknownVertex { id: f_vars[i] })?;
+                    let row_dim = layout
+                        .dim(f_vars[i])
+                        .ok_or(GraphError::UnknownVertex { id: f_vars[i] })?;
+                    let jac_i = factor
+                        .try_get_jacobian(i)
+                        .map_err(|source| GraphError::EdgeEvaluation { edge: *fid, source })?;
                     let mut dst = scratch
                         .big_h
                         .view_mut((global_row, global_col), (row_dim, col_dim));
@@ -998,7 +1013,7 @@ impl BayesTree {
         while chol.is_none() {
             attempts += 1;
             if attempts > 50 || !damping.is_finite() || damping <= 0.0 {
-                return Err(crate::solvers::graph::GraphError::FactorizationFailed {
+                return Err(GraphError::FactorizationFailed {
                     message: format!(
                         "damped Hessian factorization failed for target variable {curr_id} after {attempts} attempts (damping={damping})"
                     ),
@@ -1012,7 +1027,7 @@ impl BayesTree {
             chol = scratch.h_damped.clone().cholesky();
             damping *= 10.0;
         }
-        let chol = chol.ok_or_else(|| crate::solvers::graph::GraphError::FactorizationFailed {
+        let chol = chol.ok_or_else(|| GraphError::FactorizationFailed {
             message: format!("damped Hessian factorization failed for target variable {curr_id}"),
         })?;
 
@@ -1068,7 +1083,7 @@ impl BayesTree {
         graph: &mut Graph,
         order: &[usize],
         lambda: f64,
-    ) -> Result<Vec<Option<MarginalEdge>>, crate::solvers::graph::GraphError> {
+    ) -> Result<Vec<Option<MarginalEdge>>, GraphError> {
         let mut scratch = std::mem::take(&mut self.elim_scratch);
         let res =
             Self::eliminate_all_into(&mut scratch, &mut self.conditionals, graph, order, lambda);
@@ -1082,7 +1097,7 @@ impl BayesTree {
         graph: &mut Graph,
         order: &[usize],
         lambda: f64,
-    ) -> Result<Vec<Option<MarginalEdge>>, crate::solvers::graph::GraphError> {
+    ) -> Result<Vec<Option<MarginalEdge>>, GraphError> {
         conditionals.clear();
         conditionals.reserve(order.len());
         let mut marginals = Vec::with_capacity(order.len());

@@ -627,3 +627,79 @@ fn b1_incremental_relinearize_preserves_top_marginal_boundary() {
         "strong prior on x0 should hold after incremental relinearize, err={err}"
     );
 }
+
+#[test]
+fn extend_connected_new_variables_in_one_update_does_not_cycle() {
+    // Regression for review #2: multiple new variables connected by factors in
+    // one update must not create a parent cycle in the Bayes tree.
+    let n = 2;
+    let verts = perturbed_vertices(n);
+    let edges = odometry_edges(n);
+
+    let mut g = Graph::default();
+    let mut solver = BayesSolver::new(&mut g).unwrap();
+    solver
+        .update(clone_verts(&verts), clone_edges(&edges))
+        .unwrap();
+
+    // Add two new connected variables (2,3) in a single update. Vertex 2 connects
+    // to existing vertex 1 and to new vertex 3, so both new cliques are attached
+    // in the same extend() call.
+    let mut truth = ManifoldW::<SE2>::identity();
+    for _ in 0..(n - 1) {
+        truth *= TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp();
+    }
+    let mut new_verts: Vec<(usize, BoxedVertex)> = Vec::new();
+    let mut new_edges: Vec<BoxedEdge> = Vec::new();
+    let mut prev = n - 1;
+    for i in n..(n + 2) {
+        truth *= TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp();
+        let init = truth * TangentW::<SE2>::na_new([0.05, 0.05, 0.02]).eexp();
+        new_verts.push((i, Box::new(LieVertex::new(init, true))));
+        let meas = TangentW::<SE2>::na_new([1.0 + 0.01, 0.0, 0.0]).eexp();
+        let info = na::SMatrix::<f64, 3, 3>::identity();
+        new_edges.push(Box::new(
+            BetweenEdgeAnalytic::<SE2>::try_new_raw(meas, [prev, i], info).unwrap(),
+        ) as BoxedEdge);
+        prev = i;
+    }
+
+    let res = solver.update(new_verts, new_edges).unwrap();
+    assert!(res.chi.is_finite(), "chi must be finite, got {}", res.chi);
+}
+
+#[test]
+fn extend_disconnected_new_component_in_one_update_does_not_cycle() {
+    // Regression for review #2: a batch that forms a disconnected new component
+    // (new vars connected to each other, not to existing cliques) must also
+    // produce a valid DAG and be relinearized.
+    let n = 2;
+    let verts = perturbed_vertices(n);
+    let edges = odometry_edges(n);
+
+    let mut g = Graph::default();
+    let mut solver = BayesSolver::new(&mut g).unwrap();
+    solver
+        .update(clone_verts(&verts), clone_edges(&edges))
+        .unwrap();
+
+    // Two new vars connected only to each other (no edge to existing graph).
+    let truth_a = TangentW::<SE2>::na_new([5.0, 1.0, 0.3]).eexp();
+    let truth_b = truth_a * TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp();
+    let init_a = truth_a * TangentW::<SE2>::na_new([0.05, -0.02, 0.01]).eexp();
+    let init_b = truth_b * TangentW::<SE2>::na_new([-0.03, 0.04, -0.01]).eexp();
+    let new_verts: Vec<(usize, BoxedVertex)> = vec![
+        (10, Box::new(LieVertex::new(init_a, true))),
+        (11, Box::new(LieVertex::new(init_b, true))),
+    ];
+    let meas = TangentW::<SE2>::na_new([1.0 + 0.01, 0.0, 0.0]).eexp();
+    let info = na::SMatrix::<f64, 3, 3>::identity();
+    let new_edges: Vec<BoxedEdge> =
+        vec![
+            Box::new(BetweenEdgeAnalytic::<SE2>::try_new_raw(meas, [10, 11], info).unwrap())
+                as BoxedEdge,
+        ];
+
+    let res = solver.update(new_verts, new_edges).unwrap();
+    assert!(res.chi.is_finite(), "chi must be finite, got {}", res.chi);
+}
