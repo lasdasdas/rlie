@@ -375,12 +375,15 @@ mod external_lie_type {
         let vs: [&dyn VertexTrait; 1] = [&v];
         let refs = <(LieVertex<R1>,) as VertexTuple>::try_downcast(&vs).unwrap();
         let mut blocks = (nalgebra::SMatrix::<f64, 1, 1>::zeros(),);
-        let _res = dual_jacobian::<NonlinearR1Edge, (LieVertex<R1>,), _, 1>(
+        let mut residual = nalgebra::DVector::<f64>::zeros(0);
+        dual_jacobian::<NonlinearR1Edge, (LieVertex<R1>,), _, 1>(
             &NonlinearR1Edge,
             &refs,
             &mut blocks,
+            &mut residual,
         );
         assert!((blocks.0[(0, 0)] - 12.0).abs() < 1e-12); // d/dx x^3 at x=2
+        assert!((residual[0] - 8.0).abs() < 1e-12); // x^3 at x=2
     }
 
     #[test]

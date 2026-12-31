@@ -626,7 +626,9 @@ pub const DEFAULT_DUAL_LANES: usize = 4;
 /// Evaluates residuals with `LANES` derivative lanes at a time (multi-lane),
 /// reducing residual evaluations compared to one-lane-per-component AD. The
 /// base vertex data is lifted to `DualN<LANES>` once and copied per batched
-/// perturbation. `blocks` is the fixed-size Jacobian tuple written in place.
+/// perturbation. `blocks` is the fixed-size Jacobian tuple written in place,
+/// and the base residual is written into `residual`, reusing its allocation
+/// when the length already matches.
 ///
 /// # Panics
 ///
@@ -636,8 +638,8 @@ pub fn dual_jacobian_lanes<E, VertexTypes, JacobianTypes, const V: usize, const 
     edge: &E,
     refs: &VertexTypes::RefTuple<'_>,
     blocks: &mut JacobianTypes,
-) -> na::DVector<f64>
-where
+    residual: &mut na::DVector<f64>,
+) where
     VertexTypes: VertexTuple,
     VertexTypes::DataTuple<DualN<LANES>>: Copy,
     JacobianTypes: JacobianTupleMut,
@@ -650,8 +652,7 @@ where
         "dual_jacobian_lanes block tuple length mismatch"
     );
     let base_f64 = VertexTypes::lift_data::<f64>(refs);
-    let mut residual = na::DVector::<f64>::zeros(0);
-    edge.eval_into::<f64>(&mut residual, &base_f64, refs);
+    edge.eval_into::<f64>(residual, &base_f64, refs);
     let residual_len = residual.len();
     let base_dual = VertexTypes::lift_data::<DualN<LANES>>(refs);
     for vi in 0..V {
@@ -697,7 +698,6 @@ where
             k += lane_count;
         }
     }
-    residual
 }
 
 /// Convenience wrapper using [`DEFAULT_DUAL_LANES`].
@@ -705,12 +705,14 @@ pub fn dual_jacobian<E, VertexTypes, JacobianTypes, const V: usize>(
     edge: &E,
     refs: &VertexTypes::RefTuple<'_>,
     blocks: &mut JacobianTypes,
-) -> na::DVector<f64>
-where
+    residual: &mut na::DVector<f64>,
+) where
     VertexTypes: VertexTuple,
     VertexTypes::DataTuple<DualN<DEFAULT_DUAL_LANES>>: Copy,
     JacobianTypes: JacobianTupleMut,
     E: TypedEdge<VertexTypes>,
 {
-    dual_jacobian_lanes::<E, VertexTypes, JacobianTypes, V, DEFAULT_DUAL_LANES>(edge, refs, blocks)
+    dual_jacobian_lanes::<E, VertexTypes, JacobianTypes, V, DEFAULT_DUAL_LANES>(
+        edge, refs, blocks, residual,
+    );
 }

@@ -50,10 +50,10 @@ fn autodiff_jacobians_do_not_allocate_jacobian_blocks() {
     edge.compute_jacobians(&[&v0, &v1]);
     let calls = ALLOC_CALLS.load(Ordering::Relaxed);
 
-    // The only remaining allocation is the returned base residual vector.
-    // Fixed-size Jacobian blocks and dual residuals stay on the stack.
-    assert!(
-        calls <= 1,
-        "expected no per-block allocations on autodiff relinearization, got {calls} allocations"
+    // Fixed-size Jacobian blocks and dual residuals stay on the stack, and the
+    // cached residual buffer is reused across linearizations.
+    assert_eq!(
+        calls, 0,
+        "expected zero allocations on repeated autodiff linearization, got {calls}"
     );
 }

@@ -536,6 +536,13 @@ where
         self.cached_residual = None;
     }
 
+    /// Take the previous residual allocation for reuse by the next linearization.
+    fn take_residual_buffer(&mut self) -> na::DVector<f64> {
+        self.cached_residual
+            .take()
+            .unwrap_or_else(|| na::DVector::zeros(0))
+    }
+
     /// Replace the measurement; any cached Jacobians become stale.
     pub fn set_meas(&mut self, meas: impl Into<T>) {
         self.meas = meas.into();
@@ -1178,10 +1185,11 @@ where
     Self: EdgeTraitBase + AnalyticJacobian<VertexTypes> + TypedEdge<VertexTypes>,
 {
     fn try_compute_jacobians(&mut self, v: &[&dyn VertexTrait]) -> Result<(), EdgeError> {
+        let mut residual = self.take_residual_buffer();
         self.invalidate();
         let refs = VertexTypes::try_downcast(v).map_err(EdgeError::from)?;
         let data = VertexTypes::lift_data::<f64>(&refs);
-        let residual = self.eval::<f64>(&data, &refs);
+        self.eval_into::<f64>(&mut residual, &data, &refs);
         Self::validate_residual_length(&residual, self.info.to_dmv().nrows())?;
         self.compute_jacobians_typed(&data, &refs);
         Self::validate_state(&self.info, &self.jacobians, &self.slot_dims)?;
@@ -1201,11 +1209,16 @@ where
     Self: EdgeTraitBase + TypedEdge<VertexTypes>,
 {
     fn try_compute_jacobians(&mut self, v: &[&dyn VertexTrait]) -> Result<(), EdgeError> {
+        let mut residual = self.take_residual_buffer();
         self.invalidate();
         let refs = VertexTypes::try_downcast(v).map_err(EdgeError::from)?;
         let mut blocks = <JacobianTypes as JacobianTuple>::new_empty();
-        let residual =
-            dual_jacobian::<Self, VertexTypes, JacobianTypes, ARITY>(self, &refs, &mut blocks);
+        dual_jacobian::<Self, VertexTypes, JacobianTypes, ARITY>(
+            self,
+            &refs,
+            &mut blocks,
+            &mut residual,
+        );
         Self::validate_residual_length(&residual, self.info.to_dmv().nrows())?;
         Self::validate_state(&self.info, &blocks, &self.slot_dims)?;
         self.jacobians = blocks;
