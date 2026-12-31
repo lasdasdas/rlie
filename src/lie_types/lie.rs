@@ -216,11 +216,20 @@ where
 
     /// Compile-time dimension/storage shape contract.
     ///
-    /// Implementations must set this to `assert_lie_shapes::<Self>()` (typically
-    /// `const SHAPE_CONTRACT: () = assert_lie_shapes::<Self>();`). This ties
-    /// tangent/point/Jacobian/action-Jacobian shapes to `OSIZE`/`PTSIZE`/`PTOSIZE`
-    /// and validates manifold/algebra storage invariants, while allowing both
-    /// matrix-group and vector-manifold representations.
+    /// Implementations must set this to [`assert_lie_shapes_all::<Self>()`]
+    /// (typically `const SHAPE_CONTRACT: () = assert_lie_shapes_all::<Self>();`).
+    /// This ties tangent/point/Jacobian/action-Jacobian shapes to
+    /// `OSIZE`/`PTSIZE`/`PTOSIZE` and validates manifold/algebra storage
+    /// invariants, while allowing both matrix-group and vector-manifold
+    /// representations.
+    ///
+    /// The contract is evaluated lazily: define it and also reference/evaluate
+    /// it (for example `const _: () = <MyGroup<f64> as LieTrait>::SHAPE_CONTRACT;`)
+    /// so the const assertions actually run. `assert_lie_shapes_all` checks
+    /// `Self` plus representative dual instantiations (`Of<Dual>`,
+    /// `Of<DualN<2>>`); it does not check `Of<f64>` when `Self` is already a
+    /// non-`f64` instantiation, so reference the `f64` instantiation's contract
+    /// for the f64 check.
     const SHAPE_CONTRACT: ();
 
     fn log(a: &ManifoldW<Self>) -> AlgebraW<Self>;
@@ -312,6 +321,9 @@ pub const fn assert_lie_shapes<G: LieTrait>() {
 /// Use this in `LieTrait` impls:
 /// `const SHAPE_CONTRACT: () = assert_lie_shapes_all::<Self>();`
 ///
+/// The associated constant is lazy; reference it from a `const` item so the
+/// assertions are evaluated.
+///
 /// ```compile_fail
 /// use nalgebra as na;
 /// use rsophus::lie_types::composition::CompositionAdditive;
@@ -324,18 +336,19 @@ pub const fn assert_lie_shapes<G: LieTrait>() {
 /// impl<S: LieScalar + RealLift + RealPart> LieTrait for Bad<S> {
 ///     type Scalar = S;
 ///     type Of<S2: LieScalar + RealLift + RealPart> = Bad<S2>;
-///     type ActJacobianManifoldT = na::SMatrix<S, 2, 2>;
-///     type ActJacobianPointT = na::SMatrix<S, 2, 2>;
+///     // Shapes satisfy the associated-type bounds...
+///     type ActJacobianManifoldT = na::SMatrix<S, 3, 2>; // PtODim x ODim
+///     type ActJacobianPointT = na::SMatrix<S, 3, 3>;    // PtODim x PtODim
 ///     type AlgebraT = na::SVector<S, 2>;
 ///     type JacobianT = na::SMatrix<S, 2, 2>;
 ///     type ManifoldT = na::SVector<S, 2>;
-///     type PointT = na::SVector<S, 2>;
-///     type TangentT = na::SVector<S, 2>; // wrong: ODim is 3
+///     type PointT = na::SVector<S, 2>;                  // PtDim x 1
+///     type TangentT = na::SVector<S, 2>;
 ///     type CompositionT = CompositionAdditive;
-///     type ODim = na::Const<3>;
+///     type ODim = na::Const<2>;
 ///     type UDim = na::Const<2>;
 ///     type PtDim = na::Const<2>;
-///     type PtODim = na::Const<2>;
+///     type PtODim = na::Const<3>; // wrong: PTOSIZE > PTSIZE (const-only invariant)
 ///     const SHAPE_CONTRACT: () = assert_lie_shapes_all::<Self>();
 /// #   fn log(_: &rsophus::lie_types::lie::ManifoldW<Self>) -> rsophus::lie_types::lie::AlgebraW<Self> { unreachable!() }
 /// #   fn exp(_: &rsophus::lie_types::lie::AlgebraW<Self>) -> rsophus::lie_types::lie::ManifoldW<Self> { unreachable!() }
@@ -349,6 +362,9 @@ pub const fn assert_lie_shapes<G: LieTrait>() {
 /// #   fn adjoint(_: &rsophus::lie_types::lie::ManifoldW<Self>) -> rsophus::lie_types::lie::JacobianW<Self> { unreachable!() }
 /// #   fn manifold_inverse(_: &rsophus::lie_types::lie::ManifoldW<Self>) -> rsophus::lie_types::lie::ManifoldW<Self> { unreachable!() }
 /// }
+///
+/// // Force evaluation: failure comes from assert_lie_shapes_all, not type bounds.
+/// const _: () = Bad::<f64>::SHAPE_CONTRACT;
 /// ```
 pub const fn assert_lie_shapes_all<G: LieTrait>() {
     assert_lie_shapes::<G>();
