@@ -181,7 +181,7 @@ impl SparseWorkspace {
         ordering: Ordering,
         stats: OrderingStats,
         block_graph: Option<&BlockGraph>,
-    ) -> Result<Self, SparseSolverError> {
+    ) -> Result<(Self, Vec<usize>), SparseSolverError> {
         let ordering = ordering.resolve(stats);
         let dim = spmap.nrows();
         let nnz = spmap.compute_nnz();
@@ -208,7 +208,7 @@ impl SparseWorkspace {
     pub(crate) fn new_reusing_perm(
         spmap: SymbolicSparseColMat<usize>,
         old_perm: &faer::perm::Perm<usize>,
-    ) -> Result<Option<Self>, SparseSolverError> {
+    ) -> Result<Option<(Self, Vec<usize>)>, SparseSolverError> {
         let dim = spmap.nrows();
         let Some(perm) = Self::extend_perm(old_perm, dim) else {
             return Ok(None);
@@ -537,15 +537,26 @@ impl SparseWorkspace {
     }
 
     #[allow(
-        clippy::too_many_lines // Workspace construction wires symbolic+numeric buffers in one place.
+        clippy::too_many_lines, // Workspace construction wires symbolic+numeric buffers in one place.
+        clippy::cast_precision_loss, // Original indices encoded as f64 are exact below 2^53.
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::float_cmp,
     )]
     fn build_from_smat(
-        smat: SparseColMat<usize, f64>,
+        mut smat: SparseColMat<usize, f64>,
         perm: faer::perm::Perm<usize>,
-    ) -> Result<Self, SparseSolverError> {
+    ) -> Result<(Self, Vec<usize>), SparseSolverError> {
         let rows = smat.nrows();
         let dim = smat.ncols();
         let nnz = smat.compute_nnz();
+
+        // Encode each original CSC position into the input values so the same
+        // permutation/sort that builds the factored matrix also yields the
+        // original-order -> factored-order index map.
+        for (orig_idx, value) in smat.val_mut().iter_mut().enumerate() {
+            *value = orig_idx as f64;
+        }
 
         // Persistent numeric matrix in factored ordering (sorted lower CSC).
         let mut mat_col_ptrs = vec![0; dim + 1];
@@ -572,12 +583,25 @@ impl SparseWorkspace {
             );
 
             faer::sparse::utils::sort_indices::<usize, f64>(
-                &mat_col_ptrs,
+                &mut mat_col_ptrs,
                 None,
                 &mut mat_row_indices,
                 &mut mat_values,
             );
         }
+
+        let mut orig_to_factored = vec![0usize; nnz];
+        for (factored_pos, &encoded) in mat_values.iter().enumerate() {
+            let orig_idx = encoded as usize;
+            if !encoded.is_finite() || orig_idx >= nnz || encoded != orig_idx as f64 {
+                return Err(SparseSolverError::Invariant {
+                    message: "invalid original sparse index while resolving factored LUT map"
+                        .to_string(),
+                });
+            }
+            orig_to_factored[orig_idx] = factored_pos;
+        }
+        mat_values.fill(0.0);
 
         // The symbolic factorization consumes the upper triangle; transpose the
         // sorted lower pattern directly instead of permuting the matrix again.
@@ -670,14 +694,17 @@ impl SparseWorkspace {
 
         // Chunk of memory to allocate factorized values.
         let l_values = vec![0.0; symbolic.len_val()];
-        Ok(Self {
-            mat,
-            neg_grad: na::DVector::zeros(rows),
-            sym_cho: symbolic,
-            perm,
-            l_values,
-            solve_memory_buffer: solve_mem,
-        })
+        Ok((
+            Self {
+                mat,
+                neg_grad: na::DVector::zeros(rows),
+                sym_cho: symbolic,
+                perm,
+                l_values,
+                solve_memory_buffer: solve_mem,
+            },
+            orig_to_factored,
+        ))
     }
 
     // Clear cache after LM loop
@@ -921,7 +948,7 @@ mod tests {
                 vec![1usize, 2, 0].into_boxed_slice(),
             )
         };
-        let mut ws = SparseWorkspace::build_from_smat(smat, perm).unwrap();
+        let (mut ws, _orig_to_factored) = SparseWorkspace::build_from_smat(smat, perm).unwrap();
 
         let h = [[4.0, 1.0, 2.0], [1.0, 5.0, 0.5], [2.0, 0.5, 6.0]];
         for i in 0..dim {

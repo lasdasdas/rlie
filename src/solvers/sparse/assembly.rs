@@ -334,7 +334,10 @@ impl SparseAssembler {
             }
         }
 
-        let symbolic = Self::build_symbolic(graph, &vertex_map, cols, &factor_ids)?;
+        let SymbolicBuild {
+            symbolic,
+            mut jacobian_ws,
+        } = Self::build_symbolic(graph, &vertex_map, cols, &factor_ids)?;
         let stats = OrderingStats {
             vertices: vertex_count,
             factors: factor_ids.len(),
@@ -353,12 +356,14 @@ impl SparseAssembler {
         } else {
             None
         };
-        let workspace =
+        let (workspace, orig_to_factored) =
             SparseWorkspace::new_with_ordering(symbolic, ordering, stats, block_graph.as_ref())?;
+        Self::remap_plan_indices(&mut jacobian_ws, &orig_to_factored)?;
         let layout_sig = LayoutSignature::from_graph(graph)?;
-        let mut assembler = Self {
+        let (optimizable_diag, fixed_diag) = Self::build_diag_plan(&workspace, &layout_sig)?;
+        Ok(Self {
             vertex_map,
-            jacobian_ws: JacobianWorkspace::default(),
+            jacobian_ws,
             workspace,
             generation: graph.generation(),
             ordering,
@@ -367,18 +372,12 @@ impl SparseAssembler {
             h: na::DMatrix::<f64>::zeros(0, 0),
             info_r: na::DVector::<f64>::zeros(0),
             jt_r: na::DVector::<f64>::zeros(0),
-            optimizable_diag: Vec::new(),
-            fixed_diag: Vec::new(),
+            optimizable_diag,
+            fixed_diag,
             diag_backup: Vec::new(),
             last_chi2: 0.0,
             last_residual_norm_sq: 0.0,
-        };
-        assembler.rebuild_jacobian_ws(graph)?;
-        let (optimizable_diag, fixed_diag) =
-            Self::build_diag_plan(&assembler.workspace, &assembler.layout_sig)?;
-        assembler.optimizable_diag = optimizable_diag;
-        assembler.fixed_diag = fixed_diag;
-        Ok(assembler)
+        })
     }
 
     fn build_diag_plan(
@@ -473,7 +472,7 @@ impl SparseAssembler {
                         max_block,
                         max_residual,
                     } => new_entries.push((plan, max_block, max_residual)),
-                    FactorPlanBuild::MissingIndex { .. } => {
+                    FactorPlanBuild::MissingIndex => {
                         needs_pattern_rebuild = true;
                         break;
                     }
@@ -556,18 +555,22 @@ impl SparseAssembler {
         let vertex_map = layout.offsets.clone();
         let cols = layout.total_dof;
         let factor_ids = graph.factor_ids();
-        let symbolic = Self::build_symbolic(graph, &vertex_map, cols, &factor_ids)?;
-        let Some(workspace) = SparseWorkspace::new_reusing_perm(symbolic, self.workspace.perm())?
+        let SymbolicBuild {
+            symbolic,
+            mut jacobian_ws,
+        } = Self::build_symbolic(graph, &vertex_map, cols, &factor_ids)?;
+        let Some((workspace, orig_to_factored)) =
+            SparseWorkspace::new_reusing_perm(symbolic, self.workspace.perm())?
         else {
             return Ok(false);
         };
+        Self::remap_plan_indices(&mut jacobian_ws, &orig_to_factored)?;
+        let (optimizable_diag, fixed_diag) = Self::build_diag_plan(&workspace, &new_layout)?;
         self.workspace = workspace;
         self.vertex_map = vertex_map;
         self.layout_sig = new_layout;
         self.generation = graph.generation();
-        self.rebuild_jacobian_ws(graph)?;
-        let (optimizable_diag, fixed_diag) =
-            Self::build_diag_plan(&self.workspace, &self.layout_sig)?;
+        self.jacobian_ws = jacobian_ws;
         self.optimizable_diag = optimizable_diag;
         self.fixed_diag = fixed_diag;
         Ok(true)
@@ -659,7 +662,7 @@ impl SparseAssembler {
                             let row = offset_i + i_idx;
                             let col = offset_j + j_idx;
                             let Some(idx) = self.workspace.try_get_value_index_k(row, col) else {
-                                return Ok(FactorPlanBuild::MissingIndex { row, col });
+                                return Ok(FactorPlanBuild::MissingIndex);
                             };
                             plan.lut_indices.push(idx);
                         }
@@ -676,7 +679,7 @@ impl SparseAssembler {
                             let row = offset_i + i_idx;
                             let col = offset_j + j_idx;
                             let Some(idx) = self.workspace.try_get_value_index_k(row, col) else {
-                                return Ok(FactorPlanBuild::MissingIndex { row, col });
+                                return Ok(FactorPlanBuild::MissingIndex);
                             };
                             plan.lut_indices.push(idx);
                         }
@@ -697,94 +700,164 @@ impl SparseAssembler {
         })
     }
 
+    /// Maps original-order CSC indices carried by freshly built plans into the
+    /// workspace's factored-order CSC value array.
+    fn remap_plan_indices(
+        jacobian_ws: &mut JacobianWorkspace,
+        orig_to_factored: &[usize],
+    ) -> Result<(), SparseSolverError> {
+        for plan in &mut jacobian_ws.plans {
+            for idx in &mut plan.lut_indices {
+                let Some(&mapped) = orig_to_factored.get(*idx) else {
+                    return Err(SparseSolverError::Invariant {
+                        message: format!(
+                            "symbolic index {idx} out of range while mapping factored LUT indices"
+                        ),
+                    });
+                };
+                *idx = mapped;
+            }
+        }
+        Ok(())
+    }
+
     #[allow(clippy::too_many_lines)] // Symbolic assembly is a single cohesive scan.
     fn build_symbolic(
         graph: &Graph,
         vertex_map: &HashMap<usize, usize>,
         cols: usize,
         factor_ids: &[usize],
-    ) -> Result<SymbolicSparseColMat<usize>, SparseSolverError> {
+    ) -> Result<SymbolicBuild, SparseSolverError> {
         // Capacity estimate: factor blocks + per-vertex diagonal blocks.
         let mut intervals = Vec::with_capacity(factor_ids.len().saturating_mul(16) + cols);
+        let mut pending_plans: Vec<PendingFactorPlan> = Vec::with_capacity(factor_ids.len());
+
+        // Reused per-edge slot scratch.
+        let mut offsets = Vec::<usize>::new();
+        let mut widths = Vec::<usize>::new();
+        let mut optimizable = Vec::<bool>::new();
+
         for &edge_id in factor_ids {
             let Some(edge) = graph.factor_raw(edge_id) else {
                 return Err(SparseSolverError::MissingFactor { edge: edge_id });
             };
             let ii = edge.vertices();
-            for i in 0..ii.len() {
-                let v_i = ii[i];
-                let Some(vtx_i) = graph.vertex_raw(v_i) else {
+            let nslots = ii.len();
+            offsets.clear();
+            widths.clear();
+            optimizable.clear();
+            offsets.reserve(nslots);
+            widths.reserve(nslots);
+            optimizable.reserve(nslots);
+
+            for (slot, &v_id) in ii.iter().enumerate() {
+                let Some(vertex) = graph.vertex_raw(v_id) else {
                     return Err(SparseSolverError::MissingVertexMap {
                         edge: edge_id,
-                        slot: i,
-                        vertex: v_i,
+                        slot,
+                        vertex: v_id,
                     });
                 };
-                let offset_i =
-                    *vertex_map
-                        .get(&v_i)
-                        .ok_or(SparseSolverError::MissingVertexMap {
-                            edge: edge_id,
-                            slot: i,
-                            vertex: v_i,
-                        })?;
-                let width =
-                    edge.jacobian_cols(i)
-                        .map_err(|source| SparseSolverError::EdgeEvaluation {
-                            edge: edge_id,
-                            source,
-                        })?;
-                let i_optimizable = vtx_i.is_optimizable();
+                let offset = *vertex_map
+                    .get(&v_id)
+                    .ok_or(SparseSolverError::MissingVertexMap {
+                        edge: edge_id,
+                        slot,
+                        vertex: v_id,
+                    })?;
+                let width = edge.jacobian_cols(slot).map_err(|source| {
+                    SparseSolverError::EdgeEvaluation {
+                        edge: edge_id,
+                        source,
+                    }
+                })?;
+                offsets.push(offset);
+                widths.push(width);
+                optimizable.push(vertex.is_optimizable());
+            }
 
-                #[allow(clippy::needless_range_loop)]
-                for j in 0..ii.len() {
-                    let v_j = ii[j];
-                    let Some(vtx_j) = graph.vertex_raw(v_j) else {
-                        return Err(SparseSolverError::MissingVertexMap {
-                            edge: edge_id,
-                            slot: j,
-                            vertex: v_j,
-                        });
-                    };
-                    // Only include blocks that touch at least one optimizable variable.
-                    // Fixed-fixed blocks are irrelevant to the solve and would create
-                    // structural entries that GN pinning cannot meaningfully use.
-                    if !i_optimizable && !vtx_j.is_optimizable() {
+            let max_residual = edge.get_info().ncols();
+            let mut max_block = 0usize;
+            for &width in &widths {
+                max_block = max_block.max(width);
+            }
+
+            // Build column intervals directly from the block layout, hoisting
+            // per-slot vertex/offset/width lookups out of the slot-pair loop.
+            for i in 0..nslots {
+                let offset_i = offsets[i];
+                let width_i = widths[i];
+                let i_optimizable = optimizable[i];
+                for j in 0..nslots {
+                    // Only include blocks that touch at least one optimizable
+                    // variable. Fixed-fixed blocks are irrelevant to the solve.
+                    if !i_optimizable && !optimizable[j] {
                         continue;
                     }
-                    let offset_j =
-                        *vertex_map
-                            .get(&v_j)
-                            .ok_or(SparseSolverError::MissingVertexMap {
-                                edge: edge_id,
-                                slot: j,
-                                vertex: v_j,
-                            })?;
-                    let height = edge.jacobian_cols(j).map_err(|source| {
-                        SparseSolverError::EdgeEvaluation {
-                            edge: edge_id,
-                            source,
-                        }
-                    })?;
-                    let normal_start = offset_j;
-                    let normal_end = offset_j + height;
-
-                    for c in 0..width {
+                    let normal_start = offsets[j];
+                    let normal_end = normal_start + widths[j];
+                    for c in 0..width_i {
                         let col_idx = offset_i + c;
                         if col_idx >= cols {
                             continue;
                         }
-                        let clamped_start = normal_start.max(col_idx);
-                        if clamped_start <= normal_end {
+                        let start = normal_start.max(col_idx);
+                        if start < normal_end {
                             intervals.push(Interval {
                                 col: col_idx,
-                                start: clamped_start,
+                                start,
                                 end: normal_end,
                             });
                         }
                     }
                 }
             }
+
+            // Record the flat factor plan with block descriptors. Its explicit
+            // LUT indices are resolved from the symbolic pattern below.
+            let mut slots = Vec::with_capacity(nslots);
+            for (slot, &v_id) in ii.iter().enumerate() {
+                slots.push(SlotPlan {
+                    vertex_id: v_id,
+                    offset: if optimizable[slot] { offsets[slot] } else { 0 },
+                    optimizable: optimizable[slot],
+                    cols: widths[slot],
+                });
+            }
+            let mut blocks = Vec::new();
+            for i in 0..nslots {
+                if !optimizable[i] {
+                    continue;
+                }
+                let offset_i = offsets[i];
+                let rows_i = widths[i];
+                for j in 0..nslots {
+                    if !optimizable[j] {
+                        continue;
+                    }
+                    let offset_j = offsets[j];
+                    let cols_j = widths[j];
+                    let is_diag = match offset_i.cmp(&offset_j) {
+                        std::cmp::Ordering::Equal => true,
+                        std::cmp::Ordering::Greater => false,
+                        std::cmp::Ordering::Less => continue,
+                    };
+                    blocks.push(PendingLutBlock {
+                        is_diag,
+                        row_offset: offset_i,
+                        col_offset: offset_j,
+                        rows: rows_i,
+                        cols: cols_j,
+                    });
+                }
+            }
+            pending_plans.push(PendingFactorPlan {
+                edge_id,
+                slots,
+                blocks,
+                max_block,
+                max_residual,
+            });
         }
 
         // Every vertex needs its diagonal block in the pattern even when no factor
@@ -806,82 +879,152 @@ impl SparseAssembler {
             }
         }
 
-        intervals.sort_unstable_by_key(|k| k.col);
+        // Counting-sort intervals into per-column runs; each column's intervals
+        // then only need a small local sort before merging.
+        let mut col_offsets = vec![0usize; cols + 1];
+        for interval in &intervals {
+            col_offsets[interval.col + 1] += 1;
+        }
+        for col in 0..cols {
+            col_offsets[col + 1] += col_offsets[col];
+        }
+        let mut col_cursor = col_offsets[..cols].to_vec();
+        let mut sorted_intervals = vec![
+            Interval {
+                col: 0,
+                start: 0,
+                end: 0,
+            };
+            intervals.len()
+        ];
+        for interval in &intervals {
+            let pos = col_cursor[interval.col];
+            sorted_intervals[pos] = *interval;
+            col_cursor[interval.col] += 1;
+        }
 
         let mut row_i = Vec::with_capacity(intervals.len() * 4);
-        let add_row_i = |curr_start: usize, curr_end: usize, vec: &mut Vec<usize>| {
-            vec.extend(curr_start..curr_end);
-        };
-
         let mut col_i = Vec::with_capacity(cols + 1);
         col_i.push(0);
+        // Merged row ranges per column, used to resolve off-diagonal LUT block
+        // starts directly from the symbolic pattern.
+        let mut merged_ranges: Vec<MergedRange> = Vec::new();
+        let mut range_col_offsets = Vec::with_capacity(cols + 1);
+        range_col_offsets.push(0);
 
-        let mut end_idx = 0;
-        while end_idx < intervals.len() {
-            let current_col = intervals[end_idx].col;
-            while col_i.len() < current_col + 1 {
-                col_i.push(row_i.len());
-            }
-
-            let start_idx = end_idx;
-            while end_idx < intervals.len() && intervals[end_idx].col == current_col {
-                end_idx += 1;
-            }
-
-            let col_intervals = &mut intervals[start_idx..end_idx];
-            col_intervals.sort_unstable_by_key(|a| a.start);
-
-            if let Some(first_interval) = col_intervals.first() {
-                let mut curr_start = first_interval.start;
-                let mut curr_end = first_interval.end;
-
+        for col in 0..cols {
+            let start_idx = col_offsets[col];
+            let end_idx = col_offsets[col + 1];
+            if end_idx > start_idx {
+                let col_intervals = &mut sorted_intervals[start_idx..end_idx];
+                if col_intervals.len() > 1 {
+                    col_intervals.sort_unstable_by_key(|a| a.start);
+                }
+                let first = col_intervals[0];
+                let mut curr_start = first.start;
+                let mut curr_end = first.end;
                 for next in col_intervals.iter().skip(1) {
                     if next.start < curr_end {
                         curr_end = curr_end.max(next.end);
                     } else {
-                        add_row_i(curr_start, curr_end, &mut row_i);
+                        merged_ranges.push(MergedRange {
+                            start: curr_start,
+                            end: curr_end,
+                            index: row_i.len(),
+                        });
+                        row_i.extend(curr_start..curr_end);
                         curr_start = next.start;
                         curr_end = next.end;
                     }
                 }
-                add_row_i(curr_start, curr_end, &mut row_i);
+                merged_ranges.push(MergedRange {
+                    start: curr_start,
+                    end: curr_end,
+                    index: row_i.len(),
+                });
+                row_i.extend(curr_start..curr_end);
             }
-        }
-
-        while col_i.len() < cols + 1 {
             col_i.push(row_i.len());
+            range_col_offsets.push(merged_ranges.len());
         }
 
-        Ok(SymbolicSparseColMat::<usize>::new_checked(
-            cols, cols, col_i, None, row_i,
-        ))
-    }
-    fn rebuild_jacobian_ws(&mut self, graph: &Graph) -> Result<(), SparseSolverError> {
-        let mut jws = JacobianWorkspace::default();
-
-        for key in graph.factor_ids() {
-            let Some(edge) = graph.factor_raw(key) else {
-                continue;
-            };
-            match self.build_factor_plan(graph, key, edge)? {
-                FactorPlanBuild::Ready {
-                    plan,
-                    max_block,
-                    max_residual,
-                } => {
-                    jws.max_block = jws.max_block.max(max_block);
-                    jws.max_residual = jws.max_residual.max(max_residual);
-                    jws.plans.push(plan);
+        let mut jacobian_ws = JacobianWorkspace {
+            plans: Vec::with_capacity(pending_plans.len()),
+            max_block: 0,
+            max_residual: 0,
+        };
+        for pending in pending_plans {
+            jacobian_ws.max_block = jacobian_ws.max_block.max(pending.max_block);
+            jacobian_ws.max_residual = jacobian_ws.max_residual.max(pending.max_residual);
+            let mut lut_blocks = Vec::with_capacity(pending.blocks.len());
+            let mut lut_indices = Vec::new();
+            for block in pending.blocks {
+                let start = lut_indices.len();
+                if block.is_diag {
+                    for j_idx in 0..block.cols {
+                        if j_idx >= block.rows {
+                            continue;
+                        }
+                        let col = block.col_offset + j_idx;
+                        if col >= cols {
+                            return Err(missing_sparse_index(block.row_offset + j_idx, col));
+                        }
+                        let base = col_i[col];
+                        for i_idx in j_idx..block.rows {
+                            let row = block.row_offset + i_idx;
+                            let idx = base + (i_idx - j_idx);
+                            if row_i.get(idx) != Some(&row) {
+                                return Err(missing_sparse_index(row, col));
+                            }
+                            lut_indices.push(idx);
+                        }
+                    }
+                } else {
+                    for j_idx in 0..block.cols {
+                        if block.rows == 0 {
+                            continue;
+                        }
+                        let col = block.col_offset + j_idx;
+                        if col >= cols {
+                            return Err(missing_sparse_index(block.row_offset, col));
+                        }
+                        let Some(base) = lookup_merged_range_index(
+                            &merged_ranges,
+                            &range_col_offsets,
+                            col,
+                            block.row_offset,
+                        ) else {
+                            return Err(missing_sparse_index(block.row_offset, col));
+                        };
+                        for i_idx in 0..block.rows {
+                            let row = block.row_offset + i_idx;
+                            let idx = base + i_idx;
+                            if row_i.get(idx) != Some(&row) {
+                                return Err(missing_sparse_index(row, col));
+                            }
+                            lut_indices.push(idx);
+                        }
+                    }
                 }
-                FactorPlanBuild::MissingIndex { row, col } => {
-                    return Err(SparseSolverError::Invariant {
-                        message: format!("missing sparse index ({row}, {col}) in symbolic pattern"),
-                    });
-                }
+                lut_blocks.push(LutBlock {
+                    is_diag: block.is_diag,
+                    len: lut_indices.len() - start,
+                    start,
+                });
             }
+            jacobian_ws.plans.push(FactorPlan {
+                edge_id: pending.edge_id,
+                slots: pending.slots,
+                lut_blocks,
+                lut_indices,
+            });
         }
-        self.jacobian_ws = jws;
-        Ok(())
+
+        let symbolic = SymbolicSparseColMat::<usize>::new_checked(cols, cols, col_i, None, row_i);
+        Ok(SymbolicBuild {
+            symbolic,
+            jacobian_ws,
+        })
     }
 
     /// Linearize all factors and assemble the sparse normal equations.
@@ -1088,6 +1231,56 @@ impl SparseAssembler {
     }
 }
 
+struct SymbolicBuild {
+    symbolic: SymbolicSparseColMat<usize>,
+    /// Plans carry original-order symbolic CSC indices until
+    /// [`SparseAssembler::remap_plan_indices`] maps them to factored order.
+    jacobian_ws: JacobianWorkspace,
+}
+
+struct PendingFactorPlan {
+    edge_id: usize,
+    slots: Vec<SlotPlan>,
+    blocks: Vec<PendingLutBlock>,
+    max_block: usize,
+    max_residual: usize,
+}
+
+struct PendingLutBlock {
+    is_diag: bool,
+    row_offset: usize,
+    col_offset: usize,
+    rows: usize,
+    cols: usize,
+}
+
+#[derive(Clone, Copy)]
+struct MergedRange {
+    start: usize,
+    end: usize,
+    index: usize,
+}
+
+fn missing_sparse_index(row: usize, col: usize) -> SparseSolverError {
+    SparseSolverError::Invariant {
+        message: format!("missing sparse index ({row}, {col}) in symbolic pattern"),
+    }
+}
+
+fn lookup_merged_range_index(
+    merged_ranges: &[MergedRange],
+    range_col_offsets: &[usize],
+    col: usize,
+    row: usize,
+) -> Option<usize> {
+    let start = *range_col_offsets.get(col)?;
+    let end = *range_col_offsets.get(col + 1)?;
+    let ranges = merged_ranges.get(start..end)?;
+    let pos = ranges.partition_point(|r| r.start <= row);
+    let range = ranges.get(pos.checked_sub(1)?)?;
+    (row < range.end).then_some(range.index + (row - range.start))
+}
+
 enum FactorPlanBuild {
     Ready {
         plan: FactorPlan,
@@ -1095,7 +1288,7 @@ enum FactorPlanBuild {
         max_residual: usize,
     },
     /// A new edge requires sparse entries not present in the current symbolic pattern.
-    MissingIndex { row: usize, col: usize },
+    MissingIndex,
 }
 
 #[derive(Default, Debug, Clone)]
@@ -1109,7 +1302,7 @@ struct JacobianWorkspace {
     max_residual: usize,
 }
 
-#[derive(Default, Debug, Clone)]
+#[derive(Default, Debug, Clone, PartialEq, Eq)]
 struct FactorPlan {
     edge_id: usize,
     slots: Vec<SlotPlan>,
@@ -1118,7 +1311,7 @@ struct FactorPlan {
     lut_indices: Vec<usize>,
 }
 
-#[derive(Default, Debug, Clone)]
+#[derive(Default, Debug, Clone, PartialEq, Eq)]
 struct SlotPlan {
     vertex_id: usize,
     /// Column offset in the sparse Hessian (valid for optimizable slots).
@@ -1127,7 +1320,7 @@ struct SlotPlan {
     cols: usize,
 }
 
-#[derive(Default, Debug, Clone)]
+#[derive(Default, Debug, Clone, PartialEq, Eq)]
 struct LutBlock {
     is_diag: bool,
     /// Number of flattened indices used by this block.
@@ -1190,6 +1383,297 @@ mod tests {
         let delta = a.solve(g, None).unwrap();
         assert!(delta.iter().all(|v| v.is_finite()));
         delta
+    }
+
+    fn reference_symbolic(
+        graph: &Graph,
+        vertex_map: &HashMap<usize, usize>,
+        cols: usize,
+        factor_ids: &[usize],
+    ) -> (Vec<usize>, Vec<usize>) {
+        let mut intervals = Vec::new();
+        for &edge_id in factor_ids {
+            let edge = graph.factor_raw(edge_id).unwrap();
+            let ii = edge.vertices();
+            for i in 0..ii.len() {
+                let vtx_i = graph.vertex_raw(ii[i]).unwrap();
+                let offset_i = vertex_map[&ii[i]];
+                let width = edge.jacobian_cols(i).unwrap();
+                let i_optimizable = vtx_i.is_optimizable();
+                for j in 0..ii.len() {
+                    let vtx_j = graph.vertex_raw(ii[j]).unwrap();
+                    if !i_optimizable && !vtx_j.is_optimizable() {
+                        continue;
+                    }
+                    let offset_j = vertex_map[&ii[j]];
+                    let height = edge.jacobian_cols(j).unwrap();
+                    let normal_start = offset_j;
+                    let normal_end = offset_j + height;
+                    for c in 0..width {
+                        let col_idx = offset_i + c;
+                        if col_idx >= cols {
+                            continue;
+                        }
+                        let clamped_start = normal_start.max(col_idx);
+                        if clamped_start <= normal_end {
+                            intervals.push(Interval {
+                                col: col_idx,
+                                start: clamped_start,
+                                end: normal_end,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        for (&v_id, &offset) in vertex_map {
+            let vertex = graph.vertex_raw(v_id).unwrap();
+            let dof = vertex.get_optim_size();
+            for c in 0..dof {
+                intervals.push(Interval {
+                    col: offset + c,
+                    start: offset + c,
+                    end: offset + dof,
+                });
+            }
+        }
+        intervals.sort_unstable_by_key(|k| k.col);
+        let mut row_i = Vec::new();
+        let mut col_i = vec![0];
+        let mut end_idx = 0;
+        while end_idx < intervals.len() {
+            let current_col = intervals[end_idx].col;
+            while col_i.len() < current_col + 1 {
+                col_i.push(row_i.len());
+            }
+            let start_idx = end_idx;
+            while end_idx < intervals.len() && intervals[end_idx].col == current_col {
+                end_idx += 1;
+            }
+            let col_intervals = &mut intervals[start_idx..end_idx];
+            col_intervals.sort_unstable_by_key(|a| a.start);
+            if let Some(first) = col_intervals.first() {
+                let mut curr_start = first.start;
+                let mut curr_end = first.end;
+                for next in col_intervals.iter().skip(1) {
+                    if next.start < curr_end {
+                        curr_end = curr_end.max(next.end);
+                    } else {
+                        row_i.extend(curr_start..curr_end);
+                        curr_start = next.start;
+                        curr_end = next.end;
+                    }
+                }
+                row_i.extend(curr_start..curr_end);
+            }
+        }
+        while col_i.len() < cols + 1 {
+            col_i.push(row_i.len());
+        }
+        (col_i, row_i)
+    }
+
+    fn reference_plan_for_edge(
+        graph: &Graph,
+        edge_id: usize,
+        vertex_map: &HashMap<usize, usize>,
+        workspace: &SparseWorkspace,
+    ) -> FactorPlan {
+        let edge = graph.factor_raw(edge_id).unwrap();
+        let ii = edge.vertices();
+        let mut slots = Vec::with_capacity(ii.len());
+        let mut optimizable = Vec::with_capacity(ii.len());
+        for &v_id in ii {
+            let vertex = graph.vertex_raw(v_id).unwrap();
+            optimizable.push(vertex.is_optimizable());
+        }
+        for (slot, &is_opt) in optimizable.iter().enumerate() {
+            let cols = edge.jacobian_cols(slot).unwrap();
+            slots.push(SlotPlan {
+                vertex_id: ii[slot],
+                offset: 0,
+                optimizable: is_opt,
+                cols,
+            });
+        }
+        let mut plan = FactorPlan {
+            edge_id,
+            slots,
+            lut_blocks: Vec::new(),
+            lut_indices: Vec::new(),
+        };
+        for i in 0..ii.len() {
+            if !plan.slots[i].optimizable {
+                continue;
+            }
+            let offset_i = vertex_map[&ii[i]];
+            let rows_i = plan.slots[i].cols;
+            plan.slots[i].offset = offset_i;
+            for j in 0..ii.len() {
+                if !plan.slots[j].optimizable {
+                    continue;
+                }
+                let cols_j = plan.slots[j].cols;
+                let offset_j = vertex_map[&ii[j]];
+                plan.slots[j].offset = offset_j;
+                if offset_i == offset_j {
+                    let start = plan.lut_indices.len();
+                    for j_idx in 0..cols_j {
+                        for i_idx in j_idx..rows_i {
+                            let row = offset_i + i_idx;
+                            let col = offset_j + j_idx;
+                            plan.lut_indices
+                                .push(workspace.try_get_value_index_k(row, col).unwrap());
+                        }
+                    }
+                    plan.lut_blocks.push(LutBlock {
+                        is_diag: true,
+                        len: plan.lut_indices.len() - start,
+                        start,
+                    });
+                } else if offset_j < offset_i {
+                    let start = plan.lut_indices.len();
+                    for j_idx in 0..cols_j {
+                        for i_idx in 0..rows_i {
+                            let row = offset_i + i_idx;
+                            let col = offset_j + j_idx;
+                            plan.lut_indices
+                                .push(workspace.try_get_value_index_k(row, col).unwrap());
+                        }
+                    }
+                    plan.lut_blocks.push(LutBlock {
+                        is_diag: false,
+                        len: plan.lut_indices.len() - start,
+                        start,
+                    });
+                }
+            }
+        }
+        plan
+    }
+
+    fn assert_plans_match_reference(graph: &Graph, assembler: &SparseAssembler) {
+        let layout = graph.vertex_layout().unwrap();
+        let factor_ids = graph.factor_ids();
+        assert_eq!(assembler.jacobian_ws.plans.len(), factor_ids.len());
+        let mut max_block = 0usize;
+        let mut max_residual = 0usize;
+        for (plan, edge_id) in assembler.jacobian_ws.plans.iter().zip(factor_ids.iter()) {
+            let edge = graph.factor_raw(*edge_id).unwrap();
+            max_residual = max_residual.max(edge.get_info().ncols());
+            for slot in 0..edge.vertices().len() {
+                max_block = max_block.max(edge.jacobian_cols(slot).unwrap());
+            }
+            let expected =
+                reference_plan_for_edge(graph, *edge_id, &layout.offsets, &assembler.workspace);
+            assert_eq!(
+                plan, &expected,
+                "factored LUT plan mismatch for edge {edge_id}"
+            );
+        }
+        assert_eq!(assembler.jacobian_ws.max_block, max_block);
+        assert_eq!(assembler.jacobian_ws.max_residual, max_residual);
+    }
+
+    fn assert_symbolic_pattern_matches_reference(graph: &Graph) {
+        let layout = graph.vertex_layout().unwrap();
+        let factor_ids = graph.factor_ids();
+        let expected = reference_symbolic(graph, &layout.offsets, layout.total_dof, &factor_ids);
+        let SymbolicBuild { symbolic, .. } =
+            SparseAssembler::build_symbolic(graph, &layout.offsets, layout.total_dof, &factor_ids)
+                .unwrap();
+        assert_eq!(symbolic.col_ptr(), expected.0.as_slice());
+        assert_eq!(symbolic.row_idx(), expected.1.as_slice());
+    }
+
+    fn build_mixed_graph() -> Graph {
+        let mut g = Graph::default();
+        let v0 = g
+            .add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), false))
+            .unwrap()
+            .as_usize();
+        let v1 = g
+            .add_vertex(SE2Vertex::new(
+                TangentW::<SE2>::na_new([0.1, 0.0, 0.0]).eexp(),
+                true,
+            ))
+            .unwrap()
+            .as_usize();
+        let v2 = g
+            .add_vertex(SE2Vertex::new(
+                TangentW::<SE2>::na_new([0.2, 0.0, 0.0]).eexp(),
+                true,
+            ))
+            .unwrap()
+            .as_usize();
+        let v3 = g
+            .add_vertex(SE2Vertex::new(
+                TangentW::<SE2>::na_new([0.3, 0.0, 0.0]).eexp(),
+                false,
+            ))
+            .unwrap()
+            .as_usize();
+        add_between(&mut g, v0, v1, 1.0, 0.0, 0.0);
+        add_between(&mut g, v1, v2, 1.0, 0.0, 0.0);
+        add_between(&mut g, v2, v3, 1.0, 0.0, 0.0);
+        // Fixed-fixed edge: its blocks are absent from the pattern, but it still
+        // gets an (empty) plan entry and determines max_residual/max_block.
+        add_between(&mut g, v0, v3, 2.0, 0.0, 0.0);
+        g
+    }
+
+    #[test]
+    fn symbolic_pattern_and_factored_luts_match_reference_setup() {
+        let g = build_mixed_graph();
+        assert_symbolic_pattern_matches_reference(&g);
+        let assembler = SparseAssembler::try_new(&g, Ordering::Amd).unwrap();
+        assert_plans_match_reference(&g, &assembler);
+        let nnz = assembler.workspace.mat.compute_nnz();
+        for plan in &assembler.jacobian_ws.plans {
+            assert!(plan.lut_indices.iter().all(|&idx| idx < nnz));
+        }
+    }
+
+    #[test]
+    fn factored_luts_match_reference_after_incremental_edits() {
+        let mut g = build_mixed_graph();
+        let layout = g.vertex_layout().unwrap();
+        let v0 = layout.ids[0];
+        let v1 = layout.ids[1];
+        let v2 = layout.ids[2];
+        let v4 = g
+            .add_vertex(SE2Vertex::new(
+                TangentW::<SE2>::na_new([0.4, 0.0, 0.0]).eexp(),
+                true,
+            ))
+            .unwrap()
+            .as_usize();
+        add_between(&mut g, v0, v4, 1.4, 0.0, 0.0);
+        let e02 = add_between(&mut g, v0, v2, 2.0, 0.0, 0.0);
+        assert_symbolic_pattern_matches_reference(&g);
+        let mut assembler = SparseAssembler::try_new(&g, Ordering::Amd).unwrap();
+        assert_plans_match_reference(&g, &assembler);
+
+        // Removal: plan entry is dropped while remaining plans stay valid. The
+        // symbolic pattern intentionally remains a superset.
+        g.remove_edge_raw(e02).unwrap();
+        assembler.ensure_current(&g).unwrap();
+        assert_plans_match_reference(&g, &assembler);
+
+        // Covered edge add: plan resolved directly against existing pattern.
+        add_between(&mut g, v1, v0, 0.5, 0.1, 0.0);
+        assembler.ensure_current(&g).unwrap();
+        assert_plans_match_reference(&g, &assembler);
+
+        // New optimizable-optimizable block add: pattern + plan LUT rebuilt
+        // while reusing the permutation.
+        add_between(&mut g, v2, v4, 2.1, 0.0, 0.0);
+        assembler.ensure_current(&g).unwrap();
+        assert_symbolic_pattern_matches_reference(&g);
+        assert_plans_match_reference(&g, &assembler);
+
+        let delta = solve_delta(&mut g, &mut assembler);
+        assert_eq!(delta.len(), assembler.workspace.dim());
     }
 
     #[test]
