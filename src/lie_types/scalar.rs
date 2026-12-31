@@ -162,6 +162,24 @@ impl LieScalar for f64 {
     }
 }
 
+/// Fused multiply-add only when the compilation target has hardware FMA.
+///
+/// On baseline x86-64, `f64::mul_add` lowers to a software libm call, which is
+/// disproportionately expensive inside `DualN` lane loops.
+#[inline(always)]
+#[allow(clippy::inline_always)] // Must inline into generic DualN monomorphizations to avoid FMA calls.
+#[allow(clippy::suboptimal_flops)] // Plain mul+add avoids software FMA calls on non-FMA targets.
+fn mul_add_f64(a: f64, b: f64, c: f64) -> f64 {
+    #[cfg(target_feature = "fma")]
+    {
+        a.mul_add(b, c)
+    }
+    #[cfg(not(target_feature = "fma"))]
+    {
+        a * b + c
+    }
+}
+
 /// Forward-mode dual number: `re + sum eps[l]·ε_l`, with `ε_i*ε_j = 0`.
 ///
 /// `N` is the number of derivative lanes propagated in one evaluation. The
@@ -307,7 +325,9 @@ impl<const N: usize> Sub for DualN<N> {
 impl<const N: usize> Mul for DualN<N> {
     type Output = Self;
     fn mul(self, rhs: Self) -> Self {
-        self.zip_lanes(rhs, self.re * rhs.re, |a, b| self.re.mul_add(b, a * rhs.re))
+        self.zip_lanes(rhs, self.re * rhs.re, |a, b| {
+            mul_add_f64(self.re, b, a * rhs.re)
+        })
     }
 }
 
@@ -320,7 +340,7 @@ impl<const N: usize> Div for DualN<N> {
         }
         let denom = rhs.re * rhs.re;
         self.zip_lanes(rhs, self.re / rhs.re, |a, b| {
-            a.mul_add(rhs.re, -(self.re * b)) / denom
+            mul_add_f64(a, rhs.re, -(self.re * b)) / denom
         })
     }
 }
@@ -438,22 +458,24 @@ impl<const N: usize> LieScalar for DualN<N> {
         if !(-1.0..=1.0).contains(&self.re) {
             return Self::from_lanes(f64::NAN, [f64::NAN; N]);
         }
-        if self.re.mul_add(-self.re, 1.0) == 0.0 {
+        if mul_add_f64(-self.re, self.re, 1.0) == 0.0 {
             // Endpoint derivative is singular; return constant endpoint to avoid
             // NaN poisoning in Lie computations.
             return Self::constant_n(self.re.acos());
         }
-        let denom = self.re.mul_add(-self.re, 1.0).sqrt();
+        let denom = mul_add_f64(-self.re, self.re, 1.0).sqrt();
         let re = self.re.acos();
         self.map_lanes(re, |e| -e / denom)
     }
     fn atan2(self, x: Self) -> Self {
-        let denom = x.re.mul_add(x.re, self.re * self.re);
+        let denom = mul_add_f64(x.re, x.re, self.re * self.re);
         if denom == 0.0 {
             return Self::from_lanes(f64::NAN, [f64::NAN; N]);
         }
         let re = self.re.atan2(x.re);
-        self.zip_lanes(x, re, |ye, xe| x.re.mul_add(ye, -(self.re * xe)) / denom)
+        self.zip_lanes(x, re, |ye, xe| {
+            mul_add_f64(x.re, ye, -(self.re * xe)) / denom
+        })
     }
     fn sqrt(self) -> Self {
         if self.re < 0.0 {
