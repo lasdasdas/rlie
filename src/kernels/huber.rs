@@ -149,7 +149,9 @@ mod tests {
         }
         assert_eq!(h.rho(0.0), 0.0);
         assert_eq!(h.rho(0.25), 0.25);
-        assert_eq!(h.rho(4.0), 4.0);
+        assert_eq!(h.rho(1.0), 1.0);
+        // Above k^2=1: rho(chi2) = 2*k*sqrt(chi2) - k^2.
+        assert_eq!(h.rho(4.0), 3.0);
         let e = 4.0;
         let expected = 2.0 * 1.0 * e - 1.0;
         assert!((h.rho(16.0) - expected).abs() < 1e-12);
