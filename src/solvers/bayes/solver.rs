@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 
-use crate::edges::edge::EdgeTrait;
+use crate::edges::edge::BoxedEdge;
 use crate::solvers::bayes::tree::BayesTree;
 use crate::solvers::graph::Graph;
 use crate::solvers::graph::GraphError;
@@ -14,7 +14,7 @@ pub use crate::solvers::bayes::error::BayesSolverError;
 use crate::solvers::solver_traits::{
     GN, GNOpts, LM, LMOpts, OptValidationError, SolveResult, SolverTraits, StopReason,
 };
-use crate::vertices::vertex::{VertexId, VertexTrait};
+use crate::vertices::vertex::{BoxedVertex, VertexId};
 
 /// Configuration for [`BayesSolver`].
 #[derive(Clone, Debug)]
@@ -354,8 +354,8 @@ impl BayesSolver<'_> {
     /// Returns [`BayesSolverError`] on invalid graph state, invalid options, or failed factorization.
     pub fn update(
         &mut self,
-        new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
-        new_factors: Vec<Box<dyn EdgeTrait>>,
+        new_vertices: Vec<(usize, BoxedVertex)>,
+        new_factors: Vec<BoxedEdge>,
     ) -> Result<SolveResult, BayesSolverError> {
         let opts = self.config.default_update_opts.clone();
         self.update_with_opts(new_vertices, new_factors, opts)
@@ -372,8 +372,8 @@ impl BayesSolver<'_> {
     #[allow(clippy::needless_pass_by_value)] // Public API keeps owned options for caller ergonomics.
     pub fn update_with_opts_and_ids(
         &mut self,
-        new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
-        new_factors: Vec<Box<dyn EdgeTrait>>,
+        new_vertices: Vec<(usize, BoxedVertex)>,
+        new_factors: Vec<BoxedEdge>,
         opts: LMOpts,
     ) -> Result<(SolveResult, Vec<usize>), BayesSolverError> {
         self.ensure_graph_generation()?;
@@ -473,8 +473,8 @@ impl BayesSolver<'_> {
     #[allow(clippy::needless_pass_by_value)] // Public API keeps owned options for caller ergonomics.
     pub fn update_with_opts(
         &mut self,
-        new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
-        new_factors: Vec<Box<dyn EdgeTrait>>,
+        new_vertices: Vec<(usize, BoxedVertex)>,
+        new_factors: Vec<BoxedEdge>,
         opts: LMOpts,
     ) -> Result<SolveResult, BayesSolverError> {
         let (res, _ids) = self.update_with_opts_and_ids(new_vertices, new_factors, opts)?;

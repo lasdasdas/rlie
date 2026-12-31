@@ -84,7 +84,7 @@ impl std::error::Error for VertexTupleError {
 }
 
 /// A tuple of vertex types that an edge connects to.
-pub trait VertexTuple: 'static + Send + Sync {
+pub trait VertexTuple {
     const LEN: usize;
     type RefTuple<'a>;
     type DataTuple<S: LieScalar + RealLift + RealPart + 'static>;

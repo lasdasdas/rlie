@@ -136,19 +136,26 @@ struct SolverFactory<T: LieTrait> {
 
 impl<LieType> SolverFactory<LieType>
 where
-    LieType: LieTrait + RandTangentProvider<LieType>,
-    ManifoldW<LieType>: FromDMatrix,
-    PointW<LieType>: FromDMatrix,
-    TangentW<LieType>: FromDMatrix,
-    <LieType as LieTrait>::ManifoldT: SqMatrixTrait,
-    <LieType as LieTrait>::JacobianT: ToDMatrix,
-    <LieType as LieTrait>::ActJacobianManifoldT: ToDMatrix,
-    <LieType as LieTrait>::ActJacobianPointT: ToDMatrix,
-    rsophus::vertices::vertex::LieVertex<LieType>: rsophus::edges::edge::VertexSpec,
-    rsophus::vertices::vertex::PointLieVertex<LieType>: rsophus::edges::edge::VertexSpec,
-    BetweenEdgeAnalytic<LieType>: rsophus::edges::edge::EdgeTrait,
-    rsophus::edges::unary_lie::UnaryEdgeAnalytic<LieType>: rsophus::edges::edge::EdgeTrait,
-    rsophus::edges::pt_lie::PointLieEdgeAnalytic<LieType>: rsophus::edges::edge::EdgeTrait,
+    LieType: LieTrait + RandTangentProvider<LieType> + Send + Sync + 'static,
+    ManifoldW<LieType>: FromDMatrix + Send + Sync,
+    PointW<LieType>: FromDMatrix + Send + Sync,
+    TangentW<LieType>: FromDMatrix + Send + Sync,
+    <LieType as LieTrait>::ManifoldT: SqMatrixTrait + Send + Sync + 'static,
+    <LieType as LieTrait>::TangentT: Send + Sync + 'static,
+    <LieType as LieTrait>::AlgebraT: Send + Sync + 'static,
+    <LieType as LieTrait>::PointT: Send + Sync + 'static,
+    <LieType as LieTrait>::JacobianT: ToDMatrix + Send + Sync + 'static,
+    <LieType as LieTrait>::ActJacobianManifoldT: ToDMatrix + Send + Sync + 'static,
+    <LieType as LieTrait>::ActJacobianPointT: ToDMatrix + Send + Sync + 'static,
+    rsophus::vertices::vertex::LieVertex<LieType>:
+        rsophus::edges::edge::VertexSpec + Clone + Send + Sync + 'static,
+    rsophus::vertices::vertex::PointLieVertex<LieType>:
+        rsophus::edges::edge::VertexSpec + Clone + Send + Sync + 'static,
+    BetweenEdgeAnalytic<LieType>: rsophus::edges::edge::EdgeTrait + Clone + Send + Sync + 'static,
+    rsophus::edges::unary_lie::UnaryEdgeAnalytic<LieType>:
+        rsophus::edges::edge::EdgeTrait + Clone + Send + Sync + 'static,
+    rsophus::edges::pt_lie::PointLieEdgeAnalytic<LieType>:
+        rsophus::edges::edge::EdgeTrait + Clone + Send + Sync + 'static,
 {
     fn new_trajectory(num_poses: usize) -> Self {
         // type LieVertex<U> = BaseVertex<ManifoldW<U>, U>;
@@ -552,25 +559,25 @@ mod test_io {
                 .unwrap()
                 .optimizable(false);
 
-            let below_edges: Vec<(usize, Box<dyn EdgeTrait>)> = graph_split
+            let below_edges: Vec<(usize, rsophus::edges::edge::BoxedEdge)> = graph_split
                 .factors()
                 .filter(|(_, e)| e.get_vertices().iter().all(|&v| v <= split_threshold))
                 .map(|(id, e)| (id.as_usize(), e.clone_as_box_edge()))
                 .collect();
 
-            let above_edges: Vec<Box<dyn EdgeTrait>> = graph_split
+            let above_edges: Vec<rsophus::edges::edge::BoxedEdge> = graph_split
                 .factors()
                 .filter(|(_, e)| e.get_vertices().iter().any(|&v| v > split_threshold))
                 .map(|(_, e)| e.clone_as_box_edge())
                 .collect();
 
-            let below_vertices: Vec<(usize, Box<dyn VertexTrait>)> = graph_split
+            let below_vertices: Vec<(usize, rsophus::vertices::vertex::BoxedVertex)> = graph_split
                 .vertices()
                 .filter(|&(id, _)| id.as_usize() <= split_threshold)
                 .map(|(id, v)| (id.as_usize(), v.clone_as_box()))
                 .collect();
 
-            let above_vertices: Vec<(usize, Box<dyn VertexTrait>)> = graph_split
+            let above_vertices: Vec<(usize, rsophus::vertices::vertex::BoxedVertex)> = graph_split
                 .vertices()
                 .filter(|&(id, _)| id.as_usize() > split_threshold)
                 .map(|(id, v)| (id.as_usize(), v.clone_as_box()))

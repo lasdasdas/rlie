@@ -14,8 +14,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use nalgebra as na;
 
-use crate::edges::edge::EdgeTrait;
-use crate::vertices::vertex::{DynEdgeId, DynVertexId, EdgeId, VertexId, VertexTrait};
+use crate::edges::edge::{BoxedEdge, EdgeTrait, GraphEdge};
+use crate::vertices::vertex::{
+    BoxedVertex, DynEdgeId, DynVertexId, EdgeId, GraphVertex, VertexId, VertexTrait,
+};
 
 pub use error::GraphError;
 pub(crate) use layout::VertexLayout;
@@ -28,7 +30,7 @@ pub(crate) struct VertexStateBackup {
     entries: Vec<(usize, usize, usize)>,
     data: Vec<f64>,
     /// Fallback for vertex types that don't support flat backup.
-    boxed: BTreeMap<usize, Box<dyn VertexTrait>>,
+    boxed: BTreeMap<usize, BoxedVertex>,
 }
 
 impl VertexStateBackup {
@@ -40,10 +42,19 @@ impl VertexStateBackup {
     }
 }
 
+/// Factor graph storage.
+///
+/// # Thread safety (parallel Jacobian boundary)
+///
+/// `Graph` stores graph-facing trait objects ([`BoxedVertex`] / [`BoxedEdge`]),
+/// which require `Send + Sync`. This keeps `Graph: Send + Sync` so a future
+/// parallel Jacobian pass can share graph/edge/vertex state across threads.
+/// Pure math/edge/vertex traits remain free of `Send + Sync`; the bound is
+/// enforced at graph insertion/storage APIs.
 #[derive(Clone)]
 pub struct Graph {
-    edges: BTreeMap<usize, Box<dyn EdgeTrait>>,
-    vertices: BTreeMap<usize, Box<dyn VertexTrait>>,
+    edges: BTreeMap<usize, BoxedEdge>,
+    vertices: BTreeMap<usize, BoxedVertex>,
     edges_by_vertex: BTreeMap<usize, Vec<usize>>,
     next_vertex_id: usize,
     next_edge_id: usize,
@@ -91,13 +102,15 @@ impl Graph {
         if expected != std::any::TypeId::of::<()>() && v.as_ref().as_any().type_id() != expected {
             return None;
         }
-        Some(v.as_ref())
+        Some(v.as_ref() as &dyn VertexTrait)
     }
 
     /// Read access by raw usize (explicit escape hatch).
     #[must_use]
-    pub(crate) fn vertex_raw(&self, id: usize) -> Option<&dyn VertexTrait> {
-        self.vertex(VertexId::<()>::from_raw(id))
+    pub(crate) fn vertex_raw(&self, id: usize) -> Option<&dyn GraphVertex> {
+        self.vertices
+            .get(&id)
+            .map(|v| v.as_ref() as &dyn GraphVertex)
     }
 
     /// Mutable access to a vertex by typed handle.
@@ -113,7 +126,7 @@ impl Graph {
         if expected != std::any::TypeId::of::<()>() && v.as_ref().as_any().type_id() != expected {
             return None;
         }
-        Some(v.as_mut())
+        Some(v.as_mut() as &mut dyn VertexTrait)
     }
 
     /// Typed read access to a vertex.
@@ -182,17 +195,17 @@ impl Graph {
     }
 
     /// Iterate over every vertex id and vertex.
-    pub fn vertices(&self) -> impl Iterator<Item = (DynVertexId, &dyn VertexTrait)> + '_ {
+    pub fn vertices(&self) -> impl Iterator<Item = (DynVertexId, &dyn GraphVertex)> + '_ {
         self.vertices
             .iter()
-            .map(|(&id, v)| (VertexId::from_raw(id), v.as_ref()))
+            .map(|(&id, v)| (VertexId::from_raw(id), v.as_ref() as &dyn GraphVertex))
     }
 
     /// Iterate over every factor id and factor.
-    pub fn factors(&self) -> impl Iterator<Item = (DynEdgeId, &dyn EdgeTrait)> + '_ {
+    pub fn factors(&self) -> impl Iterator<Item = (DynEdgeId, &dyn GraphEdge)> + '_ {
         self.edges
             .iter()
-            .map(|(&id, e)| (EdgeId::from_raw(id), e.as_ref()))
+            .map(|(&id, e)| (EdgeId::from_raw(id), e.as_ref() as &dyn GraphEdge))
     }
 
     /// Adds a vertex and returns its typed handle.
@@ -200,10 +213,10 @@ impl Graph {
     /// # Errors
     ///
     /// Returns [`GraphError`] if the id is invalid, duplicate, or payload type mismatches.
-    pub fn add_vertex<T: VertexTrait + 'static>(
-        &mut self,
-        vertex: T,
-    ) -> Result<VertexId<T>, GraphError> {
+    pub fn add_vertex<T>(&mut self, vertex: T) -> Result<VertexId<T>, GraphError>
+    where
+        T: Clone + VertexTrait + Send + Sync + 'static,
+    {
         let id = self.next_vertex_id;
         self.insert_vertex_raw(VertexId::<T>::from_raw(id), Box::new(vertex))
     }
@@ -213,15 +226,15 @@ impl Graph {
     /// # Errors
     ///
     /// Returns [`GraphError`] if the id is invalid, duplicate, or payload type mismatches.
-    pub fn add_edge<T: EdgeTrait>(&mut self, edge: T) -> Result<EdgeId<T>, GraphError> {
+    pub fn add_edge<T>(&mut self, edge: T) -> Result<EdgeId<T>, GraphError>
+    where
+        T: Clone + EdgeTrait + Send + Sync + 'static,
+    {
         let id = self.next_edge_id;
         self.insert_edge_raw(EdgeId::<T>::from_raw(id), Box::new(edge))
     }
 
-    pub(crate) fn insert_edge_boxed(
-        &mut self,
-        edge: Box<dyn EdgeTrait>,
-    ) -> Result<DynEdgeId, GraphError> {
+    pub(crate) fn insert_edge_boxed(&mut self, edge: BoxedEdge) -> Result<DynEdgeId, GraphError> {
         let id = self.next_edge_id;
         self.insert_edge_raw(EdgeId::from_raw(id), edge)
     }
@@ -236,7 +249,7 @@ impl Graph {
     pub fn insert_vertex<V: 'static>(
         &mut self,
         id: VertexId<V>,
-        vertex: Box<dyn VertexTrait>,
+        vertex: BoxedVertex,
     ) -> Result<VertexId<V>, GraphError> {
         self.insert_vertex_raw(id, vertex)
     }
@@ -244,7 +257,7 @@ impl Graph {
     pub(crate) fn insert_vertex_raw<V: 'static>(
         &mut self,
         id: VertexId<V>,
-        vertex: Box<dyn VertexTrait>,
+        vertex: BoxedVertex,
     ) -> Result<VertexId<V>, GraphError> {
         let raw = id.as_usize();
         if self.vertices.contains_key(&raw) {
@@ -280,7 +293,7 @@ impl Graph {
     pub fn insert_edge<E: ?Sized>(
         &mut self,
         id: EdgeId<E>,
-        edge: Box<dyn EdgeTrait>,
+        edge: BoxedEdge,
     ) -> Result<EdgeId<E>, GraphError> {
         self.insert_edge_raw(id, edge)
     }
@@ -288,7 +301,7 @@ impl Graph {
     pub(crate) fn insert_edge_raw<E: ?Sized>(
         &mut self,
         id: EdgeId<E>,
-        edge: Box<dyn EdgeTrait>,
+        edge: BoxedEdge,
     ) -> Result<EdgeId<E>, GraphError> {
         let raw = id.as_usize();
         if self.edges.contains_key(&raw) {
@@ -330,7 +343,9 @@ impl Graph {
 
     #[must_use]
     pub(crate) fn factor<E: ?Sized>(&self, id: EdgeId<E>) -> Option<&dyn EdgeTrait> {
-        self.edges.get(&id.as_usize()).map(AsRef::as_ref)
+        self.edges
+            .get(&id.as_usize())
+            .map(|e| e.as_ref() as &dyn EdgeTrait)
     }
 
     /// Factor access by raw usize (explicit escape hatch).
@@ -381,7 +396,7 @@ impl Graph {
                 .vertices
                 .get(&id)
                 .ok_or(GraphError::UnknownVertex { id })?;
-            out.push(vertex.as_ref());
+            out.push(vertex.as_ref() as &dyn VertexTrait);
         }
         Ok(out)
     }
@@ -876,10 +891,10 @@ impl Graph {
 
     /// Copy every vertex state for LM/Dogleg rollback.
     #[must_use]
-    pub fn snapshot(&self) -> BTreeMap<usize, Box<dyn VertexTrait>> {
+    pub fn snapshot(&self) -> BTreeMap<usize, BoxedVertex> {
         self.vertices
             .iter()
-            .map(|(&id, vertex)| (id, vertex.clone_as_box()))
+            .map(|(&id, vertex)| (id, vertex.clone()))
             .collect()
     }
 
@@ -887,7 +902,7 @@ impl Graph {
     ///
     /// This is a value-only mutation (structure unchanged), so it does not bump
     /// the structural generation counter. Takes ownership to avoid a second clone.
-    pub(crate) fn restore(&mut self, snapshot: BTreeMap<usize, Box<dyn VertexTrait>>) {
+    pub(crate) fn restore(&mut self, snapshot: BTreeMap<usize, BoxedVertex>) {
         for (id, vertex) in snapshot {
             if let Some(slot) = self.vertices.get_mut(&id) {
                 *slot = vertex;
@@ -929,7 +944,7 @@ impl Graph {
     }
 
     #[cfg(test)]
-    pub(crate) fn insert_edge_unchecked(&mut self, id: usize, edge: Box<dyn EdgeTrait>) {
+    pub(crate) fn insert_edge_unchecked(&mut self, id: usize, edge: BoxedEdge) {
         self.edges.insert(id, edge);
         self.next_edge_id = self.next_edge_id.max(id + 1);
         self.bump_generation();

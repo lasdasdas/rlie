@@ -1,12 +1,9 @@
-use std::any::Any;
 use std::marker::PhantomData;
-use std::sync::Arc;
 
 use nalgebra as na;
 
-use crate::kernels::Kernel;
+use crate::kernels::{Kernel, SharedKernel};
 use crate::lie_types::matrix::{DMatrixViewF64Dyn, SqMatrixTrait, ToDMatrix};
-use crate::utils::CastAsAny;
 use crate::vertices::vertex::VertexTrait;
 
 pub use crate::edges::jacobian_tuple::{JacobianArity, JacobianEntry, JacobianTuple};
@@ -251,7 +248,7 @@ pub struct BaseEdge<
     const ARITY: usize,
     JacobianTypes: Copy + JacobianTuple + JacobianArity<ARITY>,
     VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>,
-    Marker: 'static,
+    Marker,
 > {
     data: T,
     info: I,
@@ -267,7 +264,8 @@ pub struct BaseEdge<
     ad_scratch: [na::DMatrix<f64>; ARITY],
     /// Optional measurement-derived cache (e.g. precomputed inverse). Cleared on `set_data`.
     measurement_cache: std::sync::OnceLock<T>,
-    kernel: Option<Arc<dyn Kernel>>,
+    /// Robust kernel handle (graph-facing: `Send + Sync` at storage boundary).
+    kernel: Option<SharedKernel>,
     _pd1: PhantomData<(VertexTypes, Marker)>,
 }
 
@@ -277,7 +275,7 @@ impl<
     const ARITY: usize,
     JacobianTypes: Copy + JacobianTuple + JacobianArity<ARITY>,
     VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>,
-    Marker: 'static,
+    Marker,
 > BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, Marker>
 where
     I: ToDMatrix + SqMatrixTrait,
@@ -303,7 +301,7 @@ where
         d: T,
         v: VertexTypes::IdTuple,
         info: I,
-        kernel: Option<Arc<dyn Kernel>>,
+        kernel: Option<SharedKernel>,
     ) -> Result<Self, EdgeError> {
         Self::try_new_with_kernel_raw(
             d,
@@ -333,7 +331,7 @@ where
         d: T,
         v: [usize; ARITY],
         info: I,
-        kernel: Option<Arc<dyn Kernel>>,
+        kernel: Option<SharedKernel>,
     ) -> Result<Self, EdgeError> {
         let slot_dims = core::array::from_fn(VertexTypes::optim_size_at);
         let edge = Self {
@@ -419,11 +417,11 @@ where
         &self.vertices
     }
 
-    pub fn kernel(&self) -> Option<&dyn Kernel> {
+    pub fn kernel(&self) -> Option<&(dyn Kernel + Send + Sync)> {
         self.kernel.as_deref()
     }
 
-    pub fn set_kernel(&mut self, kernel: Option<Arc<dyn Kernel>>) {
+    pub fn set_kernel(&mut self, kernel: Option<SharedKernel>) {
         self.kernel = kernel;
     }
 
@@ -547,27 +545,39 @@ where
     }
 }
 
-/// Clone a concrete edge into the solver's trait object.
-pub trait BoxCopyEdge {
-    fn clone_as_box_edge(&self) -> Box<dyn EdgeTrait>;
+/// Graph-facing boxed edge type: object-safe, cloneable, and thread-safe.
+///
+/// The `Send + Sync` bound is intentionally on this storage alias/trait (graph
+/// boundary), not on [`EdgeTrait`]/math traits, so a future parallel Jacobian
+/// pass can share/read graph edges safely while keeping core edge contracts
+/// lightweight.
+pub type BoxedEdge = Box<dyn GraphEdge>;
+
+/// Graph-facing edge object used by [`crate::solvers::graph::Graph`].
+///
+/// Extends [`EdgeTrait`] with `Send + Sync` and cloning into the same graph-facing
+/// boxed type. Concrete edges implement this automatically when they are
+/// `EdgeTrait + Clone + Send + Sync + 'static`.
+pub trait GraphEdge: EdgeTrait + Send + Sync {
+    fn clone_as_box_edge(&self) -> BoxedEdge;
 }
 
-impl<T> BoxCopyEdge for T
+impl<T> GraphEdge for T
 where
-    T: EdgeEvaluateTrait + ComputeJacobianTrait + Clone + 'static,
+    T: EdgeTrait + Clone + Send + Sync + 'static,
 {
-    fn clone_as_box_edge(&self) -> Box<dyn EdgeTrait> {
+    fn clone_as_box_edge(&self) -> BoxedEdge {
         Box::new(self.clone())
     }
 }
 
-impl Clone for Box<dyn EdgeTrait> {
+impl Clone for BoxedEdge {
     fn clone(&self) -> Self {
-        self.clone_as_box_edge()
+        (**self).clone_as_box_edge()
     }
 }
 
-pub trait EdgeTraitBase: Any + CastAsAny {
+pub trait EdgeTraitBase {
     fn get_vertices(&self) -> Vec<usize> {
         self.vertices().to_vec()
     }
@@ -674,11 +684,9 @@ impl<T, I, const ARITY: usize, JacobianTypes, VertexTypes, Mode, Kind> EdgeTrait
     for BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, (Mode, Kind)>
 where
     VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>,
-    T: 'static,
-    JacobianTypes: Copy + 'static + JacobianTuple + JacobianArity<ARITY>,
-    I: ToDMatrix + SqMatrixTrait + 'static,
+    JacobianTypes: Copy + JacobianTuple + JacobianArity<ARITY>,
+    I: ToDMatrix + SqMatrixTrait,
     Mode: JacobianMode,
-    Kind: Send + Sync + 'static,
 {
     #[allow(clippy::needless_range_loop)]
     fn get_hessian(&self) -> na::DMatrix<f64> {
@@ -787,7 +795,7 @@ where
 
 /// Residual evaluation: implemented by every edge, independent of how its
 /// Jacobians are obtained.
-pub trait EdgeEvaluateTrait: EdgeTraitBase + Send + Sync {
+pub trait EdgeEvaluateTrait: EdgeTraitBase {
     fn robust_weight(&self, _chi2: f64) -> f64 {
         1.0
     }
@@ -908,7 +916,7 @@ pub trait EdgeEvaluateTrait: EdgeTraitBase + Send + Sync {
 
 /// Jacobian linearization: analytic for f64 edges, blanket autodiff for dual
 /// edges.
-pub trait ComputeJacobianTrait: EdgeTraitBase + Send + Sync {
+pub trait ComputeJacobianTrait: EdgeTraitBase {
     /// Fallible Jacobian linearization.
     ///
     /// # Errors
@@ -932,12 +940,15 @@ pub trait ComputeJacobianTrait: EdgeTraitBase + Send + Sync {
 }
 
 /// Solver-facing edge: residual evaluation plus Jacobian linearization.
-pub trait EdgeTrait: EdgeEvaluateTrait + ComputeJacobianTrait + BoxCopyEdge {}
+///
+/// This trait is intentionally free of `Send + Sync`; graph storage uses
+/// [`GraphEdge`] / [`BoxedEdge`] to enforce thread-safety at the graph boundary.
+pub trait EdgeTrait: EdgeEvaluateTrait + ComputeJacobianTrait {}
 
-impl<T> EdgeTrait for T where T: EdgeEvaluateTrait + ComputeJacobianTrait + BoxCopyEdge {}
+impl<T> EdgeTrait for T where T: EdgeEvaluateTrait + ComputeJacobianTrait {}
 
 /// Jacobian-computation mode for an edge (`Analytic` or `Autodiff`).
-pub trait JacobianMode: Copy + Send + Sync + 'static {}
+pub trait JacobianMode: Copy {}
 
 /// Hand-written Jacobians.
 #[derive(Clone, Copy, Debug, Default)]
@@ -952,12 +963,10 @@ impl JacobianMode for Autodiff {}
 impl<T, I, const ARITY: usize, JacobianTypes, VertexTypes, Mode, Kind> EdgeEvaluateTrait
     for BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, (Mode, Kind)>
 where
-    T: Send + Sync + 'static,
-    I: Send + Sync + 'static + ToDMatrix + SqMatrixTrait,
-    JacobianTypes: Copy + Send + Sync + 'static + JacobianTuple + JacobianArity<ARITY>,
+    I: ToDMatrix + SqMatrixTrait,
+    JacobianTypes: Copy + JacobianTuple + JacobianArity<ARITY>,
     VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>,
     Mode: JacobianMode,
-    Kind: Send + Sync + 'static,
     Self: EdgeTraitBase + TypedEdge<VertexTypes>,
 {
     fn try_get_residual(&self, v: &[&dyn VertexTrait]) -> Result<na::DVector<f64>, EdgeError> {
@@ -1021,10 +1030,8 @@ where
 impl<T, I, JacobianTypes, VertexTypes, Kind, const ARITY: usize> ComputeJacobianTrait
     for BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, (Analytic, Kind)>
 where
-    Kind: Send + Sync + 'static,
-    T: Send + Sync + 'static,
-    I: ToDMatrix + SqMatrixTrait + Send + Sync + 'static,
-    JacobianTypes: Copy + Send + Sync + 'static + JacobianTuple + JacobianArity<ARITY>,
+    I: ToDMatrix + SqMatrixTrait,
+    JacobianTypes: Copy + JacobianTuple + JacobianArity<ARITY>,
     VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>,
     Self: EdgeTraitBase + AnalyticJacobian<VertexTypes> + TypedEdge<VertexTypes>,
 {
@@ -1047,10 +1054,8 @@ where
 impl<T, I, JacobianTypes, VertexTypes, Kind, const ARITY: usize> ComputeJacobianTrait
     for BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, (Autodiff, Kind)>
 where
-    Kind: Send + Sync + 'static,
-    T: Send + Sync + 'static,
-    I: ToDMatrix + SqMatrixTrait + Send + Sync + 'static,
-    JacobianTypes: Copy + Send + Sync + 'static + JacobianTuple + JacobianArity<ARITY>,
+    I: ToDMatrix + SqMatrixTrait,
+    JacobianTypes: Copy + JacobianTuple + JacobianArity<ARITY>,
     VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>,
     VertexTypes::DataTuple<
         crate::lie_types::scalar::DualN<{ crate::edges::vertex_tuple::DEFAULT_DUAL_LANES }>,

@@ -306,7 +306,8 @@ pub struct BaseVertex<T, Q, StorageT, MarkerT: Clone> {
     pub optimizable: bool,
     pub delta_cache: Option<Q>,
     pub storage: StorageT,
-    pub _pd: PhantomData<MarkerT>,
+    /// `fn() -> MarkerT` keeps auto-trait inference independent of `MarkerT`.
+    pub _pd: PhantomData<fn() -> MarkerT>,
 }
 
 impl<T: Clone, Q, StorageT: Default, MarkerT: Clone> BaseVertex<T, Q, StorageT, MarkerT> {
@@ -357,7 +358,12 @@ pub trait VertexMeta: CastAsAny {
     fn is_same_type(&self, other: &dyn VertexTrait) -> bool;
 }
 
-pub trait VertexTrait: VertexMeta + BoxCopyVertex + Send + Sync {
+/// Core vertex contract (no `Send + Sync` requirement).
+///
+/// Thread-safety is enforced at the graph storage boundary via [`GraphVertex`] /
+/// [`BoxedVertex`] so graphs remain `Send + Sync` for future parallel Jacobian
+/// computation without forcing pure math/vertex traits to be thread-safe.
+pub trait VertexTrait: VertexMeta {
     fn get_optim_size(&self) -> usize;
 
     /// Apply an optimization-space delta in place.
@@ -417,22 +423,26 @@ pub trait VertexTrait: VertexMeta + BoxCopyVertex + Send + Sync {
     }
 }
 
-pub trait BoxCopyVertex {
-    fn clone_as_box(&self) -> Box<dyn VertexTrait>;
+/// Graph-facing boxed vertex type (`Send + Sync` enforced at storage boundary).
+pub type BoxedVertex = Box<dyn GraphVertex>;
+
+/// Graph-facing vertex object used by [`crate::solvers::graph::Graph`].
+pub trait GraphVertex: VertexTrait + Send + Sync {
+    fn clone_as_box(&self) -> BoxedVertex;
 }
 
-impl Clone for Box<dyn VertexTrait> {
-    fn clone(&self) -> Self {
-        (*self).clone_as_box()
+impl<T> GraphVertex for T
+where
+    T: Clone + VertexTrait + Send + Sync + 'static,
+{
+    fn clone_as_box(&self) -> BoxedVertex {
+        Box::new(self.clone())
     }
 }
 
-impl<T> BoxCopyVertex for T
-where
-    T: Clone + VertexTrait + 'static,
-{
-    fn clone_as_box(&self) -> Box<dyn VertexTrait> {
-        Box::new(self.clone())
+impl Clone for BoxedVertex {
+    fn clone(&self) -> Self {
+        (**self).clone_as_box()
     }
 }
 
@@ -440,8 +450,8 @@ where
 impl<const OSIZE: usize, MarkerT, StorageT> VertexTrait
     for BaseVertex<OVectorf<f64, OSIZE>, OVectorf<f64, OSIZE>, StorageT, MarkerT>
 where
-    MarkerT: 'static + Clone + Send + Sync,
-    StorageT: 'static + Clone + Send + Sync + Default,
+    MarkerT: 'static + Clone,
+    StorageT: 'static + Clone + Default,
 {
     fn get_optim_size(&self) -> usize {
         OSIZE
@@ -485,11 +495,10 @@ where
 impl<LieType, MarkerT, StorageT> VertexTrait
     for BaseVertex<PointW<LieType>, PointW<LieType>, StorageT, MarkerT>
 where
-    MarkerT: 'static + Clone + Send + Sync,
-    LieType: LieTrait + Send + Sync + 'static,
+    MarkerT: 'static + Clone,
+    LieType: LieTrait + 'static,
     PointW<LieType>: FromDMatrix + crate::lie_types::lie::VertexDataFamily + RealNorm,
-    StorageT: 'static + Clone + Send + Sync + Default,
-    LieType::PointT: Send + Sync + 'static,
+    StorageT: 'static + Clone + Default,
 {
     fn get_optim_size(&self) -> usize {
         <PointW<LieType> as crate::lie_types::lie::VertexDataFamily>::OPTIM_SIZE
@@ -542,15 +551,12 @@ where
 impl<LieType, StorageT, MarkerT> VertexTrait
     for BaseVertex<ManifoldW<LieType>, TangentW<LieType>, StorageT, MarkerT>
 where
-    LieType: LieTrait + Send + Sync + 'static,
+    LieType: LieTrait + 'static,
     ManifoldW<LieType>: FromDMatrix + crate::lie_types::lie::VertexDataFamily,
     TangentW<LieType>: FromDMatrix,
     crate::lie_types::lie::AlgebraW<LieType>: RealNorm,
-    MarkerT: 'static + Clone + Send + Sync,
-    StorageT: 'static + Clone + Send + Sync + Default,
-    LieType::ManifoldT: Send + Sync + 'static,
-    LieType::TangentT: Send + Sync + 'static,
-    LieType::AlgebraT: Send + Sync + 'static,
+    MarkerT: 'static + Clone,
+    StorageT: 'static + Clone + Default,
 {
     fn get_optim_size(&self) -> usize {
         <ManifoldW<LieType> as crate::lie_types::lie::VertexDataFamily>::OPTIM_SIZE

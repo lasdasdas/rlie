@@ -8,22 +8,19 @@
 )] // Test math uses compact names and numeric casts.
 use super::*;
 use crate::edges::binary_lie_between::BetweenEdgeAnalytic;
+use crate::edges::edge::BoxedEdge;
 use crate::lie_types::lie::{ManifoldW, TangentW};
 use crate::lie_types::matrix::{SqMatrixTrait, ToDMatrix};
 use crate::lie_types::se2::SE2;
-use crate::vertices::vertex::LieVertex;
-use crate::vertices::vertex::{EdgeId, VertexId};
+use crate::vertices::vertex::{BoxedVertex, EdgeId, LieVertex, VertexId};
 use nalgebra as na;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 
-fn perturbed_vertices(n: usize) -> Vec<(usize, Box<dyn VertexTrait>)> {
+fn perturbed_vertices(n: usize) -> Vec<(usize, BoxedVertex)> {
     let mut verts = Vec::new();
     let mut truth = ManifoldW::<SE2>::identity();
-    verts.push((
-        0,
-        Box::new(LieVertex::new(truth, false)) as Box<dyn VertexTrait>,
-    ));
+    verts.push((0, Box::new(LieVertex::new(truth, false)) as BoxedVertex));
     for i in 1..n {
         truth *= TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp();
         let init = truth * TangentW::<SE2>::na_new([0.05, 0.05, 0.02]).eexp();
@@ -32,29 +29,29 @@ fn perturbed_vertices(n: usize) -> Vec<(usize, Box<dyn VertexTrait>)> {
     verts
 }
 
-fn odometry_edges(n: usize) -> Vec<Box<dyn EdgeTrait>> {
+fn odometry_edges(n: usize) -> Vec<BoxedEdge> {
     let mut edges = Vec::new();
     for i in 1..n {
         let meas = TangentW::<SE2>::na_new([1.0 + 0.01, 0.0, 0.0]).eexp();
         let info = na::SMatrix::<f64, 3, 3>::identity();
         edges.push(Box::new(
             BetweenEdgeAnalytic::<SE2>::try_new_raw(meas, [i - 1, i], info).unwrap(),
-        ) as Box<dyn EdgeTrait>);
+        ) as BoxedEdge);
     }
     edges
 }
 
-fn loop_edge(n: usize) -> Box<dyn EdgeTrait> {
+fn loop_edge(n: usize) -> BoxedEdge {
     let meas = TangentW::<SE2>::na_new([(n as f64) - 1.0 + 0.02, 0.0, 0.0]).eexp();
     let info = na::SMatrix::<f64, 3, 3>::identity();
     Box::new(BetweenEdgeAnalytic::<SE2>::try_new_raw(meas, [0, n - 1], info).unwrap())
 }
 
-fn clone_verts(v: &[(usize, Box<dyn VertexTrait>)]) -> Vec<(usize, Box<dyn VertexTrait>)> {
+fn clone_verts(v: &[(usize, BoxedVertex)]) -> Vec<(usize, BoxedVertex)> {
     v.iter().map(|(i, ve)| (*i, ve.clone_as_box())).collect()
 }
 
-fn clone_edges(e: &[Box<dyn EdgeTrait>]) -> Vec<Box<dyn EdgeTrait>> {
+fn clone_edges(e: &[BoxedEdge]) -> Vec<BoxedEdge> {
     e.iter().map(|ed| ed.clone_as_box_edge()).collect()
 }
 
@@ -264,8 +261,8 @@ fn incremental_insertion_impl(threshold: f64, n: usize, loop_every: usize) {
 
     // Everything fed to the incremental solver, recorded so the batch solve
     // sees exactly the same problem.
-    let mut fed_vertices: Vec<(usize, Box<dyn VertexTrait>)> = Vec::new();
-    let mut fed_edges: Vec<Box<dyn EdgeTrait>> = Vec::new();
+    let mut fed_vertices: Vec<(usize, BoxedVertex)> = Vec::new();
+    let mut fed_edges: Vec<BoxedEdge> = Vec::new();
 
     let gauge = LieVertex::new(truths[0], false);
     fed_vertices.push((0, Box::new(gauge.clone())));
@@ -274,8 +271,8 @@ fn incremental_insertion_impl(threshold: f64, n: usize, loop_every: usize) {
         .unwrap();
 
     for i in 1..n {
-        let mut new_verts: Vec<(usize, Box<dyn VertexTrait>)> = Vec::new();
-        let mut new_edges: Vec<Box<dyn EdgeTrait>> = Vec::new();
+        let mut new_verts: Vec<(usize, BoxedVertex)> = Vec::new();
+        let mut new_edges: Vec<BoxedEdge> = Vec::new();
 
         let init = truths[i] * noise_tangent(&mut rng, 0.05);
         new_verts.push((i, Box::new(LieVertex::new(init, true))));
@@ -284,14 +281,14 @@ fn incremental_insertion_impl(threshold: f64, n: usize, loop_every: usize) {
         let meas = rel * noise_tangent(&mut rng, 0.02);
         new_edges.push(Box::new(
             BetweenEdgeAnalytic::<SE2>::try_new_raw(meas, [i - 1, i], info).unwrap(),
-        ) as Box<dyn EdgeTrait>);
+        ) as BoxedEdge);
 
         if i % loop_every == 0 {
             let rel_l = truths[0].inverse() * truths[i];
             let meas_l = rel_l * noise_tangent(&mut rng, 0.1);
             new_edges.push(Box::new(
                 BetweenEdgeAnalytic::<SE2>::try_new_raw(meas_l, [0, i], info).unwrap(),
-            ) as Box<dyn EdgeTrait>);
+            ) as BoxedEdge);
         }
 
         fed_vertices.extend(new_verts.iter().map(|(i, v)| (*i, v.clone_as_box())));
@@ -359,8 +356,8 @@ fn incremental_local_loop_closure() {
     let mut incremental_graph = Graph::default();
     let mut incremental = BayesSolver::new(&mut incremental_graph).unwrap();
     incremental.set_relinearize_threshold(threshold).unwrap();
-    let mut fed_vertices: Vec<(usize, Box<dyn VertexTrait>)> = Vec::new();
-    let mut fed_edges: Vec<Box<dyn EdgeTrait>> = Vec::new();
+    let mut fed_vertices: Vec<(usize, BoxedVertex)> = Vec::new();
+    let mut fed_edges: Vec<BoxedEdge> = Vec::new();
 
     let gauge = LieVertex::new(truths[0], false);
     fed_vertices.push((0, Box::new(gauge.clone())));
@@ -373,7 +370,7 @@ fn incremental_local_loop_closure() {
         let meas = (truths[i - 1].inverse() * truths[i]) * noise_tangent(&mut rng, 0.02);
         let edge =
             Box::new(BetweenEdgeAnalytic::<SE2>::try_new_raw(meas, [i - 1, i], info).unwrap())
-                as Box<dyn EdgeTrait>;
+                as BoxedEdge;
         fed_edges.push(edge.clone_as_box_edge());
         fed_vertices.push((i, Box::new(LieVertex::new(init, true))));
         incremental
@@ -388,7 +385,7 @@ fn incremental_local_loop_closure() {
     let meas_l = rel_l * noise_tangent(&mut rng, 0.1);
     let loop_closure =
         Box::new(BetweenEdgeAnalytic::<SE2>::try_new_raw(meas_l, [0, n - k], info).unwrap())
-            as Box<dyn EdgeTrait>;
+            as BoxedEdge;
     fed_edges.push(loop_closure.clone_as_box_edge());
     incremental.update(vec![], vec![loop_closure]).unwrap();
 
@@ -440,14 +437,14 @@ fn elimination_step_matches_dense_gn() {
     fn se3_chain_graph(n: usize, noise: f64) -> Graph {
         let mut g = Graph::default();
         let mut truth = ManifoldW::<SE3>::identity();
-        let verts: Vec<(usize, Box<dyn VertexTrait>)> = (0..n)
+        let verts: Vec<(usize, BoxedVertex)> = (0..n)
             .map(|i| {
                 if i > 0 {
                     truth *= TangentW::<SE3>::na_new([0.1, 0.0, 0.0, 1.0, 0.0, 0.05]).eexp();
                 }
                 (
                     i,
-                    Box::new(LieVertex::<SE3>::new(truth, i != 0)) as Box<dyn VertexTrait>,
+                    Box::new(LieVertex::<SE3>::new(truth, i != 0)) as BoxedVertex,
                 )
             })
             .collect();

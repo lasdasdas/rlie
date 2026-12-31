@@ -41,19 +41,22 @@ pub struct RobotSimInc<LieType: LieTrait> {
 }
 
 pub struct StepResult {
-    pub new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
-    pub new_edges: Vec<(usize, Box<dyn EdgeTrait>)>,
+    pub new_vertices: Vec<(usize, rsophus::vertices::vertex::BoxedVertex)>,
+    pub new_edges: Vec<(usize, rsophus::edges::edge::BoxedEdge)>,
 }
 
 impl<LieType> Default for RobotSimInc<LieType>
 where
-    LieType: LieTrait + RandTangentProvider<LieType>,
-    ManifoldW<LieType>: FromDMatrix,
-    TangentW<LieType>: FromDMatrix,
-    <LieType as LieTrait>::ManifoldT: SqMatrixTrait,
-    <LieType as LieTrait>::JacobianT: ToDMatrix,
-    rsophus::vertices::vertex::LieVertex<LieType>: rsophus::edges::edge::VertexSpec,
-    BetweenEdgeAnalytic<LieType>: EdgeTrait,
+    LieType: LieTrait + RandTangentProvider<LieType> + Send + Sync + 'static,
+    ManifoldW<LieType>: FromDMatrix + Send + Sync,
+    TangentW<LieType>: FromDMatrix + Send + Sync,
+    <LieType as LieTrait>::ManifoldT: SqMatrixTrait + Send + Sync + 'static,
+    <LieType as LieTrait>::TangentT: Send + Sync + 'static,
+    <LieType as LieTrait>::AlgebraT: Send + Sync + 'static,
+    <LieType as LieTrait>::JacobianT: ToDMatrix + Send + Sync + 'static,
+    rsophus::vertices::vertex::LieVertex<LieType>:
+        rsophus::edges::edge::VertexSpec + Clone + Send + Sync + 'static,
+    BetweenEdgeAnalytic<LieType>: EdgeTrait + Clone + Send + Sync + 'static,
 {
     fn default() -> Self {
         Self::new()
@@ -62,13 +65,16 @@ where
 
 impl<LieType> RobotSimInc<LieType>
 where
-    LieType: LieTrait + RandTangentProvider<LieType>,
-    ManifoldW<LieType>: FromDMatrix,
-    TangentW<LieType>: FromDMatrix,
-    <LieType as LieTrait>::ManifoldT: SqMatrixTrait,
-    <LieType as LieTrait>::JacobianT: ToDMatrix,
-    rsophus::vertices::vertex::LieVertex<LieType>: rsophus::edges::edge::VertexSpec,
-    BetweenEdgeAnalytic<LieType>: EdgeTrait,
+    LieType: LieTrait + RandTangentProvider<LieType> + Send + Sync + 'static,
+    ManifoldW<LieType>: FromDMatrix + Send + Sync,
+    TangentW<LieType>: FromDMatrix + Send + Sync,
+    <LieType as LieTrait>::ManifoldT: SqMatrixTrait + Send + Sync + 'static,
+    <LieType as LieTrait>::TangentT: Send + Sync + 'static,
+    <LieType as LieTrait>::AlgebraT: Send + Sync + 'static,
+    <LieType as LieTrait>::JacobianT: ToDMatrix + Send + Sync + 'static,
+    rsophus::vertices::vertex::LieVertex<LieType>:
+        rsophus::edges::edge::VertexSpec + Clone + Send + Sync + 'static,
+    BetweenEdgeAnalytic<LieType>: EdgeTrait + Clone + Send + Sync + 'static,
 {
     /// Creates a new simulator with an anchored initial pose.
     ///
@@ -136,7 +142,7 @@ where
 #[test]
 fn test_incremental_steps() {
     let mut sim = RobotSimInc::<SE2>::new();
-    let mut original_edges: Vec<Box<dyn EdgeTrait>> = Vec::new();
+    let mut original_edges: Vec<rsophus::edges::edge::BoxedEdge> = Vec::new();
 
     for _ in 0..10 {
         let result = sim.step();

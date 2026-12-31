@@ -27,9 +27,9 @@ macro_rules! compare_edge_impls {
         #[test]
         fn $name() {
             // One set of concrete vertices, shared by both edges.
-            let verts: Vec<Box<dyn VertexTrait>> =
-                vec![$(Box::new($v) as Box<dyn VertexTrait>),+];
-            let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
+            let verts: Vec<rsophus::vertices::vertex::BoxedVertex> =
+                vec![$(Box::new($v) as rsophus::vertices::vertex::BoxedVertex),+];
+            let vrefs: Vec<&dyn rsophus::vertices::vertex::VertexTrait> = verts.iter().map(|v| v.as_ref() as &dyn rsophus::vertices::vertex::VertexTrait).collect();
 
             let mut analytic = <$analytic>::try_new_raw($z, core::array::from_fn(|i| i), $info).unwrap();
             let mut dual = <$dual>::try_new_raw($z, core::array::from_fn(|i| i), $info).unwrap();
@@ -268,7 +268,7 @@ compare_edge_impls!(
 /// `VertexDataFamily`, `VertexSpec`, `VertexTuple`, the blanket `EdgeEvaluateTrait`
 /// and the `Autodiff` `ComputeJacobianTrait`.
 mod external_lie_type {
-    use nalgebra as na;
+    use nalgebra::SVector;
     use rsophus::edges::edge::{TypedEdge, VertexSpec, VertexTuple, dual_jacobian};
     use rsophus::lie_types::composition::CompositionAdditive;
     use rsophus::lie_types::lie::{
@@ -281,11 +281,11 @@ mod external_lie_type {
     use rsophus::vertices::vertex::{LieVertex, VertexTrait};
 
     #[derive(Clone, Copy, Debug, Default)]
-    pub struct R1<S: LieScalar + RealLift + RealPart = f64>(core::marker::PhantomData<fn() -> S>);
+    pub struct R1<S: LieScalar + RealLift + RealPart + 'static = f64>(core::marker::PhantomData<fn() -> S>);
 
-    impl<S: LieScalar + RealLift + RealPart> LieTrait for R1<S> {
+    impl<S: LieScalar + RealLift + RealPart + 'static> LieTrait for R1<S> {
         type Scalar = S;
-        type Of<S2: LieScalar + RealLift + RealPart> = R1<S2>;
+        type Of<S2: LieScalar + RealLift + RealPart + 'static> = R1<S2>;
         type ActJacobianManifoldT = OMatrixf<S, 1, 1>;
         type ActJacobianPointT = OMatrixf<S, 1, 1>;
         type AlgebraT = OMatrixf<S, 1, 1>;
@@ -353,13 +353,14 @@ mod external_lie_type {
 
     struct NonlinearR1Edge;
     impl TypedEdge<(LieVertex<R1>,)> for NonlinearR1Edge {
-        fn eval<S: LieScalar + RealLift + RealPart>(
+        #[allow(refining_impl_trait)]
+        fn residual<S: LieScalar + RealLift + RealPart + 'static>(
             &self,
             (x,): &(ManifoldW<R1<S>>,),
             _refs: &<(LieVertex<R1>,) as VertexTuple>::RefTuple<'_>,
-        ) -> na::DVector<S> {
+        ) -> SVector<S, 1> {
             let v = x.as_inner()[(0, 0)];
-            na::DVector::from_vec(vec![v * v * v])
+            SVector::<S, 1>::new(v * v * v)
         }
     }
 

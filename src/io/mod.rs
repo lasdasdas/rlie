@@ -212,7 +212,7 @@ type G2oLineHandler = fn(&str, &mut Graph) -> Result<(), IoLineError>;
 
 fn parse_vertex_line<T>(line: &str, graph: &mut Graph) -> Result<(), IoLineError>
 where
-    T: IO + crate::vertices::vertex::VertexTrait + 'static,
+    T: IO + crate::vertices::vertex::GraphVertex + 'static,
 {
     let (id, v) = T::read(line).map_err(IoLineError::Parse)?;
     graph
@@ -223,7 +223,7 @@ where
 
 fn parse_edge_line<T>(line: &str, graph: &mut Graph) -> Result<(), IoLineError>
 where
-    T: IO + crate::edges::edge::EdgeTrait + 'static,
+    T: IO + crate::edges::edge::GraphEdge + Clone + 'static,
 {
     let (_id, e) = T::read(line).map_err(IoLineError::Parse)?;
     graph.add_edge(*e).map_err(IoLineError::Graph)?;
@@ -392,7 +392,6 @@ where
     ManifoldW<T>: G2oParse,
     T::TangentT: std::fmt::Display,
     Mode: crate::edges::edge::JacobianMode,
-    Kind: Send + Sync + 'static,
     J: Copy + JacobianTuple + JacobianArity<V>,
 {
     fn read(s: &str) -> Result<(usize, Box<Self>), ParseError> {

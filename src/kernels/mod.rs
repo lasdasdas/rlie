@@ -5,6 +5,8 @@
 //! [`crate::edges::edge::EdgeEvaluateTrait::get_chi2`] returns `0.5 * r^T*S*r`
 //! for reporting/cost, but kernels receive the un-halved value.
 
+use std::sync::Arc;
+
 pub mod huber;
 pub mod l2;
 
@@ -13,7 +15,11 @@ pub mod l2;
 /// Implementations must be deterministic and non-panicking for arbitrary `f64`
 /// inputs. For invalid inputs (`chi2` non-finite or negative) implementations
 /// should return a safe fallback weight/cost of the neutral L2 case (`1.0` / `chi2`).
-pub trait Kernel: Send + Sync {
+///
+/// Thread-safety is **not** required by this trait; graph/edge storage that may
+/// be shared across threads uses [`SharedKernel`] (`Arc<dyn Kernel + Send + Sync>`)
+/// so future parallel Jacobian computation can read kernels safely.
+pub trait Kernel {
     /// Returns the residual weight for a squared Mahalanobis error.
     ///
     /// `chi2` uses the edge convention `r^T * S * r` (without `0.5`).
@@ -23,6 +29,13 @@ pub trait Kernel: Send + Sync {
     /// The graph/edge chi2 reports `0.5 * rho(chi2_unhalved)`.
     fn rho(&self, chi2: f64) -> f64;
 }
+
+/// Graph-facing kernel handle (`Send + Sync` enforced at storage boundary).
+///
+/// The bound lives here (not on [`Kernel`]) so graph/edges stay thread-safe for
+/// future parallel Jacobian computation while custom kernels can be evaluated
+/// sequentially without thread bounds.
+pub type SharedKernel = Arc<dyn Kernel + Send + Sync>;
 
 #[cfg(test)]
 mod tests {

@@ -22,7 +22,7 @@ pub struct PointCamKind;
 ///
 /// Define another marker implementing this trait and use it as the `Kind`
 /// parameter of [`BaseEdge`] to instantiate the edge with a custom threshold.
-pub trait CamDepthPolicy: Copy + Send + Sync + 'static {
+pub trait CamDepthPolicy: Copy {
     /// Depth at or below which the projection is treated as unusable.
     const MIN_DEPTH: f64;
 }

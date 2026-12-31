@@ -507,3 +507,29 @@ fn subgraph_and_without_linear_factors_preserve_sparse_ids_and_adjacency() {
         vec![e0.as_usize(), lin.as_usize()]
     );
 }
+
+#[test]
+fn graph_is_send_sync_for_parallel_jacobian_boundary() {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<super::Graph>();
+}
+
+#[test]
+fn non_send_sync_kernel_can_be_used_outside_graph_storage() {
+    use std::rc::Rc;
+    struct LocalKernel {
+        _marker: Rc<()>,
+    }
+    impl crate::kernels::Kernel for LocalKernel {
+        fn weight(&self, chi2: f64) -> f64 {
+            1.0 / (1.0 + chi2)
+        }
+        fn rho(&self, chi2: f64) -> f64 {
+            chi2
+        }
+    }
+    let k = LocalKernel {
+        _marker: Rc::new(()),
+    };
+    assert_eq!(crate::kernels::Kernel::weight(&k, 0.0), 1.0);
+}

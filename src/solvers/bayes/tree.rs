@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 
 use nalgebra as na;
 
-use crate::vertices::vertex::VertexTrait;
+use crate::vertices::vertex::BoxedVertex;
 
 use super::separator::{GaussianConditional, MarginalEdge};
 use crate::solvers::graph::Graph;
@@ -86,7 +86,7 @@ pub(crate) struct BayesTree {
     var_to_clique: HashMap<usize, usize>,
     order: Vec<usize>,
     conditionals: Vec<GaussianConditional>,
-    linpoint: HashMap<usize, Box<dyn VertexTrait>>,
+    linpoint: HashMap<usize, BoxedVertex>,
     relinearize_threshold: f64,
     pending_linpoint_vars: HashSet<usize>,
     elim_scratch: EliminationScratch,

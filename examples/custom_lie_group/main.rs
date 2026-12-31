@@ -18,11 +18,11 @@ use rsophus::lie_types::scalar::{LieScalar, RealLift, RealPart};
 
 /// Custom additive Lie group: R^6 (Euclidean vector space with +).
 #[derive(Clone, Copy, Debug, Default)]
-struct R6<S: LieScalar + RealLift + RealPart = f64>(std::marker::PhantomData<S>);
+struct R6<S: LieScalar + RealLift + RealPart + 'static = f64>(std::marker::PhantomData<S>);
 
-impl<S: LieScalar + RealLift + RealPart> LieTrait for R6<S> {
+impl<S: LieScalar + RealLift + RealPart + 'static> LieTrait for R6<S> {
     type Scalar = S;
-    type Of<T: LieScalar + RealLift + RealPart> = R6<T>;
+    type Of<T: LieScalar + RealLift + RealPart + 'static> = R6<T>;
 
     type ActJacobianManifoldT = na::SMatrix<S, 6, 6>;
     type ActJacobianPointT = na::SMatrix<S, 6, 6>;

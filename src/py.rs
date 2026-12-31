@@ -680,11 +680,11 @@ impl PySE2T {
 
 #[pyclass(subclass)]
 pub struct PyVertex {
-    inner: Box<dyn VertexTrait + Send + Sync>,
+    inner: crate::vertices::vertex::BoxedVertex,
 }
 
 impl PyVertex {
-    fn get_ref(&self) -> &(dyn VertexTrait + Send + Sync) {
+    fn get_ref(&self) -> &dyn crate::vertices::vertex::GraphVertex {
         &*self.inner
     }
 }
