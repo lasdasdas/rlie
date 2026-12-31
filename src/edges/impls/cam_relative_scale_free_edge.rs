@@ -5,7 +5,7 @@ use crate::edges::edge::{
     Analytic, AnalyticJacobian, Autodiff, BaseEdge, JacobianMode, TypedEdge, VertexTuple,
 };
 use crate::lie_types::lie::{JacobianW, LieScalar, ManifoldW, RealLift, RealPart};
-use crate::lie_types::matrix::{SqMatrixTrait, ToDVector};
+use crate::lie_types::matrix::ToDVector;
 use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::CamVertex;
 
@@ -218,6 +218,7 @@ mod tests {
     use super::*;
     use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
     use crate::lie_types::lie::TangentW;
+    use crate::lie_types::matrix::SqMatrixTrait;
 
     use crate::vertices::vertex::CameraIntrinsics;
 

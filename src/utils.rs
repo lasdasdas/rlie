@@ -88,8 +88,6 @@ impl Timer {
         }
     }
 
-    pub(crate) fn now(&self, _label: &str) {}
-
     pub(crate) fn now_and_reset(&mut self, _label: &str) {
         self.reset();
     }

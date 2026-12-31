@@ -8,3 +8,5 @@ pub(crate) mod assembly;
 pub(crate) mod error;
 pub(crate) mod solver;
 pub(crate) mod workspace;
+
+pub use workspace::Ordering;

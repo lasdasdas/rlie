@@ -138,9 +138,7 @@ compare_edge_impls!(
 /// and the `Autodiff` `ComputeJacobianTrait`.
 mod external_lie_type {
     use nalgebra as na;
-    use rsophus::edges::edge::{
-        Autodiff, BaseEdge, TypedEdge, VertexSpec, VertexTuple, dual_jacobian,
-    };
+    use rsophus::edges::edge::{TypedEdge, VertexSpec, VertexTuple, dual_jacobian};
     use rsophus::lie_types::composition::CompositionAdditive;
     use rsophus::lie_types::lie::{
         ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieScalar, LieTrait,
@@ -218,18 +216,6 @@ mod external_lie_type {
     fn assert_spec<T: VertexSpec>() {}
     // `VertexTuple` is blanket-implemented for 1..=4 tuples of any VertexSpec:
     fn assert_tuple<T: VertexTuple>() {}
-
-    #[derive(Clone, Copy, Debug, Default)]
-    pub struct ExtKind;
-
-    pub type ExtR1Edge = BaseEdge<
-        ManifoldW<R1>,
-        JacobianW<R1>,
-        1,
-        (JacobianW<R1>,),
-        (LieVertex<R1>,),
-        (Autodiff, ExtKind),
-    >;
 
     struct NonlinearR1Edge;
     impl TypedEdge<(LieVertex<R1>,)> for NonlinearR1Edge {

@@ -1,6 +1,6 @@
 use criterion::{Criterion, black_box, criterion_group, criterion_main};
 
-use rsophus::lie_types::lie::{ManifoldW, TangentW};
+use rsophus::lie_types::lie::TangentW;
 use rsophus::lie_types::se3::SE3;
 use rsophus::lie_types::so3::SO3;
 

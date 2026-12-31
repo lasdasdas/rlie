@@ -16,7 +16,7 @@ use crate::utils::Timer;
 
 /// Fill-reducing ordering for the sparse Cholesky.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Ordering {
+pub enum Ordering {
     /// Approximate minimum degree: the better choice on 2-D-like graphs.
     Amd,
     /// METIS nested dissection: the better choice on 3-D-like graphs.

@@ -74,6 +74,10 @@ path = "integration/robot_sim_inc.rs"
 name = "lie_group_axioms"
 path = "integration/lie_group_axioms.rs"
 
+[[test]]
+name = "sparse_ordering"
+path = "integration/sparse_ordering.rs"
+
 [dev-dependencies]
 criterion = "0.5"
 

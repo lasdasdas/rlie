@@ -1,13 +1,17 @@
 // Targeted allows: math-variable names and crate-internal visibility are intentional.
 #![allow(clippy::similar_names, clippy::redundant_pub_crate)]
 
-use crate::solvers::graph::{Graph, GraphError};
+use crate::solvers::graph::Graph;
 use crate::solvers::solver_traits::{
     GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason,
 };
+use crate::solvers::sparse::Ordering;
 use crate::solvers::sparse::assembly::SparseAssembler;
-use crate::solvers::sparse::workspace::Ordering;
 use crate::utils::Timer;
+
+#[cfg(test)]
+use crate::solvers::graph::GraphError;
+#[cfg(test)]
 use crate::vertices::vertex::EdgeId;
 
 pub use crate::solvers::sparse::error::SparseSolverError;

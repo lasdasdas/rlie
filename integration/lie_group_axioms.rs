@@ -6,7 +6,6 @@
 use nalgebra as na;
 
 use rsophus::lie_types::lie::TangentW;
-use rsophus::lie_types::matrix::SqMatrixTrait;
 use rsophus::lie_types::se2::SE2;
 use rsophus::lie_types::se3::SE3;
 use rsophus::lie_types::so3::SO3;

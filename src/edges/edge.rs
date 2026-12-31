@@ -134,6 +134,7 @@ impl EdgeVertexBinding {
     ///
     /// Returns [`VertexTupleError`] when the vertex slice length or concrete
     /// vertex types do not match the edge's declared vertex contract.
+    #[cfg(test)]
     pub(crate) fn try_new(
         edge: &(impl EdgeTraitBase + ?Sized),
         vertices: &[&dyn VertexTrait],

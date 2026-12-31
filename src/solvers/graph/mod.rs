@@ -71,12 +71,6 @@ impl Graph {
         self.vertex(VertexId::<()>::from_raw(id))
     }
 
-    /// Read access to a vertex by type-erased handle.
-    #[must_use]
-    pub(crate) fn vertex_dyn(&self, id: DynVertexId) -> Option<&dyn VertexTrait> {
-        self.vertex(id)
-    }
-
     /// Mutable access to a vertex by typed handle.
     #[must_use]
     #[allow(clippy::option_if_let_else)]
@@ -86,12 +80,6 @@ impl Graph {
         } else {
             None
         }
-    }
-
-    /// Mutable access to a vertex by type-erased handle.
-    #[must_use]
-    pub(crate) fn vertex_mut_dyn(&mut self, id: DynVertexId) -> Option<&mut dyn VertexTrait> {
-        self.vertex_mut(id)
     }
 
     /// Iterate over every vertex id and vertex.

@@ -325,7 +325,6 @@ mod tests {
     use crate::lie_types::matrix::SqMatrixTrait;
 
     const CMP_E: f64 = 1e-5;
-    const CMP_HIGH: f64 = 1e-3;
 
     const EPS_DOUBLE: f64 = crate::lie_types::scalar::LIE_EPS_F64 * 2.0;
     const EPS_HALF: f64 = crate::lie_types::scalar::LIE_EPS_F64 * 0.5;
