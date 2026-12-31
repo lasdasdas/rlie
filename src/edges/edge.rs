@@ -2,9 +2,11 @@ use std::marker::PhantomData;
 
 use nalgebra as na;
 
+use crate::edges::vertex_tuple::DEFAULT_DUAL_LANES;
 use crate::kernels::{Kernel, SharedKernel};
 use crate::lie_types::matrix::{DMatrixViewF64Dyn, SqMatrixTrait, ToDMatrix};
-use crate::lie_types::scalar::{LieScalar, RealLift, RealPart};
+use crate::lie_types::scalar::{DualN, LieScalar, RealLift, RealPart};
+use crate::utils::is_symmetric_dmv;
 use crate::vertices::vertex::VertexTrait;
 
 pub use crate::edges::jacobian_tuple::{JacobianArity, JacobianEntry, JacobianTuple};
@@ -39,6 +41,10 @@ pub enum EdgeError {
     JacobianColumnMismatch {
         slot: usize,
         cols: usize,
+        expected: usize,
+    },
+    ResidualLengthMismatch {
+        len: usize,
         expected: usize,
     },
     NotLinearized,
@@ -86,6 +92,10 @@ impl std::fmt::Display for EdgeError {
             } => write!(
                 f,
                 "jacobian block {slot} has {cols} columns, expected {expected}"
+            ),
+            Self::ResidualLengthMismatch { len, expected } => write!(
+                f,
+                "edge residual length {len} does not match information matrix size {expected}"
             ),
             Self::NotLinearized => write!(
                 f,
@@ -402,7 +412,7 @@ where
             kernel,
             _pd1: PhantomData,
         };
-        Self::validate_state(&edge.info, &edge.jacobians)?;
+        Self::validate_state(&edge.info, &edge.jacobians, &edge.slot_dims)?;
         Ok(edge)
     }
 
@@ -418,16 +428,17 @@ where
         if view.iter().any(|v| !v.is_finite()) {
             return Err(EdgeError::NonFiniteInformation);
         }
-        if !crate::utils::is_symmetric_dmv(&view) {
+        if !is_symmetric_dmv(&view) {
             return Err(EdgeError::NonSymmetricInformation);
         }
         Ok(view.nrows())
     }
 
-    /// Validate cached Jacobian block row counts and finiteness against `info_rows`.
-    fn validate_jacobian_rows(
+    /// Validate cached Jacobian block shapes and finiteness against the edge layout.
+    fn validate_jacobian_shapes(
         info_rows: usize,
         jacobians: &JacobianTypes,
+        slot_dims: &[usize; ARITY],
     ) -> Result<(), EdgeError> {
         for idx in 0..ARITY {
             let block = jacobians.get_jacobian(idx);
@@ -438,6 +449,14 @@ where
                     expected: info_rows,
                 });
             }
+            let expected_cols = slot_dims[idx];
+            if block.ncols() != expected_cols {
+                return Err(EdgeError::JacobianColumnMismatch {
+                    slot: idx,
+                    cols: block.ncols(),
+                    expected: expected_cols,
+                });
+            }
             if block.iter().any(|v| !v.is_finite()) {
                 return Err(EdgeError::NonFiniteJacobian { slot: idx });
             }
@@ -445,7 +464,11 @@ where
         Ok(())
     }
 
-    fn validate_state(info: &I, jacobians: &JacobianTypes) -> Result<(), EdgeError> {
+    fn validate_state(
+        info: &I,
+        jacobians: &JacobianTypes,
+        slot_dims: &[usize; ARITY],
+    ) -> Result<(), EdgeError> {
         let info_rows = Self::validate_info(info)?;
         if <JacobianTypes as JacobianTuple>::LEN != ARITY {
             return Err(EdgeError::JacobianTupleArity {
@@ -453,7 +476,23 @@ where
                 actual: <JacobianTypes as JacobianTuple>::LEN,
             });
         }
-        Self::validate_jacobian_rows(info_rows, jacobians)
+        Self::validate_jacobian_shapes(info_rows, jacobians, slot_dims)
+    }
+
+    fn validate_residual_length(
+        residual: &na::DVector<f64>,
+        expected: usize,
+    ) -> Result<(), EdgeError> {
+        if residual.len() != expected {
+            return Err(EdgeError::ResidualLengthMismatch {
+                len: residual.len(),
+                expected,
+            });
+        }
+        if residual.iter().any(|x| !x.is_finite()) {
+            return Err(EdgeError::NonFiniteResidual);
+        }
+        Ok(())
     }
 
     pub const fn data(&self) -> &T {
@@ -523,7 +562,7 @@ where
     /// non-symmetric) or its residual dimension disagrees with a cached Jacobian block.
     pub fn try_set_info(&mut self, info: I) -> Result<(), EdgeError> {
         let new_rows = Self::validate_info(&info)?;
-        Self::validate_jacobian_rows(new_rows, &self.jacobians)?;
+        Self::validate_jacobian_shapes(new_rows, &self.jacobians, &self.slot_dims)?;
         self.info = info;
         self.invalidate();
         Ok(())
@@ -543,7 +582,7 @@ where
     /// Returns [`EdgeError`] when block shapes do not match the edge state or
     /// when a block contains non-finite values.
     pub fn try_set_jacobians(&mut self, jacobians: JacobianTypes) -> Result<(), EdgeError> {
-        Self::validate_state(&self.info, &jacobians)?;
+        Self::validate_state(&self.info, &jacobians, &self.slot_dims)?;
         self.jacobians = jacobians;
         self.invalidate();
         Ok(())
@@ -569,7 +608,7 @@ where
             });
         }
         let info_rows = self.info.to_dmv().nrows();
-        let current_cols = self.jacobians.get_jacobian(idx).ncols();
+        let expected_cols = self.slot_dims[idx];
         if block.nrows() != info_rows {
             return Err(EdgeError::JacobianRowMismatch {
                 slot: idx,
@@ -577,11 +616,11 @@ where
                 expected: info_rows,
             });
         }
-        if block.ncols() != current_cols {
+        if block.ncols() != expected_cols {
             return Err(EdgeError::JacobianColumnMismatch {
                 slot: idx,
                 cols: block.ncols(),
-                expected: current_cols,
+                expected: expected_cols,
             });
         }
         if block.iter().any(|v| !v.is_finite()) {
@@ -690,11 +729,37 @@ pub trait EdgeTraitBase {
     /// This is available before linearization and is intended for structural
     /// assembly/symbolic sizing.
     ///
+    /// Implementors should override this method when Jacobian storage is not
+    /// available before linearization. The default falls back to
+    /// [`Self::try_get_jacobian`] and panics if that fails with
+    /// [`EdgeError::NotLinearized`], because a `NotLinearized` result means the
+    /// implementation violates this method's pre-linearization contract.
+    ///
     /// # Errors
     ///
     /// Returns [`EdgeError::JacobianSlotOutOfRange`] for an invalid slot.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the default fallback cannot obtain a Jacobian block because the
+    /// edge is not linearized; override this method to provide a
+    /// pre-linearization column count.
     fn jacobian_cols(&self, idx: usize) -> Result<usize, EdgeError> {
-        self.try_get_jacobian(idx).map(|j| j.ncols())
+        if idx >= self.get_vertices_size() {
+            return Err(EdgeError::JacobianSlotOutOfRange {
+                slot: idx,
+                expected: self.get_vertices_size(),
+            });
+        }
+        match self.try_get_jacobian(idx) {
+            Ok(j) => Ok(j.ncols()),
+            Err(EdgeError::NotLinearized) => {
+                panic!(
+                    "EdgeTraitBase::jacobian_cols default requires linearization; implement jacobian_cols for pre-linearization structural sizing"
+                )
+            }
+            Err(err) => Err(err),
+        }
     }
     /// Returns the cached linearized Hessian approximation `J^T * info * J`.
     ///
@@ -790,7 +855,7 @@ where
         if self.linearized.is_none() {
             return Err(EdgeError::NotLinearized);
         }
-        Self::validate_state(&self.info, &self.jacobians)?;
+        Self::validate_state(&self.info, &self.jacobians, &self.slot_dims)?;
         let info = self.info.to_dmv();
         let jacobians: [DMatrixViewF64Dyn<'_>; ARITY] =
             core::array::from_fn(|i| self.jacobians.get_jacobian(i));
@@ -1064,9 +1129,7 @@ where
         let refs = VertexTypes::try_downcast(v).map_err(EdgeError::from)?;
         let data = VertexTypes::lift_data::<f64>(&refs);
         let r = self.eval::<f64>(&data, &refs);
-        if r.iter().any(|x| !x.is_finite()) {
-            return Err(EdgeError::NonFiniteResidual);
-        }
+        Self::validate_residual_length(&r, self.info.to_dmv().nrows())?;
         Ok(r)
     }
 
@@ -1098,9 +1161,8 @@ where
         let binding = EdgeVertexBinding::from_dims(self.slot_dims);
         let data = VertexTypes::lift_data::<f64>(&refs);
         let r = self.eval::<f64>(&data, &refs);
-        if r.iter().any(|x| !x.is_finite()) {
-            return Err(EdgeError::NonFiniteResidual);
-        }
+        let info_rows = self.info.to_dmv().nrows();
+        Self::validate_residual_length(&r, info_rows)?;
         let info = self.get_info();
         let chi2 = r.dot(&(info * &r));
         let w = self.robust_weight(chi2);
@@ -1131,11 +1193,9 @@ where
         let refs = VertexTypes::try_downcast(v).map_err(EdgeError::from)?;
         let data = VertexTypes::lift_data::<f64>(&refs);
         let residual = self.eval::<f64>(&data, &refs);
-        if residual.iter().any(|x| !x.is_finite()) {
-            return Err(EdgeError::NonFiniteResidual);
-        }
+        Self::validate_residual_length(&residual, self.info.to_dmv().nrows())?;
         self.compute_jacobians_typed(&data, &refs);
-        Self::validate_state(&self.info, &self.jacobians)?;
+        Self::validate_state(&self.info, &self.jacobians, &self.slot_dims)?;
         self.cached_residual = Some(residual);
         self.linearized = Some(());
         Ok(())
@@ -1148,9 +1208,7 @@ where
     I: ToDMatrix + SqMatrixTrait,
     JacobianTypes: Copy + JacobianTuple + JacobianArity<ARITY>,
     VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>,
-    VertexTypes::DataTuple<
-        crate::lie_types::scalar::DualN<{ crate::edges::vertex_tuple::DEFAULT_DUAL_LANES }>,
-    >: Copy,
+    VertexTypes::DataTuple<DualN<{ DEFAULT_DUAL_LANES }>>: Copy,
     Self: EdgeTraitBase + TypedEdge<VertexTypes>,
 {
     fn try_compute_jacobians(&mut self, v: &[&dyn VertexTrait]) -> Result<(), EdgeError> {
@@ -1161,15 +1219,15 @@ where
             core::array::from_fn(|_| na::DMatrix::<f64>::zeros(0, 0)),
         );
         let residual = dual_jacobian::<Self, VertexTypes, ARITY>(self, &refs, &mut scratch);
-        if residual.iter().any(|x| !x.is_finite()) {
+        if let Err(err) = Self::validate_residual_length(&residual, self.info.to_dmv().nrows()) {
             self.ad_scratch = scratch;
-            return Err(EdgeError::NonFiniteResidual);
+            return Err(err);
         }
         for (i, block) in scratch.iter().enumerate() {
             self.jacobians.set_jacobian(i, block);
         }
         self.ad_scratch = scratch;
-        Self::validate_state(&self.info, &self.jacobians)?;
+        Self::validate_state(&self.info, &self.jacobians, &self.slot_dims)?;
         self.cached_residual = Some(residual);
         self.linearized = Some(());
         Ok(())
@@ -1453,5 +1511,176 @@ mod tests {
         let bad = na::DMatrix::<f64>::from_element(3, 3, f64::NAN);
         let err = edge.try_set_jacobian(0, &bad).unwrap_err();
         assert!(matches!(err, EdgeError::NonFiniteJacobian { slot: 0 }));
+    }
+
+    #[test]
+    fn mismatched_jacobian_columns_are_rejected() {
+        type V = (LieVertex<SE2>,);
+        // SE2 optim dim is 3, but block has 2 columns.
+        type BadJ = (na::SMatrix<f64, 3, 2>,);
+        type E = BaseEdge<na::Vector3<f64>, na::Matrix3<f64>, 1, BadJ, V, (Analytic, ())>;
+
+        let err = match E::try_new_raw(na::Vector3::zeros(), [0], na::Matrix3::identity()) {
+            Ok(_) => panic!("expected JacobianColumnMismatch"),
+            Err(err) => err,
+        };
+        assert!(matches!(
+            err,
+            EdgeError::JacobianColumnMismatch {
+                slot: 0,
+                cols: 2,
+                expected: 3
+            }
+        ));
+
+        // A correctly-shaped edge rejects a wrong-column replacement.
+        use crate::edges::impls::binary_lie_between::BetweenSE2EdgeAnalytic;
+        let mut edge = BetweenSE2EdgeAnalytic::try_new_raw(
+            TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(),
+            [0, 1],
+            <SE2 as crate::lie_types::lie::LieTrait>::JacobianT::identity(),
+        )
+        .unwrap();
+        let bad_cols = na::DMatrix::<f64>::zeros(3, 2);
+        let err = edge.try_set_jacobian(0, &bad_cols).unwrap_err();
+        assert!(matches!(
+            err,
+            EdgeError::JacobianColumnMismatch {
+                slot: 0,
+                cols: 2,
+                expected: 3
+            }
+        ));
+
+        // Constructor validation catches mismatched Jacobian tuple shapes.
+        let bad_edge = E::try_new_raw(na::Vector3::zeros(), [0], na::Matrix3::identity());
+        assert!(bad_edge.is_err());
+    }
+
+    #[test]
+    fn residual_length_mismatch_is_rejected() {
+        struct BadResFormula;
+        impl EdgeFormula<(), (LieVertex<SE2>,)> for BadResFormula {
+            type Residual<S: LieScalar + RealLift + RealPart + 'static> = na::SVector<S, 2>;
+
+            fn residual<S: LieScalar + RealLift + RealPart + 'static>(
+                _measurement: &(),
+                _data: &<(LieVertex<SE2>,) as VertexTuple>::DataTuple<S>,
+                _refs: &<(LieVertex<SE2>,) as VertexTuple>::RefTuple<'_>,
+            ) -> Self::Residual<S> {
+                na::SVector::<S, 2>::zeros()
+            }
+        }
+
+        impl AnalyticEdgeFormula<(), (LieVertex<SE2>,), (na::SMatrix<f64, 3, 3>,)> for BadResFormula {
+            fn compute_jacobians(
+                _measurement: &(),
+                _data: &<(LieVertex<SE2>,) as VertexTuple>::DataTuple<f64>,
+                _refs: &<(LieVertex<SE2>,) as VertexTuple>::RefTuple<'_>,
+            ) -> (na::SMatrix<f64, 3, 3>,) {
+                (na::SMatrix::<f64, 3, 3>::zeros(),)
+            }
+        }
+
+        type E = FormulaEdge<
+            (),
+            na::Matrix3<f64>,
+            1,
+            (na::SMatrix<f64, 3, 3>,),
+            (LieVertex<SE2>,),
+            Analytic,
+            BadResFormula,
+        >;
+
+        // Construction is shape-consistent (info/jacobian/vertex cols all match).
+        let mut edge = E::try_new_raw((), [0], na::Matrix3::identity()).unwrap();
+        let v0 = LieVertex::<SE2>::new(TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(), true);
+        let verts: Vec<&dyn VertexTrait> = vec![&v0];
+
+        let err = edge.try_get_residual(&verts).unwrap_err();
+        assert!(matches!(
+            err,
+            EdgeError::ResidualLengthMismatch {
+                len: 2,
+                expected: 3
+            }
+        ));
+
+        let err = edge.try_compute_jacobians(&verts).unwrap_err();
+        assert!(matches!(
+            err,
+            EdgeError::ResidualLengthMismatch {
+                len: 2,
+                expected: 3
+            }
+        ));
+        assert!(!edge.is_linearized());
+    }
+
+    #[test]
+    fn custom_edge_jacobian_cols_available_before_linearization() {
+        #[derive(Clone)]
+        struct PrelinearizedColsEdge;
+
+        impl EdgeTraitBase for PrelinearizedColsEdge {
+            fn vertices(&self) -> &[usize] {
+                &[0, 1]
+            }
+
+            fn get_vertices_size(&self) -> usize {
+                2
+            }
+
+            fn get_residual_size(&self) -> usize {
+                3
+            }
+
+            fn get_info(&self) -> DMatrixViewF64Dyn<'_> {
+                unimplemented!()
+            }
+
+            fn get_jacobian(&self, _idx: usize) -> DMatrixViewF64Dyn<'_> {
+                unimplemented!()
+            }
+
+            fn try_get_jacobian(&self, _idx: usize) -> Result<DMatrixViewF64Dyn<'_>, EdgeError> {
+                Err(EdgeError::NotLinearized)
+            }
+
+            fn jacobian_cols(&self, idx: usize) -> Result<usize, EdgeError> {
+                match idx {
+                    0 => Ok(3),
+                    1 => Ok(6),
+                    _ => Err(EdgeError::JacobianSlotOutOfRange {
+                        slot: idx,
+                        expected: 2,
+                    }),
+                }
+            }
+
+            fn get_hessian(&self) -> na::DMatrix<f64> {
+                unimplemented!()
+            }
+
+            fn try_get_hessian(&self) -> Result<na::DMatrix<f64>, EdgeError> {
+                Err(EdgeError::NotLinearized)
+            }
+
+            fn is_linearized(&self) -> bool {
+                false
+            }
+        }
+
+        let e = PrelinearizedColsEdge;
+        assert!(!e.is_linearized());
+        assert_eq!(e.jacobian_cols(0).unwrap(), 3);
+        assert_eq!(e.jacobian_cols(1).unwrap(), 6);
+        assert!(matches!(
+            e.jacobian_cols(2),
+            Err(EdgeError::JacobianSlotOutOfRange {
+                slot: 2,
+                expected: 2
+            })
+        ));
     }
 }
