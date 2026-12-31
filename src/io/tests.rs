@@ -22,7 +22,7 @@ fn parse_f64_rejects_non_finite() {
 
 #[test]
 fn try_parse_to_solver_reports_malformed_vertex() {
-    let path = std::env::temp_dir().join("rsophus_bad_graph.g2o");
+    let path = std::env::temp_dir().join("rlie_bad_graph.g2o");
     std::fs::write(&path, "VERTEX_SE2 1\n").unwrap();
     let res = parse_to_solver(path.to_str().unwrap());
     let _ = std::fs::remove_file(&path);
@@ -36,7 +36,7 @@ fn try_parse_to_solver_reports_malformed_vertex() {
 }
 
 fn parse_err(contents: &str) -> IoParseError {
-    let path = std::env::temp_dir().join(format!("rsophus_io_{}.g2o", rand::random::<u64>()));
+    let path = std::env::temp_dir().join(format!("rlie_io_{}.g2o", rand::random::<u64>()));
     std::fs::write(&path, contents).unwrap();
     let res = parse_to_solver(path.to_str().unwrap());
     let _ = std::fs::remove_file(&path);
@@ -78,7 +78,7 @@ fn parse_skips_unknown_tag_when_enabled() {
     use std::io::Write;
     let mut path = std::env::temp_dir();
     path.push(format!(
-        "rsophus_io_skip_unknown_{}_{}.g2o",
+        "rlie_io_skip_unknown_{}_{}.g2o",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -285,7 +285,7 @@ fn parse_to_solver_wraps_typed_parse_error_with_source() {
     let err = parse_err("VERTEX_SE2 0 nope 0 0\n");
     match err {
         IoParseError::Parse { path, line, source } => {
-            assert!(path.contains("rsophus_io_"));
+            assert!(path.contains("rlie_io_"));
             assert_eq!(line, 1);
             assert!(matches!(source, ParseError::BadFloat { .. }));
         }

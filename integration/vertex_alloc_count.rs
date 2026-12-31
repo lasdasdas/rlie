@@ -31,10 +31,10 @@ unsafe impl GlobalAlloc for CountingAlloc {
 static ALLOCATOR: CountingAlloc = CountingAlloc;
 
 use nalgebra as na;
-use rsophus::lie_types::lie::{PointW, TangentW};
-use rsophus::lie_types::se3::SE3;
-use rsophus::lie_types::so3::SO3;
-use rsophus::vertices::vertex::{LieVertex, PointLieVertex, VertexTrait};
+use rlie::lie_types::lie::{PointW, TangentW};
+use rlie::lie_types::se3::SE3;
+use rlie::lie_types::so3::SO3;
+use rlie::vertices::vertex::{LieVertex, PointLieVertex, VertexTrait};
 
 #[test]
 fn vertex_delta_update_view_does_not_allocate() {

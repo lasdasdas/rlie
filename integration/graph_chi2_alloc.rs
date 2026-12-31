@@ -23,12 +23,12 @@ unsafe impl GlobalAlloc for CountingAlloc {
 #[global_allocator]
 static A: CountingAlloc = CountingAlloc;
 
-use rsophus::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
-use rsophus::lie_types::lie::{LieTrait, ManifoldW, TangentW};
-use rsophus::lie_types::matrix::SqMatrixTrait;
-use rsophus::lie_types::se2::SE2;
-use rsophus::solvers::graph::Graph;
-use rsophus::vertices::vertex::{LieVertex, VertexId};
+use rlie::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
+use rlie::lie_types::lie::{LieTrait, ManifoldW, TangentW};
+use rlie::lie_types::matrix::SqMatrixTrait;
+use rlie::lie_types::se2::SE2;
+use rlie::solvers::graph::Graph;
+use rlie::vertices::vertex::{LieVertex, VertexId};
 
 fn build_chain(n: usize) -> Graph {
     let mut graph = Graph::default();

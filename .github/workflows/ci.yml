@@ -1,4 +1,4 @@
-name: RSOPHUS CI
+name: RLIE CI
 
 on:
   push:

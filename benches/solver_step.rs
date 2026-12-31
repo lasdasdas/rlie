@@ -1,13 +1,13 @@
 use criterion::{Criterion, black_box, criterion_group, criterion_main};
 
-use rsophus::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
-use rsophus::lie_types::lie::{LieTrait, ManifoldW, TangentW};
-use rsophus::lie_types::matrix::SqMatrixTrait;
-use rsophus::lie_types::se2::SE2;
-use rsophus::solvers::graph::Graph;
-use rsophus::solvers::solver_traits::{LM, LMOpts, SolveResult, SolverTraits};
-use rsophus::solvers::sparse_solver::SparseSolver;
-use rsophus::vertices::vertex::{LieVertex, VertexId};
+use rlie::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
+use rlie::lie_types::lie::{LieTrait, ManifoldW, TangentW};
+use rlie::lie_types::matrix::SqMatrixTrait;
+use rlie::lie_types::se2::SE2;
+use rlie::solvers::graph::Graph;
+use rlie::solvers::solver_traits::{LM, LMOpts, SolveResult, SolverTraits};
+use rlie::solvers::sparse_solver::SparseSolver;
+use rlie::vertices::vertex::{LieVertex, VertexId};
 
 fn build_se2_chain(n: usize) -> Graph {
     let mut g = Graph::default();

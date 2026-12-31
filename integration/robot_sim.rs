@@ -8,18 +8,18 @@ use std::marker::PhantomData;
 use rand::RngExt;
 use rand_distr::num_traits::Inv;
 
-use rsophus::edges::binary_lie_between::BetweenEdgeAnalytic;
-use rsophus::edges::pt_lie::*;
-use rsophus::edges::unary_lie::*;
-use rsophus::lie_types::lie::*;
-use rsophus::lie_types::matrix::*;
-use rsophus::lie_types::se2::SE2;
-use rsophus::lie_types::se3::SE3;
-use rsophus::lie_types::so3::SO3;
-use rsophus::na::types::*;
-use rsophus::solvers::graph::Graph;
-use rsophus::solvers::noise::try_sample_normal;
-use rsophus::vertices::vertex::{EdgeId, LieVertex, PointLieVertex, VertexId};
+use rlie::edges::binary_lie_between::BetweenEdgeAnalytic;
+use rlie::edges::pt_lie::*;
+use rlie::edges::unary_lie::*;
+use rlie::lie_types::lie::*;
+use rlie::lie_types::matrix::*;
+use rlie::lie_types::se2::SE2;
+use rlie::lie_types::se3::SE3;
+use rlie::lie_types::so3::SO3;
+use rlie::na::types::*;
+use rlie::solvers::graph::Graph;
+use rlie::solvers::noise::try_sample_normal;
+use rlie::vertices::vertex::{EdgeId, LieVertex, PointLieVertex, VertexId};
 
 pub trait RandTangentProvider<T: LieTrait> {
     #[must_use]
@@ -147,15 +147,15 @@ where
     <LieType as LieTrait>::JacobianT: ToDMatrix + Send + Sync + 'static,
     <LieType as LieTrait>::ActJacobianManifoldT: ToDMatrix + Send + Sync + 'static,
     <LieType as LieTrait>::ActJacobianPointT: ToDMatrix + Send + Sync + 'static,
-    rsophus::vertices::vertex::LieVertex<LieType>:
-        rsophus::edges::edge::VertexSpec + Clone + Send + Sync + 'static,
-    rsophus::vertices::vertex::PointLieVertex<LieType>:
-        rsophus::edges::edge::VertexSpec + Clone + Send + Sync + 'static,
-    BetweenEdgeAnalytic<LieType>: rsophus::edges::edge::EdgeTrait + Clone + Send + Sync + 'static,
-    rsophus::edges::unary_lie::UnaryEdgeAnalytic<LieType>:
-        rsophus::edges::edge::EdgeTrait + Clone + Send + Sync + 'static,
-    rsophus::edges::pt_lie::PointLieEdgeAnalytic<LieType>:
-        rsophus::edges::edge::EdgeTrait + Clone + Send + Sync + 'static,
+    rlie::vertices::vertex::LieVertex<LieType>:
+        rlie::edges::edge::VertexSpec + Clone + Send + Sync + 'static,
+    rlie::vertices::vertex::PointLieVertex<LieType>:
+        rlie::edges::edge::VertexSpec + Clone + Send + Sync + 'static,
+    BetweenEdgeAnalytic<LieType>: rlie::edges::edge::EdgeTrait + Clone + Send + Sync + 'static,
+    rlie::edges::unary_lie::UnaryEdgeAnalytic<LieType>:
+        rlie::edges::edge::EdgeTrait + Clone + Send + Sync + 'static,
+    rlie::edges::pt_lie::PointLieEdgeAnalytic<LieType>:
+        rlie::edges::edge::EdgeTrait + Clone + Send + Sync + 'static,
 {
     fn new_trajectory(num_poses: usize) -> Self {
         // type LieVertex<U> = BaseVertex<ManifoldW<U>, U>;
@@ -397,9 +397,9 @@ mod test_io {
     #![allow(unused_variables)]
 
     use super::*;
-    use rsophus::solvers::bayes_solver::BayesSolver;
-    use rsophus::solvers::solver_traits::{GN, GNOpts, LM, SolverTraits};
-    use rsophus::solvers::sparse_solver::SparseSolver;
+    use rlie::solvers::bayes_solver::BayesSolver;
+    use rlie::solvers::solver_traits::{GN, GNOpts, LM, SolverTraits};
+    use rlie::solvers::sparse_solver::SparseSolver;
 
     #[test]
     fn robot_se3() {
@@ -557,25 +557,25 @@ mod test_io {
                 .unwrap()
                 .optimizable(false);
 
-            let below_edges: Vec<(usize, rsophus::edges::edge::BoxedEdge)> = graph_split
+            let below_edges: Vec<(usize, rlie::edges::edge::BoxedEdge)> = graph_split
                 .factors()
                 .filter(|(_, e)| e.get_vertices().iter().all(|&v| v <= split_threshold))
                 .map(|(id, e)| (id.as_usize(), e.clone_as_box_edge()))
                 .collect();
 
-            let above_edges: Vec<rsophus::edges::edge::BoxedEdge> = graph_split
+            let above_edges: Vec<rlie::edges::edge::BoxedEdge> = graph_split
                 .factors()
                 .filter(|(_, e)| e.get_vertices().iter().any(|&v| v > split_threshold))
                 .map(|(_, e)| e.clone_as_box_edge())
                 .collect();
 
-            let below_vertices: Vec<(usize, rsophus::vertices::vertex::BoxedVertex)> = graph_split
+            let below_vertices: Vec<(usize, rlie::vertices::vertex::BoxedVertex)> = graph_split
                 .vertices()
                 .filter(|&(id, _)| id.as_usize() <= split_threshold)
                 .map(|(id, v)| (id.as_usize(), v.clone_as_box()))
                 .collect();
 
-            let above_vertices: Vec<(usize, rsophus::vertices::vertex::BoxedVertex)> = graph_split
+            let above_vertices: Vec<(usize, rlie::vertices::vertex::BoxedVertex)> = graph_split
                 .vertices()
                 .filter(|&(id, _)| id.as_usize() > split_threshold)
                 .map(|(id, v)| (id.as_usize(), v.clone_as_box()))

@@ -4,25 +4,25 @@
 mod tests {
     use nalgebra as na;
 
-    use rsophus::edges::binary_lie_between::{
+    use rlie::edges::binary_lie_between::{
         BetweenSE2EdgeAnalytic, BetweenSE3EdgeAnalytic, BetweenSE3EdgeAutodiff,
     };
-    use rsophus::edges::cam_edge::{PointCam3dEdgeAnalytic, PointCam3dEdgeAutodiff};
-    use rsophus::edges::cam_relative_edge::CamRelativeSE3EdgeAnalytic;
-    use rsophus::edges::cam_relative_scale_free_edge::{
+    use rlie::edges::cam_edge::{PointCam3dEdgeAnalytic, PointCam3dEdgeAutodiff};
+    use rlie::edges::cam_relative_edge::CamRelativeSE3EdgeAnalytic;
+    use rlie::edges::cam_relative_scale_free_edge::{
         CamRelativeScaleFreeSE3EdgeAnalytic, CamRelativeScaleFreeSE3EdgeAutodiff,
     };
-    use rsophus::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait};
-    use rsophus::edges::pt_lie::{
+    use rlie::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait};
+    use rlie::edges::pt_lie::{
         PointLieSE2EdgeAnalytic, PointLieSE2EdgeAutodiff, PointLieSE3EdgeAnalytic,
         PointLieSE3EdgeAutodiff,
     };
-    use rsophus::edges::unary_lie::{UnarySE2EdgeAnalytic, UnarySE3EdgeAnalytic};
-    use rsophus::lie_types::lie::{LieTrait, ManifoldW, TangentW};
-    use rsophus::lie_types::matrix::SqMatrixTrait;
-    use rsophus::lie_types::se2::SE2;
-    use rsophus::lie_types::se3::SE3;
-    use rsophus::vertices::vertex::{CamVertex, LieVertex, PointLieVertex, VertexTrait};
+    use rlie::edges::unary_lie::{UnarySE2EdgeAnalytic, UnarySE3EdgeAnalytic};
+    use rlie::lie_types::lie::{LieTrait, ManifoldW, TangentW};
+    use rlie::lie_types::matrix::SqMatrixTrait;
+    use rlie::lie_types::se2::SE2;
+    use rlie::lie_types::se3::SE3;
+    use rlie::vertices::vertex::{CamVertex, LieVertex, PointLieVertex, VertexTrait};
 
     const FD_EPS: f64 = 1e-6;
 
@@ -60,11 +60,11 @@ mod tests {
 
     fn numerical_jacobian<E: EdgeEvaluateTrait + ?Sized>(
         edge: &E,
-        vertices: &[rsophus::vertices::vertex::BoxedVertex],
+        vertices: &[rlie::vertices::vertex::BoxedVertex],
     ) -> Vec<na::DMatrix<f64>> {
-        let vrefs: Vec<&dyn rsophus::vertices::vertex::VertexTrait> = vertices
+        let vrefs: Vec<&dyn rlie::vertices::vertex::VertexTrait> = vertices
             .iter()
-            .map(|v| v.as_ref() as &dyn rsophus::vertices::vertex::VertexTrait)
+            .map(|v| v.as_ref() as &dyn rlie::vertices::vertex::VertexTrait)
             .collect();
         let r0 = eval_residual(edge, &vrefs);
         let m = r0.len();
@@ -82,13 +82,13 @@ mod tests {
                 vp.delta_update(&dp);
                 vm.delta_update(&dm);
 
-                let mut refs_p: Vec<&dyn rsophus::vertices::vertex::VertexTrait> = vertices
+                let mut refs_p: Vec<&dyn rlie::vertices::vertex::VertexTrait> = vertices
                     .iter()
-                    .map(|v| v.as_ref() as &dyn rsophus::vertices::vertex::VertexTrait)
+                    .map(|v| v.as_ref() as &dyn rlie::vertices::vertex::VertexTrait)
                     .collect();
-                let mut refs_m: Vec<&dyn rsophus::vertices::vertex::VertexTrait> = vertices
+                let mut refs_m: Vec<&dyn rlie::vertices::vertex::VertexTrait> = vertices
                     .iter()
-                    .map(|v| v.as_ref() as &dyn rsophus::vertices::vertex::VertexTrait)
+                    .map(|v| v.as_ref() as &dyn rlie::vertices::vertex::VertexTrait)
                     .collect();
                 refs_p[vi] = vp.as_ref();
                 refs_m[vi] = vm.as_ref();
@@ -139,15 +139,15 @@ mod tests {
     #[test]
     fn between_se2_jacobians_match_oracle() {
         let v0 = Box::new(LieVertex::<SE2>::new(ManifoldW::<SE2>::identity(), true))
-            as rsophus::vertices::vertex::BoxedVertex;
+            as rlie::vertices::vertex::BoxedVertex;
         let v1 = Box::new(LieVertex::<SE2>::new(
             TangentW::<SE2>::na_new([0.5, -0.2, 0.3]).eexp(),
             true,
-        )) as rsophus::vertices::vertex::BoxedVertex;
+        )) as rlie::vertices::vertex::BoxedVertex;
         let verts = vec![v0, v1];
-        let vrefs: Vec<&dyn rsophus::vertices::vertex::VertexTrait> = verts
+        let vrefs: Vec<&dyn rlie::vertices::vertex::VertexTrait> = verts
             .iter()
-            .map(|v| v.as_ref() as &dyn rsophus::vertices::vertex::VertexTrait)
+            .map(|v| v.as_ref() as &dyn rlie::vertices::vertex::VertexTrait)
             .collect();
         let meas = TangentW::<SE2>::na_new([0.4, -0.1, 0.25]).eexp();
         let info = <SE2 as LieTrait>::JacobianT::identity();
@@ -164,15 +164,15 @@ mod tests {
     #[test]
     fn between_se3_jacobians_match_oracle() {
         let v0 = Box::new(LieVertex::<SE3>::new(ManifoldW::<SE3>::identity(), true))
-            as rsophus::vertices::vertex::BoxedVertex;
+            as rlie::vertices::vertex::BoxedVertex;
         let v1 = Box::new(LieVertex::<SE3>::new(
             TangentW::<SE3>::na_new([0.2, -0.1, 0.3, 0.05, -0.02, 0.1]).eexp(),
             true,
-        )) as rsophus::vertices::vertex::BoxedVertex;
+        )) as rlie::vertices::vertex::BoxedVertex;
         let verts = vec![v0, v1];
-        let vrefs: Vec<&dyn rsophus::vertices::vertex::VertexTrait> = verts
+        let vrefs: Vec<&dyn rlie::vertices::vertex::VertexTrait> = verts
             .iter()
-            .map(|v| v.as_ref() as &dyn rsophus::vertices::vertex::VertexTrait)
+            .map(|v| v.as_ref() as &dyn rlie::vertices::vertex::VertexTrait)
             .collect();
         let meas = TangentW::<SE3>::na_new([0.18, -0.12, 0.28, 0.04, -0.03, 0.09]).eexp();
         let info = <SE3 as LieTrait>::JacobianT::identity();
@@ -206,19 +206,19 @@ mod tests {
         let v0 = Box::new(LieVertex::<SE2>::new(
             TangentW::<SE2>::na_new([0.3, -0.1, 0.2]).eexp(),
             true,
-        )) as rsophus::vertices::vertex::BoxedVertex;
+        )) as rlie::vertices::vertex::BoxedVertex;
         let v1 = Box::new(PointLieVertex::<SE2>::new(
-            rsophus::lie_types::lie::PointW::<SE2>::new(na::Vector2::new(1.0, 2.0)),
+            rlie::lie_types::lie::PointW::<SE2>::new(na::Vector2::new(1.0, 2.0)),
             true,
-        )) as rsophus::vertices::vertex::BoxedVertex;
+        )) as rlie::vertices::vertex::BoxedVertex;
         let verts = vec![v0, v1];
-        let vrefs: Vec<&dyn rsophus::vertices::vertex::VertexTrait> = verts
+        let vrefs: Vec<&dyn rlie::vertices::vertex::VertexTrait> = verts
             .iter()
-            .map(|v| v.as_ref() as &dyn rsophus::vertices::vertex::VertexTrait)
+            .map(|v| v.as_ref() as &dyn rlie::vertices::vertex::VertexTrait)
             .collect();
-        let meas = rsophus::lie_types::lie::PointW::<SE2>::new(na::Vector2::new(0.7, 1.8));
+        let meas = rlie::lie_types::lie::PointW::<SE2>::new(na::Vector2::new(0.7, 1.8));
         let info =
-            rsophus::lie_types::lie::ActJacobianPointW::<SE2>::new(na::Matrix2::<f64>::identity());
+            rlie::lie_types::lie::ActJacobianPointW::<SE2>::new(na::Matrix2::<f64>::identity());
         let mut analytic = PointLieSE2EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
         let mut autodiff = PointLieSE2EdgeAutodiff::try_new_raw(meas, [0, 1], info).unwrap();
         let j_num = numerical_jacobian(&analytic, &verts);
@@ -249,19 +249,19 @@ mod tests {
         let v0 = Box::new(LieVertex::<SE3>::new(
             TangentW::<SE3>::na_new([0.1, -0.2, 0.3, 0.05, 0.02, -0.03]).eexp(),
             true,
-        )) as rsophus::vertices::vertex::BoxedVertex;
+        )) as rlie::vertices::vertex::BoxedVertex;
         let v1 = Box::new(PointLieVertex::<SE3>::new(
-            rsophus::lie_types::lie::PointW::<SE3>::new(na::Vector3::new(1.0, 2.0, 3.0)),
+            rlie::lie_types::lie::PointW::<SE3>::new(na::Vector3::new(1.0, 2.0, 3.0)),
             true,
-        )) as rsophus::vertices::vertex::BoxedVertex;
+        )) as rlie::vertices::vertex::BoxedVertex;
         let verts = vec![v0, v1];
-        let vrefs: Vec<&dyn rsophus::vertices::vertex::VertexTrait> = verts
+        let vrefs: Vec<&dyn rlie::vertices::vertex::VertexTrait> = verts
             .iter()
-            .map(|v| v.as_ref() as &dyn rsophus::vertices::vertex::VertexTrait)
+            .map(|v| v.as_ref() as &dyn rlie::vertices::vertex::VertexTrait)
             .collect();
-        let meas = rsophus::lie_types::lie::PointW::<SE3>::new(na::Vector3::new(0.8, 2.2, 2.7));
+        let meas = rlie::lie_types::lie::PointW::<SE3>::new(na::Vector3::new(0.8, 2.2, 2.7));
         let info =
-            rsophus::lie_types::lie::ActJacobianPointW::<SE3>::new(na::Matrix3::<f64>::identity());
+            rlie::lie_types::lie::ActJacobianPointW::<SE3>::new(na::Matrix3::<f64>::identity());
         let mut analytic = PointLieSE3EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
         let mut autodiff = PointLieSE3EdgeAutodiff::try_new_raw(meas, [0, 1], info).unwrap();
         let j_num = numerical_jacobian(&analytic, &verts);
@@ -291,11 +291,11 @@ mod tests {
         let v0 = Box::new(LieVertex::<SE3>::new(
             TangentW::<SE3>::na_new([0.2, 0.0, -0.1, 0.1, -0.05, 0.2]).eexp(),
             true,
-        )) as rsophus::vertices::vertex::BoxedVertex;
+        )) as rlie::vertices::vertex::BoxedVertex;
         let verts = vec![v0];
-        let vrefs: Vec<&dyn rsophus::vertices::vertex::VertexTrait> = verts
+        let vrefs: Vec<&dyn rlie::vertices::vertex::VertexTrait> = verts
             .iter()
-            .map(|v| v.as_ref() as &dyn rsophus::vertices::vertex::VertexTrait)
+            .map(|v| v.as_ref() as &dyn rlie::vertices::vertex::VertexTrait)
             .collect();
         let meas = TangentW::<SE3>::na_new([0.18, 0.02, -0.12, 0.09, -0.04, 0.18]).eexp();
         let info = <SE3 as LieTrait>::JacobianT::identity();
@@ -311,11 +311,11 @@ mod tests {
         let v0 = Box::new(LieVertex::<SE2>::new(
             TangentW::<SE2>::na_new([0.2, -0.1, 0.3]).eexp(),
             true,
-        )) as rsophus::vertices::vertex::BoxedVertex;
+        )) as rlie::vertices::vertex::BoxedVertex;
         let verts = vec![v0];
-        let vrefs: Vec<&dyn rsophus::vertices::vertex::VertexTrait> = verts
+        let vrefs: Vec<&dyn rlie::vertices::vertex::VertexTrait> = verts
             .iter()
-            .map(|v| v.as_ref() as &dyn rsophus::vertices::vertex::VertexTrait)
+            .map(|v| v.as_ref() as &dyn rlie::vertices::vertex::VertexTrait)
             .collect();
         let meas = TangentW::<SE2>::na_new([0.18, -0.08, 0.28]).eexp();
         let info = <SE2 as LieTrait>::JacobianT::identity();
@@ -331,17 +331,17 @@ mod tests {
         let v0 = Box::new(LieVertex::<SE3>::new(
             TangentW::<SE3>::na_new([0.2, 0.0, -0.1, 0.1, -0.05, 0.2]).eexp(),
             true,
-        )) as rsophus::vertices::vertex::BoxedVertex;
+        )) as rlie::vertices::vertex::BoxedVertex;
         let verts = [v0];
-        let vrefs: Vec<&dyn rsophus::vertices::vertex::VertexTrait> = verts
+        let vrefs: Vec<&dyn rlie::vertices::vertex::VertexTrait> = verts
             .iter()
-            .map(|v| v.as_ref() as &dyn rsophus::vertices::vertex::VertexTrait)
+            .map(|v| v.as_ref() as &dyn rlie::vertices::vertex::VertexTrait)
             .collect();
         let meas = TangentW::<SE3>::na_new([0.18, 0.02, -0.12, 0.09, -0.04, 0.18]).eexp();
         let info = <SE3 as LieTrait>::JacobianT::identity();
         let mut analytic = UnarySE3EdgeAnalytic::try_new_raw(meas, [0], info).unwrap();
-        let mut autodiff = rsophus::edges::unary_lie::UnaryEdgeAutodiff::<
-            rsophus::lie_types::groups::se3::SE3,
+        let mut autodiff = rlie::edges::unary_lie::UnaryEdgeAutodiff::<
+            rlie::lie_types::groups::se3::SE3,
         >::try_new_raw(meas, [0], info)
         .unwrap();
         analytic.compute_jacobians(&vrefs);
@@ -356,17 +356,17 @@ mod tests {
         let v0 = Box::new(LieVertex::<SE2>::new(
             TangentW::<SE2>::na_new([0.2, -0.1, 0.3]).eexp(),
             true,
-        )) as rsophus::vertices::vertex::BoxedVertex;
+        )) as rlie::vertices::vertex::BoxedVertex;
         let verts = [v0];
-        let vrefs: Vec<&dyn rsophus::vertices::vertex::VertexTrait> = verts
+        let vrefs: Vec<&dyn rlie::vertices::vertex::VertexTrait> = verts
             .iter()
-            .map(|v| v.as_ref() as &dyn rsophus::vertices::vertex::VertexTrait)
+            .map(|v| v.as_ref() as &dyn rlie::vertices::vertex::VertexTrait)
             .collect();
         let meas = TangentW::<SE2>::na_new([0.18, -0.08, 0.28]).eexp();
         let info = <SE2 as LieTrait>::JacobianT::identity();
         let mut analytic = UnarySE2EdgeAnalytic::try_new_raw(meas, [0], info).unwrap();
-        let mut autodiff = rsophus::edges::unary_lie::UnaryEdgeAutodiff::<
-            rsophus::lie_types::groups::se2::SE2,
+        let mut autodiff = rlie::edges::unary_lie::UnaryEdgeAutodiff::<
+            rlie::lie_types::groups::se2::SE2,
         >::try_new_raw(meas, [0], info)
         .unwrap();
         analytic.compute_jacobians(&vrefs);
@@ -378,7 +378,7 @@ mod tests {
 
     #[test]
     fn point_cam_jacobians_match_oracle() {
-        let intr = rsophus::vertices::vertex::CameraIntrinsics {
+        let intr = rlie::vertices::vertex::CameraIntrinsics {
             fx: 500.0,
             fy: 500.0,
             cx: 320.0,
@@ -386,17 +386,17 @@ mod tests {
             baseline: 0.0,
         };
         let cam = CamVertex::new_with_storage(ManifoldW::<SE3>::identity(), false, intr);
-        let v_cam = Box::new(cam) as rsophus::vertices::vertex::BoxedVertex;
+        let v_cam = Box::new(cam) as rlie::vertices::vertex::BoxedVertex;
         let v_pt = Box::new(PointLieVertex::<SE3>::new(
-            rsophus::lie_types::lie::PointW::<SE3>::new(na::Vector3::new(0.2, -0.1, 2.0)),
+            rlie::lie_types::lie::PointW::<SE3>::new(na::Vector3::new(0.2, -0.1, 2.0)),
             true,
-        )) as rsophus::vertices::vertex::BoxedVertex;
+        )) as rlie::vertices::vertex::BoxedVertex;
         let verts = vec![v_pt, v_cam];
-        let vrefs: Vec<&dyn rsophus::vertices::vertex::VertexTrait> = verts
+        let vrefs: Vec<&dyn rlie::vertices::vertex::VertexTrait> = verts
             .iter()
-            .map(|v| v.as_ref() as &dyn rsophus::vertices::vertex::VertexTrait)
+            .map(|v| v.as_ref() as &dyn rlie::vertices::vertex::VertexTrait)
             .collect();
-        let meas = rsophus::lie_types::lie::PointW::<SE2>::new(na::Vector2::new(370.0, 215.0));
+        let meas = rlie::lie_types::lie::PointW::<SE2>::new(na::Vector2::new(370.0, 215.0));
         let info = na::Matrix2::<f64>::identity();
         let mut analytic = PointCam3dEdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
         let mut autodiff = PointCam3dEdgeAutodiff::try_new_raw(meas, [0, 1], info).unwrap();
@@ -424,7 +424,7 @@ mod tests {
 
     #[test]
     fn cam_relative_se3_jacobian_matches_oracle() {
-        let intr = rsophus::vertices::vertex::CameraIntrinsics {
+        let intr = rlie::vertices::vertex::CameraIntrinsics {
             fx: 500.0,
             fy: 500.0,
             cx: 320.0,
@@ -435,16 +435,16 @@ mod tests {
             ManifoldW::<SE3>::identity(),
             true,
             intr,
-        )) as rsophus::vertices::vertex::BoxedVertex;
+        )) as rlie::vertices::vertex::BoxedVertex;
         let v1 = Box::new(CamVertex::new_with_storage(
             TangentW::<SE3>::na_new([0.2, -0.1, 0.4, 0.05, -0.02, 0.1]).eexp(),
             true,
             intr,
-        )) as rsophus::vertices::vertex::BoxedVertex;
+        )) as rlie::vertices::vertex::BoxedVertex;
         let verts = vec![v0, v1];
-        let vrefs: Vec<&dyn rsophus::vertices::vertex::VertexTrait> = verts
+        let vrefs: Vec<&dyn rlie::vertices::vertex::VertexTrait> = verts
             .iter()
-            .map(|v| v.as_ref() as &dyn rsophus::vertices::vertex::VertexTrait)
+            .map(|v| v.as_ref() as &dyn rlie::vertices::vertex::VertexTrait)
             .collect();
         let meas = TangentW::<SE3>::na_new([0.18, -0.09, 0.39, 0.04, -0.02, 0.09]).eexp();
         let info = <SE3 as LieTrait>::JacobianT::identity();
@@ -466,7 +466,7 @@ mod tests {
 
     #[test]
     fn cam_relative_se3_analytic_matches_autodiff() {
-        let intr = rsophus::vertices::vertex::CameraIntrinsics {
+        let intr = rlie::vertices::vertex::CameraIntrinsics {
             fx: 500.0,
             fy: 500.0,
             cx: 320.0,
@@ -477,27 +477,26 @@ mod tests {
             ManifoldW::<SE3>::identity(),
             true,
             intr,
-        )) as rsophus::vertices::vertex::BoxedVertex;
+        )) as rlie::vertices::vertex::BoxedVertex;
         let v1 = Box::new(CamVertex::new_with_storage(
             TangentW::<SE3>::na_new([0.2, -0.1, 0.4, 0.05, -0.02, 0.1]).eexp(),
             true,
             intr,
-        )) as rsophus::vertices::vertex::BoxedVertex;
+        )) as rlie::vertices::vertex::BoxedVertex;
         let verts = [v0, v1];
-        let vrefs: Vec<&dyn rsophus::vertices::vertex::VertexTrait> = verts
+        let vrefs: Vec<&dyn rlie::vertices::vertex::VertexTrait> = verts
             .iter()
-            .map(|v| v.as_ref() as &dyn rsophus::vertices::vertex::VertexTrait)
+            .map(|v| v.as_ref() as &dyn rlie::vertices::vertex::VertexTrait)
             .collect();
         let meas = TangentW::<SE3>::na_new([0.18, -0.09, 0.39, 0.04, -0.02, 0.09]).eexp();
         let info = <SE3 as LieTrait>::JacobianT::identity();
         let mut analytic = CamRelativeSE3EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
-        let mut autodiff =
-            rsophus::edges::cam_relative_edge::CamRelativeSE3EdgeAutodiff::try_new_raw(
-                meas,
-                [0, 1],
-                info,
-            )
-            .unwrap();
+        let mut autodiff = rlie::edges::cam_relative_edge::CamRelativeSE3EdgeAutodiff::try_new_raw(
+            meas,
+            [0, 1],
+            info,
+        )
+        .unwrap();
         analytic.compute_jacobians(&vrefs);
         autodiff.compute_jacobians(&vrefs);
         let j_a = vec![
@@ -519,7 +518,7 @@ mod tests {
 
     #[test]
     fn cam_relative_scalefree_se3_jacobians_match_oracle() {
-        let intr = rsophus::vertices::vertex::CameraIntrinsics {
+        let intr = rlie::vertices::vertex::CameraIntrinsics {
             fx: 500.0,
             fy: 500.0,
             cx: 320.0,
@@ -530,16 +529,16 @@ mod tests {
             ManifoldW::<SE3>::identity(),
             true,
             intr,
-        )) as rsophus::vertices::vertex::BoxedVertex;
+        )) as rlie::vertices::vertex::BoxedVertex;
         let v1 = Box::new(CamVertex::new_with_storage(
             TangentW::<SE3>::na_new([0.3, -0.1, 0.8, 0.02, -0.01, 0.05]).eexp(),
             true,
             intr,
-        )) as rsophus::vertices::vertex::BoxedVertex;
+        )) as rlie::vertices::vertex::BoxedVertex;
         let verts = vec![v0, v1];
-        let vrefs: Vec<&dyn rsophus::vertices::vertex::VertexTrait> = verts
+        let vrefs: Vec<&dyn rlie::vertices::vertex::VertexTrait> = verts
             .iter()
-            .map(|v| v.as_ref() as &dyn rsophus::vertices::vertex::VertexTrait)
+            .map(|v| v.as_ref() as &dyn rlie::vertices::vertex::VertexTrait)
             .collect();
         let meas = TangentW::<SE3>::na_new([0.28, -0.12, 0.75, 0.02, -0.01, 0.05]).eexp();
         let info = <SE3 as LieTrait>::JacobianT::identity();
@@ -589,13 +588,13 @@ mod tests {
             let x1 = TangentW::<SE3>::na_new(tangent6(&mut seed, 2.0, 0.8)).eexp();
             let z = TangentW::<SE3>::na_new(tangent6(&mut seed, 2.0, 0.8)).eexp();
             let v0 =
-                Box::new(LieVertex::<SE3>::new(x0, true)) as rsophus::vertices::vertex::BoxedVertex;
+                Box::new(LieVertex::<SE3>::new(x0, true)) as rlie::vertices::vertex::BoxedVertex;
             let v1 =
-                Box::new(LieVertex::<SE3>::new(x1, true)) as rsophus::vertices::vertex::BoxedVertex;
+                Box::new(LieVertex::<SE3>::new(x1, true)) as rlie::vertices::vertex::BoxedVertex;
             let verts = vec![v0, v1];
-            let vrefs: Vec<&dyn rsophus::vertices::vertex::VertexTrait> = verts
+            let vrefs: Vec<&dyn rlie::vertices::vertex::VertexTrait> = verts
                 .iter()
-                .map(|v| v.as_ref() as &dyn rsophus::vertices::vertex::VertexTrait)
+                .map(|v| v.as_ref() as &dyn rlie::vertices::vertex::VertexTrait)
                 .collect();
             let info = <SE3 as LieTrait>::JacobianT::identity();
             let mut analytic = BetweenSE3EdgeAnalytic::try_new_raw(z, [0, 1], info).unwrap();
@@ -643,13 +642,13 @@ mod tests {
             let x1 = TangentW::<SE2>::na_new(tangent3(&mut seed, 3.0, 2.5)).eexp();
             let z = TangentW::<SE2>::na_new(tangent3(&mut seed, 3.0, 2.5)).eexp();
             let v0 =
-                Box::new(LieVertex::<SE2>::new(x0, true)) as rsophus::vertices::vertex::BoxedVertex;
+                Box::new(LieVertex::<SE2>::new(x0, true)) as rlie::vertices::vertex::BoxedVertex;
             let v1 =
-                Box::new(LieVertex::<SE2>::new(x1, true)) as rsophus::vertices::vertex::BoxedVertex;
+                Box::new(LieVertex::<SE2>::new(x1, true)) as rlie::vertices::vertex::BoxedVertex;
             let verts = vec![v0, v1];
-            let vrefs: Vec<&dyn rsophus::vertices::vertex::VertexTrait> = verts
+            let vrefs: Vec<&dyn rlie::vertices::vertex::VertexTrait> = verts
                 .iter()
-                .map(|v| v.as_ref() as &dyn rsophus::vertices::vertex::VertexTrait)
+                .map(|v| v.as_ref() as &dyn rlie::vertices::vertex::VertexTrait)
                 .collect();
             let info = <SE2 as LieTrait>::JacobianT::identity();
             let mut analytic = BetweenSE2EdgeAnalytic::try_new_raw(z, [0, 1], info).unwrap();
@@ -684,21 +683,20 @@ mod tests {
                 lcg(&mut seed) * 3.0,
                 lcg(&mut seed) * 3.0,
             );
-            let v0 = Box::new(LieVertex::<SE3>::new(pose, true))
-                as rsophus::vertices::vertex::BoxedVertex;
+            let v0 =
+                Box::new(LieVertex::<SE3>::new(pose, true)) as rlie::vertices::vertex::BoxedVertex;
             let v1 = Box::new(PointLieVertex::<SE3>::new(
-                rsophus::lie_types::lie::PointW::<SE3>::new(p),
+                rlie::lie_types::lie::PointW::<SE3>::new(p),
                 true,
-            )) as rsophus::vertices::vertex::BoxedVertex;
+            )) as rlie::vertices::vertex::BoxedVertex;
             let verts = vec![v0, v1];
-            let vrefs: Vec<&dyn rsophus::vertices::vertex::VertexTrait> = verts
+            let vrefs: Vec<&dyn rlie::vertices::vertex::VertexTrait> = verts
                 .iter()
-                .map(|v| v.as_ref() as &dyn rsophus::vertices::vertex::VertexTrait)
+                .map(|v| v.as_ref() as &dyn rlie::vertices::vertex::VertexTrait)
                 .collect();
-            let meas = rsophus::lie_types::lie::PointW::<SE3>::new(m);
-            let info = rsophus::lie_types::lie::ActJacobianPointW::<SE3>::new(
-                na::Matrix3::<f64>::identity(),
-            );
+            let meas = rlie::lie_types::lie::PointW::<SE3>::new(m);
+            let info =
+                rlie::lie_types::lie::ActJacobianPointW::<SE3>::new(na::Matrix3::<f64>::identity());
             let mut analytic = PointLieSE3EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
             let mut autodiff = PointLieSE3EdgeAutodiff::try_new_raw(meas, [0, 1], info).unwrap();
             let j_num = numerical_jacobian(&analytic, &verts);

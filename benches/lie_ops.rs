@@ -1,8 +1,8 @@
 use criterion::{Criterion, black_box, criterion_group, criterion_main};
 
-use rsophus::lie_types::lie::TangentW;
-use rsophus::lie_types::se3::SE3;
-use rsophus::lie_types::so3::SO3;
+use rlie::lie_types::lie::TangentW;
+use rlie::lie_types::se3::SE3;
+use rlie::lie_types::so3::SO3;
 
 fn bench_so3(c: &mut Criterion) {
     let t = TangentW::<SO3>::na_new([0.1, -0.2, 0.3]);

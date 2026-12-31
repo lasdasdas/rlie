@@ -1,6 +1,6 @@
 //! Minimal custom Lie-group example: a 6D Euclidean/additive group (`R^6`).
 //!
-//! This demonstrates the minimum pieces needed to plug a custom group into rsophus:
+//! This demonstrates the minimum pieces needed to plug a custom group into rlie:
 //! - implement `LieTrait` for your scalar-generic group type
 //! - choose a `CompositionT` (here: additive)
 //! - set `SHAPE_CONTRACT` to `assert_lie_shapes_all::<Self>()` (checks f64/dual instantiations)
@@ -9,12 +9,12 @@
 //! This example uses a vector-manifold representation (`6x1` manifold/algebra/point/tangent).
 
 use nalgebra as na;
-use rsophus::lie_types::composition::CompositionAdditive;
-use rsophus::lie_types::lie::{
+use rlie::lie_types::composition::CompositionAdditive;
+use rlie::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieTrait, ManifoldW, PointW,
     TangentW,
 };
-use rsophus::lie_types::scalar::{LieScalar, RealLift, RealPart};
+use rlie::lie_types::scalar::{LieScalar, RealLift, RealPart};
 
 /// Custom additive Lie group: R^6 (Euclidean vector space with +).
 #[derive(Clone, Copy, Debug, Default)]
@@ -39,7 +39,7 @@ impl<S: LieScalar + RealLift + RealPart + 'static> LieTrait for R6<S> {
     type PtDim = na::U6;
     type PtODim = na::U6;
 
-    const SHAPE_CONTRACT: () = rsophus::lie_types::lie::assert_lie_shapes_all::<Self>();
+    const SHAPE_CONTRACT: () = rlie::lie_types::lie::assert_lie_shapes_all::<Self>();
 
     fn log(a: &ManifoldW<Self>) -> AlgebraW<Self> {
         AlgebraW::<Self>::new(*a.as_inner())
@@ -81,7 +81,7 @@ impl<S: LieScalar + RealLift + RealPart + 'static> LieTrait for R6<S> {
 }
 
 // Force evaluation of the shape contract (associated const bodies are lazy in Rust).
-const _: () = <R6<f64> as rsophus::lie_types::lie::LieTrait>::SHAPE_CONTRACT;
+const _: () = <R6<f64> as rlie::lie_types::lie::LieTrait>::SHAPE_CONTRACT;
 
 fn main() {
     // 1) Build manifold/tangent values using the wrapper API.

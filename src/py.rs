@@ -902,7 +902,7 @@ impl PyBetweenSE2EdgeAnalytic {
 }
 
 #[pymodule]
-fn rsophus(m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn rlie(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyVertex>()?;
 
     m.add_class::<PySO3M>()?;

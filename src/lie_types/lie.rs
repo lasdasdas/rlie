@@ -351,9 +351,9 @@ pub const fn assert_lie_shapes<G: LieTrait>() {
 ///
 /// ```compile_fail
 /// use nalgebra as na;
-/// use rsophus::lie_types::composition::CompositionAdditive;
-/// use rsophus::lie_types::lie::{LieTrait, assert_lie_shapes_all};
-/// use rsophus::lie_types::scalar::{LieScalar, RealLift, RealPart};
+/// use rlie::lie_types::composition::CompositionAdditive;
+/// use rlie::lie_types::lie::{LieTrait, assert_lie_shapes_all};
+/// use rlie::lie_types::scalar::{LieScalar, RealLift, RealPart};
 ///
 /// #[derive(Clone, Copy, Debug, Default)]
 /// struct Bad<S: LieScalar + RealLift + RealPart + 'static = f64>(core::marker::PhantomData<S>);
@@ -375,17 +375,17 @@ pub const fn assert_lie_shapes<G: LieTrait>() {
 ///     type PtDim = na::Const<2>;
 ///     type PtODim = na::Const<3>; // wrong: PTOSIZE > PTSIZE (const-only invariant)
 ///     const SHAPE_CONTRACT: () = assert_lie_shapes_all::<Self>();
-/// #   fn log(_: &rsophus::lie_types::lie::ManifoldW<Self>) -> rsophus::lie_types::lie::AlgebraW<Self> { unreachable!() }
-/// #   fn exp(_: &rsophus::lie_types::lie::AlgebraW<Self>) -> rsophus::lie_types::lie::ManifoldW<Self> { unreachable!() }
-/// #   fn vee(_: &rsophus::lie_types::lie::AlgebraW<Self>) -> rsophus::lie_types::lie::TangentW<Self> { unreachable!() }
-/// #   fn hat(_: &rsophus::lie_types::lie::TangentW<Self>) -> rsophus::lie_types::lie::AlgebraW<Self> { unreachable!() }
-/// #   fn left_jacobian(_: &rsophus::lie_types::lie::TangentW<Self>) -> rsophus::lie_types::lie::JacobianW<Self> { unreachable!() }
-/// #   fn point_jacobian_wrt_manifold(_: &rsophus::lie_types::lie::ManifoldW<Self>, _: &rsophus::lie_types::lie::PointW<Self>) -> rsophus::lie_types::lie::ActJacobianManifoldW<Self> { unreachable!() }
-/// #   fn point_jacobian_wrt_point(_: &rsophus::lie_types::lie::ManifoldW<Self>) -> rsophus::lie_types::lie::ActJacobianPointW<Self> { unreachable!() }
-/// #   fn left_jacobian_inv(_: &rsophus::lie_types::lie::TangentW<Self>) -> rsophus::lie_types::lie::JacobianW<Self> { unreachable!() }
-/// #   fn right_jacobian_inv(_: &rsophus::lie_types::lie::TangentW<Self>) -> rsophus::lie_types::lie::JacobianW<Self> { unreachable!() }
-/// #   fn adjoint(_: &rsophus::lie_types::lie::ManifoldW<Self>) -> rsophus::lie_types::lie::JacobianW<Self> { unreachable!() }
-/// #   fn manifold_inverse(_: &rsophus::lie_types::lie::ManifoldW<Self>) -> rsophus::lie_types::lie::ManifoldW<Self> { unreachable!() }
+/// #   fn log(_: &rlie::lie_types::lie::ManifoldW<Self>) -> rlie::lie_types::lie::AlgebraW<Self> { unreachable!() }
+/// #   fn exp(_: &rlie::lie_types::lie::AlgebraW<Self>) -> rlie::lie_types::lie::ManifoldW<Self> { unreachable!() }
+/// #   fn vee(_: &rlie::lie_types::lie::AlgebraW<Self>) -> rlie::lie_types::lie::TangentW<Self> { unreachable!() }
+/// #   fn hat(_: &rlie::lie_types::lie::TangentW<Self>) -> rlie::lie_types::lie::AlgebraW<Self> { unreachable!() }
+/// #   fn left_jacobian(_: &rlie::lie_types::lie::TangentW<Self>) -> rlie::lie_types::lie::JacobianW<Self> { unreachable!() }
+/// #   fn point_jacobian_wrt_manifold(_: &rlie::lie_types::lie::ManifoldW<Self>, _: &rlie::lie_types::lie::PointW<Self>) -> rlie::lie_types::lie::ActJacobianManifoldW<Self> { unreachable!() }
+/// #   fn point_jacobian_wrt_point(_: &rlie::lie_types::lie::ManifoldW<Self>) -> rlie::lie_types::lie::ActJacobianPointW<Self> { unreachable!() }
+/// #   fn left_jacobian_inv(_: &rlie::lie_types::lie::TangentW<Self>) -> rlie::lie_types::lie::JacobianW<Self> { unreachable!() }
+/// #   fn right_jacobian_inv(_: &rlie::lie_types::lie::TangentW<Self>) -> rlie::lie_types::lie::JacobianW<Self> { unreachable!() }
+/// #   fn adjoint(_: &rlie::lie_types::lie::ManifoldW<Self>) -> rlie::lie_types::lie::JacobianW<Self> { unreachable!() }
+/// #   fn manifold_inverse(_: &rlie::lie_types::lie::ManifoldW<Self>) -> rlie::lie_types::lie::ManifoldW<Self> { unreachable!() }
 /// }
 ///
 /// // Force evaluation: failure comes from assert_lie_shapes_all, not type bounds.

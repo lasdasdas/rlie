@@ -1,32 +1,19 @@
-# RSOPHUS
+# RLIE
 
-A Rust graph-based nonlinear least-squares / SLAM library with Lie-group variables, sparse and incremental solvers, and optional Python bindings.
-
-## Overview
-
-RSOPHUS provides building blocks for factor-graph optimization on manifolds:
-
-- **Lie groups / manifolds:** `SO2`, `SO3`, `SE2`, `SE3` types with exp/log, adjoint, and Jacobian utilities.
-- **Graph optimization:** typed vertices and edges, residual/Jacobian evaluation, robust kernels.
-- **Solvers:** sparse batch solver and Bayes-tree/iSAM2-style incremental solver (Gauss-Newton, Levenberg-Marquardt, Dogleg).
-- **Autodiff + analytic edges:** dual-number autodiff support and analytic Jacobian implementations for built-in edge types.
-- **I/O:** g2o-style graph parsing (`parse_to_solver` / options for unknown-tag handling).
-- **Python bindings (optional):** `pymodule` feature for Lie/Jacobian testing surface via PyO3/maturin.
-
-See [`ARCHITECTURE.md`](ARCHITECTURE.md) for module/layer structure and data flow.
+A Rust factor-graph / nonlinear least-squares library for Lie-group SLAM: Lie types, sparse batch and incremental solvers, analytic + autodiff edges, g2o I/O, optional Python bindings.
 
 ## Quick start
 
-A minimal SE2 pose-graph solve (based on `examples/simple_se2_solver/main.rs`):
+Minimal SE2 pose-graph solve (`examples/simple_se2_solver/main.rs`):
 
 ```rust
-use rsophus::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
-use rsophus::lie_types::lie::{LieTrait, TangentW};
-use rsophus::lie_types::se2::SE2;
-use rsophus::solvers::graph::Graph;
-use rsophus::solvers::solver_traits::{LM, SolverTraits};
-use rsophus::solvers::sparse_solver::SparseSolver;
-use rsophus::vertices::vertex::SE2Vertex;
+use rlie::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
+use rlie::lie_types::lie::{LieTrait, TangentW};
+use rlie::lie_types::se2::SE2;
+use rlie::solvers::graph::Graph;
+use rlie::solvers::solver_traits::{LM, SolverTraits};
+use rlie::solvers::sparse_solver::SparseSolver;
+use rlie::vertices::vertex::SE2Vertex;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut graph = Graph::default();
@@ -57,94 +44,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-More examples:
+More examples: `examples/custom_lie_group/main.rs` (custom additive group), `examples/custom_analytic_edge/main.rs` (analytic edge), `examples/ridiculous_between/main.rs` (binary edge).
 
-- `examples/simple_se2_solver/main.rs` — small SE2 graph solve
-- `examples/custom_lie_group/main.rs` — custom additive Lie group (`R^6`) implementation
+## Features
 
-## Build
-
-```bash
-cargo build
-```
-
-The build is self-contained (no external system probing/linking in `build.rs`).
-
-### MSRV
-
-- **MSRV:** Rust **1.85** (edition 2024).
-- CI includes a pinned Rust 1.85.0 job (`msrv (pinned)`).
-- Newer stable Rust toolchains are also used in CI.
-
-## Test
-
-```bash
-cargo test --lib
-```
-
-## Lint / checks
-
-```bash
-cargo fmt --all --check
-cargo clippy --all-targets --locked
-scripts/check_layering.bash
-```
-
-## Documentation
-
-The documentation uses
-[KaTeX](https://docs.rs/rustdoc-katex-demo/0.1.5/rustdoc_katex_demo/)
-to render math equations. The HTML header is generated from `markdown.html`.
-
-```bash
-RUSTDOCFLAGS="--html-in-header markdown.html -D warnings" cargo doc --lib --no-deps
-```
-
-## Feature overview
-
-| Feature | Default | Description |
-|---|---:|---|
-| *(default)* | yes | Core Rust library (Lie types, graph, edges, solvers, I/O). |
-| `pymodule` | no | Python bindings via PyO3/maturin (`cdylib` support). Currently scoped as a Lie/Jacobian testing surface; requires a Python environment for build/use. |
-
-## Python bindings (optional)
-
-Python bindings are behind the `pymodule` feature.
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-maturin develop
-```
-
-## Notes
-
-- Solver/graph APIs are fallible (`Result`-returning) and use validated constructors where applicable.
-- Robust kernels use edge convention `chi2 = r^T * S * r` (un-halved) as kernel input.
-
-## Solvers
-
-Two solver backends are available:
-
-| Capability | `SparseSolver` (`rsophus::solvers::sparse_solver`) | `BayesSolver` (`rsophus::solvers::bayes_solver`) |
-|---|---|---|
-| Algorithms | Gauss-Newton, Levenberg-Marquardt, Dogleg (`SolverTraits`) | Gauss-Newton, Levenberg-Marquardt, Dogleg (`SolverTraits`) |
-| Factor kinds | Ordinary nonlinear factors only (linear/separator factors rejected) | Nonlinear factors + linear separator/marginal factors (iSAM2-style) |
-| Ordering | METIS (default) / AMD (2D convenience) | Bayes-tree elimination order (incremental) |
-| Best for | Batch/global solves on standard factor graphs | Incremental updates / relinearization |
-
-**Enforcement:** `SparseSolver` validates the graph and rejects unsupported linear factors at construction (`new`/`with_ordering`), not only at solve time. `BayesSolver` validates graph structure at construction and manages linear separator factors internally.
+`SO3`/`SE2`/`SE3` scalar-generic Lie types with `DualN` autodiff; typed vertices/edges and robust kernels; `SparseSolver` (batch GN/LM/Dogleg; `Ordering::AutoSelect` default, explicit `Amd`/`Metis`/`BlockMetis`); `BayesSolver` (incremental/Bayes-tree, supports linear separator factors); g2o parsing via `parse_to_solver`.
 
 ## Extension points
 
-### Using existing Lie groups
-
-Use the wrapper API (`ManifoldW`, `TangentW`, `AlgebraW`) for ergonomic operations:
+### Lie groups
 
 ```rust
-use rsophus::lie_types::lie::{ManifoldW, TangentW};
-use rsophus::lie_types::matrix::SqMatrixTrait;
-use rsophus::lie_types::se3::SE3;
+use rlie::lie_types::lie::{ManifoldW, TangentW};
+use rlie::lie_types::matrix::SqMatrixTrait;
+use rlie::lie_types::se3::SE3;
 
 // Identity element (group manifold value)
 let x = ManifoldW::<SE3>::identity();
@@ -173,38 +86,50 @@ let ad = y.adjoint();
 let _ = (dx, y_log, v, jl, jr, ad);
 ```
 
-### Adding a custom Lie group
+Full custom group: `examples/custom_lie_group/main.rs`; built-in groups: `src/lie_types/groups/`.
 
-To add a custom group, implement `LieTrait` for a scalar-generic type and choose a composition strategy:
-
-- Define the manifold/tangent/algebra/point/jacobian associated types and dimension markers (`ODim`, `UDim`, `PtDim`, `PtODim`).
-- Implement core maps: `log`, `exp`, `vee`, `hat`, Jacobians, and `adjoint`.
-- Pick `CompositionT` (e.g. `CompositionAdditive` for Euclidean/additive groups; rigid groups use dedicated composition types).
-
-For a complete, runnable example, see [`examples/custom_lie_group/main.rs`](examples/custom_lie_group/main.rs). For real implementations, see `src/lie_types/groups/` (`so3.rs`, `se2.rs`, `se3.rs`).
-
-### Building a vertex
-
-Vertices store an optimizable manifold value (and optional cached delta/storage depending on vertex type).
-
-Common type aliases (from `rsophus::vertices::vertex` / prelude):
+### Vertices
 
 ```rust
-use rsophus::vertices::vertex::{
+use rlie::vertices::vertex::{
     SE2PtVertex, SE2Vertex, SE3PtVertex, SE3Vertex, SO3PtVertex, SO3Vertex,
 };
 ```
 
-- `LieVertex<T>`: Lie-manifold vertex type.
-- `PointLieVertex<T>`: point vertex type for Lie-point factors.
+`LieVertex<T>` is a Lie-manifold vertex; `PointLieVertex<T>` is a point vertex.
 
-### Building an edge
+### Edges
 
-Edges connect one or more vertices and provide:
+`BaseEdge<...>` lives in `src/edges/edge.rs`, built-ins are in `src/edges/impls/`.
 
-- a residual function,
-- an analytic Jacobian (optional; autodiff can be used where supported).
+## Build and test
 
-The core edge type is `BaseEdge<...>` (`src/edges/edge.rs`). Built-in implementations live under `src/edges/impls/` (for example `binary_lie_between`, `unary_lie`, `pt_lie`, camera edges).
+Rust 1.85 (edition 2024).
 
-When implementing/using edges, keep vertex order consistent across residual blocks, Jacobian blocks, and vertex tuple types.
+```bash
+cargo build
+cargo test --lib
+cargo fmt --all --check
+cargo clippy --all-targets --locked
+scripts/check_layering.bash
+```
+
+Docs use [KaTeX](https://docs.rs/rustdoc-katex-demo/0.1.5/rustdoc_katex_demo/) via `markdown.html`:
+
+```bash
+RUSTDOCFLAGS="--html-in-header markdown.html -D warnings" cargo doc --lib --no-deps
+```
+
+Python bindings (`pymodule` feature):
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+maturin develop
+```
+
+Notes: graph/solver APIs are fallible (`Result`) and validate inputs; robust-kernel `chi2` uses un-halved `r^T S r`.
+
+## Acknowledgements
+
+- Benchmarking framework and harness: [factrs](https://github.com/rpl-cmu/factrs) / `factrs-bench` by Easton Potokar and contributors.
+- The `testdata/g2o/` datasets are not mine, most come from Luca Carlone's g2o/SLAM benchmark corpus. Thanks to Luca Carlone and the dataset authors.

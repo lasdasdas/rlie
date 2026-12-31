@@ -1,5 +1,5 @@
 [package]
-name = "rsophus"
+name = "rlie"
 version = "1.91.0"
 edition = "2024"
 exclude = ["testdata/**"]
@@ -15,7 +15,7 @@ cargo_common_metadata = { level = "allow", priority = 0 }
 multiple_crate_versions = { level = "allow", priority = 0 }
 
 [lib]
-name = "rsophus"
+name = "rlie"
 crate-type = ["cdylib", "rlib"]
 path = "src/lib.rs"
 

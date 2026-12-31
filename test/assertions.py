@@ -1,4 +1,4 @@
-import rsophus
+import rlie
 import numpy as np
 import gtsam
 
@@ -23,13 +23,13 @@ def adjoint_SE2(xi_vec):
 
 
 def test(xi_vec):
-    xi_rsophus = rsophus.PySE2T(xi_vec)
-    J_l = xi_rsophus.left_jacobian()
-    J_r = xi_rsophus.right_jacobian()
-    J_l_inv = xi_rsophus.left_jacobian_inv()
-    J_r_inv = xi_rsophus.right_jacobian_inv()
+    xi_rlie = rlie.PySE2T(xi_vec)
+    J_l = xi_rlie.left_jacobian()
+    J_r = xi_rlie.right_jacobian()
+    J_l_inv = xi_rlie.left_jacobian_inv()
+    J_r_inv = xi_rlie.right_jacobian_inv()
 
-    M = xi_rsophus.Exp().adjoint()
+    M = xi_rlie.Exp().adjoint()
 
     print(f"Left Jacobian (J_l):\n{J_l.matrix}")
     print(f"\nRight Jacobian (J_r):\n{J_r.matrix}")

@@ -6,23 +6,23 @@ use std::rc::Rc;
 
 use rand::RngExt;
 
-use rsophus::edges::binary_lie_between::BetweenEdgeAnalytic;
-use rsophus::edges::edge::EdgeTrait;
-use rsophus::lie_types::lie::{LieTrait, ManifoldW, TangentW};
-use rsophus::lie_types::matrix::{FromDMatrix, SqMatrixTrait, ToDMatrix};
-use rsophus::lie_types::se2::SE2;
+use rlie::edges::binary_lie_between::BetweenEdgeAnalytic;
+use rlie::edges::edge::EdgeTrait;
+use rlie::lie_types::lie::{LieTrait, ManifoldW, TangentW};
+use rlie::lie_types::matrix::{FromDMatrix, SqMatrixTrait, ToDMatrix};
+use rlie::lie_types::se2::SE2;
 #[cfg(test)]
-use rsophus::solvers::bayes_solver::BayesSolver;
-use rsophus::solvers::graph::Graph;
+use rlie::solvers::bayes_solver::BayesSolver;
+use rlie::solvers::graph::Graph;
 #[path = "robot_sim.rs"]
 mod robot_sim;
+#[cfg(test)]
+use rlie::solvers::solver_traits::{GN, GNOpts, LM, SolverTraits};
+#[cfg(test)]
+use rlie::solvers::sparse_solver::SparseSolver;
+use rlie::vertices::vertex::LieVertex;
+use rlie::vertices::vertex::{EdgeId, VertexId};
 use robot_sim::RandTangentProvider;
-#[cfg(test)]
-use rsophus::solvers::solver_traits::{GN, GNOpts, LM, SolverTraits};
-#[cfg(test)]
-use rsophus::solvers::sparse_solver::SparseSolver;
-use rsophus::vertices::vertex::LieVertex;
-use rsophus::vertices::vertex::{EdgeId, VertexId};
 
 fn add_noise(rng: &mut rand::rngs::StdRng) -> ManifoldW<SE2> {
     TangentW::<SE2>::na_new([
@@ -41,8 +41,8 @@ pub struct RobotSimInc<LieType: LieTrait> {
 }
 
 pub struct StepResult {
-    pub new_vertices: Vec<(usize, rsophus::vertices::vertex::BoxedVertex)>,
-    pub new_edges: Vec<(usize, rsophus::edges::edge::BoxedEdge)>,
+    pub new_vertices: Vec<(usize, rlie::vertices::vertex::BoxedVertex)>,
+    pub new_edges: Vec<(usize, rlie::edges::edge::BoxedEdge)>,
 }
 
 impl<LieType> Default for RobotSimInc<LieType>
@@ -54,8 +54,8 @@ where
     <LieType as LieTrait>::TangentT: Send + Sync + 'static,
     <LieType as LieTrait>::AlgebraT: Send + Sync + 'static,
     <LieType as LieTrait>::JacobianT: ToDMatrix + Send + Sync + 'static,
-    rsophus::vertices::vertex::LieVertex<LieType>:
-        rsophus::edges::edge::VertexSpec + Clone + Send + Sync + 'static,
+    rlie::vertices::vertex::LieVertex<LieType>:
+        rlie::edges::edge::VertexSpec + Clone + Send + Sync + 'static,
     BetweenEdgeAnalytic<LieType>: EdgeTrait + Clone + Send + Sync + 'static,
 {
     fn default() -> Self {
@@ -72,8 +72,8 @@ where
     <LieType as LieTrait>::TangentT: Send + Sync + 'static,
     <LieType as LieTrait>::AlgebraT: Send + Sync + 'static,
     <LieType as LieTrait>::JacobianT: ToDMatrix + Send + Sync + 'static,
-    rsophus::vertices::vertex::LieVertex<LieType>:
-        rsophus::edges::edge::VertexSpec + Clone + Send + Sync + 'static,
+    rlie::vertices::vertex::LieVertex<LieType>:
+        rlie::edges::edge::VertexSpec + Clone + Send + Sync + 'static,
     BetweenEdgeAnalytic<LieType>: EdgeTrait + Clone + Send + Sync + 'static,
 {
     /// Creates a new simulator with an anchored initial pose.
@@ -142,7 +142,7 @@ where
 #[test]
 fn test_incremental_steps() {
     let mut sim = RobotSimInc::<SE2>::new();
-    let mut original_edges: Vec<rsophus::edges::edge::BoxedEdge> = Vec::new();
+    let mut original_edges: Vec<rlie::edges::edge::BoxedEdge> = Vec::new();
 
     for _ in 0..10 {
         let result = sim.step();

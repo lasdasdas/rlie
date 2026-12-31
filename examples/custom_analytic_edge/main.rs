@@ -13,20 +13,20 @@
 )]
 
 use nalgebra as na;
-use rsophus::edges::binary_lie_between::{JacobianTypes, VertexTypes};
-use rsophus::edges::edge::{
+use rlie::edges::binary_lie_between::{JacobianTypes, VertexTypes};
+use rlie::edges::edge::{
     Analytic, AnalyticEdgeFormula, Autodiff, ComputeJacobianTrait, EdgeFormula, FormulaEdge,
     VertexTuple,
 };
-use rsophus::lie_types::lie::{JacobianW, LieScalar, LieTrait, ManifoldW, TangentW};
-use rsophus::lie_types::matrix::SqMatrixTrait;
-use rsophus::lie_types::scalar::{RealLift, RealPart};
-use rsophus::lie_types::se3::SE3;
-use rsophus::na::types::OVectorf;
-use rsophus::solvers::graph::Graph;
-use rsophus::solvers::solver_traits::{LM, SolverTraits};
-use rsophus::solvers::sparse_solver::SparseSolver;
-use rsophus::vertices::vertex::{LieVertex, VertexId};
+use rlie::lie_types::lie::{JacobianW, LieScalar, LieTrait, ManifoldW, TangentW};
+use rlie::lie_types::matrix::SqMatrixTrait;
+use rlie::lie_types::scalar::{RealLift, RealPart};
+use rlie::lie_types::se3::SE3;
+use rlie::na::types::OVectorf;
+use rlie::solvers::graph::Graph;
+use rlie::solvers::solver_traits::{LM, SolverTraits};
+use rlie::solvers::sparse_solver::SparseSolver;
+use rlie::vertices::vertex::{LieVertex, VertexId};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CubicBetweenFormula;

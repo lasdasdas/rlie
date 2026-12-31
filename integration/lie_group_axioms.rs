@@ -6,10 +6,10 @@
 
 use nalgebra as na;
 
-use rsophus::lie_types::lie::TangentW;
-use rsophus::lie_types::se2::SE2;
-use rsophus::lie_types::se3::SE3;
-use rsophus::lie_types::so3::SO3;
+use rlie::lie_types::lie::TangentW;
+use rlie::lie_types::se2::SE2;
+use rlie::lie_types::se3::SE3;
+use rlie::lie_types::so3::SO3;
 
 const fn lcg_next(seed: &mut u64) -> u64 {
     *seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);

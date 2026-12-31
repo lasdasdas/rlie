@@ -4,7 +4,7 @@
 //! over the same payload (for example a point carried by `SE3` versus one
 //! carried by `SO3`). Prefer the typed algebra APIs where possible.
 //!
-//! # API decision (see `ARCHITECTURE.md`, D7)
+//! # API decision (D7)
 //!
 //! `ForceInto` and `ForceIntoRef` are kept public as an explicitly documented
 //! escape hatch: there are no internal callers, but external users with custom

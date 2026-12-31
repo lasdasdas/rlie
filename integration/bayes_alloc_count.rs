@@ -62,14 +62,14 @@ unsafe impl GlobalAlloc for CountingAlloc {
 #[global_allocator]
 static A: CountingAlloc = CountingAlloc;
 
-use rsophus::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
-use rsophus::lie_types::lie::{LieTrait, ManifoldW, TangentW};
-use rsophus::lie_types::matrix::SqMatrixTrait;
-use rsophus::lie_types::se2::SE2;
-use rsophus::solvers::bayes_solver::{BayesSolver, BayesSolverConfig};
-use rsophus::solvers::graph::Graph;
-use rsophus::solvers::solver_traits::LMOpts;
-use rsophus::vertices::vertex::{LieVertex, VertexId};
+use rlie::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
+use rlie::lie_types::lie::{LieTrait, ManifoldW, TangentW};
+use rlie::lie_types::matrix::SqMatrixTrait;
+use rlie::lie_types::se2::SE2;
+use rlie::solvers::bayes_solver::{BayesSolver, BayesSolverConfig};
+use rlie::solvers::graph::Graph;
+use rlie::solvers::solver_traits::LMOpts;
+use rlie::vertices::vertex::{LieVertex, VertexId};
 
 fn reset() {
     ALLOC_CALLS.store(0, Ordering::Relaxed);

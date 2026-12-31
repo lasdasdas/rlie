@@ -1,14 +1,14 @@
 //! External-API tests for `SparseSolver::with_ordering`, the public `Ordering`
 //! type, and ordering invariants across several g2o datasets.
 
-use rsophus::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
-use rsophus::io::parse_to_solver;
-use rsophus::lie_types::lie::{LieTrait, TangentW};
-use rsophus::lie_types::se2::SE2;
-use rsophus::solvers::graph::Graph;
-use rsophus::solvers::solver_traits::{LM, LMOpts, SolveResult, SolverTraits};
-use rsophus::solvers::sparse_solver::{Ordering, SparseSolver};
-use rsophus::vertices::vertex::SE2Vertex;
+use rlie::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
+use rlie::io::parse_to_solver;
+use rlie::lie_types::lie::{LieTrait, TangentW};
+use rlie::lie_types::se2::SE2;
+use rlie::solvers::graph::Graph;
+use rlie::solvers::solver_traits::{LM, LMOpts, SolveResult, SolverTraits};
+use rlie::solvers::sparse_solver::{Ordering, SparseSolver};
+use rlie::vertices::vertex::SE2Vertex;
 
 const ORDERINGS: [Ordering; 4] = [
     Ordering::Amd,

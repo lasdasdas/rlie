@@ -31,10 +31,10 @@ unsafe impl GlobalAlloc for CountingAlloc {
 static ALLOCATOR: CountingAlloc = CountingAlloc;
 
 use nalgebra as na;
-use rsophus::edges::binary_lie_between::BetweenSE3EdgeAutodiff;
-use rsophus::edges::edge::ComputeJacobianTrait;
-use rsophus::lie_types::se3::SE3;
-use rsophus::vertices::vertex::LieVertex;
+use rlie::edges::binary_lie_between::BetweenSE3EdgeAutodiff;
+use rlie::edges::edge::ComputeJacobianTrait;
+use rlie::lie_types::se3::SE3;
+use rlie::vertices::vertex::LieVertex;
 
 #[test]
 fn autodiff_jacobians_do_not_allocate_jacobian_blocks() {
