@@ -65,13 +65,9 @@ pub type PointLieSE2EdgeAutodiff = PointLieEdge<SE2, Autodiff>;
 
 impl<T, Mode> TypedEdge<VertexTypes<T>> for PointLieEdge<T, Mode>
 where
-    T: LieTrait<Of<f64> = T, Scalar = f64> + Send + Sync + 'static,
-    T::ActJacobianManifoldT: crate::lie_types::matrix::ToDMatrix + Send + Sync + 'static,
-    T::ActJacobianPointT: crate::lie_types::matrix::ToDMatrix + Send + Sync + 'static,
-    T::ManifoldT: Send + Sync + 'static,
-    T::TangentT: Send + Sync + 'static,
-    T::AlgebraT: Send + Sync + 'static,
-    T::PointT: Send + Sync + 'static,
+    T: LieTrait<Of<f64> = T, Scalar = f64> + 'static,
+    T::ActJacobianManifoldT: crate::lie_types::matrix::ToDMatrix,
+    T::ActJacobianPointT: crate::lie_types::matrix::ToDMatrix,
     Mode: JacobianMode,
 {
     #[allow(refining_impl_trait)]
@@ -87,13 +83,9 @@ where
 
 impl<T> AnalyticJacobian<VertexTypes<T>> for PointLieEdgeAnalytic<T>
 where
-    T: PointLieAnalyticSupported + Send + Sync + 'static,
-    T::ActJacobianManifoldT: crate::lie_types::matrix::ToDMatrix + Send + Sync + 'static,
-    T::ActJacobianPointT: crate::lie_types::matrix::ToDMatrix + Send + Sync + 'static,
-    T::ManifoldT: Send + Sync + 'static,
-    T::TangentT: Send + Sync + 'static,
-    T::AlgebraT: Send + Sync + 'static,
-    T::PointT: Send + Sync + 'static,
+    T: PointLieAnalyticSupported + 'static,
+    T::ActJacobianManifoldT: crate::lie_types::matrix::ToDMatrix,
+    T::ActJacobianPointT: crate::lie_types::matrix::ToDMatrix,
 {
     fn compute_jacobians_typed(
         &mut self,

@@ -7,8 +7,6 @@ pub mod prelude;
 pub mod edges {
     pub mod edge;
     pub mod jacobian_tuple;
-    #[cfg(test)]
-    mod ridiculous_between;
     pub mod vertex_tuple;
 
     /// Concrete edge implementations.

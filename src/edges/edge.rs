@@ -4,6 +4,7 @@ use nalgebra as na;
 
 use crate::kernels::{Kernel, SharedKernel};
 use crate::lie_types::matrix::{DMatrixViewF64Dyn, SqMatrixTrait, ToDMatrix};
+use crate::lie_types::scalar::{LieScalar, RealLift, RealPart};
 use crate::vertices::vertex::VertexTrait;
 
 pub use crate::edges::jacobian_tuple::{JacobianArity, JacobianEntry, JacobianTuple};
@@ -236,6 +237,60 @@ fn assemble_linear_term(
 /// so constructors and structural validation live only in [`BaseEdge`].
 pub type EdgeOf<T, I, const ARITY: usize, JacobianTypes, VertexTypes, Mode, Kind> =
     BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, (Mode, Kind)>;
+
+/// Residual formula for an edge defined outside the library.
+///
+/// Implement this trait on a local marker type and pass it as `Formula` to
+/// [`FormulaEdge`]. The library supplies the storage and the `EdgeTrait`
+/// plumbing for the resulting edge.
+pub trait EdgeFormula<T, VertexTypes: VertexTuple> {
+    type Residual<S: LieScalar + RealLift + RealPart + 'static>: ResidualSlice<S>;
+
+    fn residual<S: LieScalar + RealLift + RealPart + 'static>(
+        measurement: &T,
+        data: &VertexTypes::DataTuple<S>,
+        refs: &VertexTypes::RefTuple<'_>,
+    ) -> Self::Residual<S>;
+}
+
+/// Analytic Jacobian formula for a [`FormulaEdge`] used in [`Analytic`] mode.
+///
+/// Implement alongside [`EdgeFormula`] on the same local marker type to enable
+/// hand-written Jacobians for a downstream edge family.
+pub trait AnalyticEdgeFormula<T, VertexTypes: VertexTuple, JacobianTypes> {
+    fn compute_jacobians(
+        measurement: &T,
+        data: &VertexTypes::DataTuple<f64>,
+        refs: &VertexTypes::RefTuple<'_>,
+    ) -> JacobianTypes;
+}
+
+/// Marker kind tying a [`FormulaEdge`] to its [`EdgeFormula`] implementation.
+pub struct FormulaKind<F>(PhantomData<fn() -> F>);
+
+impl<F> Clone for FormulaKind<F> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<F> Copy for FormulaKind<F> {}
+
+impl<F> std::fmt::Debug for FormulaKind<F> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FormulaKind")
+    }
+}
+
+impl<F> Default for FormulaKind<F> {
+    fn default() -> Self {
+        Self(PhantomData)
+    }
+}
+
+/// Edge family backed by an external [`EdgeFormula`] implementation.
+pub type FormulaEdge<T, I, const ARITY: usize, JacobianTypes, VertexTypes, Mode, Formula> =
+    EdgeOf<T, I, ARITY, JacobianTypes, VertexTypes, Mode, FormulaKind<Formula>>;
 
 /// The base edge that has all the methods that are needed for every edge.
 ///
@@ -678,6 +733,42 @@ pub trait EdgeTraitBase {
 
     /// True if `compute_jacobians` has run.
     fn is_linearized(&self) -> bool;
+}
+
+impl<T, I, const ARITY: usize, JacobianTypes, VertexTypes, Mode, F> TypedEdge<VertexTypes>
+    for BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, (Mode, FormulaKind<F>)>
+where
+    JacobianTypes: Copy + JacobianTuple + JacobianArity<ARITY>,
+    VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>,
+    Mode: JacobianMode,
+    F: EdgeFormula<T, VertexTypes>,
+{
+    #[allow(refining_impl_trait)]
+    fn residual<S: LieScalar + RealLift + RealPart + 'static>(
+        &self,
+        data: &VertexTypes::DataTuple<S>,
+        refs: &VertexTypes::RefTuple<'_>,
+    ) -> F::Residual<S> {
+        F::residual(&self.data, data, refs)
+    }
+}
+
+impl<T, I, const ARITY: usize, JacobianTypes, VertexTypes, F> AnalyticJacobian<VertexTypes>
+    for BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, (Analytic, FormulaKind<F>)>
+where
+    I: ToDMatrix + SqMatrixTrait,
+    JacobianTypes: Copy + JacobianTuple + JacobianArity<ARITY>,
+    VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>,
+    F: AnalyticEdgeFormula<T, VertexTypes, JacobianTypes>,
+{
+    fn compute_jacobians_typed(
+        &mut self,
+        data: &VertexTypes::DataTuple<f64>,
+        refs: &VertexTypes::RefTuple<'_>,
+    ) {
+        let jacobians = F::compute_jacobians(&self.data, data, refs);
+        *self.jacobians_mut() = jacobians;
+    }
 }
 
 impl<T, I, const ARITY: usize, JacobianTypes, VertexTypes, Mode, Kind> EdgeTraitBase

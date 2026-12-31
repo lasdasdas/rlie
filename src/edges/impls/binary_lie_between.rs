@@ -40,11 +40,8 @@ pub type BetweenSE2EdgeAutodiff = BetweenEdge<SE2, Autodiff>;
 
 impl<T, Mode> TypedEdge<VertexTypes<T>> for BetweenEdge<T, Mode>
 where
-    T: LieTrait<Of<f64> = T, Scalar = f64> + Send + Sync + 'static,
-    T::JacobianT: crate::lie_types::matrix::ToDMatrix + Send + Sync + 'static,
-    T::ManifoldT: Send + Sync + 'static,
-    T::TangentT: Send + Sync + 'static,
-    T::AlgebraT: Send + Sync + 'static,
+    T: LieTrait<Of<f64> = T, Scalar = f64> + 'static,
+    T::JacobianT: crate::lie_types::matrix::ToDMatrix,
     Mode: JacobianMode,
 {
     #[allow(refining_impl_trait)]
@@ -62,11 +59,8 @@ where
 
 impl<T> AnalyticJacobian<VertexTypes<T>> for BetweenEdgeAnalytic<T>
 where
-    T: LieTrait<Of<f64> = T, Scalar = f64> + Send + Sync + 'static,
-    T::JacobianT: crate::lie_types::matrix::ToDMatrix + Send + Sync + 'static,
-    T::ManifoldT: Send + Sync + 'static,
-    T::TangentT: Send + Sync + 'static,
-    T::AlgebraT: Send + Sync + 'static,
+    T: LieTrait<Of<f64> = T, Scalar = f64> + 'static,
+    T::JacobianT: crate::lie_types::matrix::ToDMatrix,
 {
     fn compute_jacobians_typed(
         &mut self,
