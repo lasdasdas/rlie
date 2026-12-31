@@ -55,8 +55,9 @@ fn chain_graph() -> Graph {
 #[test]
 fn with_ordering_accepts_public_ordering_variants() {
     assert_ne!(Ordering::Amd, Ordering::Metis);
+    assert_ne!(Ordering::AutoSelect, Ordering::Amd);
 
-    for ordering in [Ordering::Amd, Ordering::Metis] {
+    for ordering in [Ordering::Amd, Ordering::Metis, Ordering::AutoSelect] {
         let mut graph = chain_graph();
         let initial_chi2 = graph.chi2().unwrap();
         assert!(initial_chi2 > 1e-6);

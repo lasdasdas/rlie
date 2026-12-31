@@ -17,10 +17,49 @@ use crate::utils::Timer;
 /// Fill-reducing ordering for the sparse Cholesky.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ordering {
-    /// Approximate minimum degree: the better choice on 2-D-like graphs.
+    /// Approximate minimum degree: the better choice on sparse/2-D-like graphs.
     Amd,
-    /// METIS nested dissection: the better choice on 3-D-like graphs.
+    /// METIS nested dissection: the better choice on denser 3-D-like graphs.
     Metis,
+    /// Cheap graph-shape heuristic: selects [`Ordering::Amd`] or
+    /// [`Ordering::Metis`] from vertex/factor counts and Hessian sparsity.
+    AutoSelect,
+}
+
+/// Cheap structural signals used by [`Ordering::AutoSelect`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct OrderingStats {
+    pub vertices: usize,
+    pub factors: usize,
+    pub dim: usize,
+    pub nnz: usize,
+}
+
+impl Ordering {
+    /// Resolves `AutoSelect` to a concrete fill-reducing ordering.
+    ///
+    /// The heuristic is O(1) arithmetic using counts/symbolic nnz only:
+    /// larger factor graphs with high factor incidence and dense Hessian columns
+    /// favor METIS nested dissection; smaller/sparser graphs favor faer's AMD.
+    pub(crate) const fn resolve(self, stats: OrderingStats) -> Self {
+        match self {
+            Self::AutoSelect => {
+                // Tuned on pose graphs: sphere2500 (sparse, ~2 edges/vertex) uses AMD,
+                // while parking-garage (~3.8 edges/vertex and denser Hessian columns)
+                // uses METIS. Small graphs always take the cheaper AMD path.
+                let large_enough = stats.vertices >= 512;
+                let high_edge_incidence =
+                    stats.factors.saturating_mul(2) > stats.vertices.saturating_mul(5);
+                let high_column_density = stats.nnz > stats.dim.saturating_mul(20);
+                if large_enough && high_edge_incidence && high_column_density {
+                    Self::Metis
+                } else {
+                    Self::Amd
+                }
+            }
+            explicit => explicit,
+        }
+    }
 }
 
 // Sparse workspace contains all necessary memory
@@ -158,7 +197,9 @@ impl SparseWorkspace {
     pub(crate) fn new_with_ordering(
         spmap: SymbolicSparseColMat<usize>,
         ordering: Ordering,
+        stats: OrderingStats,
     ) -> Result<Self, SparseSolverError> {
+        let ordering = ordering.resolve(stats);
         let dim = spmap.nrows();
         let nnz = spmap.compute_nnz();
         let smat = SparseColMat::new(spmap, vec![0.0; nnz]);
@@ -539,5 +580,58 @@ impl SparseWorkspace {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stats(vertices: usize, factors: usize, dim: usize, nnz: usize) -> OrderingStats {
+        OrderingStats {
+            vertices,
+            factors,
+            dim,
+            nnz,
+        }
+    }
+
+    #[test]
+    fn autoselect_uses_amd_for_sphere_and_2d_like_graphs() {
+        // sphere2500: 2500 vertices, 4949 factors, 6 DoF/vertex, lower Hessian nnz ~230k.
+        assert_eq!(
+            Ordering::AutoSelect.resolve(stats(2500, 4949, 15_000, 230_664)),
+            Ordering::Amd
+        );
+        // M3500: 3500 vertices, 5453 factors, 3 DoF/vertex, lower Hessian nnz ~70k.
+        assert_eq!(
+            Ordering::AutoSelect.resolve(stats(3500, 5453, 10_500, 70_077)),
+            Ordering::Amd
+        );
+    }
+
+    #[test]
+    fn autoselect_uses_metis_for_parking_garage_like_graph() {
+        // parking-garage: 1661 vertices, 6275 factors, 6 DoF/vertex, lower Hessian nnz ~260k.
+        assert_eq!(
+            Ordering::AutoSelect.resolve(stats(1661, 6275, 9966, 260_781)),
+            Ordering::Metis
+        );
+    }
+
+    #[test]
+    fn autoselect_keeps_small_or_explicit_orderings() {
+        assert_eq!(
+            Ordering::AutoSelect.resolve(stats(100, 500, 300, 100_000)),
+            Ordering::Amd
+        );
+        assert_eq!(
+            Ordering::Amd.resolve(stats(1661, 6275, 9966, 260_781)),
+            Ordering::Amd
+        );
+        assert_eq!(
+            Ordering::Metis.resolve(stats(100, 10, 300, 0)),
+            Ordering::Metis
+        );
     }
 }

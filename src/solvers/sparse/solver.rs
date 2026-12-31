@@ -31,14 +31,17 @@ pub struct SparseSolver<'a> {
 }
 
 impl<'a> SparseSolver<'a> {
-    /// Builds a solver with METIS ordering.
+    /// Builds a solver with automatic fill-reducing ordering.
+    ///
+    /// Uses [`Ordering::AutoSelect`], a cheap heuristic over graph size,
+    /// factor incidence, and Hessian sparsity.
     ///
     /// # Errors
     ///
     /// Returns [`SparseSolverError`] if the graph is structurally invalid or
     /// contains a linear factor.
     pub fn new(base: &'a mut Graph) -> Result<Self, SparseSolverError> {
-        Self::with_ordering(base, Ordering::Metis)
+        Self::with_ordering(base, Ordering::AutoSelect)
     }
 
     /// Builds a solver for 2-D data (AMD ordering).

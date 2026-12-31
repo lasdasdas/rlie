@@ -5,7 +5,7 @@ use nalgebra as na;
 
 use crate::solvers::graph::{Graph, GraphError};
 use crate::solvers::sparse::error::SparseSolverError;
-use crate::solvers::sparse::workspace::{Ordering, SparseWorkspace};
+use crate::solvers::sparse::workspace::{Ordering, OrderingStats, SparseWorkspace};
 use crate::vertices::vertex::VertexTrait;
 
 #[derive(Clone, Copy, Debug)]
@@ -76,6 +76,7 @@ impl SparseAssembler {
     #[allow(clippy::too_many_lines)]
     pub(crate) fn try_new(graph: &Graph, ordering: Ordering) -> Result<Self, SparseSolverError> {
         let layout = graph.vertex_layout()?;
+        let vertex_count = layout.ids.len();
         let vertex_map = layout.offsets;
         let cols = layout.total_dof;
         let factor_ids = graph.factor_ids();
@@ -112,7 +113,13 @@ impl SparseAssembler {
         }
 
         let symbolic = Self::build_symbolic(graph, &vertex_map, cols, &factor_ids)?;
-        let workspace = SparseWorkspace::new_with_ordering(symbolic, ordering)?;
+        let stats = OrderingStats {
+            vertices: vertex_count,
+            factors: factor_ids.len(),
+            dim: cols,
+            nnz: symbolic.compute_nnz(),
+        };
+        let workspace = SparseWorkspace::new_with_ordering(symbolic, ordering, stats)?;
         let layout_sig = LayoutSignature::from_graph(graph)?;
         let mut assembler = Self {
             vertex_map,
