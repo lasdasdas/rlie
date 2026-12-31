@@ -753,24 +753,24 @@ impl SparseWorkspace {
     pub(crate) fn insert_matrix_lut<R: na::Dim, C: na::Dim, S>(
         &mut self,
         m: &na::Matrix<f64, R, C, S>,
-        m_lut: &(bool, Vec<usize>),
+        is_diag_block: bool,
+        indices: &[usize],
     ) where
         S: na::Storage<f64, R, C>,
     {
         let (rows, cols) = m.shape();
         let val_mut = self.mat.val_mut();
-        let is_diag_block = m_lut.0;
 
         if is_diag_block {
             for j in 0..cols {
-                let col_start_idx = m_lut.1[j];
+                let col_start_idx = indices[j];
                 for i in j..rows {
                     val_mut[col_start_idx + (i - j)] += m[(i, j)];
                 }
             }
         } else {
             for j in 0..cols {
-                let col_start_idx = m_lut.1[j];
+                let col_start_idx = indices[j];
                 for i in 0..rows {
                     val_mut[col_start_idx + i] += m[(i, j)];
                 }

@@ -688,37 +688,40 @@ impl Graph {
 
     /// Recompute every edge's Jacobians at the current vertex states.
     pub(crate) fn compute_all_jacobians(&mut self) -> Result<(), GraphError> {
+        self.for_each_linearized_factor(|_, _, _| Ok(()))
+    }
+
+    /// Recompute every edge's Jacobians in ascending factor-id order and invoke
+    /// `visit` with each freshly linearized edge and its vertex references.
+    ///
+    /// The visitor may return an error to stop the traversal. Graph and edge
+    /// evaluation errors are converted into `E` via `From<GraphError>`.
+    pub(crate) fn for_each_linearized_factor<E, F>(&mut self, mut visit: F) -> Result<(), E>
+    where
+        E: From<GraphError>,
+        F: FnMut(usize, &dyn EdgeTrait, &[&dyn VertexTrait]) -> Result<(), E>,
+    {
+        let Self {
+            edges, vertices, ..
+        } = self;
         let mut vvec: Vec<&dyn VertexTrait> = Vec::with_capacity(4);
-        let mut vids: Vec<usize> = Vec::with_capacity(4);
-        for key in self.factor_ids() {
-            vids.clear();
-            {
-                let edge = self
-                    .edges
-                    .get(&key)
-                    .ok_or(GraphError::UnknownEdge { id: key })?;
-                vids.extend_from_slice(edge.vertices());
-            }
+        for (&key, edge) in edges.iter_mut() {
             vvec.clear();
-            vvec.reserve(vids.len());
-            for &id in &vids {
-                let vertex = self
-                    .vertices
+            vvec.reserve(edge.vertices().len());
+            for &id in edge.vertices() {
+                let vertex = vertices
                     .get(&id)
-                    .ok_or(GraphError::UnknownVertex { id })?;
+                    .ok_or_else(|| E::from(GraphError::UnknownVertex { id }))?;
                 vvec.push(vertex.as_ref());
             }
-            let edge = self
-                .edges
-                .get_mut(&key)
-                .ok_or(GraphError::UnknownEdge { id: key })?;
             edge.try_compute_jacobians(&vvec)
-                .map_err(|source| GraphError::from_edge_error(key, source))?;
+                .map_err(|source| E::from(GraphError::from_edge_error(key, source)))?;
             if !edge.is_linearized() {
-                return Err(GraphError::Invariant {
+                return Err(E::from(GraphError::Invariant {
                     message: format!("edge {key} was not linearized after compute_jacobians"),
-                });
+                }));
             }
+            visit(key, edge.as_ref(), &vvec)?;
         }
         Ok(())
     }

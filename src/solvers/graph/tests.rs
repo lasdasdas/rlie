@@ -729,3 +729,57 @@ fn bayes_solver_dogleg_handles_linear_marginal_factors() {
     assert!(res.chi <= chi_before + 1e-6);
     assert!(solver.graph().chi2().unwrap().is_finite());
 }
+
+#[test]
+fn for_each_linearized_factor_visits_in_id_order_and_stops_on_error() {
+    let mut g = Graph::default();
+    let v0 = g
+        .add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), false))
+        .unwrap();
+    let v1 = g
+        .add_vertex(SE2Vertex::new(
+            TangentW::<SE2>::na_new([0.2, 0.0, 0.0]).eexp(),
+            true,
+        ))
+        .unwrap();
+    let v2 = g
+        .add_vertex(SE2Vertex::new(
+            TangentW::<SE2>::na_new([0.4, 0.0, 0.0]).eexp(),
+            true,
+        ))
+        .unwrap();
+    let info = <SE2 as LieTrait>::JacobianT::identity();
+    let meas = TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp();
+    let edge_a = BetweenSE2EdgeAnalytic::try_new(meas, (v1, v2), info).unwrap();
+    let edge_b = BetweenSE2EdgeAnalytic::try_new(meas, (v0, v1), info).unwrap();
+    // Insert out of id order: 9 first, then 3.
+    g.insert_edge(EdgeId::<()>::from_raw(9), Box::new(edge_a))
+        .unwrap();
+    g.insert_edge(EdgeId::<()>::from_raw(3), Box::new(edge_b))
+        .unwrap();
+
+    let mut visited = Vec::new();
+    let result: Result<(), GraphError> = g.for_each_linearized_factor(|id, edge, verts| {
+        assert!(edge.is_linearized());
+        assert_eq!(verts.len(), edge.vertices().len());
+        visited.push(id);
+        Ok(())
+    });
+    result.unwrap();
+    assert_eq!(visited, vec![3, 9]);
+    g.compute_all_jacobians().unwrap();
+
+    let mut seen = Vec::new();
+    let stopped: Result<(), GraphError> = g.for_each_linearized_factor(|id, _, _| {
+        seen.push(id);
+        if id == 3 {
+            Err(GraphError::Invariant {
+                message: "stop".to_string(),
+            })
+        } else {
+            Ok(())
+        }
+    });
+    assert!(stopped.is_err());
+    assert_eq!(seen, vec![3]);
+}
