@@ -64,6 +64,7 @@ impl GraphShape {
 
     /// Total optimization DOFs per vertex block, scaled by 100 (integer-only).
     #[must_use]
+    #[allow(dead_code)] // Shape signal retained for future tuned profiles.
     pub(crate) const fn avg_block_dim_x100(self) -> usize {
         if self.vertices == 0 {
             0
@@ -74,6 +75,7 @@ impl GraphShape {
 
     /// Factor incidence per vertex, scaled by 1000 (integer-only).
     #[must_use]
+    #[allow(dead_code)] // Shape signal retained for future tuned profiles.
     pub(crate) const fn factor_incidence_x1000(self) -> usize {
         if self.vertices == 0 {
             0
@@ -93,6 +95,7 @@ impl GraphShape {
     }
 
     #[must_use]
+    #[allow(dead_code)] // Shape signal retained for future tuned profiles.
     pub(crate) const fn is_large(self) -> bool {
         self.vertices >= 512
     }
