@@ -21,23 +21,47 @@ pub mod lie_part {
         type Storage<G: LieTrait>;
     }
 
-    macro_rules! impl_lie_part_marker {
-        ($name:ident, $assoc:ident) => {
-            #[derive(Default, Clone, Copy, Debug)]
-            pub struct $name;
-            impl LiePartMarker for $name {
-                type Storage<G: LieTrait> = G::$assoc;
-            }
-        };
+    #[derive(Default, Clone, Copy, Debug)]
+    pub struct ACTJACOBIANMANIFOLD;
+    impl LiePartMarker for ACTJACOBIANMANIFOLD {
+        type Storage<G: LieTrait> = G::ActJacobianManifoldT;
     }
 
-    impl_lie_part_marker!(ACTJACOBIANMANIFOLD, ActJacobianManifoldT);
-    impl_lie_part_marker!(ACTJACOBIANPOINT, ActJacobianPointT);
-    impl_lie_part_marker!(ALGEBRA, AlgebraT);
-    impl_lie_part_marker!(JACOBIAN, JacobianT);
-    impl_lie_part_marker!(MANIFOLD, ManifoldT);
-    impl_lie_part_marker!(POINT, PointT);
-    impl_lie_part_marker!(TANGENT, TangentT);
+    #[derive(Default, Clone, Copy, Debug)]
+    pub struct ACTJACOBIANPOINT;
+    impl LiePartMarker for ACTJACOBIANPOINT {
+        type Storage<G: LieTrait> = G::ActJacobianPointT;
+    }
+
+    #[derive(Default, Clone, Copy, Debug)]
+    pub struct ALGEBRA;
+    impl LiePartMarker for ALGEBRA {
+        type Storage<G: LieTrait> = G::AlgebraT;
+    }
+
+    #[derive(Default, Clone, Copy, Debug)]
+    pub struct JACOBIAN;
+    impl LiePartMarker for JACOBIAN {
+        type Storage<G: LieTrait> = G::JacobianT;
+    }
+
+    #[derive(Default, Clone, Copy, Debug)]
+    pub struct MANIFOLD;
+    impl LiePartMarker for MANIFOLD {
+        type Storage<G: LieTrait> = G::ManifoldT;
+    }
+
+    #[derive(Default, Clone, Copy, Debug)]
+    pub struct POINT;
+    impl LiePartMarker for POINT {
+        type Storage<G: LieTrait> = G::PointT;
+    }
+
+    #[derive(Default, Clone, Copy, Debug)]
+    pub struct TANGENT;
+    impl LiePartMarker for TANGENT {
+        type Storage<G: LieTrait> = G::TangentT;
+    }
 }
 
 #[repr(transparent)]
