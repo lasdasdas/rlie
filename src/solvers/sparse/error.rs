@@ -1,3 +1,4 @@
+use crate::edges::edge::EdgeError;
 use crate::solvers::graph::GraphError;
 use crate::solvers::solver_traits::OptValidationError;
 
@@ -28,10 +29,7 @@ pub enum SparseSolverError {
         vertex_acc: usize,
     },
     /// An edge failed structural/state validation during evaluation.
-    EdgeEvaluation {
-        edge: usize,
-        source: crate::edges::edge::EdgeError,
-    },
+    EdgeEvaluation { edge: usize, source: EdgeError },
     /// Sparse linear system factorization failed (e.g. rank-deficient/indefinite/NaN-contaminated Hessian).
     FactorizationFailed { message: String },
     /// Internal solver/workspace invariant was violated.

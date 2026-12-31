@@ -1,7 +1,10 @@
-use crate::edges::edge::{Analytic, AnalyticJacobian, Autodiff, EdgeOf, TypedEdge, VertexTuple};
+use crate::edges::edge::{
+    Analytic, AnalyticJacobian, Autodiff, EdgeOf, JacobianMode, TypedEdge, VertexTuple,
+};
 use crate::lie_types::lie::{
     JacobianW, LieScalar, LieTrait, ManifoldOf, ManifoldW, RealLift, RealPart, TangentOf,
 };
+use crate::lie_types::matrix::ToDMatrix;
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::LieVertex;
@@ -39,8 +42,8 @@ pub type UnarySE2EdgeAutodiff = UnaryEdge<SE2, Autodiff>;
 impl<T, Mode> TypedEdge<VertexTypes<T>> for UnaryEdge<T, Mode>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64> + 'static,
-    T::JacobianT: crate::lie_types::matrix::ToDMatrix,
-    Mode: crate::edges::edge::JacobianMode,
+    T::JacobianT: ToDMatrix,
+    Mode: JacobianMode,
 {
     #[allow(refining_impl_trait)]
     fn residual<S: LieScalar + RealLift + RealPart + 'static>(
@@ -56,7 +59,7 @@ where
 impl<T> AnalyticJacobian<VertexTypes<T>> for UnaryEdgeAnalytic<T>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64> + 'static,
-    T::JacobianT: crate::lie_types::matrix::ToDMatrix,
+    T::JacobianT: ToDMatrix,
 {
     fn compute_jacobians_typed(
         &mut self,

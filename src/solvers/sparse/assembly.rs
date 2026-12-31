@@ -3,9 +3,10 @@ use std::collections::{HashMap, HashSet};
 use faer::sparse::SymbolicSparseColMat;
 use nalgebra as na;
 
-use crate::solvers::graph::Graph;
+use crate::solvers::graph::{Graph, GraphError};
 use crate::solvers::sparse::error::SparseSolverError;
 use crate::solvers::sparse::workspace::{Ordering, SparseWorkspace};
+use crate::vertices::vertex::VertexTrait;
 
 #[derive(Clone, Copy, Debug)]
 struct Interval {
@@ -622,7 +623,7 @@ impl SparseAssembler {
         let mut h = na::DMatrix::<f64>::zeros(max_block, max_block);
         let mut info_r = na::DVector::<f64>::zeros(max_residual);
         let mut jt_r = na::DVector::<f64>::zeros(max_block);
-        let mut vvec_buf: Vec<&dyn crate::vertices::vertex::VertexTrait> = Vec::new();
+        let mut vvec_buf: Vec<&dyn VertexTrait> = Vec::new();
 
         for key in graph.factor_ids() {
             let Some(edge) = graph.factor_raw(key) else {
@@ -634,7 +635,7 @@ impl SparseAssembler {
             for &id in ii {
                 let vertex = graph
                     .vertex_raw(id)
-                    .ok_or(crate::solvers::graph::GraphError::UnknownVertex { id })?;
+                    .ok_or(GraphError::UnknownVertex { id })?;
                 vvec_buf.push(vertex);
             }
             let residual_owned;
@@ -644,9 +645,7 @@ impl SparseAssembler {
                 residual_owned = edge
                     .try_get_residual(vvec_buf.as_slice())
                     .map_err(|source| {
-                        SparseSolverError::Graph(
-                            crate::solvers::graph::GraphError::from_edge_error(key, source),
-                        )
+                        SparseSolverError::Graph(GraphError::from_edge_error(key, source))
                     })?;
                 &residual_owned
             };

@@ -1,6 +1,8 @@
 use std::any::Any;
 use std::time::Instant;
 
+use crate::lie_types::matrix::DMatrixViewF64Dyn;
+
 #[macro_export]
 macro_rules! assert_matrices_approx_eq {
     ($matrix_a:expr, $matrix_b:expr, $threshold:expr) => {{
@@ -97,7 +99,7 @@ impl Timer {
 pub(crate) const INFO_SYMMETRY_REL_TOL: f64 = 1e-9;
 
 #[inline]
-pub(crate) fn is_symmetric_dmv(m: &crate::lie_types::matrix::DMatrixViewF64Dyn<'_>) -> bool {
+pub(crate) fn is_symmetric_dmv(m: &DMatrixViewF64Dyn<'_>) -> bool {
     if m.nrows() != m.ncols() {
         return false;
     }

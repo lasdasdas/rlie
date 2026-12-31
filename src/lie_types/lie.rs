@@ -9,7 +9,7 @@ use crate::lie_types::composition::CompositionTrait;
 use crate::lie_types::matrix::{
     FromDMatrix, RealNorm, ScalarMatrix, SqMatrixTrait, SqScalarMatrix,
 };
-use crate::lie_types::scalar::Dual;
+use crate::lie_types::scalar::{Dual, DualN};
 pub use crate::lie_types::scalar::{F64View, LIE_EPS_F64, LieScalar, RealLift, RealPart};
 pub use crate::lie_types::vertex_data::VertexDataFamily;
 
@@ -393,8 +393,8 @@ pub const fn assert_lie_shapes<G: LieTrait>() {
 /// ```
 pub const fn assert_lie_shapes_all<G: LieTrait>() {
     assert_lie_shapes::<G>();
-    assert_lie_shapes::<<G as LieTrait>::Of<crate::lie_types::scalar::Dual>>();
-    assert_lie_shapes::<<G as LieTrait>::Of<crate::lie_types::scalar::DualN<2>>>();
+    assert_lie_shapes::<<G as LieTrait>::Of<Dual>>();
+    assert_lie_shapes::<<G as LieTrait>::Of<DualN<2>>>();
 }
 
 // ------------------------- Free functions API.
@@ -476,7 +476,7 @@ impl<LieType: LieTrait> TangentW<LieType> {
     pub fn seed_lane<const LANES: usize>(
         k: usize,
         lane: usize,
-    ) -> TangentOf<LieType, crate::lie_types::scalar::DualN<LANES>> {
+    ) -> TangentOf<LieType, DualN<LANES>> {
         assert!(
             k < LieType::OSIZE,
             "TangentW::seed index {k} out of range (OSIZE={})",
@@ -559,10 +559,7 @@ impl<LieType: LieTrait> PointW<LieType> {
     ///
     /// Panics if `k` is out of range or `lane >= LANES`.
     #[must_use]
-    pub fn seed_lane<const LANES: usize>(
-        k: usize,
-        lane: usize,
-    ) -> PointOf<LieType, crate::lie_types::scalar::DualN<LANES>> {
+    pub fn seed_lane<const LANES: usize>(k: usize, lane: usize) -> PointOf<LieType, DualN<LANES>> {
         assert!(
             k < LieType::PTOSIZE,
             "PointW::seed index {k} out of range (PTOSIZE={})",

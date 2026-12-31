@@ -55,7 +55,9 @@ use crate::lie_types::lie::*;
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
 use crate::lie_types::so3::SO3;
-use crate::vertices::vertex::{SE2Vertex, SE3Vertex, SO3Vertex, VertexTrait};
+use crate::vertices::vertex::{
+    BoxedVertex, GraphVertex, SE2Vertex, SE3Vertex, SO3Vertex, VertexTrait,
+};
 
 // --- SO3 wrappers ---
 
@@ -680,11 +682,11 @@ impl PySE2T {
 
 #[pyclass(subclass)]
 pub struct PyVertex {
-    inner: crate::vertices::vertex::BoxedVertex,
+    inner: BoxedVertex,
 }
 
 impl PyVertex {
-    fn get_ref(&self) -> &dyn crate::vertices::vertex::GraphVertex {
+    fn get_ref(&self) -> &dyn GraphVertex {
         &*self.inner
     }
 }

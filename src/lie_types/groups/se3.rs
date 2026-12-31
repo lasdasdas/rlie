@@ -1,7 +1,8 @@
+use crate::io::{G2oParse, ParseError};
 use crate::lie_types::composition::CompositionSE3;
 use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieTrait, ManifoldW, PointW,
-    TangentW,
+    TangentW, assert_lie_shapes_all,
 };
 use crate::lie_types::matrix::ScalarMatrix;
 use crate::lie_types::scalar::{LieScalar, RealLift, RealPart};
@@ -67,10 +68,10 @@ fn xyzquat_to_manifold(a: &OVectorf<f64, 7>) -> ManifoldW<SE3> {
     );
     ManifoldW::<SE3>::na_new(ret)
 }
-impl crate::io::G2oParse for ManifoldW<SE3> {
-    fn try_from_iterator(i: &[f64]) -> Result<Self, crate::io::ParseError> {
+impl G2oParse for ManifoldW<SE3> {
+    fn try_from_iterator(i: &[f64]) -> Result<Self, ParseError> {
         if i.len() != 7 {
-            return Err(crate::io::ParseError::WrongValueCount {
+            return Err(ParseError::WrongValueCount {
                 expected: 7,
                 actual: i.len(),
             });
@@ -78,7 +79,7 @@ impl crate::io::G2oParse for ManifoldW<SE3> {
         let d = OVectorf::<f64, 7>::from_column_slice(i);
         let qn2 = d[3] * d[3] + d[4] * d[4] + d[5] * d[5] + d[6] * d[6];
         if qn2 == 0.0 {
-            return Err(crate::io::ParseError::InvalidValue {
+            return Err(ParseError::InvalidValue {
                 message: "SE3 quaternion has zero norm".to_string(),
             });
         }
@@ -159,7 +160,7 @@ impl<S: LieScalar + RealLift + RealPart + 'static> LieTrait for SE3<S> {
 
     type CompositionT = CompositionSE3<S>;
 
-    const SHAPE_CONTRACT: () = crate::lie_types::lie::assert_lie_shapes_all::<Self>();
+    const SHAPE_CONTRACT: () = assert_lie_shapes_all::<Self>();
 
     fn log(inpt: &ManifoldW<Self>) -> AlgebraW<Self> {
         let m = inpt.as_inner();
@@ -354,7 +355,7 @@ impl SE3<f64> {
     }
 }
 
-const _: () = <SE3<f64> as crate::lie_types::lie::LieTrait>::SHAPE_CONTRACT;
+const _: () = <SE3<f64> as LieTrait>::SHAPE_CONTRACT;
 
 #[cfg(test)]
 mod tests {

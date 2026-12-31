@@ -4,6 +4,7 @@ use crate::edges::edge::{
 use crate::lie_types::lie::{
     JacobianW, LieScalar, LieTrait, ManifoldOf, ManifoldW, RealLift, RealPart, TangentOf,
 };
+use crate::lie_types::matrix::ToDMatrix;
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::LieVertex;
@@ -41,7 +42,7 @@ pub type BetweenSE2EdgeAutodiff = BetweenEdge<SE2, Autodiff>;
 impl<T, Mode> TypedEdge<VertexTypes<T>> for BetweenEdge<T, Mode>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64> + 'static,
-    T::JacobianT: crate::lie_types::matrix::ToDMatrix,
+    T::JacobianT: ToDMatrix,
     Mode: JacobianMode,
 {
     #[allow(refining_impl_trait)]
@@ -60,7 +61,7 @@ where
 impl<T> AnalyticJacobian<VertexTypes<T>> for BetweenEdgeAnalytic<T>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64> + 'static,
-    T::JacobianT: crate::lie_types::matrix::ToDMatrix,
+    T::JacobianT: ToDMatrix,
 {
     fn compute_jacobians_typed(
         &mut self,

@@ -1,6 +1,10 @@
 #![allow(clippy::many_single_char_names)]
-use crate::edges::edge::{Analytic, AnalyticJacobian, Autodiff, EdgeOf, TypedEdge, VertexTuple};
-use crate::lie_types::lie::{JacobianW, LieScalar, ManifoldW, RealLift, RealPart, TangentW};
+use crate::edges::edge::{
+    Analytic, AnalyticJacobian, Autodiff, EdgeOf, JacobianMode, TypedEdge, VertexTuple,
+};
+use crate::lie_types::lie::{
+    JacobianW, LieScalar, LieTrait, ManifoldW, RealLift, RealPart, TangentW,
+};
 use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::CamVertex;
 
@@ -8,7 +12,7 @@ use crate::vertices::vertex::CamVertex;
 pub struct CamRelativeKind;
 
 /// Tangent-residual info matrix (`OSIZE x OSIZE`).
-pub type InfoMat = <SE3 as crate::lie_types::lie::LieTrait>::JacobianT;
+pub type InfoMat = <SE3 as LieTrait>::JacobianT;
 pub type JacobianTypes = (JacobianW<SE3>, JacobianW<SE3>);
 pub type VertexTypes = (CamVertex, CamVertex);
 
@@ -31,7 +35,7 @@ pub type CamRelativeSE3EdgeAutodiff = CamRelativeSE3Edge<Autodiff>;
 
 impl<Mode> TypedEdge<VertexTypes> for CamRelativeSE3Edge<Mode>
 where
-    Mode: crate::edges::edge::JacobianMode,
+    Mode: JacobianMode,
 {
     #[allow(refining_impl_trait)]
     fn residual<S: LieScalar + RealLift + RealPart + 'static>(

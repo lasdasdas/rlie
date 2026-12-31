@@ -4,7 +4,7 @@ use nalgebra as na;
 use crate::edges::edge::{
     Analytic, AnalyticJacobian, Autodiff, EdgeOf, JacobianMode, TypedEdge, VertexTuple,
 };
-use crate::lie_types::lie::{JacobianW, LieScalar, ManifoldW, RealLift, RealPart};
+use crate::lie_types::lie::{JacobianW, LieScalar, LieTrait, ManifoldW, RealLift, RealPart};
 use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::CamVertex;
 
@@ -12,7 +12,7 @@ use crate::vertices::vertex::CamVertex;
 pub struct CamRelativeScaleFreeKind;
 
 /// Tangent-residual info matrix (`OSIZE x OSIZE`).
-pub type InfoMat = <SE3 as crate::lie_types::lie::LieTrait>::JacobianT;
+pub type InfoMat = <SE3 as LieTrait>::JacobianT;
 pub type JacobianTypes = (JacobianW<SE3>, JacobianW<SE3>);
 pub type VertexTypes = (CamVertex, CamVertex);
 
@@ -208,7 +208,7 @@ mod tests {
     use crate::lie_types::lie::TangentW;
     use crate::lie_types::matrix::SqMatrixTrait;
 
-    use crate::vertices::vertex::CameraIntrinsics;
+    use crate::vertices::vertex::{CameraIntrinsics, VertexTrait};
 
     fn camera(pose: ManifoldW<SE3>) -> CamVertex {
         CamVertex::new_with_storage(pose, true, CameraIntrinsics::default())
@@ -374,7 +374,7 @@ mod tests {
         let (xi, xj, truth) = truth_pair();
         let z = truth * SE3::from_xyzrpy(0.2, -0.1, 0.05, 0.01, 0.02, -0.01);
         let (v0, v1) = (camera(xi), camera(xj));
-        let vs: [&dyn crate::vertices::vertex::VertexTrait; 2] = [&v0, &v1];
+        let vs: [&dyn VertexTrait; 2] = [&v0, &v1];
 
         let mut analytic = edge(z);
         analytic.compute_jacobians(&vs);

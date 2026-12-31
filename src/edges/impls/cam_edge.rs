@@ -4,11 +4,13 @@ use nalgebra as na;
 use crate::edges::edge::{
     Analytic, AnalyticJacobian, Autodiff, BaseEdge, EdgeOf, JacobianMode, TypedEdge, VertexTuple,
 };
-use crate::lie_types::lie::{LieScalar, PointW, RealLift, RealPart};
+use crate::lie_types::lie::{LieScalar, ManifoldW, PointW, RealLift, RealPart};
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
 use crate::na::types::OMatrixf;
-use crate::vertices::vertex::{CamCalibVertex, CamVertex, CameraIntrinsics, PointLieVertex};
+use crate::vertices::vertex::{
+    CamCalibVertex, CamVertex, CameraIntrinsics, PointLieVertex, SE3Vertex,
+};
 
 pub type ActJacobianCamW = OMatrixf<f64, 2, 6>;
 pub type ActJacobianCamPointW = OMatrixf<f64, 2, 3>;
@@ -78,7 +80,7 @@ fn intrinsics_are_valid(intrinsics: &CameraIntrinsics) -> bool {
 }
 
 fn point_in_camera<S: LieScalar + RealLift + RealPart + 'static>(
-    cam: &crate::lie_types::lie::ManifoldW<SE3<S>>,
+    cam: &ManifoldW<SE3<S>>,
     point: &PointW<SE3<S>>,
 ) -> na::Vector3<S> {
     (*cam * *point).into_inner()
@@ -168,7 +170,7 @@ where
     #[allow(refining_impl_trait)]
     fn residual<S: LieScalar + RealLift + RealPart + 'static>(
         &self,
-        (point, cam): &(PointW<SE3<S>>, crate::lie_types::lie::ManifoldW<SE3<S>>),
+        (point, cam): &(PointW<SE3<S>>, ManifoldW<SE3<S>>),
         refs: &<VertexTypes as VertexTuple>::RefTuple<'_>,
     ) -> na::SVector<S, 2> {
         let p_cam = point_in_camera(cam, point);
@@ -195,7 +197,7 @@ where
 {
     fn compute_jacobians_typed(
         &mut self,
-        (point, cam): &(PointW<SE3>, crate::lie_types::lie::ManifoldW<SE3>),
+        (point, cam): &(PointW<SE3>, ManifoldW<SE3>),
         refs: &<VertexTypes as VertexTuple>::RefTuple<'_>,
     ) {
         let p_cam = point_in_camera(cam, point);
@@ -244,11 +246,7 @@ where
 
 pub type ActJacobianCamCalibW = OMatrixf<f64, 2, 4>;
 pub type JacobianTypesCalib = (ActJacobianCamPointW, ActJacobianCamW, ActJacobianCamCalibW);
-pub type VertexTypesCalib = (
-    PointLieVertex<SE3>,
-    crate::vertices::vertex::SE3Vertex,
-    CamCalibVertex,
-);
+pub type VertexTypesCalib = (PointLieVertex<SE3>, SE3Vertex, CamCalibVertex);
 
 /// Camera projection edge with differentiable calibration `(fx, fy, cx, cy)`.
 ///
@@ -284,11 +282,7 @@ where
     #[allow(refining_impl_trait)]
     fn residual<S: LieScalar + RealLift + RealPart + 'static>(
         &self,
-        (point, cam, calib): &(
-            PointW<SE3<S>>,
-            crate::lie_types::lie::ManifoldW<SE3<S>>,
-            na::SVector<S, 4>,
-        ),
+        (point, cam, calib): &(PointW<SE3<S>>, ManifoldW<SE3<S>>, na::SVector<S, 4>),
         _refs: &<VertexTypesCalib as VertexTuple>::RefTuple<'_>,
     ) -> na::SVector<S, 2> {
         let p_cam = point_in_camera(cam, point);
@@ -320,11 +314,7 @@ where
 {
     fn compute_jacobians_typed(
         &mut self,
-        (point, cam, calib): &(
-            PointW<SE3>,
-            crate::lie_types::lie::ManifoldW<SE3>,
-            na::SVector<f64, 4>,
-        ),
+        (point, cam, calib): &(PointW<SE3>, ManifoldW<SE3>, na::SVector<f64, 4>),
         _refs: &<VertexTypesCalib as VertexTuple>::RefTuple<'_>,
     ) {
         let p_cam = point_in_camera(cam, point);
@@ -373,8 +363,8 @@ mod tests {
     use super::*;
     use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
     use crate::io::G2oParse;
-    use crate::solvers::graph::Graph;
-    use crate::vertices::vertex::CameraIntrinsics;
+    use crate::solvers::graph::{Graph, GraphError};
+    use crate::vertices::vertex::{CameraIntrinsics, VertexTrait};
 
     fn setup() -> (Graph, usize, usize) {
         let mut graph = Graph::default();
@@ -413,10 +403,7 @@ mod tests {
     fn swapped_vertex_order_is_rejected() {
         let (mut graph, cam, point) = setup();
         let err = graph.add_edge(edge(cam, point)).unwrap_err();
-        assert!(matches!(
-            err,
-            crate::solvers::graph::GraphError::VertexTypeMismatch { .. }
-        ));
+        assert!(matches!(err, GraphError::VertexTypeMismatch { .. }));
     }
     /// The dual camera edge borrows f64 intrinsics from storage and must match
     /// the analytic 2x3 and 2x6 blocks.
@@ -463,7 +450,7 @@ mod tests {
         let mut dual =
             PointCam3dEdgeAutodiff::try_new(*analytic.data(), (point, cam), *analytic.info_ref())
                 .unwrap();
-        let vs: [&dyn crate::vertices::vertex::VertexTrait; 2] = [&v_point, &v_cam];
+        let vs: [&dyn VertexTrait; 2] = [&v_point, &v_cam];
         analytic.compute_jacobians(&vs);
         dual.compute_jacobians(&vs);
         assert!((analytic.get_residual(&vs) - dual.get_residual(&vs)).norm() < 1e-8);
@@ -568,7 +555,7 @@ mod tests {
         let point = point_at([0.0, 0.0, 1.5]);
         let measurement = PointW::<SE2>::try_from_iterator(&[100.0, 200.0]).unwrap();
         let info = na::Matrix2::identity();
-        let refs: [&dyn crate::vertices::vertex::VertexTrait; 2] = [&point, &cam];
+        let refs: [&dyn VertexTrait; 2] = [&point, &cam];
 
         let default_edge = PointCam3dEdgeAnalytic::try_new_raw(measurement, [0, 1], info).unwrap();
         let default_residual = default_edge.get_residual(&refs);
@@ -587,7 +574,7 @@ mod tests {
         use crate::lie_types::scalar::Dual;
         let cam = camera_with(valid_intrinsics());
         let point = point_at([0.0, 0.0, 1.5]);
-        let refs: [&dyn crate::vertices::vertex::VertexTrait; 2] = [&point, &cam];
+        let refs: [&dyn VertexTrait; 2] = [&point, &cam];
         let typed = <VertexTypes as VertexTuple>::try_downcast(&refs).unwrap();
         let mut data = VertexTypes::lift_data::<Dual>(&typed);
         VertexTypes::perturb::<1>(&mut data, 0, 0, 0);
@@ -606,7 +593,7 @@ mod tests {
         // Below the threshold the residual collapses to a zero dual, including
         // its derivative lane: the switch is intentionally non-differentiable.
         let below = point_at([0.0, 0.0, MIN_DEPTH * 0.5]);
-        let refs: [&dyn crate::vertices::vertex::VertexTrait; 2] = [&below, &cam];
+        let refs: [&dyn VertexTrait; 2] = [&below, &cam];
         let typed = <VertexTypes as VertexTuple>::try_downcast(&refs).unwrap();
         let mut data = VertexTypes::lift_data::<Dual>(&typed);
         VertexTypes::perturb::<1>(&mut data, 0, 0, 0);
@@ -633,7 +620,7 @@ mod tests {
             PointCamCalib3dEdgeAnalytic::try_new_raw(measurement, [0, 1, 2], info).unwrap();
         let mut autodiff =
             PointCamCalib3dEdgeAutodiff::try_new_raw(measurement, [0, 1, 2], info).unwrap();
-        let refs: [&dyn crate::vertices::vertex::VertexTrait; 3] = [&point, &cam_pose, &calib];
+        let refs: [&dyn VertexTrait; 3] = [&point, &cam_pose, &calib];
 
         analytic.compute_jacobians(&refs);
         autodiff.compute_jacobians(&refs);
@@ -742,7 +729,7 @@ mod tests {
         let point = point_at([0.0, 0.0, 1.0]);
         assert!(!PointCam3dEdgeAnalytic::projects_point(&cam, &point));
 
-        let refs: [&dyn crate::vertices::vertex::VertexTrait; 2] = [&point, &cam];
+        let refs: [&dyn VertexTrait; 2] = [&point, &cam];
         let mut edge = PointCam3dEdgeAnalytic::try_new_raw(
             PointW::<SE2>::try_from_iterator(&[100.0, 200.0]).unwrap(),
             [0, 1],

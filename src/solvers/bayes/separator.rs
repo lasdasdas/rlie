@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use nalgebra as na;
 
-use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
+use crate::edges::edge::{ComputeJacobianTrait, EdgeError, EdgeEvaluateTrait, EdgeTraitBase};
 use crate::lie_types::matrix::DMatrixViewF64Dyn;
 use crate::vertices::vertex::VertexTrait;
 
@@ -59,10 +59,7 @@ impl EdgeEvaluateTrait for MarginalEdge {
 }
 
 impl ComputeJacobianTrait for MarginalEdge {
-    fn try_compute_jacobians(
-        &mut self,
-        _v: &[&dyn VertexTrait],
-    ) -> Result<(), crate::edges::edge::EdgeError> {
+    fn try_compute_jacobians(&mut self, _v: &[&dyn VertexTrait]) -> Result<(), EdgeError> {
         Ok(())
     }
 }
@@ -72,7 +69,7 @@ impl EdgeTraitBase for MarginalEdge {
         self.h_marginal.as_ref().clone()
     }
 
-    fn try_get_hessian(&self) -> Result<na::DMatrix<f64>, crate::edges::edge::EdgeError> {
+    fn try_get_hessian(&self) -> Result<na::DMatrix<f64>, EdgeError> {
         Ok(self.h_marginal.as_ref().clone())
     }
 
@@ -91,12 +88,9 @@ impl EdgeTraitBase for MarginalEdge {
             .unwrap_or_else(|err| panic!("marginal edge jacobian unavailable: {err}"))
     }
 
-    fn try_get_jacobian(
-        &self,
-        idx: usize,
-    ) -> Result<DMatrixViewF64Dyn<'_>, crate::edges::edge::EdgeError> {
+    fn try_get_jacobian(&self, idx: usize) -> Result<DMatrixViewF64Dyn<'_>, EdgeError> {
         if idx >= self.neighbor_ids.len() {
-            return Err(crate::edges::edge::EdgeError::JacobianSlotOutOfRange {
+            return Err(EdgeError::JacobianSlotOutOfRange {
                 slot: idx,
                 expected: self.neighbor_ids.len(),
             });
@@ -104,9 +98,9 @@ impl EdgeTraitBase for MarginalEdge {
         Ok(self.jac.as_view())
     }
 
-    fn jacobian_cols(&self, idx: usize) -> Result<usize, crate::edges::edge::EdgeError> {
+    fn jacobian_cols(&self, idx: usize) -> Result<usize, EdgeError> {
         if idx >= self.neighbor_ids.len() {
-            return Err(crate::edges::edge::EdgeError::JacobianSlotOutOfRange {
+            return Err(EdgeError::JacobianSlotOutOfRange {
                 slot: idx,
                 expected: self.neighbor_ids.len(),
             });

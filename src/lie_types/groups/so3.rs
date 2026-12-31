@@ -8,10 +8,10 @@ use nalgebra as na;
 use crate::lie_types::composition::CompositionSO3;
 use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieTrait, ManifoldW, PointW,
-    TangentW,
+    TangentW, assert_lie_shapes_all,
 };
 use crate::lie_types::matrix::ScalarMatrix;
-use crate::lie_types::scalar::{LieScalar, RealLift, RealPart};
+use crate::lie_types::scalar::{LIE_EPS_F64, LieScalar, RealLift, RealPart};
 use crate::na::types::{OMatrixf, OVectorf};
 
 #[derive(Debug, Copy, Clone)]
@@ -48,7 +48,7 @@ impl TangentW<SO3<f64>> {
         let v = self.as_inner();
         let theta = v.norm();
 
-        if theta.abs() < crate::lie_types::scalar::LIE_EPS_F64 {
+        if theta.abs() < LIE_EPS_F64 {
             na::UnitQuaternion::identity()
         } else {
             let htheta = 0.5 * theta;
@@ -88,7 +88,7 @@ impl<S: LieScalar + RealLift + RealPart + 'static> LieTrait for SO3<S> {
     type PtDim = nalgebra::Const<4>;
     type PtODim = nalgebra::Const<3>;
 
-    const SHAPE_CONTRACT: () = crate::lie_types::lie::assert_lie_shapes_all::<Self>();
+    const SHAPE_CONTRACT: () = assert_lie_shapes_all::<Self>();
 
     fn log(a: &ManifoldW<Self>) -> AlgebraW<Self> {
         let m = a.as_inner();
@@ -288,7 +288,7 @@ const _: () = {
     assert!(<<SO3<f64> as LieTrait>::ManifoldT as ScalarMatrix>::NCOLS == 3);
 };
 
-const _: () = <SO3<f64> as crate::lie_types::lie::LieTrait>::SHAPE_CONTRACT;
+const _: () = <SO3<f64> as LieTrait>::SHAPE_CONTRACT;
 
 #[cfg(test)]
 mod tests {

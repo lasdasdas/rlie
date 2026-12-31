@@ -7,16 +7,19 @@ use nalgebra as na;
 
 use crate::edges::binary_lie_between::{BetweenSE2EdgeAnalytic, BetweenSE3EdgeAnalytic};
 use crate::edges::cam_edge::{CamInfo, PointCam3dEdgeAnalytic};
-use crate::edges::edge::{BaseEdge, JacobianArity, JacobianTuple, VertexArity, VertexTuple};
+use crate::edges::edge::{
+    BaseEdge, GraphEdge, JacobianArity, JacobianMode, JacobianTuple, VertexArity, VertexTuple,
+};
+use crate::edges::vertex_tuple::VertexTupleIds;
 use crate::lie_types::lie::{LieTrait, ManifoldW, PointW};
-use crate::lie_types::matrix::FromDMatrix;
+use crate::lie_types::matrix::{FromDMatrix, ScalarMatrix};
 use crate::lie_types::se2::SE2;
-use crate::solvers::graph::{Graph, GraphError};
-
 use crate::lie_types::se3::SE3;
 use crate::na::types::OMatrixf;
+use crate::solvers::graph::{Graph, GraphError};
 use crate::vertices::vertex::{
-    BaseVertex, CamVertex, CameraIntrinsics, NoneT, SE2Vertex, SE3PtVertex, SE3Vertex, VertexId,
+    BaseVertex, CamVertex, CameraIntrinsics, GraphVertex, NoneT, SE2Vertex, SE3PtVertex, SE3Vertex,
+    VertexId,
 };
 
 /// Typed parse error for G2O-like IO and token parsing.
@@ -93,7 +96,7 @@ where
     Self: FromDMatrix,
 {
     fn try_from_iterator(i: &[f64]) -> Result<Self, ParseError> {
-        let expected = <<T as LieTrait>::PointT as crate::lie_types::matrix::ScalarMatrix>::LEN;
+        let expected = <<T as LieTrait>::PointT as ScalarMatrix>::LEN;
         if i.len() != expected {
             return Err(ParseError::WrongValueCount {
                 expected,
@@ -212,7 +215,7 @@ type G2oLineHandler = fn(&str, &mut Graph) -> Result<(), IoLineError>;
 
 fn parse_vertex_line<T>(line: &str, graph: &mut Graph) -> Result<(), IoLineError>
 where
-    T: IO + crate::vertices::vertex::GraphVertex + 'static,
+    T: IO + GraphVertex + 'static,
 {
     let (id, v) = T::read(line).map_err(IoLineError::Parse)?;
     graph
@@ -223,7 +226,7 @@ where
 
 fn parse_edge_line<T>(line: &str, graph: &mut Graph) -> Result<(), IoLineError>
 where
-    T: IO + crate::edges::edge::GraphEdge + Clone + 'static,
+    T: IO + GraphEdge + Clone + 'static,
 {
     let (_id, e) = T::read(line).map_err(IoLineError::Parse)?;
     graph.add_edge(*e).map_err(IoLineError::Graph)?;
@@ -387,11 +390,11 @@ where
 impl<T, J, VertexTypes, const V: usize, const R: usize, const S: usize, Mode, Kind> IO
     for BaseEdge<ManifoldW<T>, <T as LieTrait>::JacobianT, V, J, VertexTypes, (Mode, Kind)>
 where
-    VertexTypes: VertexTuple + VertexArity<V> + crate::edges::vertex_tuple::VertexTupleIds<V>,
+    VertexTypes: VertexTuple + VertexArity<V> + VertexTupleIds<V>,
     T: LieTrait<ManifoldT = OMatrixf<f64, S, S>, JacobianT = OMatrixf<f64, R, R>> + Copy,
     ManifoldW<T>: G2oParse,
     T::TangentT: std::fmt::Display,
-    Mode: crate::edges::edge::JacobianMode,
+    Mode: JacobianMode,
     J: Copy + JacobianTuple + JacobianArity<V>,
 {
     fn read(s: &str) -> Result<(usize, Box<Self>), ParseError> {

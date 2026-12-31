@@ -9,7 +9,7 @@
 use nalgebra as na;
 
 use crate::lie_types::lie::Wrapper;
-use crate::lie_types::scalar::{Dual, LieScalar, RealPart};
+use crate::lie_types::scalar::{Dual, DualN, LieScalar, RealPart};
 
 /// Common non-math bounds shared by Lie-group storage and wrapper types.
 pub trait LieTypeTrait: Copy + core::fmt::Debug + core::fmt::Display {}
@@ -161,7 +161,7 @@ pub trait ScalarMatrix: LieTypeTrait + MatrixTrait + 'static {
     fn seed_dual_lane<const N: usize>(
         k: usize,
         lane: usize,
-    ) -> <Self::Shape as ScalarMatrix>::With<crate::lie_types::scalar::DualN<N>>;
+    ) -> <Self::Shape as ScalarMatrix>::With<DualN<N>>;
 }
 
 /// Square [`ScalarMatrix`] storage, lifted with square-matrix operations intact.

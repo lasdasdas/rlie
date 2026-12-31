@@ -1,7 +1,7 @@
 use crate::lie_types::composition::CompositionSE2;
 use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieTrait, ManifoldW, PointW,
-    TangentW,
+    TangentW, assert_lie_shapes_all,
 };
 use crate::lie_types::matrix::ScalarMatrix;
 use crate::lie_types::scalar::{LieScalar, RealLift, RealPart};
@@ -97,7 +97,7 @@ impl<S: LieScalar + RealLift + RealPart + 'static> LieTrait for SE2<S> {
     type PtDim = nalgebra::Const<2>;
     type PtODim = nalgebra::Const<2>;
 
-    const SHAPE_CONTRACT: () = crate::lie_types::lie::assert_lie_shapes_all::<Self>();
+    const SHAPE_CONTRACT: () = assert_lie_shapes_all::<Self>();
 
     fn log(inpt: &ManifoldW<Self>) -> AlgebraW<Self> {
         let m = inpt.as_inner();
@@ -275,7 +275,7 @@ const _: () = {
     assert!(<<SE2<f64> as LieTrait>::ManifoldT as ScalarMatrix>::NCOLS == 3);
 };
 
-const _: () = <SE2<f64> as crate::lie_types::lie::LieTrait>::SHAPE_CONTRACT;
+const _: () = <SE2<f64> as LieTrait>::SHAPE_CONTRACT;
 
 #[cfg(test)]
 mod test_se2 {

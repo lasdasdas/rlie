@@ -3,7 +3,7 @@ use crate::lie_types::matrix::{
     DMatrixViewF64Dyn, FromDMatrix, MatrixTrait, RealNorm, ScalarMatrix, SqMatrixTrait,
     SqScalarMatrix, ToDMatrix, ToDVector,
 };
-use crate::lie_types::scalar::{Dual, F64View, LieScalar, RealLift, RealPart};
+use crate::lie_types::scalar::{Dual, DualN, F64View, LieScalar, RealLift, RealPart};
 use crate::na::types::OMatrixf;
 
 use nalgebra as na;
@@ -166,8 +166,8 @@ impl<S: LieScalar + 'static, const M: usize, const N: usize> MatrixTrait for OMa
     }
 }
 
-impl<S: LieScalar + crate::lie_types::scalar::RealPart + 'static, const M: usize, const N: usize>
-    RealNorm for OMatrixf<S, M, N>
+impl<S: LieScalar + RealPart + 'static, const M: usize, const N: usize> RealNorm
+    for OMatrixf<S, M, N>
 {
     fn norm_f64(&self) -> f64 {
         let mut sum = 0.0f64;
@@ -205,7 +205,7 @@ impl<S: LieScalar + 'static, const R: usize, const C: usize> ScalarMatrix for OM
     fn seed_dual_lane<const N: usize>(
         k: usize,
         lane: usize,
-    ) -> <OMatrixf<f64, R, C> as ScalarMatrix>::With<crate::lie_types::scalar::DualN<N>> {
+    ) -> <OMatrixf<f64, R, C> as ScalarMatrix>::With<DualN<N>> {
         assert!(
             k < R * C,
             "seed_dual index {k} out of range for {}x{} matrix (len={})",
@@ -216,9 +216,9 @@ impl<S: LieScalar + 'static, const R: usize, const C: usize> ScalarMatrix for OM
         assert!(lane < N, "seed_dual lane {lane} out of range for N={N}");
         OMatrixf::from_fn(|r, c| {
             if r + c * R == k {
-                crate::lie_types::scalar::DualN::<N>::seed_lane(0.0, lane)
+                DualN::<N>::seed_lane(0.0, lane)
             } else {
-                crate::lie_types::scalar::DualN::<N>::constant_n(0.0)
+                DualN::<N>::constant_n(0.0)
             }
         })
     }

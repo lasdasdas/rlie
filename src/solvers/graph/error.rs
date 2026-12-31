@@ -1,3 +1,7 @@
+use crate::edges::edge::EdgeError;
+use crate::edges::vertex_tuple::VertexTupleError;
+use crate::solvers::solver_traits::OptValidationError;
+
 /// Error returned when a [`Graph`](super::Graph) insertion or structural validation fails.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -43,13 +47,10 @@ pub enum GraphError {
     /// An edge evaluated with vertices that do not match its typed tuple.
     EdgeVertexTuple {
         edge: usize,
-        source: crate::edges::vertex_tuple::VertexTupleError,
+        source: VertexTupleError,
     },
     /// An edge failed structural/state validation during evaluation.
-    EdgeEvaluation {
-        edge: usize,
-        source: crate::edges::edge::EdgeError,
-    },
+    EdgeEvaluation { edge: usize, source: EdgeError },
     /// A non-finite numerical value was produced during evaluation.
     NonFinite { message: String },
     /// Numerical factorization failed (e.g. rank-deficient/indefinite/NaN-contaminated system).
@@ -57,17 +58,13 @@ pub enum GraphError {
     /// An internal graph invariant was violated.
     Invariant { message: String },
     /// Solver options were invalid.
-    InvalidOptions {
-        source: crate::solvers::solver_traits::OptValidationError,
-    },
+    InvalidOptions { source: OptValidationError },
 }
 
 impl GraphError {
-    pub(crate) const fn from_edge_error(edge: usize, err: crate::edges::edge::EdgeError) -> Self {
+    pub(crate) const fn from_edge_error(edge: usize, err: EdgeError) -> Self {
         match err {
-            crate::edges::edge::EdgeError::VertexTuple(source) => {
-                Self::EdgeVertexTuple { edge, source }
-            }
+            EdgeError::VertexTuple(source) => Self::EdgeVertexTuple { edge, source },
             other => Self::EdgeEvaluation {
                 edge,
                 source: other,
@@ -153,8 +150,8 @@ impl std::error::Error for GraphError {
     }
 }
 
-impl From<crate::solvers::solver_traits::OptValidationError> for GraphError {
-    fn from(value: crate::solvers::solver_traits::OptValidationError) -> Self {
+impl From<OptValidationError> for GraphError {
+    fn from(value: OptValidationError) -> Self {
         Self::InvalidOptions { source: value }
     }
 }
