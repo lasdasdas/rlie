@@ -5,7 +5,7 @@ use nalgebra as na;
 
 use crate::solvers::graph::{Graph, GraphError};
 use crate::solvers::sparse::error::SparseSolverError;
-use crate::solvers::sparse::workspace::{Ordering, OrderingStats, SparseWorkspace};
+use crate::solvers::sparse::workspace::{BlockGraph, Ordering, OrderingStats, SparseWorkspace};
 use crate::vertices::vertex::VertexTrait;
 
 #[derive(Clone, Copy, Debug)]
@@ -72,11 +72,88 @@ pub(crate) struct SparseAssembler {
     jt_r: na::DVector<f64>,
 }
 
+fn build_block_graph(
+    graph: &Graph,
+    layout_ids: &[usize],
+    vertex_map: &HashMap<usize, usize>,
+    layout_dims: &HashMap<usize, usize>,
+    factor_ids: &[usize],
+) -> Result<BlockGraph, SparseSolverError> {
+    let nblocks = layout_ids.len();
+    let mut id_to_block = HashMap::with_capacity(nblocks);
+    let mut offsets = Vec::with_capacity(nblocks);
+    let mut dims = Vec::with_capacity(nblocks);
+    let mut optimizable = Vec::with_capacity(nblocks);
+    for (block, &id) in layout_ids.iter().enumerate() {
+        id_to_block.insert(id, block);
+        let offset = *vertex_map
+            .get(&id)
+            .ok_or_else(|| SparseSolverError::Invariant {
+                message: format!("vertex {id} missing from vertex map during block graph build"),
+            })?;
+        let dim = *layout_dims
+            .get(&id)
+            .ok_or_else(|| SparseSolverError::Invariant {
+                message: format!("vertex {id} missing dimension during block graph build"),
+            })?;
+        let vertex = graph
+            .vertex_raw(id)
+            .ok_or_else(|| SparseSolverError::Invariant {
+                message: format!("vertex {id} missing during block graph build"),
+            })?;
+        offsets.push(offset);
+        dims.push(dim);
+        optimizable.push(vertex.is_optimizable());
+    }
+
+    let mut neighbors = vec![Vec::<usize>::new(); nblocks];
+    for &edge_id in factor_ids {
+        let edge = graph
+            .factor_raw(edge_id)
+            .ok_or(SparseSolverError::MissingFactor { edge: edge_id })?;
+        let verts = edge.vertices();
+        for i in 0..verts.len() {
+            let bi = *id_to_block
+                .get(&verts[i])
+                .ok_or_else(|| SparseSolverError::Invariant {
+                    message: format!(
+                        "vertex {} missing from block map while building block graph",
+                        verts[i]
+                    ),
+                })?;
+            for &vj in &verts[i + 1..] {
+                let bj = *id_to_block
+                    .get(&vj)
+                    .ok_or_else(|| SparseSolverError::Invariant {
+                        message: format!(
+                            "vertex {vj} missing from block map while building block graph"
+                        ),
+                    })?;
+                if bi == bj || (!optimizable[bi] && !optimizable[bj]) {
+                    continue;
+                }
+                neighbors[bi].push(bj);
+                neighbors[bj].push(bi);
+            }
+        }
+    }
+    for nbrs in &mut neighbors {
+        nbrs.sort_unstable();
+        nbrs.dedup();
+    }
+    Ok(BlockGraph {
+        offsets,
+        dims,
+        neighbors,
+    })
+}
+
 impl SparseAssembler {
     #[allow(clippy::too_many_lines)]
     pub(crate) fn try_new(graph: &Graph, ordering: Ordering) -> Result<Self, SparseSolverError> {
         let layout = graph.vertex_layout()?;
         let vertex_count = layout.ids.len();
+        let max_block_dim = layout.dims.values().copied().max().unwrap_or(0);
         let vertex_map = layout.offsets;
         let cols = layout.total_dof;
         let factor_ids = graph.factor_ids();
@@ -118,8 +195,21 @@ impl SparseAssembler {
             factors: factor_ids.len(),
             dim: cols,
             nnz: symbolic.compute_nnz(),
+            max_block_dim,
         };
-        let workspace = SparseWorkspace::new_with_ordering(symbolic, ordering, stats)?;
+        let block_graph = if ordering.resolve(stats) == Ordering::BlockMetis {
+            Some(build_block_graph(
+                graph,
+                &layout.ids,
+                &vertex_map,
+                &layout.dims,
+                &factor_ids,
+            )?)
+        } else {
+            None
+        };
+        let workspace =
+            SparseWorkspace::new_with_ordering(symbolic, ordering, stats, block_graph.as_ref())?;
         let layout_sig = LayoutSignature::from_graph(graph)?;
         let mut assembler = Self {
             vertex_map,
@@ -1043,6 +1133,33 @@ mod tests {
             "new dims appended in identity order"
         );
 
+        let delta = solve_delta(&mut g, &mut a);
+        assert_eq!(delta.len(), a.workspace.dim());
+    }
+
+    #[test]
+    fn block_metis_incremental_structural_edits_keep_results() {
+        let (mut g, _v0, _v1, v2) = build_chain3();
+        let mut a = SparseAssembler::try_new(&g, Ordering::BlockMetis).unwrap();
+        let perm_before = perm_fwd(&a);
+        let _delta = solve_delta(&mut g, &mut a);
+
+        let v3 = g
+            .add_vertex(SE2Vertex::new(
+                TangentW::<SE2>::na_new([0.3, 0.0, 0.0]).eexp(),
+                true,
+            ))
+            .unwrap()
+            .as_usize();
+        add_between(&mut g, v2, v3, 1.0, 0.0, 0.0);
+
+        a.ensure_current(&g).unwrap();
+        let perm_after = perm_fwd(&a);
+        assert_eq!(
+            &perm_after[..perm_before.len()],
+            &perm_before[..],
+            "block-derived prefix perm preserved"
+        );
         let delta = solve_delta(&mut g, &mut a);
         assert_eq!(delta.len(), a.workspace.dim());
     }

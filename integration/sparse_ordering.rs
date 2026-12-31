@@ -1,12 +1,21 @@
-//! External-API test for `SparseSolver::with_ordering` and the public `Ordering` type.
+//! External-API tests for `SparseSolver::with_ordering`, the public `Ordering`
+//! type, and ordering invariants across several g2o datasets.
 
 use rsophus::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
+use rsophus::io::parse_to_solver;
 use rsophus::lie_types::lie::{LieTrait, TangentW};
 use rsophus::lie_types::se2::SE2;
 use rsophus::solvers::graph::Graph;
-use rsophus::solvers::solver_traits::{LM, SolverTraits};
+use rsophus::solvers::solver_traits::{LM, LMOpts, SolveResult, SolverTraits};
 use rsophus::solvers::sparse_solver::{Ordering, SparseSolver};
 use rsophus::vertices::vertex::SE2Vertex;
+
+const ORDERINGS: [Ordering; 4] = [
+    Ordering::Amd,
+    Ordering::Metis,
+    Ordering::BlockMetis,
+    Ordering::AutoSelect,
+];
 
 fn chain_graph() -> Graph {
     let mut graph = Graph::default();
@@ -52,12 +61,55 @@ fn chain_graph() -> Graph {
     graph
 }
 
+fn pin_gauge(graph: &mut Graph) {
+    let gauge_min = graph.vertices().map(|(id, _)| id).min().unwrap();
+    graph.vertex_mut(gauge_min).unwrap().optimizable(false);
+}
+
+fn load_pinned_g2o(path: &str) -> Graph {
+    let mut graph = parse_to_solver(path).unwrap();
+    pin_gauge(&mut graph);
+    graph
+}
+
+fn solve_with_ordering(base: &Graph, ordering: Ordering, opts: LMOpts) -> (SolveResult, Graph) {
+    let mut graph = base.clone();
+    let mut solver = SparseSolver::with_ordering(&mut graph, ordering).unwrap();
+    let result = <SparseSolver<'_> as SolverTraits<LM>>::solve(&mut solver, opts).unwrap();
+    (result, graph)
+}
+
+fn assert_results_agree(dataset: &str, results: &[(Ordering, SolveResult)]) {
+    let (_, reference) = &results[0];
+    for (ordering, result) in results.iter().skip(1) {
+        let chi_scale = reference.chi.abs().max(1.0);
+        let err_scale = reference.err.abs().max(1.0);
+        assert!(
+            (result.chi - reference.chi).abs() <= 1e-6 * chi_scale,
+            "{dataset}: {ordering:?} chi {} differs from Amd chi {}",
+            result.chi,
+            reference.chi
+        );
+        assert!(
+            (result.err - reference.err).abs() <= 1e-6 * err_scale,
+            "{dataset}: {ordering:?} err {} differs from Amd err {}",
+            result.err,
+            reference.err
+        );
+        assert!(
+            result.chi.is_finite() && result.err.is_finite(),
+            "{dataset}: {ordering:?} produced non-finite result"
+        );
+    }
+}
+
 #[test]
 fn with_ordering_accepts_public_ordering_variants() {
     assert_ne!(Ordering::Amd, Ordering::Metis);
     assert_ne!(Ordering::AutoSelect, Ordering::Amd);
+    assert_ne!(Ordering::BlockMetis, Ordering::Metis);
 
-    for ordering in [Ordering::Amd, Ordering::Metis, Ordering::AutoSelect] {
+    for ordering in ORDERINGS {
         let mut graph = chain_graph();
         let initial_chi2 = graph.chi2().unwrap();
         assert!(initial_chi2 > 1e-6);
@@ -70,5 +122,79 @@ fn with_ordering_accepts_public_ordering_variants() {
             result.chi
         );
         assert!(graph.chi2().unwrap() < initial_chi2);
+    }
+}
+
+#[test]
+fn orderings_agree_on_small_g2o_datasets() {
+    let datasets = [
+        "./testdata/g2o/tinyGrid3D.g2o",
+        "./testdata/g2o/smallGrid3D.g2o",
+        "./testdata/g2o/sphere_simple.g2o",
+        "./testdata/g2o/MIT_simple3.g2o",
+    ];
+    let opts = LMOpts {
+        max_iter: 10,
+        ..LMOpts::default()
+    };
+    for dataset in datasets {
+        let base = load_pinned_g2o(dataset);
+        let initial = base.chi2().unwrap();
+        let results: Vec<(Ordering, SolveResult)> = ORDERINGS
+            .into_iter()
+            .map(|ordering| {
+                let (result, graph) = solve_with_ordering(&base, ordering, opts.clone());
+                assert!(
+                    result.chi.is_finite() && result.chi <= initial + 1e-9,
+                    "{dataset}: {ordering:?} did not improve chi ({initial} -> {})",
+                    result.chi
+                );
+                assert!(graph.chi2().unwrap().is_finite());
+                (ordering, result)
+            })
+            .collect();
+        assert_results_agree(dataset, &results);
+    }
+}
+
+#[test]
+fn block_metis_matches_scalar_orderings_on_larger_g2o_datasets() {
+    // Representative SE3 and SE2 graphs from testdata. A fixed small iteration
+    // budget keeps this integration test quick while still exercising symbolic
+    // ordering, numeric factorization, and solve on real graph topologies.
+    let datasets = [
+        "./testdata/g2o/sphere2500.g2o",
+        "./testdata/g2o/M3500_1.g2o",
+        "./testdata/g2o/Grid1000_1.g2o",
+        "./testdata/g2o/MIT.g2o",
+    ];
+    for dataset in datasets {
+        let base = load_pinned_g2o(dataset);
+        let initial = base.chi2().unwrap();
+        let opts = LMOpts {
+            max_iter: 1,
+            grad_tol: 0.0,
+            chi2_tol: 0.0,
+            step_tol: 0.0,
+            ..LMOpts::default()
+        };
+        let results: Vec<(Ordering, SolveResult)> = ORDERINGS
+            .into_iter()
+            .map(|ordering| {
+                let (result, graph) = solve_with_ordering(&base, ordering, opts.clone());
+                assert!(
+                    result.chi.is_finite(),
+                    "{dataset}: {ordering:?} produced non-finite chi"
+                );
+                assert!(
+                    result.chi <= initial + 1e-6,
+                    "{dataset}: {ordering:?} increased chi ({initial} -> {})",
+                    result.chi
+                );
+                assert!(graph.chi2().unwrap().is_finite());
+                (ordering, result)
+            })
+            .collect();
+        assert_results_agree(dataset, &results);
     }
 }

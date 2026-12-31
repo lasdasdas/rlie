@@ -19,10 +19,15 @@ use crate::utils::Timer;
 pub enum Ordering {
     /// Approximate minimum degree: the better choice on sparse/2-D-like graphs.
     Amd,
-    /// METIS nested dissection: the better choice on denser 3-D-like graphs.
+    /// METIS nested dissection on the scalar Hessian graph: the better choice on
+    /// denser 3-D-like graphs.
     Metis,
-    /// Cheap graph-shape heuristic: selects [`Ordering::Amd`] or
-    /// [`Ordering::Metis`] from vertex/factor counts and Hessian sparsity.
+    /// METIS nested dissection on the vertex-block graph, expanded back to a
+    /// scalar permutation while keeping each vertex's DOFs contiguous.
+    BlockMetis,
+    /// Cheap graph-shape heuristic over vertex/factor counts, block dimensions,
+    /// and Hessian sparsity. Chooses [`Ordering::BlockMetis`] for large graphs
+    /// with SE3-sized blocks, otherwise [`Ordering::Amd`] or [`Ordering::Metis`].
     AutoSelect,
 }
 
@@ -33,26 +38,27 @@ pub(crate) struct OrderingStats {
     pub factors: usize,
     pub dim: usize,
     pub nnz: usize,
+    pub max_block_dim: usize,
 }
 
 impl Ordering {
     /// Resolves `AutoSelect` to a concrete fill-reducing ordering.
     ///
-    /// The heuristic is O(1) arithmetic using counts/symbolic nnz only:
-    /// larger factor graphs with high factor incidence and dense Hessian columns
-    /// favor METIS nested dissection; smaller/sparser graphs favor faer's AMD.
+    /// The heuristic is O(1) arithmetic using counts/symbolic nnz plus the
+    /// maximum vertex optimization dimension. Dense graphs keep scalar METIS
+    /// ordering. Sparse large graphs with SE3-sized variable blocks use block
+    /// METIS instead of scalar AMD, keeping each vertex's DOFs contiguous.
     pub(crate) const fn resolve(self, stats: OrderingStats) -> Self {
         match self {
             Self::AutoSelect => {
-                // Tuned on pose graphs: sphere2500 (sparse, ~2 edges/vertex) uses AMD,
-                // while parking-garage (~3.8 edges/vertex and denser Hessian columns)
-                // uses METIS. Small graphs always take the cheaper AMD path.
                 let large_enough = stats.vertices >= 512;
                 let high_edge_incidence =
                     stats.factors.saturating_mul(2) > stats.vertices.saturating_mul(5);
                 let high_column_density = stats.nnz > stats.dim.saturating_mul(20);
                 if large_enough && high_edge_incidence && high_column_density {
                     Self::Metis
+                } else if large_enough && stats.max_block_dim >= 6 {
+                    Self::BlockMetis
                 } else {
                     Self::Amd
                 }
@@ -60,6 +66,17 @@ impl Ordering {
             explicit => explicit,
         }
     }
+}
+
+/// Vertex-block graph used for block-level fill-reducing ordering.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct BlockGraph {
+    /// Scalar column offset of each vertex block.
+    pub offsets: Vec<usize>,
+    /// Optimization dimension of each vertex block.
+    pub dims: Vec<usize>,
+    /// Symmetric, sorted, deduplicated block adjacency lists.
+    pub neighbors: Vec<Vec<usize>>,
 }
 
 // Sparse workspace contains all necessary memory
@@ -198,12 +215,21 @@ impl SparseWorkspace {
         spmap: SymbolicSparseColMat<usize>,
         ordering: Ordering,
         stats: OrderingStats,
+        block_graph: Option<&BlockGraph>,
     ) -> Result<Self, SparseSolverError> {
         let ordering = ordering.resolve(stats);
         let dim = spmap.nrows();
         let nnz = spmap.compute_nnz();
         let smat = SparseColMat::new(spmap, vec![0.0; nnz]);
-        let perm = Self::compute_perm(&smat, ordering, dim, nnz)?;
+        let perm = match ordering {
+            Ordering::BlockMetis => {
+                let block_graph = block_graph.ok_or_else(|| SparseSolverError::Invariant {
+                    message: "block METIS ordering requires block graph metadata".to_string(),
+                })?;
+                Self::compute_block_perm(block_graph, dim)?
+            }
+            _ => Self::compute_perm(&smat, ordering, dim, nnz)?,
+        };
         Self::build_from_smat(smat, perm)
     }
 
@@ -263,6 +289,176 @@ impl SparseWorkspace {
         // preserves the permutation/inverse property over [0, dim).
         Some(unsafe {
             faer::perm::Perm::new_unchecked(new_fwd.into_boxed_slice(), new_inv.into_boxed_slice())
+        })
+    }
+
+    #[allow(
+        clippy::too_many_lines, // Block METIS + expansion is one cohesive routine.
+        clippy::missing_const_for_fn
+    )]
+    fn compute_block_perm(
+        block: &BlockGraph,
+        dim: usize,
+    ) -> Result<faer::perm::Perm<usize>, SparseSolverError> {
+        let nblocks = block.offsets.len();
+        if block.dims.len() != nblocks || block.neighbors.len() != nblocks {
+            return Err(SparseSolverError::Invariant {
+                message: "block graph arrays have inconsistent lengths".to_string(),
+            });
+        }
+        if nblocks == 0 {
+            if dim != 0 {
+                return Err(SparseSolverError::Invariant {
+                    message: "empty block graph with non-empty matrix".to_string(),
+                });
+            }
+            // SAFETY: the empty permutation/inverse is valid over [0, 0).
+            return Ok(unsafe {
+                faer::perm::Perm::new_unchecked(
+                    Box::<[usize]>::default(),
+                    Box::<[usize]>::default(),
+                )
+            });
+        }
+        if nblocks == 1 {
+            return Self::expand_block_perm(block, &[0], dim);
+        }
+
+        let mut xadj = vec![0_i32; nblocks + 1];
+        for i in 0..nblocks {
+            let degree = i32::try_from(block.neighbors[i].len()).map_err(|_| {
+                SparseSolverError::Invariant {
+                    message: "block graph degree does not fit in i32".to_string(),
+                }
+            })?;
+            xadj[i + 1] =
+                xadj[i]
+                    .checked_add(degree)
+                    .ok_or_else(|| SparseSolverError::Invariant {
+                        message: "block graph CSR offset overflow".to_string(),
+                    })?;
+        }
+        let adjncy_len =
+            usize::try_from(xadj[nblocks]).map_err(|_| SparseSolverError::Invariant {
+                message: "block graph adjacency length is negative".to_string(),
+            })?;
+        let mut adjncy = vec![0_i32; adjncy_len];
+        for (i, &row_start) in xadj.iter().take(nblocks).enumerate() {
+            let start = usize::try_from(row_start).map_err(|_| SparseSolverError::Invariant {
+                message: "block graph CSR offset is negative".to_string(),
+            })?;
+            for (k, &v) in block.neighbors[i].iter().enumerate() {
+                if v >= nblocks {
+                    return Err(SparseSolverError::Invariant {
+                        message: format!("block graph neighbor {v} out of range for block {i}"),
+                    });
+                }
+                adjncy[start + k] = i32::try_from(v).map_err(|_| SparseSolverError::Invariant {
+                    message: "block graph adjacency does not fit in i32".to_string(),
+                })?;
+            }
+        }
+        let mut n = i32::try_from(nblocks).map_err(|_| SparseSolverError::Invariant {
+            message: "block graph too large for METIS".to_string(),
+        })?;
+        let mut perm = vec![0_i32; nblocks];
+        let mut iperm = vec![0_i32; nblocks];
+        let ret = unsafe {
+            metis_sys::METIS_NodeND(
+                &raw mut n,
+                xadj.as_mut_ptr(),
+                adjncy.as_mut_ptr(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                perm.as_mut_ptr(),
+                iperm.as_mut_ptr(),
+            )
+        };
+        if ret != 1 {
+            return Err(SparseSolverError::Invariant {
+                message: format!("block METIS ordering failed with code {ret}"),
+            });
+        }
+        let block_perm: Vec<usize> = perm
+            .into_iter()
+            .map(|v| {
+                usize::try_from(v).map_err(|_| SparseSolverError::Invariant {
+                    message: "block METIS returned a negative index".to_string(),
+                })
+            })
+            .collect::<Result<_, _>>()?;
+        Self::expand_block_perm(block, &block_perm, dim)
+    }
+
+    fn expand_block_perm(
+        block: &BlockGraph,
+        block_perm: &[usize],
+        dim: usize,
+    ) -> Result<faer::perm::Perm<usize>, SparseSolverError> {
+        let nblocks = block.offsets.len();
+        if block.dims.len() != nblocks || block_perm.len() != nblocks {
+            return Err(SparseSolverError::Invariant {
+                message: "block permutation length mismatch".to_string(),
+            });
+        }
+        let mut scalar_perm = Vec::with_capacity(dim);
+        let mut scalar_inv = vec![usize::MAX; dim];
+        for &old_block in block_perm {
+            if old_block >= nblocks {
+                return Err(SparseSolverError::Invariant {
+                    message: format!("block permutation index {old_block} out of range"),
+                });
+            }
+            let offset = block.offsets[old_block];
+            let block_dim = block.dims[old_block];
+            let end =
+                offset
+                    .checked_add(block_dim)
+                    .ok_or_else(|| SparseSolverError::Invariant {
+                        message: "block offset/dimension overflow".to_string(),
+                    })?;
+            if end > dim {
+                return Err(SparseSolverError::Invariant {
+                    message: "block layout exceeds matrix dimension".to_string(),
+                });
+            }
+            for k in 0..block_dim {
+                let old_scalar = offset + k;
+                if scalar_inv[old_scalar] != usize::MAX {
+                    return Err(SparseSolverError::Invariant {
+                        message: format!("block layout maps scalar column {old_scalar} twice"),
+                    });
+                }
+                let new_scalar = scalar_perm.len();
+                scalar_perm.push(old_scalar);
+                scalar_inv[old_scalar] = new_scalar;
+            }
+        }
+        if scalar_perm.len() != dim {
+            return Err(SparseSolverError::Invariant {
+                message: format!(
+                    "block layout covers {} scalar columns, expected {dim}",
+                    scalar_perm.len()
+                ),
+            });
+        }
+        for (old_scalar, &new_scalar) in scalar_inv.iter().enumerate() {
+            if new_scalar == usize::MAX
+                || new_scalar >= dim
+                || scalar_perm[new_scalar] != old_scalar
+            {
+                return Err(SparseSolverError::Invariant {
+                    message: "expanded block permutation is not a bijection".to_string(),
+                });
+            }
+        }
+        // SAFETY: scalar_perm/scalar_inv were just verified to be mutual inverses
+        // over [0, dim).
+        Ok(unsafe {
+            faer::perm::Perm::new_unchecked(
+                scalar_perm.into_boxed_slice(),
+                scalar_inv.into_boxed_slice(),
+            )
         })
     }
 
@@ -587,34 +783,60 @@ impl SparseWorkspace {
 mod tests {
     use super::*;
 
-    fn stats(vertices: usize, factors: usize, dim: usize, nnz: usize) -> OrderingStats {
+    fn stats(
+        vertices: usize,
+        factors: usize,
+        dim: usize,
+        nnz: usize,
+        max_block_dim: usize,
+    ) -> OrderingStats {
         OrderingStats {
             vertices,
             factors,
             dim,
             nnz,
+            max_block_dim,
         }
     }
 
     #[test]
-    fn autoselect_uses_amd_for_sphere_and_2d_like_graphs() {
+    fn autoselect_uses_block_metis_for_sparse_se3_pose_graphs() {
         // sphere2500: 2500 vertices, 4949 factors, 6 DoF/vertex, lower Hessian nnz ~230k.
         assert_eq!(
-            Ordering::AutoSelect.resolve(stats(2500, 4949, 15_000, 230_664)),
-            Ordering::Amd
+            Ordering::AutoSelect.resolve(stats(2500, 4949, 15_000, 230_664, 6)),
+            Ordering::BlockMetis
         );
-        // M3500: 3500 vertices, 5453 factors, 3 DoF/vertex, lower Hessian nnz ~70k.
+        // torus3D-like sparse SE3 graph.
         assert_eq!(
-            Ordering::AutoSelect.resolve(stats(3500, 5453, 10_500, 70_077)),
-            Ordering::Amd
+            Ordering::AutoSelect.resolve(stats(5000, 9048, 30_000, 300_000, 6)),
+            Ordering::BlockMetis
         );
     }
 
     #[test]
-    fn autoselect_uses_metis_for_parking_garage_like_graph() {
+    fn autoselect_uses_scalar_metis_for_dense_se3_graphs() {
         // parking-garage: 1661 vertices, 6275 factors, 6 DoF/vertex, lower Hessian nnz ~260k.
         assert_eq!(
-            Ordering::AutoSelect.resolve(stats(1661, 6275, 9966, 260_781)),
+            Ordering::AutoSelect.resolve(stats(1661, 6275, 9966, 260_781, 6)),
+            Ordering::Metis
+        );
+        // sphere_bignoise/grid3D-like dense SE3 graph.
+        assert_eq!(
+            Ordering::AutoSelect.resolve(stats(2200, 8647, 13_200, 400_000, 6)),
+            Ordering::Metis
+        );
+    }
+
+    #[test]
+    fn autoselect_keeps_scalar_ordering_for_2d_graphs() {
+        // M3500: 3500 vertices, 5453 factors, 3 DoF/vertex, lower Hessian nnz ~70k.
+        assert_eq!(
+            Ordering::AutoSelect.resolve(stats(3500, 5453, 10_500, 70_077, 3)),
+            Ordering::Amd
+        );
+        // A dense 3-DoF graph still uses scalar heuristic.
+        assert_eq!(
+            Ordering::AutoSelect.resolve(stats(2000, 20_000, 6000, 500_000, 3)),
             Ordering::Metis
         );
     }
@@ -622,16 +844,89 @@ mod tests {
     #[test]
     fn autoselect_keeps_small_or_explicit_orderings() {
         assert_eq!(
-            Ordering::AutoSelect.resolve(stats(100, 500, 300, 100_000)),
+            Ordering::AutoSelect.resolve(stats(100, 500, 600, 100_000, 6)),
             Ordering::Amd
         );
         assert_eq!(
-            Ordering::Amd.resolve(stats(1661, 6275, 9966, 260_781)),
+            Ordering::Amd.resolve(stats(1661, 6275, 9966, 260_781, 6)),
             Ordering::Amd
         );
         assert_eq!(
-            Ordering::Metis.resolve(stats(100, 10, 300, 0)),
+            Ordering::Metis.resolve(stats(1661, 6275, 9966, 260_781, 6)),
             Ordering::Metis
         );
+        assert_eq!(
+            Ordering::BlockMetis.resolve(stats(100, 10, 300, 0, 6)),
+            Ordering::BlockMetis
+        );
+    }
+
+    #[test]
+    fn block_perm_expands_mixed_block_dimensions() {
+        let block = BlockGraph {
+            offsets: vec![0, 6, 9],
+            dims: vec![6, 3, 3],
+            neighbors: vec![vec![1], vec![0, 2], vec![1]],
+        };
+        let perm = SparseWorkspace::expand_block_perm(&block, &[2, 0, 1], 12).unwrap();
+        let (fwd, inv) = perm.as_ref().arrays();
+        assert_eq!(fwd, &[9, 10, 11, 0, 1, 2, 3, 4, 5, 6, 7, 8]);
+        for (old, &new) in inv.iter().enumerate() {
+            assert_eq!(fwd[new], old);
+        }
+    }
+
+    #[test]
+    fn block_metis_produces_valid_block_contiguous_permutation() {
+        let block = BlockGraph {
+            // Four blocks of mixed dimensions totaling 18 scalar columns.
+            offsets: vec![0, 6, 9, 12],
+            dims: vec![6, 3, 3, 6],
+            neighbors: vec![vec![1, 3], vec![0, 2], vec![1, 3], vec![0, 2]],
+        };
+        let perm = SparseWorkspace::compute_block_perm(&block, 18).unwrap();
+        let (fwd, inv) = perm.as_ref().arrays();
+        assert_eq!(fwd.len(), 18);
+        assert_eq!(inv.len(), 18);
+        for (old, &new) in inv.iter().enumerate() {
+            assert_eq!(fwd[new], old);
+        }
+        // Every source block's scalar columns must remain contiguous in the
+        // expanded scalar permutation.
+        for (&offset, &dim) in block.offsets.iter().zip(&block.dims) {
+            let mut positions: Vec<usize> = (offset..offset + dim).map(|old| inv[old]).collect();
+            positions.sort_unstable();
+            assert_eq!(positions.last().unwrap() - positions[0] + 1, dim);
+        }
+    }
+
+    #[test]
+    fn block_perm_handles_empty_and_single_block_graphs() {
+        let empty = BlockGraph {
+            offsets: vec![],
+            dims: vec![],
+            neighbors: vec![],
+        };
+        let perm = SparseWorkspace::compute_block_perm(&empty, 0).unwrap();
+        assert_eq!(perm.as_ref().arrays().0.len(), 0);
+        assert!(SparseWorkspace::compute_block_perm(&empty, 1).is_err());
+
+        let single = BlockGraph {
+            offsets: vec![0],
+            dims: vec![6],
+            neighbors: vec![vec![]],
+        };
+        let perm = SparseWorkspace::compute_block_perm(&single, 6).unwrap();
+        assert_eq!(perm.as_ref().arrays().0, &[0, 1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn block_perm_rejects_incomplete_block_layout() {
+        let block = BlockGraph {
+            offsets: vec![0, 6],
+            dims: vec![6, 3],
+            neighbors: vec![vec![1], vec![0]],
+        };
+        assert!(SparseWorkspace::expand_block_perm(&block, &[0, 1], 12).is_err());
     }
 }

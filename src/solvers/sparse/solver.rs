@@ -34,7 +34,7 @@ impl<'a> SparseSolver<'a> {
     /// Builds a solver with automatic fill-reducing ordering.
     ///
     /// Uses [`Ordering::AutoSelect`], a cheap heuristic over graph size,
-    /// factor incidence, and Hessian sparsity.
+    /// block dimensions, factor incidence, and Hessian sparsity.
     ///
     /// # Errors
     ///
