@@ -82,3 +82,42 @@ RSOPHUS is organized as a small set of layers: Lie/math primitives at the bottom
 - Graph owns vertices/edges as trait objects; typed IDs/handles are used at API boundaries.
 - Sparse and Bayes share solver traits/options but have different factor support.
 - `SparseSolver` rejects unsupported linear/separator factors at construction; `BayesSolver` supports nonlinear + linear separator/marginal factors used internally.
+
+## D5 note: `BaseEdge` generic-parameter reduction (stable Rust)
+
+`BaseEdge` currently has six generic parameters:
+
+`BaseEdge<T, I, const ARITY: usize, JacobianTypes, VertexTypes, Marker>`
+
+where `Marker = (Mode, Kind)` already bundles the Jacobian mode and edge kind
+(previous reduction), and the remaining bounds are:
+- `JacobianTypes: Copy + JacobianTuple + JacobianArity<ARITY>`
+- `VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>`
+
+### Prototype / evaluation (stable Rust)
+
+- **Collapse `ARITY` into an associated const on `VertexTuple`**: blocked on
+  stable because associated consts cannot be used as const-generic arguments in
+  the positions required here (`JacobianArity<ARITY>`, `[usize; ARITY]`, and
+  tuple impl bounds). This needs `generic_const_exprs` / stronger const-generic
+  support (unstable).
+- **Derive `JacobianTypes` from `VertexTypes`**: blocked because Jacobian block
+  types depend on residual dimension as well as per-vertex tangent sizes
+  (`ResidualJacobianT<S, V>` is a per-vertex associated type), so there is no
+  stable way to compute a heterogeneous tuple type from `(Residual, VertexTuple)`
+  without naming it.
+- **Move `I`/`T` to associated types**: possible in isolation, but it harms the
+  current constructor/alias ergonomics (call sites would need trait-object or
+  fully qualified associated-type selection) and does not remove the
+  arity/Jacobian/Vertex tuple parameters that dominate the signature.
+- **Wrapper struct / type alias**: can hide parameters behind family aliases
+  (`BinaryEdge`, `UnaryEdge`, etc.), but does not reduce the underlying
+  `BaseEdge` parameter list.
+
+### Decision
+
+Keep the current `BaseEdge<T, I, const ARITY, JacobianTypes, VertexTypes, Marker>`
+shape on stable Rust. The `(Mode, Kind)` marker bundling is the low-risk
+reduction already applied; further reduction should be revisited when Rust
+supports associated consts in const-generic positions or when a breaking API
+redesign of edge aliases is scheduled.

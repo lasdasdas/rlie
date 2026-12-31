@@ -94,6 +94,22 @@ impl BayesTree {
         self.order.is_empty()
     }
 
+    /// Swaps elimination scratch buffers with `other`, allowing scratch reuse
+    /// across independent elimination runs (e.g. LM iterations).
+    pub(crate) fn swap_elim_scratch(&mut self, other: &mut Self) {
+        std::mem::swap(&mut self.elim_scratch, &mut other.elim_scratch);
+    }
+
+    /// Clears logical tree state while keeping allocated elimination scratch.
+    pub(crate) fn clear_logical_state(&mut self) {
+        self.cliques.clear();
+        self.var_to_clique.clear();
+        self.order.clear();
+        self.conditionals.clear();
+        self.linpoint.clear();
+        self.pending_linpoint_vars.clear();
+    }
+
     /// Commits pending linearization-point refresh for variables affected by the
     /// last accepted relinearization.
     pub(crate) fn commit_pending_linpoint(&mut self, graph: &Graph) {
@@ -953,12 +969,10 @@ impl BayesTree {
         scratch.b_s -= &scratch.b_marginal_tmp;
         let b_marginal = scratch.b_s.clone();
 
-        let neighbor_ids: Vec<usize> = std::mem::take(&mut scratch.sorted_vars)
-            .into_iter()
-            .skip(1)
-            .collect();
+        let neighbor_ids: Vec<usize> = scratch.sorted_vars[1..].to_vec();
         let neighbor_ids_for_cond = neighbor_ids.clone();
-        let absorbed = std::mem::take(&mut scratch.absorbed);
+        let absorbed_cap = scratch.absorbed.capacity().max(scratch.absorbed.len());
+        let absorbed = std::mem::replace(&mut scratch.absorbed, Vec::with_capacity(absorbed_cap));
 
         let marginal = if neighbor_ids.is_empty() {
             None

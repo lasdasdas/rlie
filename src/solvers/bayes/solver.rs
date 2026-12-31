@@ -179,31 +179,40 @@ impl<'a> BayesSolver<'a> {
             opts.lambda_init.max(opts.lambda_min)
         };
 
+        // Reuse elimination scratch across LM iterations (D4).
+        let mut work = BayesTree::default();
+        self.tree.swap_elim_scratch(&mut work);
+
         for _ in 0..opts.max_iter {
             self.base.compute_all_jacobians()?;
-            let mut scratch = self.base.without_linear_factors()?;
-            let order = scratch.elimination_order();
-            let mut tree = BayesTree::default();
-            if let Err(e) = tree.eliminate_all(&mut scratch, &order, lambda) {
+            let mut scratch_graph = self.base.without_linear_factors()?;
+            let order = scratch_graph.elimination_order();
+            work.clear_logical_state();
+            if let Err(e) = work.eliminate_all(&mut scratch_graph, &order, lambda) {
                 match e {
                     crate::solvers::graph::GraphError::FactorizationFailed { .. } if !gn => {
                         // Damping recovery: increase lambda and retry instead of aborting.
                         lambda *= opts.lambda_factor.max(2.0);
                         if lambda > opts.lambda_max {
+                            self.tree.swap_elim_scratch(&mut work);
                             return self.result(prev_chi2, StopReason::MaxLambda);
                         }
                         continue;
                     }
-                    other => return Err(other),
+                    other => {
+                        self.tree.swap_elim_scratch(&mut work);
+                        return Err(other);
+                    }
                 }
             }
 
             let saved = self.base.snapshot();
-            let maxd = tree.apply_conditionals(self.base)?;
+            let maxd = work.apply_conditionals(self.base)?;
             let chi2 = self.base.chi2()?;
             if !chi2.is_finite() {
                 self.base.restore(saved);
-                tree.discard_pending_linpoint();
+                work.discard_pending_linpoint();
+                self.tree.swap_elim_scratch(&mut work);
                 return Err(crate::solvers::graph::GraphError::Invariant {
                     message: format!("non-finite chi2 during solve step: {chi2}"),
                 });
@@ -223,11 +232,17 @@ impl<'a> BayesSolver<'a> {
                 } => {
                     prev_chi2 = chi2;
                     lambda = lambda_next;
-                    tree.commit_pending_linpoint(self.base);
+                    work.commit_pending_linpoint(self.base);
                     // Keep the accepted tree/linpoint so subsequent incremental
                     // operations don't observe a stale solver tree.
-                    self.tree = tree;
+                    // Preserve scratch for future iterations/solves.
+                    let mut accepted = std::mem::take(&mut work);
+                    let mut scratch_carrier = BayesTree::default();
+                    accepted.swap_elim_scratch(&mut scratch_carrier);
+                    self.tree = accepted;
+                    work = scratch_carrier;
                     if converged {
+                        work.swap_elim_scratch(&mut self.tree);
                         return self.result(prev_chi2, stop_reason);
                     }
                 }
@@ -236,15 +251,17 @@ impl<'a> BayesSolver<'a> {
                     lambda: lambda_next,
                 } => {
                     self.base.restore(saved);
-                    tree.discard_pending_linpoint();
+                    work.discard_pending_linpoint();
                     lambda = lambda_next;
                     if let Some(stop_reason) = stop_reason {
+                        work.swap_elim_scratch(&mut self.tree);
                         return self.result(prev_chi2, stop_reason);
                     }
                 }
             }
         }
 
+        work.swap_elim_scratch(&mut self.tree);
         self.result(self.base.chi2()?, StopReason::IterReached)
     }
 
