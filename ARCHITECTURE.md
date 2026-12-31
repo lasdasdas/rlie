@@ -195,3 +195,14 @@ family, generic `ToDMatrix`/`FromDMatrix`, generic kernels and edge/vertex
 trait objects (or a duplicated solver stack), and generic IO — a broad API
 break out of proportion to the benefit. Re-evaluate if a concrete non-f64
 consumer requirement appears.
+
+## Migration notes
+
+- **`ScalarMatrix` breaking change (shape bounds):** `ScalarMatrix` now requires associated types `Rows` and `Cols` (type-level dimensions used to tie storage shapes to `LieTrait` size markers). Downstream implementations must define them, for example:
+
+  ```rust
+  type Rows = na::Const<3>;
+  type Cols = na::Const<1>;
+  ```
+
+- `ScalarMatrix::NROWS`/`NCOLS` are derived from `Rows`/`Cols` (`<Rows as DimName>::DIM` / `<Cols as DimName>::DIM`). `MatrixTrait::nrows()`/`ncols()` remain independent runtime methods, so custom implementations should keep runtime dimensions consistent with the type-level `Rows`/`Cols`.
