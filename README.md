@@ -143,6 +143,7 @@ Use the wrapper API (`ManifoldW`, `TangentW`, `AlgebraW`) for ergonomic operatio
 
 ```rust
 use rsophus::lie_types::lie::{ManifoldW, TangentW};
+use rsophus::lie_types::matrix::SqMatrixTrait;
 use rsophus::lie_types::se3::SE3;
 
 // Identity element (group manifold value)
