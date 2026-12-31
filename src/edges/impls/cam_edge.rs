@@ -185,7 +185,7 @@ where
         let u = S::from_f64(intrinsics.fx) * p_cam.x * inv_z + S::from_f64(intrinsics.cx);
         let v_img = S::from_f64(intrinsics.fy) * p_cam.y * inv_z + S::from_f64(intrinsics.cy);
 
-        let meas = (*self.data()).map_scalar(S::from_f64).into_inner();
+        let meas = (*self.meas()).map_scalar(S::from_f64).into_inner();
         na::SVector::<S, 2>::new(meas[0] - u, meas[1] - v_img)
     }
 }
@@ -302,7 +302,7 @@ where
         let u = fx * p_cam.x * inv_z + cx;
         let v_img = fy * p_cam.y * inv_z + cy;
 
-        let meas = (*self.data()).map_scalar(S::from_f64).into_inner();
+        let meas = (*self.meas()).map_scalar(S::from_f64).into_inner();
         na::SVector::<S, 2>::new(meas[0] - u, meas[1] - v_img)
     }
 }
@@ -448,7 +448,7 @@ mod tests {
         );
         let mut analytic = edge(point.into(), cam.into());
         let mut dual =
-            PointCam3dEdgeAutodiff::try_new(*analytic.data(), (point, cam), *analytic.info_ref())
+            PointCam3dEdgeAutodiff::try_new(*analytic.meas(), (point, cam), *analytic.info_ref())
                 .unwrap();
         let vs: [&dyn VertexTrait; 2] = [&v_point, &v_cam];
         analytic.compute_jacobians(&vs);

@@ -7,6 +7,7 @@ use nalgebra as na;
 
 use crate::edges::binary_lie_between::{BetweenSE2EdgeAnalytic, BetweenSE3EdgeAnalytic};
 use crate::edges::cam_edge::{CamInfo, PointCam3dEdgeAnalytic};
+use crate::edges::dual_measurement::DualMeasurement;
 use crate::edges::edge::{
     BaseEdge, GraphEdge, JacobianArity, JacobianMode, JacobianTuple, VertexArity, VertexTuple,
 };
@@ -387,6 +388,62 @@ where
     }
 }
 
+fn parse_edge_tokens<const V: usize>(
+    s: &str,
+    meas_len: usize,
+    info_len: usize,
+) -> Result<([usize; V], Vec<f64>, Vec<f64>), ParseError> {
+    let mut c = s.split(' ').filter(|s| !s.is_empty());
+    let _tag = c.next().ok_or(ParseError::MissingTag)?;
+
+    let mut vertices_vec = Vec::with_capacity(V);
+    for _ in 0..V {
+        let tok = c.next().ok_or(ParseError::MissingId)?;
+        let v = tok.parse::<usize>().map_err(|_| ParseError::BadId {
+            token: tok.to_string(),
+        })?;
+        vertices_vec.push(v);
+    }
+    let vertices: [usize; V] = vertices_vec
+        .try_into()
+        .map_err(|_| ParseError::InvalidValue {
+            message: format!("wrong vertex id count: expected {V}"),
+        })?;
+
+    let mut meas_f = Vec::with_capacity(meas_len);
+    for _ in 0..meas_len {
+        let tok = c.next().ok_or(ParseError::MissingValue)?;
+        meas_f.push(parse_f64(tok)?);
+    }
+
+    let mut info_f = Vec::with_capacity(info_len);
+    for _ in 0..info_len {
+        let tok = c.next().ok_or(ParseError::MissingValue)?;
+        info_f.push(parse_f64(tok)?);
+    }
+
+    ensure_no_extra_tokens(c)?;
+    Ok((vertices, meas_f, info_f))
+}
+
+fn parse_edge_info<T, const R: usize>(info_f: Vec<f64>) -> Result<T::JacobianT, ParseError>
+where
+    T: LieTrait<JacobianT = OMatrixf<f64, R, R>>,
+{
+    let mut info = T::JacobianT::zeros();
+    let mut it = info_f.into_iter();
+    for i in 0..T::OSIZE {
+        for j in i..T::OSIZE {
+            let local = it.next().ok_or(ParseError::MissingValue)?;
+            info[(i, j)] = local;
+            if i != j {
+                info[(j, i)] = local;
+            }
+        }
+    }
+    Ok(info)
+}
+
 impl<T, J, VertexTypes, const V: usize, const R: usize, const S: usize, Mode, Kind> IO
     for BaseEdge<ManifoldW<T>, <T as LieTrait>::JacobianT, V, J, VertexTypes, (Mode, Kind)>
 where
@@ -398,51 +455,43 @@ where
     J: Copy + JacobianTuple + JacobianArity<V>,
 {
     fn read(s: &str) -> Result<(usize, Box<Self>), ParseError> {
-        let mut c = s.split(' ').filter(|s| !s.is_empty());
-        let _tag = c.next().ok_or(ParseError::MissingTag)?;
-        let mut vertices_vec = Vec::with_capacity(V);
-        for _ in 0..V {
-            let tok = c.next().ok_or(ParseError::MissingId)?;
-            let v = tok.parse::<usize>().map_err(|_| ParseError::BadId {
-                token: tok.to_string(),
-            })?;
-            vertices_vec.push(v);
-        }
-        let vertices: [usize; V] =
-            vertices_vec
-                .try_into()
-                .map_err(|_| ParseError::InvalidValue {
-                    message: format!("wrong vertex id count: expected {V}"),
-                })?;
-
-        let mut meas_f = Vec::with_capacity(T::USIZE);
-        for _ in 0..T::USIZE {
-            let tok = c.next().ok_or(ParseError::MissingValue)?;
-            let v = parse_f64(tok)?;
-            meas_f.push(v);
-        }
-        let liemeas = ManifoldW::<T>::try_from_iterator(&meas_f)?;
-
         let info_size = (T::OSIZE * (T::OSIZE + 1)) / 2;
-        let mut info_f = Vec::with_capacity(info_size);
-        for _ in 0..info_size {
-            let tok = c.next().ok_or(ParseError::MissingValue)?;
-            let v = parse_f64(tok)?;
-            info_f.push(v);
-        }
-
-        let mut info = T::JacobianT::zeros();
-        let mut it = info_f.into_iter();
-        for i in 0..T::OSIZE {
-            for j in i..T::OSIZE {
-                let local = it.next().ok_or(ParseError::MissingValue)?;
-                info[(i, j)] = local;
-                if i != j {
-                    info[(j, i)] = local;
+        let (vertices, meas_f, info_f) = parse_edge_tokens::<V>(s, T::USIZE, info_size)?;
+        let liemeas = ManifoldW::<T>::try_from_iterator(&meas_f)?;
+        let info = parse_edge_info::<T, R>(info_f)?;
+        Ok((
+            1,
+            Box::<Self>::new(Self::try_new_raw(liemeas, vertices, info).map_err(|e| {
+                ParseError::InvalidValue {
+                    message: format!("invalid edge: {e}"),
                 }
-            }
-        }
-        ensure_no_extra_tokens(c)?;
+            })?),
+        ))
+    }
+}
+
+impl<T, J, VertexTypes, const V: usize, const R: usize, const S: usize, Mode, Kind> IO
+    for BaseEdge<
+        DualMeasurement<ManifoldW<T>>,
+        <T as LieTrait>::JacobianT,
+        V,
+        J,
+        VertexTypes,
+        (Mode, Kind),
+    >
+where
+    VertexTypes: VertexTuple + VertexArity<V> + VertexTupleIds<V>,
+    T: LieTrait<ManifoldT = OMatrixf<f64, S, S>, JacobianT = OMatrixf<f64, R, R>> + Copy,
+    ManifoldW<T>: G2oParse,
+    T::TangentT: std::fmt::Display,
+    Mode: JacobianMode,
+    J: Copy + JacobianTuple + JacobianArity<V>,
+{
+    fn read(s: &str) -> Result<(usize, Box<Self>), ParseError> {
+        let info_size = (T::OSIZE * (T::OSIZE + 1)) / 2;
+        let (vertices, meas_f, info_f) = parse_edge_tokens::<V>(s, T::USIZE, info_size)?;
+        let liemeas = DualMeasurement::new(ManifoldW::<T>::try_from_iterator(&meas_f)?);
+        let info = parse_edge_info::<T, R>(info_f)?;
         Ok((
             1,
             Box::<Self>::new(Self::try_new_raw(liemeas, vertices, info).map_err(|e| {

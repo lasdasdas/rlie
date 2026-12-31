@@ -43,7 +43,7 @@ where
         (xi, xj): &(ManifoldW<SE3<S>>, ManifoldW<SE3<S>>),
         _refs: &<VertexTypes as VertexTuple>::RefTuple<'_>,
     ) -> TangentW<SE3<S>> {
-        let z = (*self.data()).map_scalar(S::from_f64);
+        let z = (*self.meas()).map_scalar(S::from_f64);
         (z.inverse() * (*xj * xi.inverse())).llog()
     }
 }
@@ -57,7 +57,7 @@ impl AnalyticJacobian<VertexTypes> for CamRelativeSE3EdgeAnalytic {
         // Right perturbation (x <- x * exp(dx)) of e = Log(z^-1 * xj * xi^-1):
         // both perturbations act on the left of the relative transform through
         // exp(+-Ad_{z^-1 * xj} dx).
-        let z = *self.data();
+        let z = *self.meas();
         let z_inverse = z.inverse();
         let error = (z_inverse * (*xj * xi.inverse())).llog();
         let jac = error.left_jacobian_inv() * (z_inverse * *xj).adjoint();

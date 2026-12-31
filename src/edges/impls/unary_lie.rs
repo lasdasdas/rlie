@@ -51,7 +51,7 @@ where
         (xi,): &(ManifoldOf<T, S>,),
         _refs: &<VertexTypes<T> as VertexTuple>::RefTuple<'_>,
     ) -> TangentOf<T, S> {
-        let z = (*self.data()).map_scalar(S::from_f64);
+        let z = (*self.meas()).map_scalar(S::from_f64);
         (z.inverse() * *xi).llog()
     }
 }
@@ -66,7 +66,7 @@ where
         (xi,): &(ManifoldW<T>,),
         _refs: &<VertexTypes<T> as VertexTuple>::RefTuple<'_>,
     ) {
-        let data = *self.data();
+        let data = *self.meas();
         let e = (data.inverse() * *xi).llog();
         self.jacobians_mut().0 = e.right_jacobian_inv();
     }

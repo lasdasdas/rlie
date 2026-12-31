@@ -1,3 +1,4 @@
+use crate::edges::dual_measurement::DualMeasurement;
 use crate::edges::edge::{
     Analytic, AnalyticJacobian, Autodiff, EdgeOf, JacobianMode, TypedEdge, VertexTuple,
 };
@@ -18,8 +19,15 @@ pub type JacobianTypes<T> = (JacobianW<T>, JacobianW<T>);
 pub type VertexTypes<T> = (LieVertex<T>, LieVertex<T>);
 
 /// Represents Manifold-Manifold binary constraints.
-pub type BetweenEdge<T, Mode> =
-    EdgeOf<ManifoldW<T>, InfoMat<T>, 2, JacobianTypes<T>, VertexTypes<T>, Mode, BetweenKind>;
+pub type BetweenEdge<T, Mode> = EdgeOf<
+    DualMeasurement<ManifoldW<T>>,
+    InfoMat<T>,
+    2,
+    JacobianTypes<T>,
+    VertexTypes<T>,
+    Mode,
+    BetweenKind,
+>;
 
 /// Analytic variant of [`BetweenEdge`].
 pub type BetweenEdgeAnalytic<T> = BetweenEdge<T, Analytic>;
@@ -52,7 +60,8 @@ where
         _refs: &<VertexTypes<T> as VertexTuple>::RefTuple<'_>,
     ) -> TangentOf<T, S> {
         let z_inv = self
-            .measurement_cache_get_or_init(|| self.data().inverse())
+            .meas()
+            .meas_inv(|m| m.inverse())
             .map_scalar(S::from_f64);
         (z_inv * (xi.inverse() * *xj)).llog()
     }
@@ -68,7 +77,7 @@ where
         (xi, xj): &(ManifoldW<T>, ManifoldW<T>),
         _refs: &<VertexTypes<T> as VertexTuple>::RefTuple<'_>,
     ) {
-        let z_inv = *self.measurement_cache_get_or_init(|| self.data().inverse());
+        let z_inv = *self.meas().meas_inv(|m| m.inverse());
 
         // Right perturbation (x <- x * exp(dx)) of e = Log(z^-1 * xi^-1 * xj).
         let m = z_inv * (xi.inverse() * *xj);
@@ -115,6 +124,22 @@ mod tests {
                 assert!((a - b).abs() < 1.0e-6, "vertex 1 [{i},{j}]: {a} vs {b}");
             }
         }
+    }
+
+    #[test]
+    fn measurement_inverse_is_cached_on_between_edge() {
+        let z = SE3::from_xyzrpy(0.1, -0.2, 0.3, 0.02, 0.01, -0.03);
+        let xi = SE3::from_xyzrpy(0.5, 0.1, -0.2, 0.03, -0.02, 0.05);
+        let xj = SE3::from_xyzrpy(0.2, -0.1, 0.4, -0.01, 0.04, 0.02);
+        let v0 = LieVertex::<SE3>::new(xi, true);
+        let v1 = LieVertex::<SE3>::new(xj, true);
+        let mut edge =
+            BetweenSE3EdgeAnalytic::try_new_raw(z, [0, 1], na::Matrix6::<f64>::identity()).unwrap();
+        assert!(edge.meas().cached_meas_inv().is_none());
+        edge.compute_jacobians(&[&v0, &v1]);
+        assert!(edge.meas().cached_meas_inv().is_some());
+        edge.set_meas(z);
+        assert!(edge.meas().cached_meas_inv().is_none());
     }
 
     #[test]

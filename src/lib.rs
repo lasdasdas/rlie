@@ -5,6 +5,7 @@ pub mod utils;
 pub mod prelude;
 
 pub mod edges {
+    pub mod dual_measurement;
     pub mod edge;
     pub mod jacobian_tuple;
     pub mod vertex_tuple;
@@ -18,6 +19,8 @@ pub mod edges {
         pub mod pt_lie;
         pub mod unary_lie;
     }
+
+    pub use dual_measurement::DualMeasurement;
 
     // Backward-compatible module paths.
     pub use impls::binary_lie_between;

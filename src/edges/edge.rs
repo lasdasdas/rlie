@@ -315,7 +315,7 @@ pub struct BaseEdge<
     VertexTypes: VertexTuple + VertexArity<ARITY> + VertexTupleIds<ARITY>,
     Marker,
 > {
-    data: T,
+    meas: T,
     info: I,
     vertices: [usize; ARITY],
     /// Precomputed per-slot optimization dimensions (from `VertexTypes`).
@@ -327,8 +327,6 @@ pub struct BaseEdge<
     cached_residual: Option<na::DVector<f64>>,
     /// Scratch Jacobian blocks reused by autodiff linearization.
     ad_scratch: [na::DMatrix<f64>; ARITY],
-    /// Optional measurement-derived cache (e.g. precomputed inverse). Cleared on `set_data`.
-    measurement_cache: std::sync::OnceLock<T>,
     /// Robust kernel handle (graph-facing: `Send + Sync` at storage boundary).
     kernel: Option<SharedKernel>,
     _pd1: PhantomData<(VertexTypes, Marker)>,
@@ -352,8 +350,12 @@ where
     /// Returns [`EdgeError`] when the information matrix is not square, the
     /// Jacobian tuple arity disagrees with `ARITY`, or a cached Jacobian block's
     /// row count disagrees with the residual dimension.
-    pub fn try_new(d: T, v: VertexTypes::IdTuple, info: I) -> Result<Self, EdgeError> {
-        Self::try_new_with_kernel(d, v, info, None)
+    pub fn try_new(
+        meas: impl Into<T>,
+        v: VertexTypes::IdTuple,
+        info: I,
+    ) -> Result<Self, EdgeError> {
+        Self::try_new_with_kernel(meas, v, info, None)
     }
 
     /// Fallible constructor with an optional robust kernel.
@@ -363,13 +365,13 @@ where
     /// Returns [`EdgeError`] under the same shape-validation rules as
     /// [`Self::try_new`].
     pub fn try_new_with_kernel(
-        d: T,
+        meas: impl Into<T>,
         v: VertexTypes::IdTuple,
         info: I,
         kernel: Option<SharedKernel>,
     ) -> Result<Self, EdgeError> {
         Self::try_new_with_kernel_raw(
-            d,
+            meas,
             <VertexTypes as VertexTupleIds<ARITY>>::into_usize_array(v),
             info,
             kernel,
@@ -383,8 +385,8 @@ where
     /// # Errors
     ///
     /// Returns [`EdgeError`] if the info matrix is invalid.
-    pub fn try_new_raw(d: T, v: [usize; ARITY], info: I) -> Result<Self, EdgeError> {
-        Self::try_new_with_kernel_raw(d, v, info, None)
+    pub fn try_new_raw(meas: impl Into<T>, v: [usize; ARITY], info: I) -> Result<Self, EdgeError> {
+        Self::try_new_with_kernel_raw(meas, v, info, None)
     }
 
     /// Fallible constructor from raw vertex ids with an optional robust kernel.
@@ -393,14 +395,14 @@ where
     ///
     /// Returns [`EdgeError`] if the info matrix is invalid.
     pub fn try_new_with_kernel_raw(
-        d: T,
+        meas: impl Into<T>,
         v: [usize; ARITY],
         info: I,
         kernel: Option<SharedKernel>,
     ) -> Result<Self, EdgeError> {
         let slot_dims = core::array::from_fn(VertexTypes::optim_size_at);
         let edge = Self {
-            data: d,
+            meas: meas.into(),
             info,
             vertices: v,
             slot_dims,
@@ -408,7 +410,6 @@ where
             linearized: None,
             cached_residual: None,
             ad_scratch: core::array::from_fn(|_| na::DMatrix::<f64>::zeros(0, 0)),
-            measurement_cache: std::sync::OnceLock::new(),
             kernel,
             _pd1: PhantomData,
         };
@@ -495,8 +496,8 @@ where
         Ok(())
     }
 
-    pub const fn data(&self) -> &T {
-        &self.data
+    pub const fn meas(&self) -> &T {
+        &self.meas
     }
 
     pub const fn info_ref(&self) -> &I {
@@ -537,20 +538,9 @@ where
     }
 
     /// Replace the measurement; any cached Jacobians become stale.
-    pub fn set_data(&mut self, data: T) {
-        self.data = data;
-        self.measurement_cache = std::sync::OnceLock::new();
+    pub fn set_meas(&mut self, meas: impl Into<T>) {
+        self.meas = meas.into();
         self.invalidate();
-    }
-
-    /// Borrow the optional measurement-derived cache.
-    pub fn measurement_cache(&self) -> Option<&T> {
-        self.measurement_cache.get()
-    }
-
-    /// Get or compute the measurement-derived cache.
-    pub fn measurement_cache_get_or_init(&self, init: impl FnOnce() -> T) -> &T {
-        self.measurement_cache.get_or_init(init)
     }
 
     /// Replace the information matrix, validating dimensions against the
@@ -814,7 +804,7 @@ where
         data: &VertexTypes::DataTuple<S>,
         refs: &VertexTypes::RefTuple<'_>,
     ) -> F::Residual<S> {
-        F::residual(&self.data, data, refs)
+        F::residual(&self.meas, data, refs)
     }
 }
 
@@ -831,7 +821,7 @@ where
         data: &VertexTypes::DataTuple<f64>,
         refs: &VertexTypes::RefTuple<'_>,
     ) {
-        let jacobians = F::compute_jacobians(&self.data, data, refs);
+        let jacobians = F::compute_jacobians(&self.meas, data, refs);
         *self.jacobians_mut() = jacobians;
     }
 }
@@ -1345,7 +1335,7 @@ mod tests {
         edge.try_compute_jacobians(&verts).unwrap();
         assert!(edge.try_get_jacobian(0).is_ok());
 
-        edge.set_data(TangentW::<SE2>::na_new([0.0, 0.0, 0.1]).eexp());
+        edge.set_meas(TangentW::<SE2>::na_new([0.0, 0.0, 0.1]).eexp());
         assert!(matches!(
             edge.try_get_jacobian(0),
             Err(EdgeError::NotLinearized)
@@ -1394,7 +1384,7 @@ mod tests {
         assert!(edge.try_get_linear_term(&verts).is_ok());
         assert!(edge.try_get_residual_and_linear_term(&verts).is_ok());
 
-        edge.set_data(TangentW::<SE2>::na_new([0.0, 0.0, 0.2]).eexp());
+        edge.set_meas(TangentW::<SE2>::na_new([0.0, 0.0, 0.2]).eexp());
         assert!(matches!(
             edge.try_get_linear_term(&verts),
             Err(EdgeError::NotLinearized)

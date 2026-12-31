@@ -6,6 +6,7 @@ pub use crate::edges::cam_relative_edge::{CamRelativeSE3EdgeAnalytic, CamRelativ
 pub use crate::edges::cam_relative_scale_free_edge::{
     CamRelativeScaleFreeSE3EdgeAnalytic, CamRelativeScaleFreeSE3EdgeAutodiff,
 };
+pub use crate::edges::dual_measurement::DualMeasurement;
 pub use crate::edges::edge::{
     Analytic, AnalyticEdgeFormula, AnalyticJacobian, Autodiff, BaseEdge, EdgeError,
     EdgeEvaluateTrait, EdgeFormula, EdgeTrait, EdgeTraitBase, FormulaEdge, JacobianMode,

@@ -79,7 +79,7 @@ where
         (pose, point): &(ManifoldOf<T, S>, PointOf<T, S>),
         _refs: &<VertexTypes<T> as VertexTuple>::RefTuple<'_>,
     ) -> PointOf<T, S> {
-        let offset = (*self.data()).map_scalar(S::from_f64);
+        let offset = (*self.meas()).map_scalar(S::from_f64);
         *point - (*pose * offset)
     }
 }
@@ -95,7 +95,7 @@ where
         (pose, _point): &(ManifoldW<T>, PointW<T>),
         _refs: &<VertexTypes<T> as VertexTuple>::RefTuple<'_>,
     ) {
-        let data = *self.data();
+        let data = *self.meas();
         let jacobian_0 = -pose.point_jacobian_wrt_manifold(&data);
         let jacobian_1 = ActJacobianPointW::<T>::new(T::ActJacobianPointT::identity());
         let jacobians = self.jacobians_mut();

@@ -150,7 +150,7 @@ fn pointcam_edge_parses_legacy_layout() {
     let line = "EDGE_PROJECT_P2MC 10 20 100 200 1 0 2";
     let (_id, edge) = <crate::edges::cam_edge::PointCam3dEdgeAnalytic as IO>::read(line).unwrap();
     assert_eq!(edge.get_vertices(), &[10, 20]);
-    let meas = edge.data().into_inner();
+    let meas = edge.meas().into_inner();
     assert_eq!(meas[0], 100.0);
     assert_eq!(meas[1], 200.0);
     let info = edge.info_ref();
@@ -169,7 +169,7 @@ fn pointcam_edge_parses_inline_intrinsics_layout() {
     let line = "EDGE_PROJECT_XYZ2UVU 10 20 500 600 320 240 100 200 1 0 2";
     let (_id, edge) = <crate::edges::cam_edge::PointCam3dEdgeAnalytic as IO>::read(line).unwrap();
     assert_eq!(edge.get_vertices(), &[10, 20]);
-    let meas = edge.data().into_inner();
+    let meas = edge.meas().into_inner();
     assert_eq!(meas[0], 100.0);
     assert_eq!(meas[1], 200.0);
     let info = edge.info_ref();

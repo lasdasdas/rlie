@@ -99,7 +99,7 @@ where
         (xi, xj): &(ManifoldW<SE3<S>>, ManifoldW<SE3<S>>),
         _refs: &<VertexTypes as VertexTuple>::RefTuple<'_>,
     ) -> na::SVector<S, 6> {
-        let z = (*self.data()).map_scalar(S::from_f64);
+        let z = (*self.meas()).map_scalar(S::from_f64);
         let m = z.inverse() * (*xj * xi.inverse());
         let error = m.llog();
 
@@ -135,7 +135,7 @@ impl AnalyticJacobian<VertexTypes> for CamRelativeScaleFreeSE3EdgeAnalytic {
         (xi, xj): &(ManifoldW<SE3>, ManifoldW<SE3>),
         _refs: &<VertexTypes as VertexTuple>::RefTuple<'_>,
     ) {
-        let z = *self.data();
+        let z = *self.meas();
         let m = z.inverse() * (*xj * xi.inverse());
         let error = m.llog();
         let translation = |pose: &ManifoldW<SE3>| translation_s(pose);
