@@ -131,6 +131,136 @@ compare_edge_impls!(
     tol = 1e-5,
 );
 
+compare_edge_impls!(
+    se3_unary,
+    analytic = rsophus::edges::unary_lie::UnarySE3EdgeAnalytic,
+    dual = rsophus::edges::unary_lie::UnarySE3EdgeAutodiff,
+    info = na::SMatrix::<f64, 6, 6>::identity(),
+    measurement = se3([0.1, -0.2, 0.3, 0.02, 0.01, -0.03]),
+    vertices = [LieVertex::<SE3>::new(
+        se3([0.5, 0.1, -0.2, 0.03, -0.02, 0.05]),
+        true
+    )],
+    tol = 1e-6,
+);
+
+fn se2(v: [f64; 3]) -> rsophus::lie_types::lie::ManifoldW<rsophus::lie_types::se2::SE2> {
+    rsophus::lie_types::lie::TangentW::<rsophus::lie_types::se2::SE2>::na_new(v).eexp()
+}
+
+fn se2_pt(v: [f64; 2]) -> rsophus::lie_types::lie::PointW<rsophus::lie_types::se2::SE2> {
+    rsophus::lie_types::lie::PointW::new(rsophus::na::types::OVectorf::<f64, 2>::new(v[0], v[1]))
+}
+
+compare_edge_impls!(
+    se2_unary,
+    analytic = rsophus::edges::unary_lie::UnarySE2EdgeAnalytic,
+    dual = rsophus::edges::unary_lie::UnarySE2EdgeAutodiff,
+    info = na::SMatrix::<f64, 3, 3>::identity(),
+    measurement = se2([0.1, -0.2, 0.03]),
+    vertices = [LieVertex::<rsophus::lie_types::se2::SE2>::new(
+        se2([0.5, 0.1, -0.02]),
+        true
+    )],
+    tol = 1e-6,
+);
+
+compare_edge_impls!(
+    se2_between,
+    analytic = rsophus::edges::binary_lie_between::BetweenSE2EdgeAnalytic,
+    dual = rsophus::edges::binary_lie_between::BetweenSE2EdgeAutodiff,
+    info = na::SMatrix::<f64, 3, 3>::identity(),
+    measurement = se2([0.1, -0.2, 0.03]),
+    vertices = [
+        LieVertex::<rsophus::lie_types::se2::SE2>::new(se2([0.5, 0.1, -0.02]), true),
+        LieVertex::<rsophus::lie_types::se2::SE2>::new(se2([0.2, -0.1, 0.04]), true),
+    ],
+    tol = 1e-6,
+);
+
+compare_edge_impls!(
+    se2_point_lie,
+    analytic = rsophus::edges::pt_lie::PointLieSE2EdgeAnalytic,
+    dual = rsophus::edges::pt_lie::PointLieSE2EdgeAutodiff,
+    info = rsophus::lie_types::lie::ActJacobianPointW::<rsophus::lie_types::se2::SE2>::identity(),
+    measurement = se2_pt([0.2, -0.1]),
+    vertices = [
+        LieVertex::<rsophus::lie_types::se2::SE2>::new(se2([0.3, -0.2, 0.05]), true),
+        rsophus::vertices::vertex::PointLieVertex::<rsophus::lie_types::se2::SE2>::new(
+            se2_pt([2.0, -1.5]),
+            true
+        ),
+    ],
+    tol = 1e-6,
+);
+
+fn cam_vertex(pose: ManifoldW<SE3>) -> rsophus::vertices::vertex::CamVertex {
+    rsophus::vertices::vertex::CamVertex::new_with_storage(
+        pose,
+        true,
+        rsophus::vertices::vertex::CameraIntrinsics {
+            fx: 500.0,
+            fy: 520.0,
+            cx: 320.0,
+            cy: 240.0,
+            baseline: 0.1,
+        },
+    )
+}
+
+compare_edge_impls!(
+    cam_relative_se3,
+    analytic = rsophus::edges::cam_relative_edge::CamRelativeSE3EdgeAnalytic,
+    dual = rsophus::edges::cam_relative_edge::CamRelativeSE3EdgeAutodiff,
+    info = na::SMatrix::<f64, 6, 6>::identity(),
+    measurement = se3([0.1, -0.2, 0.3, 0.02, 0.01, -0.03]),
+    vertices = [
+        cam_vertex(se3([0.5, 0.1, -0.2, 0.03, -0.02, 0.05])),
+        cam_vertex(se3([0.2, -0.1, 0.4, -0.01, 0.04, 0.02])),
+    ],
+    tol = 1e-6,
+);
+
+compare_edge_impls!(
+    cam_relative_scale_free_se3,
+    analytic = rsophus::edges::cam_relative_scale_free_edge::CamRelativeScaleFreeSE3EdgeAnalytic,
+    dual = rsophus::edges::cam_relative_scale_free_edge::CamRelativeScaleFreeSE3EdgeAutodiff,
+    info = na::SMatrix::<f64, 6, 6>::identity(),
+    measurement = se3([0.1, -0.2, 0.3, 0.02, 0.01, -0.03]),
+    vertices = [
+        cam_vertex(se3([0.5, 0.1, -0.2, 0.03, -0.02, 0.05])),
+        cam_vertex(se3([0.2, -0.1, 0.4, -0.01, 0.04, 0.02])),
+    ],
+    tol = 1e-5,
+);
+
+compare_edge_impls!(
+    point_cam_calib_3d,
+    analytic = rsophus::edges::cam_edge::PointCamCalib3dEdgeAnalytic,
+    dual = rsophus::edges::cam_edge::PointCamCalib3dEdgeAutodiff,
+    info = na::Matrix2::new(2.0, 0.1, 0.1, 1.5),
+    measurement =
+        rsophus::lie_types::lie::PointW::<rsophus::lie_types::se2::SE2>::try_from_iterator(&[
+            310.0, 245.0
+        ])
+        .unwrap(),
+    vertices = [
+        rsophus::vertices::vertex::PointLieVertex::<SE3>::new(se3_pt([0.4, -0.2, 3.0]), true),
+        rsophus::vertices::vertex::SE3Vertex::new(se3([0.1, -0.05, 0.2, 0.02, -0.01, 0.03]), true),
+        rsophus::vertices::vertex::CamCalibVertex::from_intrinsics(
+            rsophus::vertices::vertex::CameraIntrinsics {
+                fx: 100.0,
+                fy: 100.0,
+                cx: 320.0,
+                cy: 240.0,
+                baseline: 0.1,
+            },
+            true
+        ),
+    ],
+    tol = 1e-5,
+);
+
 /// Proof of external extensibility: a completely new Lie group `R1<S>` with
 /// no changes to any hardcoded rsophus list. Implementing `LieTrait` (with its
 /// `Of<S>` GAT and scalar-mapping methods) automatically supplies

@@ -1,7 +1,7 @@
 #![allow(clippy::many_single_char_names)]
 use nalgebra as na;
 
-use crate::edges::edge::{Analytic, AnalyticJacobian, Autodiff, BaseEdge, TypedEdge, VertexTuple};
+use crate::edges::edge::{AnalyticJacobian, TypedEdge, VertexTuple};
 use crate::lie_types::lie::{JacobianW, LieScalar, ManifoldW, RealLift, RealPart};
 use crate::lie_types::matrix::ToDVector;
 use crate::lie_types::se3::SE3;
@@ -15,23 +15,25 @@ pub type InfoMat = <SE3 as crate::lie_types::lie::LieTrait>::JacobianT;
 pub type JacobianTypes = (JacobianW<SE3>, JacobianW<SE3>);
 pub type VertexTypes = (CamVertex, CamVertex);
 
-/// Relative pose constraint between two camera vertices.
-///
-/// Camera vertices store `T_cw`, so the relative pose from keyframe `i` into
-/// keyframe `j` is `T_j_i = xj * xi^-1`, and the residual is
-/// `log(z^-1 * xj * xi^-1)`. This is the `T_cw` counterpart of the `T_wc`
-/// between residual in [`crate::edges::binary_lie_between::BetweenSE3EdgeAnalytic`]; a
-/// camera vertex also carries the intrinsics the reprojection edges need, and
-/// a graph cannot mix the two vertex types in one edge.
-pub type CamRelativeSE3EdgeAnalytic =
-    BaseEdge<ManifoldW<SE3>, InfoMat, 2, JacobianTypes, VertexTypes, (Analytic, CamRelativeKind)>;
+crate::define_edge_family! {
+    /// Relative pose constraint between two camera vertices.
+    ///
+    /// Camera vertices store `T_cw`, so the relative pose from keyframe `i` into
+    /// keyframe `j` is `T_j_i = xj * xi^-1`, and the residual is
+    /// `log(z^-1 * xj * xi^-1)`. This is the `T_cw` counterpart of the `T_wc`
+    /// between residual in [`crate::edges::binary_lie_between::BetweenSE3EdgeAnalytic`]; a
+    /// camera vertex also carries the intrinsics the reprojection edges need, and
+    /// a graph cannot mix the two vertex types in one edge.
+    CamRelativeSE3Edge = (
+        ManifoldW<SE3>, InfoMat, 2, JacobianTypes, VertexTypes, CamRelativeKind
+    );
+    /// Analytic variant of [`CamRelativeSE3Edge`].
+    CamRelativeSE3EdgeAnalytic,
+    /// Autodiff variant of [`CamRelativeSE3Edge`].
+    CamRelativeSE3EdgeAutodiff
+}
 
-/// Autodiff variant of [`CamRelativeSE3EdgeAnalytic`].
-pub type CamRelativeSE3EdgeAutodiff =
-    BaseEdge<ManifoldW<SE3>, InfoMat, 2, JacobianTypes, VertexTypes, (Autodiff, CamRelativeKind)>;
-
-impl<Mode> TypedEdge<VertexTypes>
-    for BaseEdge<ManifoldW<SE3>, InfoMat, 2, JacobianTypes, VertexTypes, (Mode, CamRelativeKind)>
+impl<Mode> TypedEdge<VertexTypes> for CamRelativeSE3Edge<Mode>
 where
     Mode: crate::edges::edge::JacobianMode,
 {

@@ -1,8 +1,6 @@
 use nalgebra as na;
 
-use crate::edges::edge::{
-    Analytic, AnalyticJacobian, Autodiff, BaseEdge, JacobianMode, TypedEdge, VertexTuple,
-};
+use crate::edges::edge::{AnalyticJacobian, JacobianMode, TypedEdge, VertexTuple};
 use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, LieScalar, LieTrait, ManifoldOf, ManifoldW, PointOf,
     PointW, RealLift, RealPart,
@@ -29,55 +27,38 @@ impl PointLieAnalyticSupported for SE2 {}
 impl PointLieAnalyticSupported for SE3 {}
 impl PointLieAnalyticSupported for crate::lie_types::so3::SO3 {}
 
-pub type PointLieSE3EdgeAnalytic = PointLieEdgeAnalytic<SE3>;
-pub type PointLieSE2EdgeAnalytic = PointLieEdgeAnalytic<SE2>;
+crate::define_edge_family! {
+    /// Pose-point edge family over the Jacobian mode.
+    ///
+    /// Analytic pose-point edges work for groups with point-action Jacobians;
+    /// for groups without them (notably `SO3`), use [`PointLieEdgeAutodiff`],
+    /// which differentiates the same residual with dual numbers.
+    PointLieEdge<T> = (
+        PointW<T>, ActJacobianPointW<T>, 2, JacobianTypes<T>, VertexTypes<T>, PointLieKind
+    );
+    /// Analytic variant of [`PointLieEdge`].
+    ///
+    /// Missing [`PointLieAnalyticSupported`] impls make this edge fail to
+    /// compile for unsupported groups.
+    PointLieEdgeAnalytic,
+    /// Autodiff variant of [`PointLieEdge`].
+    PointLieEdgeAutodiff;
+    for
+        <SE3> =>
+        /// SE3 pose-point edge constraint
+        PointLieSE3EdgeAnalytic,
+        /// Heterogeneous dual SE3 pose-point edge.
+        PointLieSE3EdgeAutodiff;
+        <SE2> =>
+        /// SE2 pose-point edge constraint
+        PointLieSE2EdgeAnalytic,
+        /// Heterogeneous dual SE2 pose-point edge.
+        PointLieSE2EdgeAutodiff
+}
 
-/// Analytic pose-point edge for Lie groups with point-action Jacobians.
-///
-/// For groups without those Jacobians (notably `SO3`), use
-/// [`PointLieEdgeAutodiff`] instead; the missing [`PointLieAnalyticSupported`]
-/// impl makes this edge fail to compile for unsupported groups.
-pub type PointLieEdgeAnalytic<T> = BaseEdge<
-    PointW<T>,
-    ActJacobianPointW<T>,
-    2,
-    JacobianTypes<T>,
-    VertexTypes<T>,
-    (Analytic, PointLieKind),
->;
-
-/// Generic autodiff pose-point edge.
-///
-/// This is the fallback when a group lacks analytic point Jacobians. It uses
-/// the same residual as [`PointLieEdgeAnalytic`] but differentiates it with
-/// dual numbers.
-pub type PointLieEdgeAutodiff<T> = BaseEdge<
-    PointW<T>,
-    ActJacobianPointW<T>,
-    2,
-    JacobianTypes<T>,
-    VertexTypes<T>,
-    (Autodiff, PointLieKind),
->;
-
-impl<T, Mode> TypedEdge<VertexTypes<T>>
-    for BaseEdge<
-        PointW<T>,
-        ActJacobianPointW<T>,
-        2,
-        JacobianTypes<T>,
-        VertexTypes<T>,
-        (Mode, PointLieKind),
-    >
+impl<T, Mode> TypedEdge<VertexTypes<T>> for PointLieEdge<T, Mode>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64>,
-    T::ActJacobianManifoldT: crate::lie_types::matrix::ToDMatrix,
-    T::ActJacobianPointT: crate::lie_types::matrix::ToDMatrix,
-    T::AlgebraT: crate::lie_types::matrix::ToDMatrix,
-    T::JacobianT: crate::lie_types::matrix::ToDMatrix,
-    T::ManifoldT: crate::lie_types::matrix::ToDMatrix,
-    T::PointT: crate::lie_types::matrix::ToDMatrix,
-    T::TangentT: crate::lie_types::matrix::ToDMatrix,
     T::ActJacobianManifoldT: crate::lie_types::matrix::ToDMatrix,
     T::ActJacobianPointT: crate::lie_types::matrix::ToDMatrix,
     T::AlgebraT: crate::lie_types::matrix::ToDMatrix,
@@ -121,11 +102,6 @@ where
         jacobians.1 = jacobian_1;
     }
 }
-
-/// Heterogeneous dual edge for a right-perturbed pose and an additive point.
-pub type PointLieSE3EdgeAutodiff = PointLieEdgeAutodiff<SE3>;
-/// Heterogeneous dual edge for a right-perturbed SE2 pose and additive point.
-pub type PointLieSE2EdgeAutodiff = PointLieEdgeAutodiff<SE2>;
 
 #[cfg(test)]
 mod tests {

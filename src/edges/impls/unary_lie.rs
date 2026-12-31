@@ -1,6 +1,6 @@
 use nalgebra as na;
 
-use crate::edges::edge::{Analytic, AnalyticJacobian, Autodiff, BaseEdge, TypedEdge, VertexTuple};
+use crate::edges::edge::{AnalyticJacobian, TypedEdge, VertexTuple};
 use crate::lie_types::lie::{
     JacobianW, LieScalar, LieTrait, ManifoldOf, ManifoldW, RealLift, RealPart,
 };
@@ -16,38 +16,29 @@ pub type InfoMat<T> = <T as LieTrait>::JacobianT;
 pub type JacobianTypes<T> = (JacobianW<T>,);
 pub type VertexTypes<T> = (LieVertex<T>,);
 
-/// Represents the constraint a pose in N-space against its global position.
-pub type UnaryEdgeAnalytic<T> =
-    BaseEdge<ManifoldW<T>, InfoMat<T>, 1, JacobianTypes<T>, VertexTypes<T>, (Analytic, UnaryKind)>;
+crate::define_edge_family! {
+    /// Represents the constraint a pose in N-space against its global position.
+    UnaryEdge<T> = (ManifoldW<T>, InfoMat<T>, 1, JacobianTypes<T>, VertexTypes<T>, UnaryKind);
+    /// Analytic variant of [`UnaryEdge`].
+    UnaryEdgeAnalytic,
+    /// Autodiff variant of [`UnaryEdge`].
+    UnaryEdgeAutodiff;
+    for
+        <SE3> =>
+        /// SE3 unary edge constraint
+        UnarySE3EdgeAnalytic,
+        /// SE3 unary edge constraint (autodiff Jacobians).
+        UnarySE3EdgeAutodiff;
+        <SE2> =>
+        /// SE2 unary edge constraint
+        UnarySE2EdgeAnalytic,
+        /// SE2 unary edge constraint (autodiff Jacobians).
+        UnarySE2EdgeAutodiff
+}
 
-/// Autodiff variant of [`UnaryEdgeAnalytic`].
-pub type UnaryEdgeAutodiff<T> =
-    BaseEdge<ManifoldW<T>, InfoMat<T>, 1, JacobianTypes<T>, VertexTypes<T>, (Autodiff, UnaryKind)>;
-
-/// SE3 unary edge constraint
-pub type UnarySE3EdgeAnalytic = UnaryEdgeAnalytic<SE3>;
-
-/// SE2 unary edge constraint
-pub type UnarySE2EdgeAnalytic = UnaryEdgeAnalytic<SE2>;
-
-impl<T, Mode> TypedEdge<VertexTypes<T>>
-    for BaseEdge<ManifoldW<T>, InfoMat<T>, 1, JacobianTypes<T>, VertexTypes<T>, (Mode, UnaryKind)>
+impl<T, Mode> TypedEdge<VertexTypes<T>> for UnaryEdge<T, Mode>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64>,
-    T::ActJacobianManifoldT: crate::lie_types::matrix::ToDMatrix,
-    T::ActJacobianPointT: crate::lie_types::matrix::ToDMatrix,
-    T::AlgebraT: crate::lie_types::matrix::ToDMatrix,
-    T::JacobianT: crate::lie_types::matrix::ToDMatrix,
-    T::ManifoldT: crate::lie_types::matrix::ToDMatrix,
-    T::PointT: crate::lie_types::matrix::ToDMatrix,
-    T::TangentT: crate::lie_types::matrix::ToDMatrix,
-    T::ActJacobianManifoldT: crate::lie_types::matrix::ToDMatrix,
-    T::ActJacobianPointT: crate::lie_types::matrix::ToDMatrix,
-    T::AlgebraT: crate::lie_types::matrix::ToDMatrix,
-    T::JacobianT: crate::lie_types::matrix::ToDMatrix,
-    T::ManifoldT: crate::lie_types::matrix::ToDMatrix,
-    T::PointT: crate::lie_types::matrix::ToDMatrix,
-    T::TangentT: crate::lie_types::matrix::ToDMatrix,
     T::ActJacobianManifoldT: crate::lie_types::matrix::ToDMatrix,
     T::ActJacobianPointT: crate::lie_types::matrix::ToDMatrix,
     T::AlgebraT: crate::lie_types::matrix::ToDMatrix,

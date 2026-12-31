@@ -1,8 +1,6 @@
 use nalgebra as na;
 
-use crate::edges::edge::{
-    Analytic, AnalyticJacobian, Autodiff, BaseEdge, JacobianMode, TypedEdge, VertexTuple,
-};
+use crate::edges::edge::{AnalyticJacobian, JacobianMode, TypedEdge, VertexTuple};
 use crate::lie_types::lie::{
     JacobianW, LieScalar, LieTrait, ManifoldOf, ManifoldW, RealLift, RealPart,
 };
@@ -18,60 +16,31 @@ pub type InfoMat<T> = <T as LieTrait>::JacobianT;
 pub type JacobianTypes<T> = (JacobianW<T>, JacobianW<T>);
 pub type VertexTypes<T> = (LieVertex<T>, LieVertex<T>);
 
-/// Represents Manifold-Manifold binary constraints.
-pub type BetweenEdgeAnalytic<T> = BaseEdge<
-    ManifoldW<T>,
-    InfoMat<T>,
-    2,
-    JacobianTypes<T>,
-    VertexTypes<T>,
-    (Analytic, BetweenKind),
->;
+crate::define_edge_family! {
+    /// Represents Manifold-Manifold binary constraints.
+    BetweenEdge<T> = (
+        ManifoldW<T>, InfoMat<T>, 2, JacobianTypes<T>, VertexTypes<T>, BetweenKind
+    );
+    /// Analytic variant of [`BetweenEdge`].
+    BetweenEdgeAnalytic,
+    /// Autodiff variant of [`BetweenEdge`].
+    BetweenEdgeAutodiff;
+    for
+        <SE3> =>
+        /// SE3-SE3 between edge constraint
+        BetweenSE3EdgeAnalytic,
+        /// SE3-SE3 between edge constraint (autodiff Jacobians).
+        BetweenSE3EdgeAutodiff;
+        <SE2> =>
+        /// SE2-SE2 between edge constraint
+        BetweenSE2EdgeAnalytic,
+        /// SE2-SE2 between edge constraint (autodiff Jacobians).
+        BetweenSE2EdgeAutodiff
+}
 
-/// SE3-SE3 between edge constraint
-pub type BetweenSE3EdgeAnalytic = BetweenEdgeAnalytic<SE3>;
-
-/// SE2-SE2 between edge constraint
-pub type BetweenSE2EdgeAnalytic = BetweenEdgeAnalytic<SE2>;
-
-/// SE3-SE3 between edge constraint (autodiff Jacobians).
-pub type BetweenSE3EdgeAutodiff = BaseEdge<
-    ManifoldW<SE3>,
-    InfoMat<SE3>,
-    2,
-    JacobianTypes<SE3>,
-    VertexTypes<SE3>,
-    (Autodiff, BetweenKind),
->;
-
-/// SE2-SE2 between edge constraint (autodiff Jacobians).
-pub type BetweenSE2EdgeAutodiff = BaseEdge<
-    ManifoldW<SE2>,
-    InfoMat<SE2>,
-    2,
-    JacobianTypes<SE2>,
-    VertexTypes<SE2>,
-    (Autodiff, BetweenKind),
->;
-
-impl<T, Mode> TypedEdge<VertexTypes<T>>
-    for BaseEdge<ManifoldW<T>, InfoMat<T>, 2, JacobianTypes<T>, VertexTypes<T>, (Mode, BetweenKind)>
+impl<T, Mode> TypedEdge<VertexTypes<T>> for BetweenEdge<T, Mode>
 where
     T: LieTrait<Of<f64> = T, Scalar = f64>,
-    T::ActJacobianManifoldT: crate::lie_types::matrix::ToDMatrix,
-    T::ActJacobianPointT: crate::lie_types::matrix::ToDMatrix,
-    T::AlgebraT: crate::lie_types::matrix::ToDMatrix,
-    T::JacobianT: crate::lie_types::matrix::ToDMatrix,
-    T::ManifoldT: crate::lie_types::matrix::ToDMatrix,
-    T::PointT: crate::lie_types::matrix::ToDMatrix,
-    T::TangentT: crate::lie_types::matrix::ToDMatrix,
-    T::ActJacobianManifoldT: crate::lie_types::matrix::ToDMatrix,
-    T::ActJacobianPointT: crate::lie_types::matrix::ToDMatrix,
-    T::AlgebraT: crate::lie_types::matrix::ToDMatrix,
-    T::JacobianT: crate::lie_types::matrix::ToDMatrix,
-    T::ManifoldT: crate::lie_types::matrix::ToDMatrix,
-    T::PointT: crate::lie_types::matrix::ToDMatrix,
-    T::TangentT: crate::lie_types::matrix::ToDMatrix,
     T::ActJacobianManifoldT: crate::lie_types::matrix::ToDMatrix,
     T::ActJacobianPointT: crate::lie_types::matrix::ToDMatrix,
     T::AlgebraT: crate::lie_types::matrix::ToDMatrix,

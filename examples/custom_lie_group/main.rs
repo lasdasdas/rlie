@@ -42,7 +42,7 @@ impl<S: LieScalar + RealLift + RealPart> LieTrait for R6<S> {
     type AlgebraT = na::SMatrix<S, 6, 6>;
     type JacobianT = na::SMatrix<S, 6, 6>;
     type ManifoldT = na::SMatrix<S, 6, 6>;
-    type PointT = na::SMatrix<S, 6, 6>;
+    type PointT = na::SMatrix<S, 6, 1>;
     type TangentT = na::SMatrix<S, 6, 1>;
 
     type CompositionT = CompositionAdditive;

@@ -2,7 +2,7 @@
 use nalgebra as na;
 
 use crate::edges::binary_lie_between::{JacobianTypes, VertexTypes};
-use crate::edges::edge::{Autodiff, BaseEdge, TypedEdge, VertexTuple};
+use crate::edges::edge::{Autodiff, EdgeOf, TypedEdge, VertexTuple};
 use crate::lie_types::lie::ManifoldW;
 use crate::lie_types::matrix::{SqMatrixTrait, ToDVector};
 use crate::lie_types::scalar::{LieScalar, RealLift, RealPart};
@@ -23,14 +23,18 @@ pub type InfoMat = <SE3 as crate::lie_types::lie::LieTrait>::JacobianT;
 ///
 /// Its Jacobians are computed with forward-mode dual numbers through the
 /// scalar-generic `SE3<Dual>` Lie implementation.
-pub type RidiculousBetweenSE3EdgeAutodiff = BaseEdge<
+pub type RidiculousBetweenSE3Edge<Mode> = EdgeOf<
     ManifoldW<SE3>,
     InfoMat,
     2,
     JacobianTypes<SE3>,
     VertexTypes<SE3>,
-    (Autodiff, RidiculousBetweenKind),
+    Mode,
+    RidiculousBetweenKind,
 >;
+
+/// Autodiff instantiation of [`RidiculousBetweenSE3Edge`].
+pub type RidiculousBetweenSE3EdgeAutodiff = RidiculousBetweenSE3Edge<Autodiff>;
 
 /// The invented error function: each component is mixed with its neighbours
 /// and a saturating cubic, so the analytic Jacobian would be a page of chain

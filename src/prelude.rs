@@ -16,7 +16,8 @@ pub use crate::edges::pt_lie::{
     PointLieSE3EdgeAnalytic, PointLieSE3EdgeAutodiff,
 };
 pub use crate::edges::unary_lie::{
-    UnaryEdgeAnalytic, UnaryEdgeAutodiff, UnarySE2EdgeAnalytic, UnarySE3EdgeAnalytic,
+    UnaryEdgeAnalytic, UnaryEdgeAutodiff, UnarySE2EdgeAnalytic, UnarySE2EdgeAutodiff,
+    UnarySE3EdgeAnalytic, UnarySE3EdgeAutodiff,
 };
 pub use crate::edges::vertex_tuple::{VertexArity, VertexTuple, dual_jacobian};
 

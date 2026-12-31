@@ -2,7 +2,7 @@
 use nalgebra as na;
 
 use crate::edges::edge::{
-    Analytic, AnalyticJacobian, Autodiff, BaseEdge, JacobianMode, TypedEdge, VertexTuple,
+    Analytic, AnalyticJacobian, BaseEdge, JacobianMode, TypedEdge, VertexTuple,
 };
 use crate::lie_types::lie::{LieScalar, PointW, RealLift, RealPart};
 use crate::lie_types::se2::SE2;
@@ -34,14 +34,22 @@ impl CamDepthPolicy for PointCamKind {
 pub type JacobianTypes = (ActJacobianCamPointW, ActJacobianCamW);
 pub type VertexTypes = (PointLieVertex<SE3>, CamVertex);
 
-/// Represents the constraint between point projected in a camera
-/// and a point in space.
-///
-/// The factor is skipped while the point has no usable depth in the camera frame:
-/// residual and jacobian are set to zero, so the observation does not move the solve. Use
-/// [`PointCam3dEdgeAnalytic::projects_point`] to reject such measurements up front.
-pub type PointCam3dEdgeAnalytic =
-    BaseEdge<PointW<SE2>, CamInfo, 2, JacobianTypes, VertexTypes, (Analytic, PointCamKind)>;
+crate::define_edge_family! {
+    /// Represents the constraint between point projected in a camera
+    /// and a point in space.
+    ///
+    /// The factor is skipped while the point has no usable depth in the camera frame:
+    /// residual and jacobian are set to zero, so the observation does not move the solve. Use
+    /// [`PointCam3dEdgeAnalytic::projects_point`] to reject such measurements up front.
+    PointCam3dEdge = (PointW<SE2>, CamInfo, 2, JacobianTypes, VertexTypes, PointCamKind);
+    /// Analytic variant of [`PointCam3dEdge`].
+    PointCam3dEdgeAnalytic,
+    /// Dual counterpart of [`PointCam3dEdge`].
+    ///
+    /// The point and camera pose are lifted to `Dual`, while the camera intrinsics
+    /// in `storage` stay f64 and are lifted to `S` as constants at the point of use.
+    PointCam3dEdgeAutodiff
+}
 
 /// Depth under which (and at which) the projection is singular.
 pub const MIN_DEPTH: f64 = 1e-6;
@@ -217,13 +225,6 @@ where
     }
 }
 
-/// Dual counterpart of [`PointCam3dEdgeAnalytic`].
-///
-/// The point and camera pose are lifted to `Dual`, while the camera intrinsics
-/// in `storage` stay f64 and are lifted to `S` as constants at the point of use.
-pub type PointCam3dEdgeAutodiff =
-    BaseEdge<PointW<SE2>, CamInfo, 2, JacobianTypes, VertexTypes, (Autodiff, PointCamKind)>;
-
 // -----------------------------------------------------------------------------
 // Calibration-differentiable camera edge (A11)
 // -----------------------------------------------------------------------------
@@ -241,32 +242,23 @@ pub type VertexTypesCalib = (
     CamCalibVertex,
 );
 
-/// Camera projection edge with differentiable calibration `(fx, fy, cx, cy)`.
-///
-/// Vertices: `(point, cam_pose, calib)`.
-/// - `point`: 3D point in world frame
-/// - `cam_pose`: camera pose (`SE3`, world-from-camera / pose as used by existing cam edge)
-/// - `calib`: Euclidean `[fx, fy, cx, cy]`
-///
-/// The measurement is a 2D pixel `[u, v]`.
-pub type PointCamCalib3dEdgeAnalytic = BaseEdge<
-    PointW<SE2>,
-    CamInfo,
-    3,
-    JacobianTypesCalib,
-    VertexTypesCalib,
-    (Analytic, PointCamKind),
->;
-
-/// Dual/autodiff counterpart of [`PointCamCalib3dEdgeAnalytic`].
-pub type PointCamCalib3dEdgeAutodiff = BaseEdge<
-    PointW<SE2>,
-    CamInfo,
-    3,
-    JacobianTypesCalib,
-    VertexTypesCalib,
-    (Autodiff, PointCamKind),
->;
+crate::define_edge_family! {
+    /// Camera projection edge with differentiable calibration `(fx, fy, cx, cy)`.
+    ///
+    /// Vertices: `(point, cam_pose, calib)`.
+    /// - `point`: 3D point in world frame
+    /// - `cam_pose`: camera pose (`SE3`, world-from-camera / pose as used by existing cam edge)
+    /// - `calib`: Euclidean `[fx, fy, cx, cy]`
+    ///
+    /// The measurement is a 2D pixel `[u, v]`.
+    PointCamCalib3dEdge = (
+        PointW<SE2>, CamInfo, 3, JacobianTypesCalib, VertexTypesCalib, PointCamKind
+    );
+    /// Analytic variant of [`PointCamCalib3dEdge`].
+    PointCamCalib3dEdgeAnalytic,
+    /// Dual/autodiff counterpart of [`PointCamCalib3dEdge`].
+    PointCamCalib3dEdgeAutodiff
+}
 
 fn calib_is_valid<S: LieScalar + RealPart>(calib: &na::SVector<S, 4>) -> bool {
     let fx = calib[0].real_f64();
@@ -330,13 +322,7 @@ where
         let p_cam = point_in_camera(cam, point);
         let fx = calib[0];
         let fy = calib[1];
-        let calib_ok = fx.is_finite()
-            && fy.is_finite()
-            && calib[2].is_finite()
-            && calib[3].is_finite()
-            && fx != 0.0
-            && fy != 0.0;
-        if !depth_is_valid_with(p_cam.z, Kind::MIN_DEPTH) || !calib_ok {
+        if !depth_is_valid_with(p_cam.z, Kind::MIN_DEPTH) || !calib_is_valid(calib) {
             let jacobians = self.jacobians_mut();
             jacobians.0 = na::Matrix2x3::zeros();
             jacobians.1 = na::Matrix2x6::zeros();

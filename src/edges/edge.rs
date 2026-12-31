@@ -211,6 +211,82 @@ fn assemble_linear_term(
     b
 }
 
+/// Mode-generic [`BaseEdge`] builder alias used by every edge family.
+///
+/// All families instantiate this single alias with [`Analytic`] or [`Autodiff`],
+/// so constructors and structural validation live only in [`BaseEdge`].
+pub type EdgeOf<T, I, const ARITY: usize, JacobianTypes, VertexTypes, Mode, Kind> =
+    BaseEdge<T, I, ARITY, JacobianTypes, VertexTypes, (Mode, Kind)>;
+
+/// Define an edge family's mode-generic [`BaseEdge`] alias and its
+/// analytic/autodiff alias pair from a single layout specification.
+///
+/// The generated `Family<..., Mode>` alias is the one source of truth for the
+/// family: the `Analytic` and `Autodiff` aliases (and any concrete
+/// instantiations requested in the optional `for` section) are derived from
+/// it. Constructors and measurement/info/Jacobian validation remain solely in
+/// [`BaseEdge`].
+#[macro_export]
+macro_rules! define_edge_family {
+    (
+        $(#[$family_meta:meta])*
+        $family:ident < $($G:ident),+ > = (
+            $data:ty, $info:ty, $arity:expr, $jac:ty, $verts:ty, $kind:ty
+        );
+        $(#[$analytic_meta:meta])*
+        $analytic:ident,
+        $(#[$autodiff_meta:meta])*
+        $autodiff:ident
+        $(
+            ; for
+            $(
+                < $($arg:ty),+ > =>
+                $(#[$inst_a_meta:meta])* $inst_a:ident,
+                $(#[$inst_d_meta:meta])* $inst_d:ident
+            );+ $(;)?
+        )?
+    ) => {
+        $(#[$family_meta])*
+        pub type $family<$($G,)+ Mode> = $crate::edges::edge::EdgeOf<
+            $data, $info, $arity, $jac, $verts, Mode, $kind
+        >;
+
+        $(#[$analytic_meta])*
+        pub type $analytic<$($G),+> = $family<$($G,)+ $crate::edges::edge::Analytic>;
+
+        $(#[$autodiff_meta])*
+        pub type $autodiff<$($G),+> = $family<$($G,)+ $crate::edges::edge::Autodiff>;
+
+        $($(
+            $(#[$inst_a_meta])*
+            pub type $inst_a = $family<$($arg,)+ $crate::edges::edge::Analytic>;
+            $(#[$inst_d_meta])*
+            pub type $inst_d = $family<$($arg,)+ $crate::edges::edge::Autodiff>;
+        )+)?
+    };
+    (
+        $(#[$family_meta:meta])*
+        $family:ident = (
+            $data:ty, $info:ty, $arity:expr, $jac:ty, $verts:ty, $kind:ty
+        );
+        $(#[$analytic_meta:meta])*
+        $analytic:ident,
+        $(#[$autodiff_meta:meta])*
+        $autodiff:ident
+    ) => {
+        $(#[$family_meta])*
+        pub type $family<Mode> = $crate::edges::edge::EdgeOf<
+            $data, $info, $arity, $jac, $verts, Mode, $kind
+        >;
+
+        $(#[$analytic_meta])*
+        pub type $analytic = $family<$crate::edges::edge::Analytic>;
+
+        $(#[$autodiff_meta])*
+        pub type $autodiff = $family<$crate::edges::edge::Autodiff>;
+    };
+}
+
 /// The base edge that has all the methods that are needed for every edge.
 ///
 /// `Marker` bundles the Jacobian mode and edge kind as `(Mode, Kind)` to keep
@@ -313,37 +389,51 @@ where
         Ok(edge)
     }
 
-    fn validate_state(info: &I, jacobians: &JacobianTypes) -> Result<(), EdgeError> {
-        let info_view = info.to_dmv();
-        if info_view.nrows() != info_view.ncols() {
+    /// Validate the information matrix once; returns its residual dimension.
+    fn validate_info(info: &I) -> Result<usize, EdgeError> {
+        let view = info.to_dmv();
+        if view.nrows() != view.ncols() {
             return Err(EdgeError::NonSquareInformation {
-                rows: info_view.nrows(),
-                cols: info_view.ncols(),
+                rows: view.nrows(),
+                cols: view.ncols(),
             });
         }
-        if info_view.iter().any(|v| !v.is_finite()) {
+        if view.iter().any(|v| !v.is_finite()) {
             return Err(EdgeError::NonFiniteInformation);
         }
-        if !crate::utils::is_symmetric_dmv(&info_view) {
+        if !crate::utils::is_symmetric_dmv(&view) {
             return Err(EdgeError::NonSymmetricInformation);
         }
+        Ok(view.nrows())
+    }
+
+    /// Validate cached Jacobian block row counts against `info_rows`.
+    fn validate_jacobian_rows(
+        info_rows: usize,
+        jacobians: &JacobianTypes,
+    ) -> Result<(), EdgeError> {
+        for idx in 0..ARITY {
+            let block = jacobians.get_jacobian(idx);
+            if block.nrows() != info_rows {
+                return Err(EdgeError::JacobianRowMismatch {
+                    slot: idx,
+                    rows: block.nrows(),
+                    expected: info_rows,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_state(info: &I, jacobians: &JacobianTypes) -> Result<(), EdgeError> {
+        let info_rows = Self::validate_info(info)?;
         if <JacobianTypes as JacobianTuple>::LEN != ARITY {
             return Err(EdgeError::JacobianTupleArity {
                 expected: ARITY,
                 actual: <JacobianTypes as JacobianTuple>::LEN,
             });
         }
-        for idx in 0..ARITY {
-            let block = jacobians.get_jacobian(idx);
-            if block.nrows() != info_view.nrows() {
-                return Err(EdgeError::JacobianRowMismatch {
-                    slot: idx,
-                    rows: block.nrows(),
-                    expected: info_view.nrows(),
-                });
-            }
-        }
-        Ok(())
+        Self::validate_jacobian_rows(info_rows, jacobians)
     }
 
     pub const fn data(&self) -> &T {
@@ -401,32 +491,8 @@ where
     /// Returns [`EdgeError`] when `info` is invalid (non-square/non-finite/
     /// non-symmetric) or its residual dimension disagrees with a cached Jacobian block.
     pub fn try_set_info(&mut self, info: I) -> Result<(), EdgeError> {
-        let new_rows = {
-            let view = info.to_dmv();
-            if view.nrows() != view.ncols() {
-                return Err(EdgeError::NonSquareInformation {
-                    rows: view.nrows(),
-                    cols: view.ncols(),
-                });
-            }
-            if view.iter().any(|v| !v.is_finite()) {
-                return Err(EdgeError::NonFiniteInformation);
-            }
-            if !crate::utils::is_symmetric_dmv(&view) {
-                return Err(EdgeError::NonSymmetricInformation);
-            }
-            view.nrows()
-        };
-        for idx in 0..ARITY {
-            let block = self.jacobians.get_jacobian(idx);
-            if block.nrows() != new_rows {
-                return Err(EdgeError::JacobianRowMismatch {
-                    slot: idx,
-                    rows: block.nrows(),
-                    expected: new_rows,
-                });
-            }
-        }
+        let new_rows = Self::validate_info(&info)?;
+        Self::validate_jacobian_rows(new_rows, &self.jacobians)?;
         self.info = info;
         self.invalidate();
         Ok(())
@@ -611,26 +677,14 @@ where
         if self.linearized.is_none() {
             return Err(EdgeError::NotLinearized);
         }
+        Self::validate_state(&self.info, &self.jacobians)?;
         let info = self.info.to_dmv();
-        if info.nrows() != info.ncols() {
-            return Err(EdgeError::NonSquareInformation {
-                rows: info.nrows(),
-                cols: info.ncols(),
-            });
-        }
         let jacobians: [DMatrixViewF64Dyn<'_>; ARITY] =
             core::array::from_fn(|i| self.jacobians.get_jacobian(i));
         let mut dims = [0usize; ARITY];
         let mut total_dim = 0usize;
         let mut max_dim = 0usize;
         for (i, jacobian) in jacobians.iter().enumerate() {
-            if jacobian.nrows() != info.nrows() {
-                return Err(EdgeError::JacobianRowMismatch {
-                    slot: i,
-                    rows: jacobian.nrows(),
-                    expected: info.nrows(),
-                });
-            }
             let dim = jacobian.ncols();
             dims[i] = dim;
             total_dim += dim;
