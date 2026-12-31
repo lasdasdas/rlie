@@ -14,7 +14,7 @@ fn bench_so3(c: &mut Criterion) {
     c.bench_function("so3_compose", |b| b.iter(|| black_box(g) * black_box(g2)));
     c.bench_function("so3_adjoint", |b| b.iter(|| black_box(g).adjoint()));
     c.bench_function("so3_left_jacobian", |b| {
-        b.iter(|| black_box(t).left_jacobian())
+        b.iter(|| black_box(t).left_jacobian());
     });
 }
 
@@ -28,7 +28,7 @@ fn bench_se3(c: &mut Criterion) {
     c.bench_function("se3_compose", |b| b.iter(|| black_box(g) * black_box(g2)));
     c.bench_function("se3_adjoint", |b| b.iter(|| black_box(g).adjoint()));
     c.bench_function("se3_left_jacobian", |b| {
-        b.iter(|| black_box(t).left_jacobian())
+        b.iter(|| black_box(t).left_jacobian());
     });
 }
 

@@ -1,3 +1,11 @@
+#![allow(
+    clippy::many_single_char_names,
+    clippy::similar_names,
+    clippy::cast_precision_loss,
+    clippy::too_many_lines,
+    clippy::float_cmp,
+    clippy::needless_range_loop
+)] // Test math uses compact names and numeric casts.
 use super::*;
 use crate::edges::binary_lie_between::BetweenEdgeAnalytic;
 use crate::lie_types::lie::{ManifoldW, TangentW};
@@ -165,9 +173,8 @@ fn with_config_rejects_invalid_threshold() {
         relinearize_threshold: f64::NAN,
         ..BayesSolverConfig::default()
     };
-    let err = match BayesSolver::with_config(&mut g, cfg) {
-        Ok(_) => panic!("expected invalid config error"),
-        Err(err) => err,
+    let Err(err) = BayesSolver::with_config(&mut g, cfg) else {
+        panic!("expected invalid config error")
     };
     match err {
         crate::solvers::graph::GraphError::Invariant { .. } => {}
@@ -184,7 +191,7 @@ fn rejected_step_does_not_commit_pending_linpoint() {
     let mut solver = BayesSolver::new(&mut g).unwrap();
     solver
         .update_with_opts(
-            verts.drain(..).collect(),
+            std::mem::take(&mut verts),
             edges,
             LMOpts {
                 max_iter: 0,
@@ -446,7 +453,8 @@ fn elimination_step_matches_dense_gn() {
                 .unwrap();
         }
         let m = (n - 1) as f64;
-        let meas = TangentW::<SE3>::na_new([0.1, 0.0, 0.0, m, 0.0, 0.05 * m + noise]).eexp();
+        let meas =
+            TangentW::<SE3>::na_new([0.1, 0.0, 0.0, m, 0.0, 0.05f64.mul_add(m, noise)]).eexp();
         g.add_edge(BetweenEdgeAnalytic::<SE3>::try_new_raw(meas, [0, n - 1], info).unwrap())
             .unwrap();
         g

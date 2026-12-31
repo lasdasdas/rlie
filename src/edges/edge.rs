@@ -361,11 +361,19 @@ where
     /// Fallible constructor from raw vertex ids (unchecked type/slot typing at compile time).
     ///
     /// Prefer [`Self::try_new`] for typed construction.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EdgeError`] if the info matrix is invalid.
     pub fn try_new_raw(d: T, v: [usize; ARITY], info: I) -> Result<Self, EdgeError> {
         Self::try_new_with_kernel_raw(d, v, info, None)
     }
 
     /// Fallible constructor from raw vertex ids with an optional robust kernel.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EdgeError`] if the info matrix is invalid.
     pub fn try_new_with_kernel_raw(
         d: T,
         v: [usize; ARITY],
@@ -1030,8 +1038,8 @@ where
             core::array::from_fn(|_| na::DMatrix::<f64>::zeros(0, 0)),
         );
         let residual = dual_jacobian::<Self, VertexTypes, ARITY>(self, &refs, &mut scratch);
-        for i in 0..ARITY {
-            self.jacobians.set_jacobian(i, &scratch[i]);
+        for (i, block) in scratch.iter().enumerate() {
+            self.jacobians.set_jacobian(i, block);
         }
         self.ad_scratch = scratch;
         self.cached_residual = Some(residual);
@@ -1047,6 +1055,12 @@ where
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::float_cmp,
+        clippy::cast_precision_loss,
+        clippy::needless_range_loop,
+        clippy::items_after_statements
+    )] // Test assertions use exact numeric comparisons/casts/indexing.
     use super::*;
     use crate::lie_types::lie::TangentW;
     use crate::lie_types::se2::SE2;

@@ -26,6 +26,7 @@ pub trait Kernel: Send + Sync {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::float_cmp)] // Exact-value assertions in kernel tests.
     use super::{Kernel, huber::Huber, l2::L2};
     use crate::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
     use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait};
@@ -60,7 +61,7 @@ mod tests {
         let r = no_kernel.get_residual(&verts);
         let chi2_unhalved = r.dot(&(info * &r));
         let chi2_reported = no_kernel.get_chi2(&verts);
-        assert!((chi2_reported - 0.5 * chi2_unhalved).abs() < 1e-12);
+        assert!(0.5f64.mul_add(-chi2_unhalved, chi2_reported).abs() < 1e-12);
 
         let mut with_l2 = BetweenSE2EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
         with_l2.set_kernel(Some(std::sync::Arc::new(L2)));
@@ -79,7 +80,7 @@ mod tests {
         let expected_w = k / chi2_unhalved.sqrt();
         assert!(expected_w < 1.0);
         assert!(
-            (b_h.norm() - b0.norm() * expected_w).abs() < 1e-9,
+            b0.norm().mul_add(-expected_w, b_h.norm()).abs() < 1e-9,
             "expected scaled norm"
         );
         // inside threshold => no downweight

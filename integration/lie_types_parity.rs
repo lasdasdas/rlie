@@ -2,6 +2,7 @@
 //! implementations. Each invocation supplies the two edge types and the data
 //! (measurement, information, vertices) and checks residual + every Jacobian
 //! block against each other at identical vertex states.
+#![allow(clippy::items_after_statements)] // Test keeps helper closures/fns near scenarios.
 
 use nalgebra as na;
 use rsophus::io::G2oParse;
@@ -85,7 +86,7 @@ compare_edge_impls!(
     tol = 1e-6,
 );
 
-fn se3_pt(v: [f64; 3]) -> rsophus::lie_types::lie::PointW<SE3> {
+const fn se3_pt(v: [f64; 3]) -> rsophus::lie_types::lie::PointW<SE3> {
     rsophus::lie_types::lie::PointW::new(rsophus::na::types::OVectorf::<f64, 3>::new(
         v[0], v[1], v[2],
     ))
@@ -148,7 +149,7 @@ fn se2(v: [f64; 3]) -> rsophus::lie_types::lie::ManifoldW<rsophus::lie_types::se
     rsophus::lie_types::lie::TangentW::<rsophus::lie_types::se2::SE2>::na_new(v).eexp()
 }
 
-fn se2_pt(v: [f64; 2]) -> rsophus::lie_types::lie::PointW<rsophus::lie_types::se2::SE2> {
+const fn se2_pt(v: [f64; 2]) -> rsophus::lie_types::lie::PointW<rsophus::lie_types::se2::SE2> {
     rsophus::lie_types::lie::PointW::new(rsophus::na::types::OVectorf::<f64, 2>::new(v[0], v[1]))
 }
 
@@ -194,7 +195,7 @@ compare_edge_impls!(
     tol = 1e-6,
 );
 
-fn cam_vertex(pose: ManifoldW<SE3>) -> rsophus::vertices::vertex::CamVertex {
+const fn cam_vertex(pose: ManifoldW<SE3>) -> rsophus::vertices::vertex::CamVertex {
     rsophus::vertices::vertex::CamVertex::new_with_storage(
         pose,
         true,
@@ -342,10 +343,10 @@ mod external_lie_type {
     }
 
     // Comes for free from the blanket impls in rsophus:
-    fn assert_data<T: rsophus::lie_types::lie::VertexDataFamily>() {}
-    fn assert_spec<T: VertexSpec>() {}
+    const fn assert_data<T: rsophus::lie_types::lie::VertexDataFamily>() {}
+    const fn assert_spec<T: VertexSpec>() {}
     // `VertexTuple` is blanket-implemented for 1..=4 tuples of any VertexSpec:
-    fn assert_tuple<T: VertexTuple>() {}
+    const fn assert_tuple<T: VertexTuple>() {}
 
     struct NonlinearR1Edge;
     impl TypedEdge<(LieVertex<R1>,)> for NonlinearR1Edge {
@@ -419,7 +420,9 @@ fn lie_roundtrip_boundaries() {
     use rsophus::lie_types::so3::SO3;
 
     fn check_so3(axis: [f64; 3], angle: f64) {
-        let n = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
+        let n = axis[2]
+            .mul_add(axis[2], axis[0].mul_add(axis[0], axis[1] * axis[1]))
+            .sqrt();
         let v = [
             axis[0] / n * angle,
             axis[1] / n * angle,
@@ -474,7 +477,7 @@ fn lie_roundtrip_boundaries() {
         let m = t.eexp();
         let back = m.llog().to_opt_dvector();
         let err = (&back - na::DVector::from_column_slice(&v)).norm();
-        let ang = (v[3] * v[3] + v[4] * v[4] + v[5] * v[5]).sqrt();
+        let ang = v[5].mul_add(v[5], v[3].mul_add(v[3], v[4] * v[4])).sqrt();
         let near_pi = (std::f64::consts::PI - ang).abs() < 1e-5;
         let tol = if ang < 1e-6 {
             1e-8

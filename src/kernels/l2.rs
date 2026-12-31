@@ -22,6 +22,7 @@ impl Kernel for L2 {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::float_cmp)] // Exact-value assertions in kernel tests.
     use super::*;
 
     #[test]

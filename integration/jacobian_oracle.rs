@@ -1,3 +1,6 @@
+#![allow(clippy::cast_precision_loss)] // Test RNG/index casts are intentional.
+#![allow(clippy::unreadable_literal)] // Test seeds use compact hex literals.
+
 mod tests {
     use nalgebra as na;
 
@@ -59,7 +62,8 @@ mod tests {
         edge: &E,
         vertices: &[Box<dyn VertexTrait>],
     ) -> Vec<na::DMatrix<f64>> {
-        let vrefs: Vec<&dyn VertexTrait> = vertices.iter().map(|v| v.as_ref()).collect();
+        let vrefs: Vec<&dyn VertexTrait> =
+            vertices.iter().map(std::convert::AsRef::as_ref).collect();
         let r0 = eval_residual(edge, &vrefs);
         let m = r0.len();
         let mut blocks = Vec::with_capacity(vertices.len());
@@ -77,9 +81,9 @@ mod tests {
                 vm.delta_update(&dm);
 
                 let mut refs_p: Vec<&dyn VertexTrait> =
-                    vertices.iter().map(|x| x.as_ref()).collect();
+                    vertices.iter().map(std::convert::AsRef::as_ref).collect();
                 let mut refs_m: Vec<&dyn VertexTrait> =
-                    vertices.iter().map(|x| x.as_ref()).collect();
+                    vertices.iter().map(std::convert::AsRef::as_ref).collect();
                 refs_p[vi] = vp.as_ref();
                 refs_m[vi] = vm.as_ref();
                 let rp = eval_residual(edge, &refs_p);
@@ -135,7 +139,7 @@ mod tests {
             true,
         )) as Box<dyn VertexTrait>;
         let verts = vec![v0, v1];
-        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
+        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(std::convert::AsRef::as_ref).collect();
         let meas = TangentW::<SE2>::na_new([0.4, -0.1, 0.25]).eexp();
         let info = <SE2 as LieTrait>::JacobianT::identity();
         let mut analytic = BetweenSE2EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
@@ -157,7 +161,7 @@ mod tests {
             true,
         )) as Box<dyn VertexTrait>;
         let verts = vec![v0, v1];
-        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
+        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(std::convert::AsRef::as_ref).collect();
         let meas = TangentW::<SE3>::na_new([0.18, -0.12, 0.28, 0.04, -0.03, 0.09]).eexp();
         let info = <SE3 as LieTrait>::JacobianT::identity();
         let mut analytic = BetweenSE3EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
@@ -196,7 +200,7 @@ mod tests {
             true,
         )) as Box<dyn VertexTrait>;
         let verts = vec![v0, v1];
-        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
+        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(std::convert::AsRef::as_ref).collect();
         let meas = rsophus::lie_types::lie::PointW::<SE2>::new(na::Vector2::new(0.7, 1.8));
         let info =
             rsophus::lie_types::lie::ActJacobianPointW::<SE2>::new(na::Matrix2::<f64>::identity());
@@ -236,7 +240,7 @@ mod tests {
             true,
         )) as Box<dyn VertexTrait>;
         let verts = vec![v0, v1];
-        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
+        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(std::convert::AsRef::as_ref).collect();
         let meas = rsophus::lie_types::lie::PointW::<SE3>::new(na::Vector3::new(0.8, 2.2, 2.7));
         let info =
             rsophus::lie_types::lie::ActJacobianPointW::<SE3>::new(na::Matrix3::<f64>::identity());
@@ -271,7 +275,7 @@ mod tests {
             true,
         )) as Box<dyn VertexTrait>;
         let verts = vec![v0];
-        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
+        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(std::convert::AsRef::as_ref).collect();
         let meas = TangentW::<SE3>::na_new([0.18, 0.02, -0.12, 0.09, -0.04, 0.18]).eexp();
         let info = <SE3 as LieTrait>::JacobianT::identity();
         let mut analytic = UnarySE3EdgeAnalytic::try_new_raw(meas, [0], info).unwrap();
@@ -288,7 +292,7 @@ mod tests {
             true,
         )) as Box<dyn VertexTrait>;
         let verts = vec![v0];
-        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
+        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(std::convert::AsRef::as_ref).collect();
         let meas = TangentW::<SE2>::na_new([0.18, -0.08, 0.28]).eexp();
         let info = <SE2 as LieTrait>::JacobianT::identity();
         let mut analytic = UnarySE2EdgeAnalytic::try_new_raw(meas, [0], info).unwrap();
@@ -304,8 +308,8 @@ mod tests {
             TangentW::<SE3>::na_new([0.2, 0.0, -0.1, 0.1, -0.05, 0.2]).eexp(),
             true,
         )) as Box<dyn VertexTrait>;
-        let verts = vec![v0];
-        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
+        let verts = [v0];
+        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(std::convert::AsRef::as_ref).collect();
         let meas = TangentW::<SE3>::na_new([0.18, 0.02, -0.12, 0.09, -0.04, 0.18]).eexp();
         let info = <SE3 as LieTrait>::JacobianT::identity();
         let mut analytic = UnarySE3EdgeAnalytic::try_new_raw(meas, [0], info).unwrap();
@@ -326,8 +330,8 @@ mod tests {
             TangentW::<SE2>::na_new([0.2, -0.1, 0.3]).eexp(),
             true,
         )) as Box<dyn VertexTrait>;
-        let verts = vec![v0];
-        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
+        let verts = [v0];
+        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(std::convert::AsRef::as_ref).collect();
         let meas = TangentW::<SE2>::na_new([0.18, -0.08, 0.28]).eexp();
         let info = <SE2 as LieTrait>::JacobianT::identity();
         let mut analytic = UnarySE2EdgeAnalytic::try_new_raw(meas, [0], info).unwrap();
@@ -358,7 +362,7 @@ mod tests {
             true,
         )) as Box<dyn VertexTrait>;
         let verts = vec![v_pt, v_cam];
-        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
+        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(std::convert::AsRef::as_ref).collect();
         let meas = rsophus::lie_types::lie::PointW::<SE2>::new(na::Vector2::new(370.0, 215.0));
         let info = na::Matrix2::<f64>::identity();
         let mut analytic = PointCam3dEdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
@@ -405,7 +409,7 @@ mod tests {
             intr,
         )) as Box<dyn VertexTrait>;
         let verts = vec![v0, v1];
-        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
+        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(std::convert::AsRef::as_ref).collect();
         let meas = TangentW::<SE3>::na_new([0.18, -0.09, 0.39, 0.04, -0.02, 0.09]).eexp();
         let info = <SE3 as LieTrait>::JacobianT::identity();
         let mut analytic = CamRelativeSE3EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
@@ -443,8 +447,8 @@ mod tests {
             true,
             intr,
         )) as Box<dyn VertexTrait>;
-        let verts = vec![v0, v1];
-        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
+        let verts = [v0, v1];
+        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(std::convert::AsRef::as_ref).collect();
         let meas = TangentW::<SE3>::na_new([0.18, -0.09, 0.39, 0.04, -0.02, 0.09]).eexp();
         let info = <SE3 as LieTrait>::JacobianT::identity();
         let mut analytic = CamRelativeSE3EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
@@ -494,7 +498,7 @@ mod tests {
             intr,
         )) as Box<dyn VertexTrait>;
         let verts = vec![v0, v1];
-        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
+        let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(std::convert::AsRef::as_ref).collect();
         let meas = TangentW::<SE3>::na_new([0.28, -0.12, 0.75, 0.02, -0.01, 0.05]).eexp();
         let info = <SE3 as LieTrait>::JacobianT::identity();
         let mut analytic =
@@ -545,7 +549,8 @@ mod tests {
             let v0 = Box::new(LieVertex::<SE3>::new(x0, true)) as Box<dyn VertexTrait>;
             let v1 = Box::new(LieVertex::<SE3>::new(x1, true)) as Box<dyn VertexTrait>;
             let verts = vec![v0, v1];
-            let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
+            let vrefs: Vec<&dyn VertexTrait> =
+                verts.iter().map(std::convert::AsRef::as_ref).collect();
             let info = <SE3 as LieTrait>::JacobianT::identity();
             let mut analytic = BetweenSE3EdgeAnalytic::try_new_raw(z, [0, 1], info).unwrap();
             let mut autodiff = BetweenSE3EdgeAutodiff::try_new_raw(z, [0, 1], info).unwrap();
@@ -594,7 +599,8 @@ mod tests {
             let v0 = Box::new(LieVertex::<SE2>::new(x0, true)) as Box<dyn VertexTrait>;
             let v1 = Box::new(LieVertex::<SE2>::new(x1, true)) as Box<dyn VertexTrait>;
             let verts = vec![v0, v1];
-            let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
+            let vrefs: Vec<&dyn VertexTrait> =
+                verts.iter().map(std::convert::AsRef::as_ref).collect();
             let info = <SE2 as LieTrait>::JacobianT::identity();
             let mut analytic = BetweenSE2EdgeAnalytic::try_new_raw(z, [0, 1], info).unwrap();
             let j_num = numerical_jacobian(&analytic, &verts);
@@ -634,7 +640,8 @@ mod tests {
                 true,
             )) as Box<dyn VertexTrait>;
             let verts = vec![v0, v1];
-            let vrefs: Vec<&dyn VertexTrait> = verts.iter().map(|v| v.as_ref()).collect();
+            let vrefs: Vec<&dyn VertexTrait> =
+                verts.iter().map(std::convert::AsRef::as_ref).collect();
             let meas = rsophus::lie_types::lie::PointW::<SE3>::new(m);
             let info = rsophus::lie_types::lie::ActJacobianPointW::<SE3>::new(
                 na::Matrix3::<f64>::identity(),

@@ -91,6 +91,11 @@ pub trait VertexTuple: 'static + Send + Sync {
     fn type_id_at(idx: usize) -> Option<std::any::TypeId>;
     fn type_name_at(idx: usize) -> Option<&'static str>;
     fn optim_size_at(idx: usize) -> usize;
+    /// Downcast erased vertices to the typed vertex tuple.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`VertexTupleError`] when arity or vertex types do not match.
     fn try_downcast<'s, 'v: 's>(
         v: &'s [&'v dyn VertexTrait],
     ) -> Result<Self::RefTuple<'v>, VertexTupleError>;
@@ -227,6 +232,10 @@ pub const DEFAULT_DUAL_LANES: usize = 4;
 /// reducing residual evaluations compared to one-lane-per-component AD. The
 /// base vertex data is lifted to `DualN<LANES>` once and copied per batched
 /// perturbation. `blocks` are resized/reused as scratch.
+///
+/// # Panics
+///
+/// Panics if `LANES == 0`.
 pub fn dual_jacobian_lanes<E, VertexTypes, const V: usize, const LANES: usize>(
     edge: &E,
     refs: &VertexTypes::RefTuple<'_>,

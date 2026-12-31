@@ -2,6 +2,7 @@
 //!
 //! These complement the hand-picked parity tests by sampling many elements and
 //! checking group identities over normal and edge-case regimes.
+#![allow(clippy::cast_precision_loss)] // Test data uses deterministic integer-to-float casts.
 
 use nalgebra as na;
 
@@ -10,16 +11,16 @@ use rsophus::lie_types::se2::SE2;
 use rsophus::lie_types::se3::SE3;
 use rsophus::lie_types::so3::SO3;
 
-fn lcg_next(seed: &mut u64) -> u64 {
-    *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+const fn lcg_next(seed: &mut u64) -> u64 {
+    *seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
     *seed
 }
 
 fn unit_axis(seed: &mut u64) -> na::Vector3<f64> {
     loop {
-        let x = ((lcg_next(seed) >> 11) as f64 / ((1u64 << 53) as f64)) * 2.0 - 1.0;
-        let y = ((lcg_next(seed) >> 11) as f64 / ((1u64 << 53) as f64)) * 2.0 - 1.0;
-        let z = ((lcg_next(seed) >> 11) as f64 / ((1u64 << 53) as f64)) * 2.0 - 1.0;
+        let x = ((lcg_next(seed) >> 11) as f64 / ((1u64 << 53) as f64)).mul_add(2.0, -1.0);
+        let y = ((lcg_next(seed) >> 11) as f64 / ((1u64 << 53) as f64)).mul_add(2.0, -1.0);
+        let z = ((lcg_next(seed) >> 11) as f64 / ((1u64 << 53) as f64)).mul_add(2.0, -1.0);
         let n = (x * x + y * y + z * z).sqrt();
         if n > 1e-6 && n <= 1.0 {
             return na::Vector3::new(x / n, y / n, z / n);
@@ -112,8 +113,8 @@ fn se2_exp_log_roundtrip_randomized() {
     ];
     for &th in &thetas {
         for _ in 0..100 {
-            let x = ((lcg_next(&mut seed) >> 11) as f64 / ((1u64 << 53) as f64)) * 2.0 - 1.0;
-            let y = ((lcg_next(&mut seed) >> 11) as f64 / ((1u64 << 53) as f64)) * 2.0 - 1.0;
+            let x = ((lcg_next(&mut seed) >> 11) as f64 / ((1u64 << 53) as f64)).mul_add(2.0, -1.0);
+            let y = ((lcg_next(&mut seed) >> 11) as f64 / ((1u64 << 53) as f64)).mul_add(2.0, -1.0);
             let t = se2_tangent(x, y, th);
             let g = t.eexp();
             let back = g.llog();
@@ -138,9 +139,12 @@ fn se3_exp_log_roundtrip_randomized() {
     for &angle in &angles {
         for _ in 0..80 {
             let axis = unit_axis(&mut seed);
-            let tx = ((lcg_next(&mut seed) >> 11) as f64 / ((1u64 << 53) as f64)) * 2.0 - 1.0;
-            let ty = ((lcg_next(&mut seed) >> 11) as f64 / ((1u64 << 53) as f64)) * 2.0 - 1.0;
-            let tz = ((lcg_next(&mut seed) >> 11) as f64 / ((1u64 << 53) as f64)) * 2.0 - 1.0;
+            let tx =
+                ((lcg_next(&mut seed) >> 11) as f64 / ((1u64 << 53) as f64)).mul_add(2.0, -1.0);
+            let ty =
+                ((lcg_next(&mut seed) >> 11) as f64 / ((1u64 << 53) as f64)).mul_add(2.0, -1.0);
+            let tz =
+                ((lcg_next(&mut seed) >> 11) as f64 / ((1u64 << 53) as f64)).mul_add(2.0, -1.0);
             let t = se3_tangent(na::Vector3::new(tx, ty, tz), axis, angle);
             let g = t.eexp();
             let back = g.llog();
@@ -243,10 +247,10 @@ fn so3_jacobian_identities_randomized() {
             // Default impl: Jr(t) == Jl(-t)
             let tneg = -t;
             let jl_neg = tneg.left_jacobian();
-            let e_lr = (*jr.as_inner() - *jl_neg.as_inner()).norm();
+            let err_lr = (*jr.as_inner() - *jl_neg.as_inner()).norm();
             assert!(
-                e_lr <= 1e-10,
-                "SO3 Jr(t)=Jl(-t) err={e_lr:e} angle={angle:e}"
+                err_lr <= 1e-10,
+                "SO3 Jr(t)=Jl(-t) err={err_lr:e} angle={angle:e}"
             );
 
             // Ad(Exp(t)) == Jl(t) * Jr_inv(t) (common convention)
@@ -289,10 +293,10 @@ fn se3_jacobian_identities_randomized() {
 
             let tneg = -t;
             let jl_neg = tneg.left_jacobian();
-            let e_lr = (*jr.as_inner() - *jl_neg.as_inner()).norm();
+            let err_lr = (*jr.as_inner() - *jl_neg.as_inner()).norm();
             assert!(
-                e_lr <= 1e-10,
-                "SE3 Jr(t)=Jl(-t) err={e_lr:e} angle={angle:e}"
+                err_lr <= 1e-10,
+                "SE3 Jr(t)=Jl(-t) err={err_lr:e} angle={angle:e}"
             );
 
             let ad = t.eexp().adjoint();
@@ -312,8 +316,8 @@ fn se2_jacobian_identities_randomized() {
     let mut seed = 0x7AC2_0008u64;
     for th in [0.0, 1e-10, 1e-8, 1e-4, 1e-2, 0.3, 1.0] {
         for _ in 0..120 {
-            let x = ((lcg_next(&mut seed) >> 11) as f64 / ((1u64 << 53) as f64)) * 2.0 - 1.0;
-            let y = ((lcg_next(&mut seed) >> 11) as f64 / ((1u64 << 53) as f64)) * 2.0 - 1.0;
+            let x = ((lcg_next(&mut seed) >> 11) as f64 / ((1u64 << 53) as f64)).mul_add(2.0, -1.0);
+            let y = ((lcg_next(&mut seed) >> 11) as f64 / ((1u64 << 53) as f64)).mul_add(2.0, -1.0);
             let t = se2_tangent(x, y, th);
             let jl = t.left_jacobian();
             let jr = t.right_jacobian();
@@ -326,7 +330,7 @@ fn se2_jacobian_identities_randomized() {
             assert!((*jr.as_inner() - *jl_neg.as_inner()).norm() <= 1e-10);
             let ad = t.eexp().adjoint();
             let e_ad = (*ad.as_inner() - (*jl.as_inner() * *jri.as_inner())).norm();
-            let tol = if th.abs() < 1e-6 { 1e-8 } else { 1e-8 };
+            let tol = 1e-8;
             assert!(e_ad <= tol, "SE2 Ad/J identity err={e_ad:e} th={th:e}");
         }
     }

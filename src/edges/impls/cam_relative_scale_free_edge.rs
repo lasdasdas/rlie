@@ -196,6 +196,12 @@ impl AnalyticJacobian<VertexTypes> for CamRelativeScaleFreeSE3EdgeAnalytic {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::float_cmp,
+        clippy::cast_precision_loss,
+        clippy::needless_range_loop,
+        clippy::items_after_statements
+    )] // Test assertions use exact numeric comparisons/casts/indexing.
     use super::*;
     use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
     use crate::lie_types::lie::TangentW;
@@ -383,7 +389,7 @@ mod tests {
             let a = analytic.get_jacobian(idx);
             let b = autodiff.get_jacobian(idx);
             assert!(
-                (&a - &b).abs().max() < 1e-4,
+                (a - b).abs().max() < 1e-4,
                 "block {idx}: analytic\n{a}\nvs dual\n{b}"
             );
         }
@@ -404,7 +410,7 @@ mod tests {
             let a = analytic.get_jacobian(idx);
             let b = autodiff.get_jacobian(idx);
             assert!(
-                (&a - &b).abs().max() < 1e-4,
+                (a - b).abs().max() < 1e-4,
                 "degenerate block {idx}: analytic\n{a}\nvs dual\n{b}"
             );
         }

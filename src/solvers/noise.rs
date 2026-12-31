@@ -1,7 +1,7 @@
 use rand_distr::{Distribution, Normal};
 
 /// Error returned when a noise parameter is invalid.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoiseError {
     pub message: String,
 }

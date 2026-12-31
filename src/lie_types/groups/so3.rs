@@ -223,9 +223,16 @@ const _: () = {
     assert!(<<SO3<f64> as LieTrait>::ManifoldT as ScalarMatrix>::NCOLS == 3);
 };
 
+const _: () = <SO3<f64> as crate::lie_types::lie::LieTrait>::SHAPE_CONTRACT;
+
 #[cfg(test)]
 mod tests {
-
+    #![allow(
+        clippy::float_cmp,
+        clippy::cast_precision_loss,
+        clippy::needless_range_loop,
+        clippy::items_after_statements
+    )] // Test assertions use exact numeric comparisons/casts/indexing.
     #![allow(unused_variables)]
     use core::f64;
 
@@ -545,5 +552,3 @@ mod tests {
         }
     }
 }
-
-const _: () = <SO3<f64> as crate::lie_types::lie::LieTrait>::SHAPE_CONTRACT;

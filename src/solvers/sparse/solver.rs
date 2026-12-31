@@ -51,7 +51,7 @@ impl<'a> SparseSolver<'a> {
     }
 
     #[must_use]
-    pub fn graph(&self) -> &Graph {
+    pub const fn graph(&self) -> &Graph {
         self.base
     }
 
@@ -313,6 +313,7 @@ impl SolverTraits<LM> for SparseSolver<'_> {
 impl SolverTraits<crate::solvers::solver_traits::Dogleg> for SparseSolver<'_> {
     type Error = SparseSolverError;
 
+    #[allow(clippy::too_many_lines)] // Dogleg control flow is clearer as one state machine.
     fn solve(
         &mut self,
         opts: crate::solvers::solver_traits::DoglegOpts,
@@ -380,7 +381,7 @@ impl SolverTraits<crate::solvers::solver_traits::Dogleg> for SparseSolver<'_> {
                 let dseg = &delta_gn - &delta_sd;
                 let a = dseg.dot(&dseg);
                 let bb = 2.0 * delta_sd.dot(&dseg);
-                let c = delta_sd.dot(&delta_sd) - radius * radius;
+                let c = radius.mul_add(-radius, delta_sd.dot(&delta_sd));
                 let disc = (bb * bb - 4.0 * a * c).max(0.0);
                 let beta = if a > 0.0 {
                     ((-bb + disc.sqrt()) / (2.0 * a)).clamp(0.0, 1.0)
@@ -391,7 +392,7 @@ impl SolverTraits<crate::solvers::solver_traits::Dogleg> for SparseSolver<'_> {
                 let pred = if have_curvature {
                     // H*delta = -alpha*H*g + beta*(-g + alpha*H*g)
                     let h_delta = &h_g * (-alpha) + (&(&g * (-1.0)) + &h_g * alpha) * beta;
-                    -g.dot(&dstep) - 0.5 * dstep.dot(&h_delta)
+                    0.5f64.mul_add(-dstep.dot(&h_delta), -g.dot(&dstep))
                 } else {
                     -g.dot(&dstep)
                 };
@@ -479,6 +480,12 @@ impl SolverTraits<crate::solvers::solver_traits::Dogleg> for SparseSolver<'_> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::float_cmp,
+        clippy::cast_precision_loss,
+        clippy::needless_range_loop,
+        clippy::items_after_statements
+    )] // Test assertions use exact numeric comparisons/casts/indexing.
     use super::*;
     use crate::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
     use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
@@ -567,9 +574,8 @@ mod tests {
         )
         .unwrap();
         g.insert_edge_unchecked(0, Box::new(edge));
-        let err = match SparseSolver::new(&mut g) {
-            Ok(_) => panic!("expected missing-vertex error"),
-            Err(err) => err,
+        let Err(err) = SparseSolver::new(&mut g) else {
+            panic!("expected missing-vertex error")
         };
         match err {
             SparseSolverError::Graph(GraphError::MissingVertex { edge: 0, .. }) => {}
@@ -653,9 +659,8 @@ mod tests {
         g.insert_edge(EdgeId::<()>::from_raw(1), Box::new(factor))
             .unwrap();
 
-        let err = match SparseSolver::new(&mut g) {
-            Ok(_) => panic!("expected unsupported-factor error"),
-            Err(err) => err,
+        let Err(err) = SparseSolver::new(&mut g) else {
+            panic!("expected unsupported-factor error")
         };
         assert_eq!(err, SparseSolverError::UnsupportedFactorKind { edge: 1 });
     }
@@ -753,7 +758,7 @@ mod tests {
             >>::solve_default(&mut s)
             .unwrap();
             let v = g
-                .vertex(x1.into())
+                .vertex(x1)
                 .unwrap()
                 .as_any()
                 .downcast_ref::<LieVertex<SE2>>()

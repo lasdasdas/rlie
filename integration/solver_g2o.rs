@@ -19,13 +19,13 @@ where
     v.optimizable(false);
 
     let initial_chi2 = graph.chi2().unwrap();
-    println!("initial chi2 = {:?}", initial_chi2);
+    println!("initial chi2 = {initial_chi2:?}");
 
     let mut s = SparseSolver::new(&mut graph).unwrap();
     let opt_res = <SparseSolver as SolverTraits<T>>::solve_default(&mut s)
         .unwrap_or_else(|_| panic!("solve failed"));
 
-    println!("opt_res = {:?}", opt_res);
+    println!("opt_res = {opt_res:?}");
 
     assert!(opt_res.chi < chi_lt);
     // The 1e-8 absolute chi2 tolerance is tighter than the iteration budget on

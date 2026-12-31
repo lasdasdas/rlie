@@ -26,15 +26,23 @@ impl LayoutSignature {
         let layout = graph.vertex_layout()?;
         let mut entries = Vec::with_capacity(layout.ids.len());
         for id in &layout.ids {
-            let vertex = graph.vertex_raw(*id).ok_or(SparseSolverError::Invariant {
-                message: format!("vertex {id} missing while building layout signature"),
-            })?;
-            let offset = *layout.offsets.get(id).ok_or(SparseSolverError::Invariant {
-                message: format!("vertex {id} missing offset while building layout signature"),
-            })?;
-            let dim = *layout.dims.get(id).ok_or(SparseSolverError::Invariant {
-                message: format!("vertex {id} missing dim while building layout signature"),
-            })?;
+            let vertex = graph
+                .vertex_raw(*id)
+                .ok_or_else(|| SparseSolverError::Invariant {
+                    message: format!("vertex {id} missing while building layout signature"),
+                })?;
+            let offset = *layout
+                .offsets
+                .get(id)
+                .ok_or_else(|| SparseSolverError::Invariant {
+                    message: format!("vertex {id} missing offset while building layout signature"),
+                })?;
+            let dim = *layout
+                .dims
+                .get(id)
+                .ok_or_else(|| SparseSolverError::Invariant {
+                    message: format!("vertex {id} missing dim while building layout signature"),
+                })?;
             entries.push((*id, offset, dim, vertex.is_optimizable()));
         }
         Ok(Self {
@@ -127,7 +135,7 @@ impl SparseAssembler {
             // existing permutation and rebuild symbolic structure without an
             // expensive METIS/AMD recomputation.
             if Self::is_layout_append_compatible(&self.layout_sig, &new_layout)
-                && self.rebuild_keeping_perm(graph, new_layout.clone())?
+                && self.rebuild_keeping_perm(graph, new_layout)?
             {
                 return Ok(());
             }
@@ -181,7 +189,7 @@ impl SparseAssembler {
                 // New edge introduces blocks outside the existing symbolic pattern.
                 // Rebuild pattern+symbolic factorization but REUSE the existing
                 // permutation (skip METIS/AMD), which is the expensive part.
-                if !self.rebuild_keeping_perm(graph, new_layout.clone())? {
+                if !self.rebuild_keeping_perm(graph, new_layout)? {
                     *self = Self::try_new(graph, self.ordering)?;
                 }
                 return Ok(());
@@ -342,6 +350,7 @@ impl SparseAssembler {
         })
     }
 
+    #[allow(clippy::too_many_lines)] // Symbolic assembly is a single cohesive scan.
     fn build_symbolic(
         graph: &Graph,
         vertex_map: &HashMap<usize, usize>,
@@ -579,6 +588,7 @@ impl SparseAssembler {
 
     /// Linearize all factors and assemble the sparse normal equations.
     /// Returns the largest absolute gradient component.
+    #[allow(clippy::too_many_lines)] // Assembly loop keeps sparse/jacobian bookkeeping in one place.
     pub(crate) fn linearize(&mut self, graph: &mut Graph) -> Result<f64, SparseSolverError> {
         self.ensure_current(graph)?;
         self.workspace.reset_val();
@@ -702,7 +712,7 @@ impl SparseAssembler {
             .fold(0.0, f64::max))
     }
 
-    pub(crate) fn gradient(&self) -> &na::DVector<f64> {
+    pub(crate) const fn gradient(&self) -> &na::DVector<f64> {
         &self.workspace.neg_grad
     }
 
@@ -738,13 +748,13 @@ impl SparseAssembler {
                     if vertex.is_optimizable() {
                         for k in 0..dof {
                             let idx = offset + k;
-                            let v = self.workspace.mat.get_mut(idx, idx).ok_or(
+                            let v = self.workspace.mat.get_mut(idx, idx).ok_or_else(|| {
                                 SparseSolverError::Invariant {
                                     message: format!(
                                         "missing diagonal entry for vertex {id} dof {k} during damping"
                                     ),
-                                },
-                            )?;
+                                }
+                            })?;
                             diag_backup.push((idx, *v));
                             let scale = v.abs().max(1e-6);
                             *v += lambda * scale;
@@ -753,13 +763,13 @@ impl SparseAssembler {
                         // Fixed vertices are pinned, not damped.
                         for k in 0..dof {
                             let idx = offset + k;
-                            let v = self.workspace.mat.get_mut(idx, idx).ok_or(
+                            let v = self.workspace.mat.get_mut(idx, idx).ok_or_else(|| {
                                 SparseSolverError::Invariant {
                                     message: format!(
                                         "missing diagonal entry for fixed vertex {id} dof {k} during GN pinning"
                                     ),
-                                },
-                            )?;
+                                }
+                            })?;
                             diag_backup.push((idx, *v));
                             *v = 1.0;
                         }
@@ -781,13 +791,13 @@ impl SparseAssembler {
                     let dof = vertex.get_optim_size();
                     for k in 0..dof {
                         let idx = offset + k;
-                        let v = self.workspace.mat.get_mut(idx, idx).ok_or(
+                        let v = self.workspace.mat.get_mut(idx, idx).ok_or_else(|| {
                             SparseSolverError::Invariant {
                                 message: format!(
                                     "missing diagonal entry for fixed vertex {id} dof {k} during GN pinning"
                                 ),
-                            },
-                        )?;
+                            }
+                        })?;
                         diag_backup.push((idx, *v));
                         *v = 1.0;
                     }
@@ -822,7 +832,7 @@ struct JacobianWorkspace {
     data: HashMap<usize, JacobianElement>,
     /// Largest vertex block and residual dimension over all edges. The
     /// linearize scratch is allocated from these once, so it does not assume
-    /// a particular Lie group or DoF count.
+    /// a particular Lie group or `DoF` count.
     max_block: usize,
     max_residual: usize,
 }
@@ -1004,7 +1014,7 @@ mod tests {
 
     #[test]
     fn generation_guard_skips_when_unchanged() {
-        let (mut g, _v0, _v1, _v2) = build_chain3();
+        let (g, _v0, _v1, _v2) = build_chain3();
         let mut a = SparseAssembler::try_new(&g, Ordering::Amd).unwrap();
         let generation = g.generation();
         let perm_before = perm_fwd(&a);

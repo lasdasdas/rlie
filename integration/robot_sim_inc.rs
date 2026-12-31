@@ -47,8 +47,7 @@ pub struct StepResult {
 
 impl<LieType> Default for RobotSimInc<LieType>
 where
-    LieType: LieTrait,
-    LieType: RandTangentProvider<LieType>,
+    LieType: LieTrait + RandTangentProvider<LieType>,
     ManifoldW<LieType>: FromDMatrix,
     TangentW<LieType>: FromDMatrix,
     <LieType as LieTrait>::ManifoldT: SqMatrixTrait,
@@ -63,8 +62,7 @@ where
 
 impl<LieType> RobotSimInc<LieType>
 where
-    LieType: LieTrait,
-    LieType: RandTangentProvider<LieType>,
+    LieType: LieTrait + RandTangentProvider<LieType>,
     ManifoldW<LieType>: FromDMatrix,
     TangentW<LieType>: FromDMatrix,
     <LieType as LieTrait>::ManifoldT: SqMatrixTrait,
@@ -72,6 +70,12 @@ where
     rsophus::vertices::vertex::LieVertex<LieType>: rsophus::edges::edge::VertexSpec,
     BetweenEdgeAnalytic<LieType>: EdgeTrait,
 {
+    /// Creates a new simulator with an anchored initial pose.
+    ///
+    /// # Panics
+    ///
+    /// Panics if inserting the initial vertex into the graph fails.
+    #[must_use]
     pub fn new() -> Self {
         let graph = Rc::new(RefCell::new(Graph::default()));
         let x0 = ManifoldW::<LieType>::identity();
@@ -82,7 +86,7 @@ where
                 Box::new(LieVertex::new(x0, false)),
             )
             .unwrap();
-        RobotSimInc {
+        Self {
             graph,
             state: x0,
             prev_id: 0,
@@ -94,6 +98,11 @@ where
         self.graph.clone()
     }
 
+    /// Advances the simulation by one noisy step and inserts the corresponding vertex/edge.
+    ///
+    /// # Panics
+    ///
+    /// Panics if graph insertion fails.
     pub fn step(&mut self) -> StepResult {
         let x_true = LieType::rand_tangent_0(1.4, 1e-1).eexp();
         self.state *= x_true;
@@ -155,7 +164,7 @@ fn test_incremental_steps() {
     }
 
     let final_chi2 = sim.graph().borrow().chi2().unwrap();
-    println!("Final chi2 after incremental: {}", final_chi2);
+    println!("Final chi2 after incremental: {final_chi2}");
 
     // The sparse solver needs the original factors: the graph above now holds
     // marginalized separator factors, which only BayesSolver can assemble.

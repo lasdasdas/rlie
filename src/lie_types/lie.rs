@@ -260,6 +260,10 @@ where
 /// Implementations enforce this via [`LieTrait::SHAPE_CONTRACT`], and should
 /// use [`assert_lie_shapes_all`] so the contract is evaluated for both `f64`
 /// and representative dual instantiations.
+///
+/// # Panics
+///
+/// Panics at compile time (const evaluation) when shape invariants are violated.
 pub const fn assert_lie_shapes<G: LieTrait>() {
     assert!(G::OSIZE > 0);
     assert!(G::USIZE > 0);

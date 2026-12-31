@@ -84,14 +84,21 @@ pub trait LieScalar:
     /// True when a reciprocal exists (for `Dual`, its real part is nonzero).
     fn is_invertible(self) -> bool;
 
+    #[must_use]
     fn sin(self) -> Self;
+    #[must_use]
     fn cos(self) -> Self;
+    #[must_use]
     fn acos(self) -> Self;
+    #[must_use]
     fn atan2(self, x: Self) -> Self;
+    #[must_use]
     fn sqrt(self) -> Self;
+    #[must_use]
     fn ln(self) -> Self;
 
     /// Threshold under which angle-based formulas switch to their series.
+    #[must_use]
     fn eps() -> Self
     where
         Self: RealLift,
@@ -103,6 +110,7 @@ pub trait LieScalar:
     ///
     /// Values outside the interval are projected to the nearest constant
     /// endpoint (derivative zero); exact boundary values are left unchanged.
+    #[must_use]
     fn clamp_unit(self) -> Self {
         if self > Self::one() {
             Self::one()
@@ -137,22 +145,22 @@ impl LieScalar for f64 {
         self != 0.0
     }
     fn sin(self) -> Self {
-        f64::sin(self)
+        Self::sin(self)
     }
     fn cos(self) -> Self {
-        f64::cos(self)
+        Self::cos(self)
     }
     fn acos(self) -> Self {
-        f64::acos(self)
+        Self::acos(self)
     }
     fn atan2(self, x: Self) -> Self {
-        f64::atan2(self, x)
+        Self::atan2(self, x)
     }
     fn sqrt(self) -> Self {
-        f64::sqrt(self)
+        Self::sqrt(self)
     }
     fn ln(self) -> Self {
-        f64::ln(self)
+        Self::ln(self)
     }
 }
 
@@ -184,11 +192,13 @@ impl<const N: usize> Default for DualN<N> {
 }
 
 impl<const N: usize> DualN<N> {
+    #[must_use]
     pub const fn from_lanes(re: f64, eps: [f64; N]) -> Self {
         Self { re, eps }
     }
 
     /// A constant: no derivative in any lane.
+    #[must_use]
     pub const fn constant_n(re: f64) -> Self {
         Self { re, eps: [0.0; N] }
     }
@@ -198,6 +208,7 @@ impl<const N: usize> DualN<N> {
     /// # Panics
     ///
     /// Panics if `lane >= N`.
+    #[must_use]
     pub fn seed_lane(re: f64, lane: usize) -> Self {
         assert!(lane < N, "dual lane {lane} out of range for N={N}");
         let mut eps = [0.0; N];
@@ -239,16 +250,19 @@ impl<const N: usize> DualN<N> {
 }
 
 impl DualN<1> {
+    #[must_use]
     pub const fn new(re: f64, eps: f64) -> Self {
         Self { re, eps: [eps] }
     }
 
     /// A constant: no derivative.
+    #[must_use]
     pub const fn constant(re: f64) -> Self {
         Self { re, eps: [0.0] }
     }
 
     /// The independent variable: derivative one (lane 0).
+    #[must_use]
     pub const fn seed(re: f64) -> Self {
         Self { re, eps: [1.0] }
     }
@@ -298,7 +312,7 @@ impl<const N: usize> Sub for DualN<N> {
 impl<const N: usize> Mul for DualN<N> {
     type Output = Self;
     fn mul(self, rhs: Self) -> Self {
-        self.zip_lanes(rhs, self.re * rhs.re, |a, b| self.re * b + a * rhs.re)
+        self.zip_lanes(rhs, self.re * rhs.re, |a, b| self.re.mul_add(b, a * rhs.re))
     }
 }
 
@@ -311,7 +325,7 @@ impl<const N: usize> Div for DualN<N> {
         }
         let denom = rhs.re * rhs.re;
         self.zip_lanes(rhs, self.re / rhs.re, |a, b| {
-            (a * rhs.re - self.re * b) / denom
+            a.mul_add(rhs.re, -(self.re * b)) / denom
         })
     }
 }
@@ -415,23 +429,23 @@ impl<const N: usize> LieScalar for DualN<N> {
         if !(-1.0..=1.0).contains(&self.re) {
             return Self::from_lanes(f64::NAN, [f64::NAN; N]);
         }
-        if 1.0 - self.re * self.re == 0.0 {
+        if self.re.mul_add(-self.re, 1.0) == 0.0 {
             if self.eps.iter().any(|e| *e != 0.0) {
                 return Self::from_lanes(self.re.acos(), [f64::NAN; N]);
             }
             return Self::constant_n(self.re.acos());
         }
-        let denom = (1.0 - self.re * self.re).sqrt();
+        let denom = self.re.mul_add(-self.re, 1.0).sqrt();
         let re = self.re.acos();
         self.map_lanes(re, |e| -e / denom)
     }
     fn atan2(self, x: Self) -> Self {
-        let denom = x.re * x.re + self.re * self.re;
+        let denom = x.re.mul_add(x.re, self.re * self.re);
         if denom == 0.0 {
             return Self::from_lanes(f64::NAN, [f64::NAN; N]);
         }
         let re = self.re.atan2(x.re);
-        self.zip_lanes(x, re, |ye, xe| (x.re * ye - self.re * xe) / denom)
+        self.zip_lanes(x, re, |ye, xe| x.re.mul_add(ye, -(self.re * xe)) / denom)
     }
     fn sqrt(self) -> Self {
         if self.re < 0.0 {
@@ -458,6 +472,12 @@ impl<const N: usize> LieScalar for DualN<N> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::float_cmp,
+        clippy::cast_precision_loss,
+        clippy::needless_range_loop,
+        clippy::items_after_statements
+    )] // Test assertions use exact numeric comparisons/casts/indexing.
     use super::*;
 
     #[test]
@@ -699,12 +719,13 @@ mod f32_prototype_tests {
 
     impl RealLift for F32 {
         fn from_f64(value: f64) -> Self {
+            #[allow(clippy::cast_possible_truncation)] // Intentional f32 prototype narrowing.
             Self(value as f32)
         }
     }
     impl RealPart for F32 {
         fn real_f64(self) -> f64 {
-            self.0 as f64
+            f64::from(self.0)
         }
     }
     impl LieScalar for F32 {

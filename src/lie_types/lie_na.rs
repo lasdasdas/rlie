@@ -174,10 +174,72 @@ impl<S: LieScalar + crate::lie_types::scalar::RealPart, const M: usize, const N:
         sum.sqrt()
     }
 }
+
+// Scalar-lift blanket impls (nalgebra backend).
+impl<S: LieScalar, const R: usize, const C: usize> ScalarMatrix for OMatrixf<S, R, C> {
+    type Scalar = S;
+    type Rows = na::Const<R>;
+    type Cols = na::Const<C>;
+    type Shape = OMatrixf<f64, R, C>;
+    type With<S2: LieScalar> = OMatrixf<S2, R, C>;
+
+    fn map_scalar<S2: LieScalar, F: Fn(S) -> S2>(
+        &self,
+        f: F,
+    ) -> <OMatrixf<f64, R, C> as ScalarMatrix>::With<S2> {
+        self.map(f)
+    }
+
+    fn as_scalar_slice(&self) -> &[S] {
+        self.as_slice()
+    }
+
+    fn seed_dual(k: usize) -> <OMatrixf<f64, R, C> as ScalarMatrix>::With<Dual> {
+        Self::seed_dual_lane::<1>(k, 0)
+    }
+
+    fn seed_dual_lane<const N: usize>(
+        k: usize,
+        lane: usize,
+    ) -> <OMatrixf<f64, R, C> as ScalarMatrix>::With<crate::lie_types::scalar::DualN<N>> {
+        assert!(
+            k < R * C,
+            "seed_dual index {k} out of range for {}x{} matrix (len={})",
+            R,
+            C,
+            R * C
+        );
+        assert!(lane < N, "seed_dual lane {lane} out of range for N={N}");
+        OMatrixf::from_fn(|r, c| {
+            if r + c * R == k {
+                crate::lie_types::scalar::DualN::<N>::seed_lane(0.0, lane)
+            } else {
+                crate::lie_types::scalar::DualN::<N>::constant_n(0.0)
+            }
+        })
+    }
+}
+
+impl<S: LieScalar, const M: usize> SqScalarMatrix for OMatrixf<S, M, M> {
+    type SqShape = OMatrixf<f64, M, M>;
+    type SqWith<S2: LieScalar + RealPart> = OMatrixf<S2, M, M>;
+
+    fn map_sq_scalar<S2: LieScalar + RealPart, F: Fn(S) -> S2>(
+        &self,
+        f: F,
+    ) -> <OMatrixf<f64, M, M> as SqScalarMatrix>::SqWith<S2> {
+        self.map(f)
+    }
+}
 /// Blanket implementation for any na\:\:\SMatrix over a Lie scalar.
 #[cfg(test)]
 mod tests {
-
+    #![allow(
+        clippy::float_cmp,
+        clippy::cast_precision_loss,
+        clippy::needless_range_loop,
+        clippy::items_after_statements
+    )] // Test assertions use exact numeric comparisons/casts/indexing.
     #![allow(unused_variables)]
 
     use super::*;
@@ -270,62 +332,5 @@ mod tests {
         });
         let expected = na::SMatrix::<f64, 2, 2>::from_fn(|r, c| (r + 2 * c) as f64 + 1.0).norm();
         assert!((m.norm_f64() - expected).abs() < 1e-12);
-    }
-}
-
-// Scalar-lift blanket impls (nalgebra backend).
-impl<S: LieScalar, const R: usize, const C: usize> ScalarMatrix for OMatrixf<S, R, C> {
-    type Scalar = S;
-    type Rows = na::Const<R>;
-    type Cols = na::Const<C>;
-    type Shape = OMatrixf<f64, R, C>;
-    type With<S2: LieScalar> = OMatrixf<S2, R, C>;
-
-    fn map_scalar<S2: LieScalar, F: Fn(S) -> S2>(
-        &self,
-        f: F,
-    ) -> <OMatrixf<f64, R, C> as ScalarMatrix>::With<S2> {
-        self.map(f)
-    }
-
-    fn as_scalar_slice(&self) -> &[S] {
-        self.as_slice()
-    }
-
-    fn seed_dual(k: usize) -> <OMatrixf<f64, R, C> as ScalarMatrix>::With<Dual> {
-        Self::seed_dual_lane::<1>(k, 0)
-    }
-
-    fn seed_dual_lane<const N: usize>(
-        k: usize,
-        lane: usize,
-    ) -> <OMatrixf<f64, R, C> as ScalarMatrix>::With<crate::lie_types::scalar::DualN<N>> {
-        assert!(
-            k < R * C,
-            "seed_dual index {k} out of range for {}x{} matrix (len={})",
-            R,
-            C,
-            R * C
-        );
-        assert!(lane < N, "seed_dual lane {lane} out of range for N={N}");
-        OMatrixf::from_fn(|r, c| {
-            if r + c * R == k {
-                crate::lie_types::scalar::DualN::<N>::seed_lane(0.0, lane)
-            } else {
-                crate::lie_types::scalar::DualN::<N>::constant_n(0.0)
-            }
-        })
-    }
-}
-
-impl<S: LieScalar, const M: usize> SqScalarMatrix for OMatrixf<S, M, M> {
-    type SqShape = OMatrixf<f64, M, M>;
-    type SqWith<S2: LieScalar + RealPart> = OMatrixf<S2, M, M>;
-
-    fn map_sq_scalar<S2: LieScalar + RealPart, F: Fn(S) -> S2>(
-        &self,
-        f: F,
-    ) -> <OMatrixf<f64, M, M> as SqScalarMatrix>::SqWith<S2> {
-        self.map(f)
     }
 }

@@ -316,8 +316,17 @@ impl SE3<f64> {
     }
 }
 
+const _: () = <SE3<f64> as crate::lie_types::lie::LieTrait>::SHAPE_CONTRACT;
+
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::float_cmp,
+        clippy::cast_precision_loss,
+        clippy::needless_range_loop,
+        clippy::items_after_statements
+    )] // Test assertions use exact numeric comparisons/casts/indexing.
+    #![allow(clippy::similar_names)] // Math variables use conventional jl/jr/pt names.
     use core::f64;
 
     use super::*;
@@ -330,8 +339,8 @@ mod tests {
     const EPS_HALF: f64 = crate::lie_types::scalar::LIE_EPS_F64 * 0.5;
 
     fn test_log_exp_back_and_forth(t: TangentW<SE3>, tol: f64) {
-        let _new_t = t.eexp().llog();
-        assert_matrices_approx_eq!(t.as_inner(), _new_t.as_inner(), tol);
+        let new_t = t.eexp().llog();
+        assert_matrices_approx_eq!(t.as_inner(), new_t.as_inner(), tol);
     }
 
     fn test_log_exp(t: TangentW<SE3>, index: usize, tol: f64) {
@@ -619,5 +628,3 @@ mod tests {
         assert!((ptr_us_inner[2] - ptr_na[2]).abs() < epsilon);
     }
 }
-
-const _: () = <SE3<f64> as crate::lie_types::lie::LieTrait>::SHAPE_CONTRACT;

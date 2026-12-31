@@ -28,7 +28,7 @@ impl Huber {
     /// (weight 1.0) for non-finite/non-positive `k`. Use [`Self::try_new`] for
     /// strict validation.
     #[must_use]
-    pub fn new(k: f64) -> Self {
+    pub const fn new(k: f64) -> Self {
         Self { k }
     }
 
@@ -71,13 +71,14 @@ impl Kernel for Huber {
         if e <= self.k {
             chi2
         } else {
-            2.0 * self.k * e - self.k * self.k
+            (2.0 * self.k).mul_add(e, -(self.k * self.k))
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::float_cmp)] // Exact-value assertions in kernel tests.
     use super::*;
 
     #[test]

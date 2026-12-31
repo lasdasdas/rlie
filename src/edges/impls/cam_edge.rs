@@ -356,6 +356,12 @@ where
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::float_cmp,
+        clippy::cast_precision_loss,
+        clippy::needless_range_loop,
+        clippy::items_after_statements
+    )] // Test assertions use exact numeric comparisons/casts/indexing.
     use super::*;
     use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
     use crate::io::G2oParse;
@@ -456,7 +462,7 @@ mod tests {
         for i in 0..2 {
             let a = analytic.get_jacobian(i);
             let b = dual.get_jacobian(i);
-            assert!((&a - &b).abs().max() < 1e-5, "block {i}: {a} vs {b}");
+            assert!((a - b).abs().max() < 1e-5, "block {i}: {a} vs {b}");
         }
     }
 

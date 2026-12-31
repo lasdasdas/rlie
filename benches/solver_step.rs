@@ -24,8 +24,8 @@ fn build_se2_chain(n: usize) -> Graph {
         Box::new(LieVertex::<SE2>::new(truth[0], false)),
     )
     .unwrap();
-    for i in 1..n {
-        let noisy = truth[i] * TangentW::<SE2>::na_new([0.2, -0.1, 0.15]).eexp();
+    for (i, t) in truth.iter().enumerate().take(n).skip(1) {
+        let noisy = *t * TangentW::<SE2>::na_new([0.2, -0.1, 0.15]).eexp();
         g.insert_vertex(
             VertexId::<LieVertex<SE2>>::from_raw(i),
             Box::new(LieVertex::<SE2>::new(noisy, true)),
@@ -60,7 +60,7 @@ fn bench_sparse_lm(c: &mut Criterion) {
             )
             .unwrap();
             black_box(res.chi);
-        })
+        });
     });
 }
 

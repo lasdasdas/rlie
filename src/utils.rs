@@ -65,8 +65,12 @@ impl std::fmt::Display for VertexCastError {
 impl std::error::Error for VertexCastError {}
 
 /// Downcast a vertex, reporting the expected type instead of panicking.
+///
+/// # Errors
+///
+/// Returns [`VertexCastError`] when `v` is not of type `T`.
 pub fn try_downcast_vertex<T: 'static>(v: &dyn Any) -> Result<&T, VertexCastError> {
-    v.downcast_ref::<T>().ok_or(VertexCastError {
+    v.downcast_ref::<T>().ok_or_else(|| VertexCastError {
         expected: std::any::type_name::<T>(),
     })
 }
@@ -104,7 +108,7 @@ impl Timer {
 
 pub(crate) const INFO_SYMMETRY_REL_TOL: f64 = 1e-9;
 
-#[inline(always)]
+#[inline]
 pub(crate) fn is_symmetric_dmv(m: &crate::lie_types::matrix::DMatrixViewF64Dyn<'_>) -> bool {
     if m.nrows() != m.ncols() {
         return false;

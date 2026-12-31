@@ -22,6 +22,7 @@ use rsophus::solvers::noise::try_sample_normal;
 use rsophus::vertices::vertex::{EdgeId, LieVertex, PointLieVertex, VertexId};
 
 pub trait RandTangentProvider<T: LieTrait> {
+    #[must_use]
     fn rand_tangent_0(sigma_t: f64, sigma_r: f64) -> TangentW<T> {
         Self::rand_tangent(0.0, 0.0, sigma_t, sigma_r)
     }
@@ -30,7 +31,7 @@ pub trait RandTangentProvider<T: LieTrait> {
     fn info(mean_t: f64, sigma_t: f64) -> <T as LieTrait>::JacobianT;
     fn info_pt(mean_t: f64, sigma_t: f64) -> ActJacobianPointW<T>;
 }
-impl RandTangentProvider<SE3> for SE3 {
+impl RandTangentProvider<Self> for SE3 {
     fn rand_tangent(mean_t: f64, mean_r: f64, sigma_t: f64, sigma_r: f64) -> TangentW<Self> {
         TangentW::<Self>::new(OMatrixf::<f64, 6, 1>::new(
             try_sample_normal(mean_t, sigma_t).unwrap(),
@@ -68,7 +69,7 @@ impl RandTangentProvider<SE3> for SE3 {
     }
 }
 
-impl RandTangentProvider<SE2> for SE2 {
+impl RandTangentProvider<Self> for SE2 {
     fn rand_tangent(mean_t: f64, mean_r: f64, sigma_t: f64, sigma_r: f64) -> TangentW<Self> {
         TangentW::<Self>::new(OMatrixf::<f64, 3, 1>::new(
             try_sample_normal(mean_t, sigma_t).unwrap(),
@@ -94,7 +95,7 @@ impl RandTangentProvider<SE2> for SE2 {
     }
 }
 
-impl RandTangentProvider<SO3> for SO3 {
+impl RandTangentProvider<Self> for SO3 {
     fn rand_tangent(_mean_t: f64, mean_r: f64, _sigma_t: f64, sigma_r: f64) -> TangentW<Self> {
         TangentW::<Self>::new(OMatrixf::<f64, 3, 1>::new(
             try_sample_normal(mean_r, sigma_r).unwrap(),
@@ -135,8 +136,7 @@ struct SolverFactory<T: LieTrait> {
 
 impl<LieType> SolverFactory<LieType>
 where
-    LieType: LieTrait,
-    LieType: RandTangentProvider<LieType>,
+    LieType: LieTrait + RandTangentProvider<LieType>,
     ManifoldW<LieType>: FromDMatrix,
     PointW<LieType>: FromDMatrix,
     TangentW<LieType>: FromDMatrix,
@@ -186,13 +186,13 @@ where
             s.add_edge(be).unwrap();
         }
 
-        SolverFactory {
+        Self {
             sc: SolverContainer { s, sbr },
             _ph: PhantomData::<LieType>,
         }
     }
 
-    /// Add num_loop_closures of loop closure events
+    /// Add `num_loop_closures` of loop closure events
     fn add_random_loop_closures(&mut self, num_loop_closures: usize) {
         let scale = 4.0;
         let sigma_t = scale * 1e-1;
@@ -221,7 +221,7 @@ where
             let idx_a = vertex_ids[rng.random_range(0..n_vertices)];
             let idx_b = vertex_ids[rng.random_range(0..n_vertices)];
 
-            if (idx_a as isize - idx_b as isize).abs() < 5 {
+            if idx_a.abs_diff(idx_b) < 5 {
                 continue;
             }
 
@@ -441,8 +441,8 @@ mod test_io {
         };
 
         println!("\n=== SE3 Results ===");
-        println!("SparseSolver chi2: {}", chi2_sparse);
-        println!("BayesSolver chi2:  {}", chi2_bayes);
+        println!("SparseSolver chi2: {chi2_sparse}");
+        println!("BayesSolver chi2:  {chi2_bayes}");
 
         // Compare with ground truth
         let gt = &sf.sc.sbr;
@@ -461,10 +461,7 @@ mod test_io {
                     }
                 }
             }
-            println!(
-                "{} GT diff: total={}, max={} at {}",
-                name, total, max, max_id
-            );
+            println!("{name} GT diff: total={total}, max={max} at {max_id}");
         };
 
         compare_graph("SparseSolver", &graph_sparse);
@@ -483,6 +480,7 @@ mod test_io {
         .unwrap();
     }
     #[test]
+    #[allow(clippy::too_many_lines)] // Integration scenario test keeps setup/assertions in one flow.
     fn incremental_update_vs_full_solve() {
         let mut sf = SolverFactory::<SE2>::new_trajectory(200);
         sf.add_random_loop_closures(20);
@@ -560,10 +558,10 @@ mod test_io {
                 .map(|(id, e)| (id.as_usize(), e.clone_as_box_edge()))
                 .collect();
 
-            let above_edges: Vec<(usize, Box<dyn EdgeTrait>)> = graph_split
+            let above_edges: Vec<Box<dyn EdgeTrait>> = graph_split
                 .factors()
                 .filter(|(_, e)| e.get_vertices().iter().any(|&v| v > split_threshold))
-                .map(|(id, e)| (id.as_usize(), e.clone_as_box_edge()))
+                .map(|(_, e)| e.clone_as_box_edge())
                 .collect();
 
             let below_vertices: Vec<(usize, Box<dyn VertexTrait>)> = graph_split
@@ -608,10 +606,7 @@ mod test_io {
                     );
                 }
 
-                let _ = bayes_solver.update(
-                    above_vertices,
-                    above_edges.into_iter().map(|(_, e)| e).collect(),
-                );
+                let _ = bayes_solver.update(above_vertices, above_edges);
 
                 bayes_solver.graph().snapshot()
             };
@@ -619,11 +614,9 @@ mod test_io {
             let mut graph_rebuilt = Graph::default();
             for (id, v) in graph_split.vertices() {
                 let id_usize = id.as_usize();
-                let mut new_v = if let Some(solved) = solved_vertices.get(&id_usize) {
-                    solved.clone()
-                } else {
-                    v.clone_as_box()
-                };
+                let mut new_v = solved_vertices
+                    .get(&id_usize)
+                    .map_or_else(|| v.clone_as_box(), |solved| (*solved).clone());
                 if id_usize == gauge_vertex {
                     new_v.optimizable(false);
                 }
@@ -693,15 +686,13 @@ mod test_io {
         let vertex_diff_full_sparse_vs_incremental =
             graph_vertex_cmp(&graph_full_sparse, &graph_incremental_bayes);
         println!(
-            "\nsparse vertex cmp (full sparse vs incremental bayes): {:?}",
-            vertex_diff_full_sparse_vs_incremental
+            "\nsparse vertex cmp (full sparse vs incremental bayes): {vertex_diff_full_sparse_vs_incremental:?}"
         );
 
         let vertex_diff_full_bayes_vs_incremental =
             graph_vertex_cmp(&graph_full_bayes, &graph_incremental_bayes);
         println!(
-            "graph vertex cmp (full bayes vs incremental bayes): {:?}",
-            vertex_diff_full_bayes_vs_incremental
+            "graph vertex cmp (full bayes vs incremental bayes): {vertex_diff_full_bayes_vs_incremental:?}"
         );
 
         let mut max_vertex_diff = 0.0;

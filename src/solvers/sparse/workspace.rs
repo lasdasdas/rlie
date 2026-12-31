@@ -7,7 +7,7 @@ use faer::sparse::SparseColMat;
 use faer::sparse::SymbolicSparseColMat;
 use faer::sparse::linalg::amd;
 use faer::sparse::linalg::cholesky::supernodal::SymbolicSupernodalCholesky;
-use faer::sparse::linalg::cholesky::*;
+use faer::sparse::linalg::cholesky::{simplicial, supernodal};
 
 use nalgebra as na;
 
@@ -35,13 +35,13 @@ pub(crate) struct SparseWorkspace {
     sym_cho: SymbolicSupernodalCholesky<usize>,
     perm: faer::perm::Perm<usize>,
     // Buffering workspace
-    /// A chunk of reusable memory for the col_ptrs in permutation.
+    /// A chunk of reusable memory for the `col_ptrs` in permutation.
     perm_col_ptrs: Vec<usize>,
-    /// A chunk of reusable memory for the row_indices in permutation.
+    /// A chunk of reusable memory for the `row_indices` in permutation.
     perm_row_indices: Vec<usize>,
     /// A chunk of reusable memory for the values in permutation.
     perm_values: Vec<f64>,
-    /// Values of the factorization for LLT. Contains the values to sym_cho representation.
+    /// Values of the factorization for LLT. Contains the values to `sym_cho` representation.
     l_values: Vec<f64>,
     /// Memory buffer for permutation.
     perm_memory_buffer: MemBuffer,
@@ -71,6 +71,7 @@ impl SparseWorkspace {
             .unwrap_or_else(|| panic!("missing sparse index ({i}, {j}) in symbolic pattern"))
     }
 
+    #[allow(clippy::default_trait_access)] // faer API takes generic `Spec`; explicit type path is verbose here.
     pub(crate) fn solve(&mut self) -> Result<(), SparseSolverError> {
         let mut s = Timer::new("in_solve_iter");
         let dim = self.neg_grad.nrows();
@@ -151,6 +152,13 @@ impl SparseWorkspace {
     }
 
     /// Builds workspace with a fresh fill-reducing ordering (METIS/AMD).
+    #[allow(
+        clippy::too_many_lines, // Builds symbolic/numeric workspace in one place for clarity.
+        clippy::default_trait_access, // faer generic `Spec` params; explicit type path is noisy.
+        clippy::cast_possible_truncation, // METIS FFI uses i32; graph sizes are validated to fit.
+        clippy::cast_possible_wrap, // METIS FFI uses i32; graph sizes are validated to fit.
+        clippy::cast_sign_loss // METIS FFI returns i32 indices; values are non-negative.
+    )]
     pub(crate) fn new_with_ordering(
         spmap: SymbolicSparseColMat<usize>,
         ordering: Ordering,
@@ -183,22 +191,24 @@ impl SparseWorkspace {
     }
 
     #[must_use]
-    pub(crate) fn perm(&self) -> &faer::perm::Perm<usize> {
+    pub(crate) const fn perm(&self) -> &faer::perm::Perm<usize> {
         &self.perm
     }
 
+    #[cfg_attr(not(test), allow(dead_code))] // Used by tests/diagnostics.
     #[must_use]
     pub(crate) fn dim(&self) -> usize {
         self.mat.nrows()
     }
 
+    #[allow(clippy::missing_const_for_fn, clippy::redundant_clone)] // allocates Vec/Box; not const-stable.
     fn extend_perm(
         old_perm: &faer::perm::Perm<usize>,
         dim: usize,
     ) -> Option<faer::perm::Perm<usize>> {
         let old_dim = old_perm.as_ref().arrays().0.len();
         if old_dim == dim {
-            return Some(old_perm.to_owned());
+            return Some(old_perm.clone());
         }
         if old_dim > dim {
             // Shrink would require remapping; not supported incrementally.
@@ -219,6 +229,13 @@ impl SparseWorkspace {
         })
     }
 
+    #[allow(
+        clippy::too_many_lines, // Ordering/adjacency construction is one cohesive routine.
+        clippy::cast_possible_truncation, // METIS FFI uses i32; graph sizes are validated to fit.
+        clippy::cast_possible_wrap, // METIS FFI uses i32; graph sizes are validated to fit.
+        clippy::cast_sign_loss, // METIS FFI returns i32 indices; values are non-negative.
+        clippy::missing_const_for_fn
+    )]
     fn compute_perm(
         smat: &SparseColMat<usize, f64>,
         ordering: Ordering,
@@ -262,7 +279,7 @@ impl SparseWorkspace {
             let mut iperm = vec![0_i32; dim];
             let ret = unsafe {
                 metis_sys::METIS_NodeND(
-                    &mut n,
+                    &raw mut n,
                     xadj.as_mut_ptr(),
                     adjncy.as_mut_ptr(),
                     std::ptr::null_mut(),
@@ -287,40 +304,43 @@ impl SparseWorkspace {
         } else {
             None
         };
-        let perm =
-            match metis_perm {
-                Some(p) => p,
-                None => {
-                    let mut perm = vec![0usize; dim];
-                    let mut perm_inv = vec![0usize; dim];
+        let perm = if let Some(p) = metis_perm {
+            p
+        } else {
+            let mut perm = vec![0usize; dim];
+            let mut perm_inv = vec![0usize; dim];
 
-                    let mut mem = MemBuffer::try_new(amd::order_scratch::<usize>(dim, nnz))
-                        .map_err(|_| SparseSolverError::Invariant {
-                            message: "failed to allocate AMD scratch buffer".to_string(),
-                        })?;
-                    amd::order(
-                        &mut perm,
-                        &mut perm_inv,
-                        smat.symbolic(),
-                        amd::Control::default(),
-                        MemStack::new(&mut mem),
-                    )
-                    .map_err(|_| SparseSolverError::Invariant {
-                        message: "AMD ordering failed".to_string(),
-                    })?;
-
-                    // SAFETY: `amd::order` writes a valid permutation and its inverse for [0, dim).
-                    unsafe {
-                        faer::perm::Perm::new_unchecked(
-                            perm.into_boxed_slice(),
-                            perm_inv.into_boxed_slice(),
-                        )
+            let mut mem =
+                MemBuffer::try_new(amd::order_scratch::<usize>(dim, nnz)).map_err(|_| {
+                    SparseSolverError::Invariant {
+                        message: "failed to allocate AMD scratch buffer".to_string(),
                     }
-                }
-            };
+                })?;
+            amd::order(
+                &mut perm,
+                &mut perm_inv,
+                smat.symbolic(),
+                amd::Control::default(),
+                MemStack::new(&mut mem),
+            )
+            .map_err(|_| SparseSolverError::Invariant {
+                message: "AMD ordering failed".to_string(),
+            })?;
+
+            // SAFETY: `amd::order` writes a valid permutation and its inverse for [0, dim).
+            unsafe {
+                faer::perm::Perm::new_unchecked(
+                    perm.into_boxed_slice(),
+                    perm_inv.into_boxed_slice(),
+                )
+            }
+        };
         Ok(perm)
     }
 
+    #[allow(
+        clippy::too_many_lines // Workspace construction wires symbolic+numeric buffers in one place.
+    )]
     fn build_from_smat(
         smat: SparseColMat<usize, f64>,
         perm: faer::perm::Perm<usize>,
@@ -412,17 +432,17 @@ impl SparseWorkspace {
             supernodal::factorize_supernodal_numeric_llt_scratch::<usize, f64>(
                 &symbolic,
                 faer::Par::Seq,
-                Default::default(),
+                faer::Spec::default(),
             ),
             supernodal::factorize_supernodal_numeric_ldlt_scratch::<usize, f64>(
                 &symbolic,
                 faer::Par::Seq,
-                Default::default(),
+                faer::Spec::default(),
             ),
             supernodal::factorize_supernodal_numeric_intranode_lblt_scratch::<usize, f64>(
                 &symbolic,
                 faer::Par::Seq,
-                Default::default(),
+                faer::Spec::default(),
             ),
             faer::perm::permute_rows_in_place_scratch::<usize, f64>(dim, 1),
             symbolic.solve_in_place_scratch::<f64>(dim, faer::Par::Seq),

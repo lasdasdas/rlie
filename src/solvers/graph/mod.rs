@@ -96,6 +96,11 @@ impl Graph {
             .map(|(&id, e)| (EdgeId::from_raw(id), e.as_ref()))
     }
 
+    /// Adds a vertex and returns its typed handle.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError`] if the id is invalid, duplicate, or payload type mismatches.
     pub fn add_vertex<T: VertexTrait + 'static>(
         &mut self,
         vertex: T,
@@ -104,6 +109,11 @@ impl Graph {
         self.insert_vertex_raw(VertexId::<T>::from_raw(id), Box::new(vertex))
     }
 
+    /// Adds an edge/factor and returns its typed handle.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError`] if the id is invalid, duplicate, or payload type mismatches.
     pub fn add_edge<T: EdgeTrait>(&mut self, edge: T) -> Result<EdgeId<T>, GraphError> {
         let id = self.next_edge_id;
         self.insert_edge_raw(EdgeId::<T>::from_raw(id), Box::new(edge))
@@ -120,6 +130,10 @@ impl Graph {
     /// Insert a vertex with an explicit typed handle.
     ///
     /// This is primarily for I/O / graph reconstruction. Prefer [`Self::add_vertex`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError`] if the id is invalid, duplicate, or payload type mismatches.
     pub fn insert_vertex<V>(
         &mut self,
         id: VertexId<V>,
@@ -146,6 +160,10 @@ impl Graph {
     /// Insert an edge with an explicit typed handle.
     ///
     /// This is primarily for I/O / graph reconstruction. Prefer [`Self::add_edge`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError`] if the id is invalid, duplicate, or payload type mismatches.
     pub fn insert_edge<E: ?Sized>(
         &mut self,
         id: EdgeId<E>,
@@ -261,9 +279,11 @@ impl Graph {
     /// id order.
     pub(crate) fn validate(&self) -> Result<(), GraphError> {
         for edge_id in self.factor_ids() {
-            let edge = self.factor_raw(edge_id).ok_or(GraphError::Invariant {
-                message: format!("edge id {edge_id} disappeared during validation"),
-            })?;
+            let edge = self
+                .factor_raw(edge_id)
+                .ok_or_else(|| GraphError::Invariant {
+                    message: format!("edge id {edge_id} disappeared during validation"),
+                })?;
             self.validate_edge_vertices(edge_id, edge)?;
         }
         Ok(())
@@ -389,10 +409,9 @@ impl Graph {
             let mut best_var = *remaining.iter().next().expect("remaining is non-empty");
             let mut min_degree = usize::MAX;
             for &v_id in &remaining {
-                let degree = adj
-                    .get(&v_id)
-                    .map(|nbrs| nbrs.iter().filter(|n| remaining.contains(*n)).count())
-                    .unwrap_or(0);
+                let degree = adj.get(&v_id).map_or(0, |nbrs| {
+                    nbrs.iter().filter(|n| remaining.contains(*n)).count()
+                });
                 if degree < min_degree || (degree == min_degree && v_id < best_var) {
                     min_degree = degree;
                     best_var = v_id;
@@ -470,7 +489,7 @@ impl Graph {
                     continue;
                 }
                 let mut inside = true;
-                for &x in factor.get_vertices().iter() {
+                for &x in &factor.get_vertices() {
                     let vx = self
                         .vertices
                         .get(&x)
@@ -547,6 +566,10 @@ impl Graph {
     }
 
     /// Sum of factor costs, skipping factors already covered by a linear factor.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError`] if referenced vertices/edges are missing or edge evaluation fails.
     pub fn chi2(&self) -> Result<f64, GraphError> {
         let ids = self.factor_ids();
         let mut absorbed_ids: HashSet<usize> = HashSet::new();

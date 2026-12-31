@@ -53,7 +53,7 @@ where
     type Of<S: LieScalar + RealLift + RealPart> = ManifoldW<T::Of<S>>;
     const OPTIM_SIZE: usize = T::OSIZE;
 
-    fn lift<S: LieScalar + RealLift + RealPart>(x: ManifoldW<T>) -> ManifoldOf<T, S> {
+    fn lift<S: LieScalar + RealLift + RealPart>(x: Self) -> ManifoldOf<T, S> {
         x.map_scalar(S::from_f64)
     }
 
@@ -69,11 +69,11 @@ where
     type Of<S: LieScalar + RealLift + RealPart> = PointW<T::Of<S>>;
     const OPTIM_SIZE: usize = T::PTOSIZE;
 
-    fn lift<S: LieScalar + RealLift + RealPart>(x: PointW<T>) -> PointOf<T, S> {
+    fn lift<S: LieScalar + RealLift + RealPart>(x: Self) -> PointOf<T, S> {
         x.map_scalar(S::from_f64)
     }
 
     fn perturb<const LANES: usize>(k: usize, lane: usize, x: &mut PointOf<T, DualN<LANES>>) {
-        *x = *x + PointW::<T>::seed_lane::<LANES>(k, lane);
+        *x = *x + Self::seed_lane::<LANES>(k, lane);
     }
 }

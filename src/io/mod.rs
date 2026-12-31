@@ -6,18 +6,25 @@ use std::path::Path;
 use nalgebra as na;
 
 use crate::edges::binary_lie_between::{BetweenSE2EdgeAnalytic, BetweenSE3EdgeAnalytic};
-use crate::edges::cam_edge::*;
+use crate::edges::cam_edge::{CamInfo, PointCam3dEdgeAnalytic};
 use crate::edges::edge::{BaseEdge, JacobianArity, JacobianTuple, VertexArity, VertexTuple};
-use crate::lie_types::lie::*;
-use crate::lie_types::matrix::*;
+use crate::lie_types::lie::{LieTrait, ManifoldW, PointW};
+use crate::lie_types::matrix::FromDMatrix;
 use crate::lie_types::se2::SE2;
 use crate::solvers::graph::{Graph, GraphError};
 
 use crate::lie_types::se3::SE3;
-use crate::na::types::*;
-use crate::vertices::vertex::*;
+use crate::na::types::OMatrixf;
+use crate::vertices::vertex::{
+    BaseVertex, CamVertex, CameraIntrinsics, NoneT, SE2Vertex, SE3PtVertex, SE3Vertex, VertexId,
+};
 
 pub trait G2oParse: Sized {
+    /// Parses this type from a float iterator/token slice.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error string when the input has wrong length or invalid values.
     fn try_from_iterator(i: &[f64]) -> Result<Self, String>;
 }
 
@@ -36,11 +43,11 @@ impl G2oParse for ManifoldW<SE2> {
 
 impl<T: LieTrait> G2oParse for PointW<T>
 where
-    PointW<T>: FromDMatrix,
+    Self: FromDMatrix,
 {
     fn try_from_iterator(i: &[f64]) -> Result<Self, String> {
-        let d = na::DVector::<f64>::from_iterator(i.len(), i.iter().cloned());
-        Ok(PointW::<T>::from_dv(d))
+        let d = na::DVector::<f64>::from_iterator(i.len(), i.iter().copied());
+        Ok(Self::from_dv(d))
     }
 }
 
@@ -149,9 +156,9 @@ enum IoLineError {
 
 type G2oLineHandler = fn(&str, &mut Graph) -> Result<(), IoLineError>;
 
-fn parse_vertex_line<T: IO + 'static>(line: &str, graph: &mut Graph) -> Result<(), IoLineError>
+fn parse_vertex_line<T>(line: &str, graph: &mut Graph) -> Result<(), IoLineError>
 where
-    T: crate::vertices::vertex::VertexTrait,
+    T: IO + crate::vertices::vertex::VertexTrait + 'static,
 {
     let (id, v) = T::read(line).map_err(IoLineError::Parse)?;
     graph
@@ -160,9 +167,9 @@ where
     Ok(())
 }
 
-fn parse_edge_line<T: IO + 'static>(line: &str, graph: &mut Graph) -> Result<(), IoLineError>
+fn parse_edge_line<T>(line: &str, graph: &mut Graph) -> Result<(), IoLineError>
 where
-    T: crate::edges::edge::EdgeTrait,
+    T: IO + crate::edges::edge::EdgeTrait + 'static,
 {
     let (_id, e) = T::read(line).map_err(IoLineError::Parse)?;
     graph.add_edge(*e).map_err(IoLineError::Graph)?;
@@ -224,11 +231,10 @@ pub fn parse_to_solver_with_options(
     })?;
 
     let mut s = Graph::default();
-    let mut count = 0usize;
     let registry = g2o_tag_registry();
 
-    for line in lines {
-        count += 1;
+    for (idx, line) in lines.enumerate() {
+        let count = idx + 1;
         let line_str = line.map_err(|source| IoParseError::LineRead {
             path: path_str.clone(),
             line: count,
@@ -245,7 +251,7 @@ pub fn parse_to_solver_with_options(
                 continue;
             }
             return Err(IoParseError::Parse {
-                path: path_str.clone(),
+                path: path_str,
                 line: count,
                 message: format!("io: unknown tag '{tag}'"),
             });
@@ -273,8 +279,8 @@ where
     ManifoldW<T>: G2oParse,
     MarkerT: Copy,
 {
-    fn read(_s: &str) -> Result<(usize, Box<Self>), String> {
-        let mut c = _s.split(" ").filter(|s| !s.is_empty());
+    fn read(s: &str) -> Result<(usize, Box<Self>), String> {
+        let mut c = s.split(' ').filter(|s| !s.is_empty());
         let _tag = c.next().ok_or_else(|| "io: missing tag".to_string())?;
         let id = c
             .next()
@@ -304,8 +310,8 @@ where
     PointW<T>: G2oParse,
     MarkerT: Copy,
 {
-    fn read(_s: &str) -> Result<(usize, Box<Self>), String> {
-        let mut c = _s.split(" ").filter(|s| !s.is_empty());
+    fn read(s: &str) -> Result<(usize, Box<Self>), String> {
+        let mut c = s.split(' ').filter(|s| !s.is_empty());
         let _tag = c.next().ok_or_else(|| "io: missing tag".to_string())?;
         let id = c
             .next()
@@ -340,8 +346,8 @@ where
     Kind: Send + Sync + 'static,
     J: Copy + JacobianTuple + JacobianArity<V>,
 {
-    fn read(_s: &str) -> Result<(usize, Box<Self>), String> {
-        let mut c = _s.split(" ").filter(|s| !s.is_empty());
+    fn read(s: &str) -> Result<(usize, Box<Self>), String> {
+        let mut c = s.split(' ').filter(|s| !s.is_empty());
         let _tag = c.next().ok_or_else(|| "io: missing tag".to_string())?;
         let mut vertices_vec = Vec::with_capacity(V);
         for _ in 0..V {
@@ -399,8 +405,8 @@ where
 }
 
 impl IO for PointCam3dEdgeAnalytic {
-    fn read(_s: &str) -> Result<(usize, Box<Self>), String> {
-        let mut c = _s.split(" ").filter(|s| !s.is_empty());
+    fn read(s: &str) -> Result<(usize, Box<Self>), String> {
+        let mut c = s.split(' ').filter(|s| !s.is_empty());
         let _tag = c.next().ok_or_else(|| "io: missing tag".to_string())?;
 
         let mut vertices_vec = Vec::with_capacity(2);

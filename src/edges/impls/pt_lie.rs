@@ -105,6 +105,12 @@ where
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::float_cmp,
+        clippy::cast_precision_loss,
+        clippy::needless_range_loop,
+        clippy::items_after_statements
+    )] // Test assertions use exact numeric comparisons/casts/indexing.
     use super::*;
     use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
     use crate::lie_types::lie::TangentW;
@@ -140,8 +146,8 @@ mod tests {
         let b1 = autodiff.get_jacobian(1);
         assert_eq!(a0.shape(), (3, 6));
         assert_eq!(a1.shape(), (3, 3));
-        assert!((&a0 - &b0).abs().max() < 1e-6, "pose block: {a0} vs {b0}");
-        assert!((&a1 - &b1).abs().max() < 1e-6, "point block: {a1} vs {b1}");
+        assert!((a0 - b0).abs().max() < 1e-6, "pose block: {a0} vs {b0}");
+        assert!((a1 - b1).abs().max() < 1e-6, "point block: {a1} vs {b1}");
     }
 
     /// `SO3` lacks analytic point Jacobians, but the generic autodiff edge

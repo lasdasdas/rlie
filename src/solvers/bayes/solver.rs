@@ -78,7 +78,7 @@ impl<'a> BayesSolver<'a> {
     }
 
     #[must_use]
-    pub fn graph(&self) -> &Graph {
+    pub const fn graph(&self) -> &Graph {
         self.base
     }
 
@@ -346,6 +346,11 @@ impl BayesSolver<'_> {
         Ok(res)
     }
 
+    /// Incrementally adds new vertices/factors and runs one LM-style update.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError`] on invalid graph state, invalid options, or failed factorization.
     pub fn update(
         &mut self,
         new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
@@ -359,6 +364,11 @@ impl BayesSolver<'_> {
     ///
     /// Duplicate vertex IDs are an error (use existing graph IDs only for new
     /// factors/vertices that are truly new).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError`] on invalid graph state, invalid options, or failed factorization.
+    #[allow(clippy::needless_pass_by_value)] // Public API keeps owned options for caller ergonomics.
     pub fn update_with_opts_and_ids(
         &mut self,
         new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,
@@ -453,6 +463,12 @@ impl BayesSolver<'_> {
         Ok((res, inserted_factor_ids))
     }
 
+    /// Incrementally adds new vertices/factors and runs one LM-style update with custom options.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError`] on invalid graph state, invalid options, or failed factorization.
+    #[allow(clippy::needless_pass_by_value)] // Public API keeps owned options for caller ergonomics.
     pub fn update_with_opts(
         &mut self,
         new_vertices: Vec<(usize, Box<dyn VertexTrait>)>,

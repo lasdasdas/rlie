@@ -56,10 +56,10 @@ impl EliminationScratch {
         } else {
             self.big_h.fill(0.0);
         }
-        if self.big_b.nrows() != total_dim {
-            self.big_b = na::DVector::zeros(total_dim);
-        } else {
+        if self.big_b.nrows() == total_dim {
             self.big_b.fill(0.0);
+        } else {
+            self.big_b = na::DVector::zeros(total_dim);
         }
     }
 
@@ -96,7 +96,7 @@ impl BayesTree {
 
     /// Swaps elimination scratch buffers with `other`, allowing scratch reuse
     /// across independent elimination runs (e.g. LM iterations).
-    pub(crate) fn swap_elim_scratch(&mut self, other: &mut Self) {
+    pub(crate) const fn swap_elim_scratch(&mut self, other: &mut Self) {
         std::mem::swap(&mut self.elim_scratch, &mut other.elim_scratch);
     }
 
@@ -546,6 +546,7 @@ impl BayesTree {
     /// Re-linearizes every subtree touched by `new_factor_vars` or by drift.
     ///
     /// Returns the number of affected cliques; zero means nothing moved.
+    #[allow(clippy::needless_range_loop)] // Indexes multiple parallel scratch arrays (vars/offsets/optimized).
     pub(crate) fn relinearize(
         &mut self,
         graph: &mut Graph,
@@ -731,7 +732,7 @@ impl BayesTree {
     /// appending its conditional to `conditionals`.
     ///
     /// Reuses dense scratch buffers to avoid per-elimination allocations.
-    #[allow(clippy::too_many_lines)]
+    #[allow(clippy::too_many_lines, clippy::needless_range_loop)] // Indexes multiple parallel scratch arrays.
     fn eliminate_one(
         scratch: &mut EliminationScratch,
         conditionals: &mut Vec<GaussianConditional>,

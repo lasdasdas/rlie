@@ -1,7 +1,7 @@
 use crate::solvers::solver_traits::{LMOpts, StopReason};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum StepDecision {
+pub enum StepDecision {
     Accept {
         converged: bool,
         stop_reason: StopReason,
@@ -14,28 +14,28 @@ pub(crate) enum StepDecision {
 }
 
 #[must_use]
-pub(crate) fn chi2_converged(prev: f64, new: f64, tol: f64) -> bool {
+pub fn chi2_converged(prev: f64, new: f64, tol: f64) -> bool {
     let change = (prev - new).abs();
     change < tol || change < tol * prev.abs().max(f64::MIN_POSITIVE)
 }
 
 #[must_use]
-pub(crate) fn gradient_converged(max_abs_gradient: f64, grad_tol: f64) -> bool {
+pub fn gradient_converged(max_abs_gradient: f64, grad_tol: f64) -> bool {
     max_abs_gradient < grad_tol
 }
 
 #[must_use]
-pub(crate) fn lm_accept_lambda(lambda: f64, opts: &LMOpts) -> f64 {
+pub fn lm_accept_lambda(lambda: f64, opts: &LMOpts) -> f64 {
     (lambda / opts.lambda_factor).max(opts.lambda_min)
 }
 
 #[must_use]
-pub(crate) fn lm_reject_lambda(lambda: f64, opts: &LMOpts) -> f64 {
+pub fn lm_reject_lambda(lambda: f64, opts: &LMOpts) -> f64 {
     lambda * opts.lambda_factor
 }
 
 #[must_use]
-pub(crate) fn decide_lm_step(
+pub fn decide_lm_step(
     prev_chi2: f64,
     new_chi2: f64,
     max_step: Option<f64>,
@@ -95,6 +95,12 @@ pub(crate) fn decide_lm_step(
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::float_cmp,
+        clippy::cast_precision_loss,
+        clippy::needless_range_loop,
+        clippy::items_after_statements
+    )] // Test assertions use exact numeric comparisons/casts/indexing.
     use super::*;
 
     fn opts() -> LMOpts {
@@ -106,7 +112,7 @@ mod tests {
         let d = decide_lm_step(10.0, 9.0, None, 1e-3, &opts(), false);
         match d {
             StepDecision::Accept { converged, .. } => assert!(!converged),
-            other => panic!("unexpected {other:?}"),
+            other @ StepDecision::Reject { .. } => panic!("unexpected {other:?}"),
         }
     }
 
@@ -115,7 +121,7 @@ mod tests {
         let d = decide_lm_step(1.0, 1.0 - 1e-12, None, 1e-3, &opts(), false);
         match d {
             StepDecision::Accept { converged, .. } => assert!(converged),
-            other => panic!("unexpected {other:?}"),
+            other @ StepDecision::Reject { .. } => panic!("unexpected {other:?}"),
         }
     }
 

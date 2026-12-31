@@ -66,6 +66,12 @@ impl TypedEdge<(LieVertex<SE3>, LieVertex<SE3>)> for RidiculousBetweenSE3EdgeAut
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::float_cmp,
+        clippy::cast_precision_loss,
+        clippy::needless_range_loop,
+        clippy::items_after_statements
+    )] // Test assertions use exact numeric comparisons/casts/indexing.
     use super::*;
     use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait};
     use crate::lie_types::lie::TangentW;
@@ -202,7 +208,7 @@ mod tests {
     }
     /// A single graph with both analytic (`BetweenSE3EdgeAnalytic`) and dual-autodiff
     /// (`RidiculousBetweenSE3EdgeAutodiff`) factors: the solver is f64 throughout,
-    /// each edge picks its own linearization strategy via ComputeJacobianTrait.
+    /// each edge picks its own linearization strategy via `ComputeJacobianTrait`.
     #[test]
     fn mixed_analytic_and_autodiff_edges_solve() {
         use crate::edges::binary_lie_between::BetweenSE3EdgeAnalytic;

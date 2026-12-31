@@ -32,7 +32,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut solver = SparseSolver::new(&mut graph)?;
     let result = <SparseSolver<'_> as SolverTraits<LM>>::solve_default(&mut solver)?;
     println!("chi2 after:  {:.6}", graph.chi2()?);
-    println!("result: {:?}", result);
+    println!("result: {result:?}");
 
     Ok(())
 }

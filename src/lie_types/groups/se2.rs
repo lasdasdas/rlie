@@ -233,7 +233,7 @@ impl<S: LieScalar + RealLift + RealPart> LieTrait for SE2<S> {
 
         ret[(2, 2)] = S::one();
 
-        JacobianW::<SE2<S>>::new(ret)
+        JacobianW::<Self>::new(ret)
     }
 
     fn point_jacobian_wrt_manifold(
@@ -275,6 +275,8 @@ const _: () = {
     assert!(<<SE2<f64> as LieTrait>::ManifoldT as ScalarMatrix>::NCOLS == 3);
 };
 
+const _: () = <SE2<f64> as crate::lie_types::lie::LieTrait>::SHAPE_CONTRACT;
+
 #[cfg(test)]
 mod test_se2 {
 
@@ -295,6 +297,7 @@ mod test_se2 {
     }
 
     #[test]
+    #[allow(clippy::float_cmp)] // Exact round-trip expected for linear hat/vee.
     fn se2_hat_vee_does_not_wrap_angles() {
         // `hat` is linear; angles beyond (-pi, pi] must round-trip unchanged.
         for theta in [4.0, -4.0, 10.0] {
@@ -425,6 +428,7 @@ mod test_se2 {
     }
 
     #[test]
+    #[allow(clippy::cast_precision_loss)] // Small integer loop index to f64.
     fn se2_dual_exp_log() {
         use crate::lie_types::scalar::Dual;
         use crate::lie_types::se3::SE3;
@@ -494,5 +498,3 @@ mod test_se2 {
         dbg!(&ptfdm.as_inner());
     }
 }
-
-const _: () = <SE2<f64> as crate::lie_types::lie::LieTrait>::SHAPE_CONTRACT;

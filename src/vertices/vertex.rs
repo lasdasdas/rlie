@@ -186,10 +186,10 @@ impl<E: ?Sized> From<EdgeId<E>> for usize {
 /// Type-erased edge handle for dynamic graph traversal.
 pub type DynEdgeId = EdgeId<()>;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NoneT;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CameraIntrinsics<S: crate::lie_types::scalar::LieScalar = f64> {
     pub fx: S,
     pub fy: S,
@@ -269,7 +269,7 @@ impl CameraIntrinsics<f64> {
     }
 }
 
-#[derive(Default, PartialEq, Clone)]
+#[derive(Default, PartialEq, Eq, Clone)]
 pub struct BaseVertex<T, Q, StorageT, MarkerT: Clone> {
     pub data: T,
     pub optimizable: bool,
@@ -288,7 +288,7 @@ impl<T: Clone, Q, StorageT: Default, MarkerT: Clone> BaseVertex<T, Q, StorageT, 
             _pd: PhantomData,
         }
     }
-    pub fn new_with_storage(d: T, o: bool, st: StorageT) -> Self {
+    pub const fn new_with_storage(d: T, o: bool, st: StorageT) -> Self {
         Self {
             data: d,
             optimizable: o,
