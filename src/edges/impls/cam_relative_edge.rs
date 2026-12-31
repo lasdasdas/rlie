@@ -1,9 +1,6 @@
 #![allow(clippy::many_single_char_names)]
-use nalgebra as na;
-
 use crate::edges::edge::{Analytic, AnalyticJacobian, Autodiff, EdgeOf, TypedEdge, VertexTuple};
-use crate::lie_types::lie::{JacobianW, LieScalar, ManifoldW, RealLift, RealPart};
-use crate::lie_types::matrix::ToDVector;
+use crate::lie_types::lie::{JacobianW, LieScalar, ManifoldW, RealLift, RealPart, TangentW};
 use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::CamVertex;
 
@@ -36,16 +33,14 @@ impl<Mode> TypedEdge<VertexTypes> for CamRelativeSE3Edge<Mode>
 where
     Mode: crate::edges::edge::JacobianMode,
 {
-    fn eval<S: LieScalar + RealLift + 'static + RealPart + 'static>(
+    #[allow(refining_impl_trait)]
+    fn residual<S: LieScalar + RealLift + RealPart + 'static>(
         &self,
         (xi, xj): &(ManifoldW<SE3<S>>, ManifoldW<SE3<S>>),
         _refs: &<VertexTypes as VertexTuple>::RefTuple<'_>,
-    ) -> na::DVector<S> {
+    ) -> TangentW<SE3<S>> {
         let z = (*self.data()).map_scalar(S::from_f64);
-        (z.inverse() * (*xj * xi.inverse()))
-            .llog()
-            .as_inner()
-            .to_dvector_s()
+        (z.inverse() * (*xj * xi.inverse())).llog()
     }
 }
 

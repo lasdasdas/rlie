@@ -77,7 +77,7 @@ fn intrinsics_are_valid(intrinsics: &CameraIntrinsics) -> bool {
     intrinsics.validate().is_ok()
 }
 
-fn point_in_camera<S: LieScalar + RealLift + 'static + RealPart + 'static>(
+fn point_in_camera<S: LieScalar + RealLift + RealPart + 'static>(
     cam: &crate::lie_types::lie::ManifoldW<SE3<S>>,
     point: &PointW<SE3<S>>,
 ) -> na::Vector3<S> {
@@ -165,14 +165,15 @@ where
     Mode: JacobianMode,
     Kind: CamDepthPolicy,
 {
-    fn eval<S: LieScalar + RealLift + 'static + RealPart + 'static>(
+    #[allow(refining_impl_trait)]
+    fn residual<S: LieScalar + RealLift + RealPart + 'static>(
         &self,
         (point, cam): &(PointW<SE3<S>>, crate::lie_types::lie::ManifoldW<SE3<S>>),
         refs: &<VertexTypes as VertexTuple>::RefTuple<'_>,
-    ) -> na::DVector<S> {
+    ) -> na::SVector<S, 2> {
         let p_cam = point_in_camera(cam, point);
         if !depth_is_valid_scalar(p_cam.z, Kind::MIN_DEPTH) {
-            return na::DVector::zeros(2);
+            return na::SVector::zeros();
         }
 
         // Storage stays f64: intrinsics are constants lifted at the point of use.
@@ -183,7 +184,7 @@ where
         let v_img = S::from_f64(intrinsics.fy) * p_cam.y * inv_z + S::from_f64(intrinsics.cy);
 
         let meas = (*self.data()).map_scalar(S::from_f64).into_inner();
-        na::DVector::from_vec(vec![meas[0] - u, meas[1] - v_img])
+        na::SVector::<S, 2>::new(meas[0] - u, meas[1] - v_img)
     }
 }
 
@@ -280,7 +281,8 @@ where
     Mode: JacobianMode,
     Kind: CamDepthPolicy,
 {
-    fn eval<S: LieScalar + RealLift + 'static + RealPart + 'static>(
+    #[allow(refining_impl_trait)]
+    fn residual<S: LieScalar + RealLift + RealPart + 'static>(
         &self,
         (point, cam, calib): &(
             PointW<SE3<S>>,
@@ -288,14 +290,14 @@ where
             na::SVector<S, 4>,
         ),
         _refs: &<VertexTypesCalib as VertexTuple>::RefTuple<'_>,
-    ) -> na::DVector<S> {
+    ) -> na::SVector<S, 2> {
         let p_cam = point_in_camera(cam, point);
         if !depth_is_valid_scalar(p_cam.z, Kind::MIN_DEPTH) {
-            return na::DVector::zeros(2);
+            return na::SVector::zeros();
         }
         // Real-part validation only; keeps branch deterministic for Dual values.
         if !calib_is_valid(calib) {
-            return na::DVector::zeros(2);
+            return na::SVector::zeros();
         }
 
         let fx = calib[0];
@@ -307,7 +309,7 @@ where
         let v_img = fy * p_cam.y * inv_z + cy;
 
         let meas = (*self.data()).map_scalar(S::from_f64).into_inner();
-        na::DVector::from_vec(vec![meas[0] - u, meas[1] - v_img])
+        na::SVector::<S, 2>::new(meas[0] - u, meas[1] - v_img)
     }
 }
 

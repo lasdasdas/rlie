@@ -281,7 +281,9 @@ mod external_lie_type {
     use rsophus::vertices::vertex::{LieVertex, VertexTrait};
 
     #[derive(Clone, Copy, Debug, Default)]
-    pub struct R1<S: LieScalar + RealLift + RealPart + 'static = f64>(core::marker::PhantomData<fn() -> S>);
+    pub struct R1<S: LieScalar + RealLift + RealPart + 'static = f64>(
+        core::marker::PhantomData<fn() -> S>,
+    );
 
     impl<S: LieScalar + RealLift + RealPart + 'static> LieTrait for R1<S> {
         type Scalar = S;

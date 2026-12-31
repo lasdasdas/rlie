@@ -8,7 +8,7 @@ pub use crate::edges::cam_relative_scale_free_edge::{
 };
 pub use crate::edges::edge::{
     Analytic, AnalyticJacobian, Autodiff, BaseEdge, EdgeError, EdgeEvaluateTrait, EdgeTrait,
-    EdgeTraitBase, JacobianMode, TypedEdge,
+    EdgeTraitBase, JacobianMode, ResidualSlice, TypedEdge,
 };
 pub use crate::edges::jacobian_tuple::{JacobianEntry, JacobianTuple};
 pub use crate::edges::pt_lie::{

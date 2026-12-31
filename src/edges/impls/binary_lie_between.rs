@@ -1,10 +1,8 @@
-use nalgebra as na;
-
 use crate::edges::edge::{
     Analytic, AnalyticJacobian, Autodiff, EdgeOf, JacobianMode, TypedEdge, VertexTuple,
 };
 use crate::lie_types::lie::{
-    JacobianW, LieScalar, LieTrait, ManifoldOf, ManifoldW, RealLift, RealPart,
+    JacobianW, LieScalar, LieTrait, ManifoldOf, ManifoldW, RealLift, RealPart, TangentOf,
 };
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
@@ -49,32 +47,16 @@ where
     T::AlgebraT: Send + Sync + 'static,
     Mode: JacobianMode,
 {
-    fn eval<S: LieScalar + RealLift + RealPart + 'static>(
+    #[allow(refining_impl_trait)]
+    fn residual<S: LieScalar + RealLift + RealPart + 'static>(
         &self,
         (xi, xj): &(ManifoldOf<T, S>, ManifoldOf<T, S>),
         _refs: &<VertexTypes<T> as VertexTuple>::RefTuple<'_>,
-    ) -> na::DVector<S> {
+    ) -> TangentOf<T, S> {
         let z_inv = self
             .measurement_cache_get_or_init(|| self.data().inverse())
             .map_scalar(S::from_f64);
-        (z_inv * (xi.inverse() * *xj)).llog().to_opt_dvector()
-    }
-
-    fn eval_into<S: LieScalar + RealLift + RealPart + 'static>(
-        &self,
-        out: &mut na::DVector<S>,
-        (xi, xj): &(ManifoldOf<T, S>, ManifoldOf<T, S>),
-        _refs: &<VertexTypes<T> as VertexTuple>::RefTuple<'_>,
-    ) {
-        let z_inv = self
-            .measurement_cache_get_or_init(|| self.data().inverse())
-            .map_scalar(S::from_f64);
-        let r = (z_inv * (xi.inverse() * *xj)).llog().to_opt_dvector();
-        if out.len() == r.len() {
-            out.copy_from(&r);
-        } else {
-            *out = r;
-        }
+        (z_inv * (xi.inverse() * *xj)).llog()
     }
 }
 

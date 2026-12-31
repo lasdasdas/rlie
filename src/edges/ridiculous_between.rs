@@ -4,7 +4,7 @@ use nalgebra as na;
 use crate::edges::binary_lie_between::{JacobianTypes, VertexTypes};
 use crate::edges::edge::{Autodiff, EdgeOf, TypedEdge, VertexTuple};
 use crate::lie_types::lie::ManifoldW;
-use crate::lie_types::matrix::{SqMatrixTrait, ToDVector};
+use crate::lie_types::matrix::SqMatrixTrait;
 use crate::lie_types::scalar::{LieScalar, RealLift, RealPart};
 use crate::lie_types::se3::SE3;
 use crate::na::types::OVectorf;
@@ -53,14 +53,15 @@ fn ridiculous<S: LieScalar + RealLift + RealPart + 'static>(r: &OVectorf<S, 6>) 
 /// One residual formula for the whole family: the f64 instantiation feeds the
 /// solver, the dual one gives the Jacobian.
 impl TypedEdge<(LieVertex<SE3>, LieVertex<SE3>)> for RidiculousBetweenSE3EdgeAutodiff {
-    fn eval<S: LieScalar + RealLift + RealPart>(
+    #[allow(refining_impl_trait)]
+    fn residual<S: LieScalar + RealLift + RealPart + 'static>(
         &self,
         (xi, xj): &(ManifoldW<SE3<S>>, ManifoldW<SE3<S>>),
         _refs: &<(LieVertex<SE3>, LieVertex<SE3>) as VertexTuple>::RefTuple<'_>,
-    ) -> na::DVector<S> {
+    ) -> OVectorf<S, 6> {
         let z = (*self.data()).map_scalar(S::from_f64);
         let error = (z.inverse() * (xi.inverse() * *xj)).llog();
-        ridiculous(error.as_inner()).to_dvector_s()
+        ridiculous(error.as_inner())
     }
 }
 

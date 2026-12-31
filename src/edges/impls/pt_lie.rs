@@ -1,5 +1,3 @@
-use nalgebra as na;
-
 use crate::edges::edge::{
     Analytic, AnalyticJacobian, Autodiff, EdgeOf, JacobianMode, TypedEdge, VertexTuple,
 };
@@ -76,13 +74,14 @@ where
     T::PointT: Send + Sync + 'static,
     Mode: JacobianMode,
 {
-    fn eval<S: LieScalar + RealLift + RealPart + 'static>(
+    #[allow(refining_impl_trait)]
+    fn residual<S: LieScalar + RealLift + RealPart + 'static>(
         &self,
         (pose, point): &(ManifoldOf<T, S>, PointOf<T, S>),
         _refs: &<VertexTypes<T> as VertexTuple>::RefTuple<'_>,
-    ) -> na::DVector<S> {
+    ) -> PointOf<T, S> {
         let offset = (*self.data()).map_scalar(S::from_f64);
-        (*point - (*pose * offset)).to_opt_dvector()
+        *point - (*pose * offset)
     }
 }
 

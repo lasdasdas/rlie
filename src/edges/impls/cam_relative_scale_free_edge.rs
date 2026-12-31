@@ -5,7 +5,6 @@ use crate::edges::edge::{
     Analytic, AnalyticJacobian, Autodiff, EdgeOf, JacobianMode, TypedEdge, VertexTuple,
 };
 use crate::lie_types::lie::{JacobianW, LieScalar, ManifoldW, RealLift, RealPart};
-use crate::lie_types::matrix::ToDVector;
 use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::CamVertex;
 
@@ -72,17 +71,17 @@ pub type CamRelativeScaleFreeSE3EdgeAnalytic = CamRelativeScaleFreeSE3Edge<Analy
 /// Dual-autodiff variant of [`CamRelativeScaleFreeSE3Edge`].
 pub type CamRelativeScaleFreeSE3EdgeAutodiff = CamRelativeScaleFreeSE3Edge<Autodiff>;
 
-fn translation_s<S: LieScalar + RealLift + 'static + RealPart + 'static>(
+fn translation_s<S: LieScalar + RealLift + RealPart + 'static>(
     pose: &ManifoldW<SE3<S>>,
 ) -> na::SVector<S, 3> {
     pose.as_inner().fixed_view::<3, 1>(0, 3).into_owned()
 }
 
-fn norm_s<S: LieScalar + RealLift + 'static + RealPart + 'static>(v: &na::SVector<S, 3>) -> S {
+fn norm_s<S: LieScalar + RealLift + RealPart + 'static>(v: &na::SVector<S, 3>) -> S {
     (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
 }
 
-fn project_perp<S: LieScalar + RealLift + 'static + RealPart + 'static>(
+fn project_perp<S: LieScalar + RealLift + RealPart + 'static>(
     d: &na::SVector<S, 3>,
     v: &na::SVector<S, 3>,
 ) -> na::SVector<S, 3> {
@@ -94,11 +93,12 @@ impl<Mode> TypedEdge<VertexTypes> for CamRelativeScaleFreeSE3Edge<Mode>
 where
     Mode: JacobianMode,
 {
-    fn eval<S: LieScalar + RealLift + 'static + RealPart + 'static>(
+    #[allow(refining_impl_trait)]
+    fn residual<S: LieScalar + RealLift + RealPart + 'static>(
         &self,
         (xi, xj): &(ManifoldW<SE3<S>>, ManifoldW<SE3<S>>),
         _refs: &<VertexTypes as VertexTuple>::RefTuple<'_>,
-    ) -> na::DVector<S> {
+    ) -> na::SVector<S, 6> {
         let z = (*self.data()).map_scalar(S::from_f64);
         let m = z.inverse() * (*xj * xi.inverse());
         let error = m.llog();
@@ -112,7 +112,7 @@ where
         // fall back to the full relative error rather than divide by zero.
         let min_norm = S::from_f64(MIN_TRANSLATION_NORM);
         if nm < min_norm || nz < min_norm {
-            return error.as_inner().to_dvector_s();
+            return error.into_inner();
         }
 
         let n = t_m / nm;
@@ -120,7 +120,7 @@ where
         let magnitude = S::from_f64(MAGNITUDE_WEIGHT) * (nm / nz).ln();
         let dir = project_perp(&d_z, &n) + d_z * magnitude;
 
-        let mut residual = na::DVector::<S>::zeros(6);
+        let mut residual = na::SVector::<S, 6>::zeros();
         residual.fixed_rows_mut::<3>(0).copy_from(&dir);
         residual
             .fixed_rows_mut::<3>(3)

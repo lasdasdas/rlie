@@ -8,8 +8,8 @@ use crate::vertices::vertex::VertexTrait;
 
 pub use crate::edges::jacobian_tuple::{JacobianArity, JacobianEntry, JacobianTuple};
 pub use crate::edges::vertex_tuple::{
-    AnalyticJacobian, TypedEdge, VertexArity, VertexSpec, VertexTuple, VertexTupleError,
-    VertexTupleIds, dual_jacobian,
+    AnalyticJacobian, ResidualSlice, TypedEdge, VertexArity, VertexSpec, VertexTuple,
+    VertexTupleError, VertexTupleIds, dual_jacobian,
 };
 
 /// Structural validation failure raised while constructing a [`BaseEdge`].

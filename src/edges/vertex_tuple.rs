@@ -1,6 +1,7 @@
 use nalgebra as na;
 
-use crate::lie_types::lie::VertexDataFamily;
+use crate::lie_types::lie::{LieTrait, PointW, TangentW, VertexDataFamily};
+use crate::lie_types::matrix::ScalarMatrix;
 use crate::lie_types::scalar::{DualN, LieScalar, RealLift, RealPart};
 
 use crate::vertices::vertex::{BaseVertex, VertexTrait};
@@ -618,26 +619,82 @@ impl<V0: VertexSpec, V1: VertexSpec, V2: VertexSpec, V3: VertexSpec> VertexTuple
     }
 }
 
+/// Borrow the residual components from a fixed-size residual value.
+pub trait ResidualSlice<S> {
+    fn residual_slice(&self) -> &[S];
+}
+
+impl<G: LieTrait> ResidualSlice<G::Scalar> for TangentW<G> {
+    fn residual_slice(&self) -> &[G::Scalar] {
+        let n = G::OSIZE;
+        self.as_inner()
+            .as_scalar_slice()
+            .get(..n)
+            .expect("LieTrait contract violated: tangent storage slice is shorter than OSIZE")
+    }
+}
+
+impl<G: LieTrait> ResidualSlice<G::Scalar> for PointW<G> {
+    fn residual_slice(&self) -> &[G::Scalar] {
+        let n = G::PTOSIZE;
+        self.as_inner()
+            .as_scalar_slice()
+            .get(..n)
+            .expect("LieTrait contract violated: point storage slice is shorter than PTOSIZE")
+    }
+}
+
+impl<S: na::Scalar, const N: usize> ResidualSlice<S> for crate::na::types::OVectorf<S, N> {
+    fn residual_slice(&self) -> &[S] {
+        self.as_slice()
+    }
+}
+
+impl<S: na::Scalar> ResidualSlice<S> for na::DVector<S> {
+    fn residual_slice(&self) -> &[S] {
+        self.as_slice()
+    }
+}
+
 /// A residual formula written once over any scalar of the edge's vertex types.
+///
+/// Returning a stack-resident residual (for example [`TangentW`], [`PointW`], or
+/// a fixed-size vector) makes [`Self::eval_into`] allocation-free whenever the
+/// output buffer already has the right length.
 pub trait TypedEdge<VertexTypes: VertexTuple> {
+    /// The residual formula, written once over any scalar `S`.
+    fn residual<S: LieScalar + RealLift + RealPart + 'static>(
+        &self,
+        data: &VertexTypes::DataTuple<S>,
+        refs: &VertexTypes::RefTuple<'_>,
+    ) -> impl ResidualSlice<S> + use<Self, VertexTypes, S>;
+
+    /// Owned residual convenience: allocates one dynamic vector.
     fn eval<S: LieScalar + RealLift + RealPart + 'static>(
         &self,
         data: &VertexTypes::DataTuple<S>,
         refs: &VertexTypes::RefTuple<'_>,
-    ) -> na::DVector<S>;
+    ) -> na::DVector<S> {
+        let residual = self.residual(data, refs);
+        na::DVector::from_column_slice(residual.residual_slice())
+    }
 
-    /// Evaluate into a reusable buffer. Default delegates to [`Self::eval`].
+    /// Evaluate into a reusable buffer.
+    ///
+    /// Reuses `out`'s allocation when its length already matches the residual;
+    /// otherwise allocates a new buffer.
     fn eval_into<S: LieScalar + RealLift + RealPart + 'static>(
         &self,
         out: &mut na::DVector<S>,
         data: &VertexTypes::DataTuple<S>,
         refs: &VertexTypes::RefTuple<'_>,
     ) {
-        let r = self.eval(data, refs);
-        if out.len() == r.len() {
-            out.copy_from(&r);
+        let residual = self.residual(data, refs);
+        let values = residual.residual_slice();
+        if out.len() == values.len() {
+            out.as_mut_slice().copy_from_slice(values);
         } else {
-            *out = r;
+            *out = na::DVector::from_column_slice(values);
         }
     }
 }

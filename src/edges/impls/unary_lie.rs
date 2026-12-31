@@ -1,8 +1,6 @@
-use nalgebra as na;
-
 use crate::edges::edge::{Analytic, AnalyticJacobian, Autodiff, EdgeOf, TypedEdge, VertexTuple};
 use crate::lie_types::lie::{
-    JacobianW, LieScalar, LieTrait, ManifoldOf, ManifoldW, RealLift, RealPart,
+    JacobianW, LieScalar, LieTrait, ManifoldOf, ManifoldW, RealLift, RealPart, TangentOf,
 };
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
@@ -47,13 +45,14 @@ where
     T::AlgebraT: Send + Sync + 'static,
     Mode: crate::edges::edge::JacobianMode,
 {
-    fn eval<S: LieScalar + RealLift + RealPart + 'static>(
+    #[allow(refining_impl_trait)]
+    fn residual<S: LieScalar + RealLift + RealPart + 'static>(
         &self,
         (xi,): &(ManifoldOf<T, S>,),
         _refs: &<VertexTypes<T> as VertexTuple>::RefTuple<'_>,
-    ) -> na::DVector<S> {
+    ) -> TangentOf<T, S> {
         let z = (*self.data()).map_scalar(S::from_f64);
-        (z.inverse() * *xi).llog().to_opt_dvector()
+        (z.inverse() * *xi).llog()
     }
 }
 
