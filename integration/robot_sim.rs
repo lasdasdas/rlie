@@ -5,7 +5,7 @@
 use core::f64;
 use std::marker::PhantomData;
 
-use rand::Rng;
+use rand::RngExt;
 use rand_distr::num_traits::Inv;
 
 use rsophus::edges::binary_lie_between::BetweenEdgeAnalytic;

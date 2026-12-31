@@ -15,7 +15,7 @@ use crate::lie_types::se2::SE2;
 use crate::vertices::vertex::{BoxedVertex, EdgeId, LieVertex, VertexId};
 use nalgebra as na;
 use rand::rngs::StdRng;
-use rand::{Rng, SeedableRng};
+use rand::{RngExt, SeedableRng};
 
 fn perturbed_vertices(n: usize) -> Vec<(usize, BoxedVertex)> {
     let mut verts = Vec::new();

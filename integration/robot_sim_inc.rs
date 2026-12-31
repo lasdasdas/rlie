@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rand::Rng;
+use rand::RngExt;
 
 use rsophus::edges::binary_lie_between::BetweenEdgeAnalytic;
 use rsophus::edges::edge::EdgeTrait;

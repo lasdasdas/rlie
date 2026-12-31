@@ -8,6 +8,7 @@
 
 use nalgebra as na;
 use numpy::{PyArray2, PyReadonlyArray1, PyReadonlyArray2, ToPyArray};
+use pyo3::PyClassInitializer;
 use pyo3::prelude::*;
 use pyo3::types::PyAny;
 use pyo3::types::PyList;
@@ -697,7 +698,7 @@ pub struct PySE3Vertex;
 #[pymethods]
 impl PySE3Vertex {
     #[new]
-    fn new(obj: Bound<'_, PyAny>) -> PyResult<(Self, PyVertex)> {
+    fn new(obj: Bound<'_, PyAny>) -> PyResult<PyClassInitializer<Self>> {
         let expected = <SE3 as LieTrait>::ManifoldT::zeros();
         let (er, ec) = (expected.nrows(), expected.ncols());
         let data = extract_fixed_matrix_rows(&obj, er, ec)?;
@@ -706,7 +707,7 @@ impl PySE3Vertex {
         let e = SE3Vertex::new(man, true);
         let b = Box::<SE3Vertex>::new(e.clone());
         let pyv = PyVertex { inner: b };
-        Ok((Self, pyv))
+        Ok(PyClassInitializer::from(pyv).add_subclass(Self))
     }
 }
 
@@ -716,7 +717,7 @@ pub struct PySO3Vertex;
 #[pymethods]
 impl PySO3Vertex {
     #[new]
-    fn new(obj: Bound<'_, PyAny>) -> PyResult<(Self, PyVertex)> {
+    fn new(obj: Bound<'_, PyAny>) -> PyResult<PyClassInitializer<Self>> {
         let expected = <SO3 as LieTrait>::ManifoldT::zeros();
         let (er, ec) = (expected.nrows(), expected.ncols());
         let data = extract_fixed_matrix_rows(&obj, er, ec)?;
@@ -725,7 +726,7 @@ impl PySO3Vertex {
         let e = SO3Vertex::new(man, true);
         let b = Box::<SO3Vertex>::new(e.clone());
         let pyv = PyVertex { inner: b };
-        Ok((Self, pyv))
+        Ok(PyClassInitializer::from(pyv).add_subclass(Self))
     }
 }
 
@@ -735,7 +736,7 @@ pub struct PySE2Vertex;
 #[pymethods]
 impl PySE2Vertex {
     #[new]
-    fn new(obj: Bound<'_, PyAny>) -> PyResult<(Self, PyVertex)> {
+    fn new(obj: Bound<'_, PyAny>) -> PyResult<PyClassInitializer<Self>> {
         let expected = <SE2 as LieTrait>::ManifoldT::zeros();
         let (er, ec) = (expected.nrows(), expected.ncols());
         let data = extract_fixed_matrix_rows(&obj, er, ec)?;
@@ -744,7 +745,7 @@ impl PySE2Vertex {
         let e = SE2Vertex::new(man, true);
         let b = Box::<SE2Vertex>::new(e.clone());
         let pyv = PyVertex { inner: b };
-        Ok((Self, pyv))
+        Ok(PyClassInitializer::from(pyv).add_subclass(Self))
     }
 }
 
