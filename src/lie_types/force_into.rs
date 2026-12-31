@@ -61,24 +61,21 @@ where
 /// # Safety
 ///
 /// The pointer cast performed by the implementation is layout-sound for every
-/// `Wrapper<T, M, LiePart>` (see the `SAFETY` proof on the impl), so calling
-/// `finto` cannot cause memory unsafety by itself. The *semantic* contract is
-/// the caller's responsibility: the target `M1`/`LiePart1` markers must be
-/// valid for the stored `T` value before any marker-sensitive group operation
-/// is performed on the returned reference (e.g. rotation orthogonality, unit
-/// quaternion, homogeneous padding). Do not use this escape hatch to bypass
-/// validation on untrusted or mutated storage; construct the target wrapper
-/// explicitly instead.
+/// `Wrapper<T, M, LiePart>` (see the `SAFETY` proof on the impl), but the
+/// *semantic* contract is the caller's responsibility: the target `M1`/`LiePart1`
+/// markers must be valid for the stored `T` value before using marker-dependent
+/// APIs on the returned reference (e.g. rotation orthogonality, unit quaternion,
+/// homogeneous padding). Do not use this escape hatch to bypass validation on
+/// untrusted or mutated storage; construct the target wrapper explicitly instead.
 pub trait ForceIntoRef<'a, T>: Sized {
     /// Reinterpret `self` as a shared reference to a differently marked wrapper.
     ///
     /// # Safety
     ///
-    /// Inherits the semantic contract of [`ForceIntoRef`]: the caller must
-    /// guarantee that the target marker's invariants hold for the underlying
-    /// value before using marker-dependent APIs on the result. The layout,
-    /// alignment, validity, and lifetime proof for the cast lives at the impl.
-    fn finto(self) -> &'a T;
+    /// The caller must guarantee that the target marker's invariants hold for the
+    /// underlying value before using marker-dependent APIs on the result. The
+    /// layout, alignment, validity, and lifetime proof for the cast lives at the impl.
+    unsafe fn finto_ref(self) -> &'a T;
 }
 
 // The underlying type is shared (by reference).
@@ -91,8 +88,8 @@ impl<
     LiePart2: crate::lie_types::lie::lie_part::LiePartMarker,
 > ForceIntoRef<'a, Wrapper<T, M1, LiePart1>> for &'a Wrapper<T, M2, LiePart2>
 {
-    fn finto(self) -> &'a Wrapper<T, M1, LiePart1> {
-        // SAFETY:
+    unsafe fn finto_ref(self) -> &'a Wrapper<T, M1, LiePart1> {
+        // SAFETY (memory/layout):
         // 1. Layout: `Wrapper<T, LieGroup, LiePart>` is `#[repr(transparent)]`
         //    over its single `inner: T` field (see `lie_types/lie.rs`). The
         //    `PhantomData<(LieGroup, LiePart)>` field is zero-sized and has no
@@ -109,9 +106,9 @@ impl<
         //    and provenance, and the returned reference has the same lifetime
         //    `'a`. Only a shared reference is produced, so no mutable aliasing
         //    is introduced.
-        // 4. Semantics: marker-specific invariants of `M1`/`LiePart1` are the
-        //    caller's responsibility as documented on `ForceIntoRef`; the cast
-        //    itself is purely a layout-preserving reinterpretation.
+        //
+        // SAFETY (semantic, required from caller via this unsafe fn contract):
+        // - The target marker meaning is valid for the carried value.
         #[allow(clippy::ref_as_ptr)]
         unsafe {
             &*(self as *const Wrapper<T, M2, LiePart2>).cast::<Wrapper<T, M1, LiePart1>>()
@@ -169,7 +166,8 @@ mod tests {
         let payload = na::Vector3::new(7.0, 8.0, 9.0);
         let src = PointUnderSE3::new(payload);
         let expected_ptr = std::ptr::from_ref(src.as_inner());
-        let retagged: &TangentUnderSE3 = ForceIntoRef::finto(&src);
+        // SAFETY: same transparent payload layout; marker reinterpretation is the test's intent.
+        let retagged: &TangentUnderSE3 = unsafe { ForceIntoRef::finto_ref(&src) };
         assert_eq!(retagged.as_inner(), &payload);
         assert_eq!(std::ptr::from_ref(retagged.as_inner()), expected_ptr);
         // The source remains intact and usable after the reinterpreted borrow.
@@ -185,7 +183,8 @@ mod tests {
         let mut payload = DualVec::zeros();
         payload[0] = DualN::from_lanes(1.5, [0.25, -0.5]);
         let src = DualPoint::new(payload);
-        let retagged: &DualTangent = ForceIntoRef::finto(&src);
+        // SAFETY: same transparent payload layout; marker reinterpretation is the test's intent.
+        let retagged: &DualTangent = unsafe { ForceIntoRef::finto_ref(&src) };
         assert_eq!(retagged.as_inner(), src.as_inner());
         let dual = retagged.as_inner()[0];
         assert!((dual.re - 1.5).abs() < 1e-12);

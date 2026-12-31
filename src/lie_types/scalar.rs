@@ -613,3 +613,133 @@ mod tests {
         assert_eq!(flat[0], 2.5);
     }
 }
+
+#[cfg(test)]
+mod f32_prototype_tests {
+    use super::{LieScalar, RealLift, RealPart};
+    use core::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
+    use num_traits::{One, Zero};
+
+    // Prototype scalar: demonstrates the Lie math traits can be satisfied by a
+    // non-f64 scalar. This is a newtype to avoid leaking a global `f32: LieScalar`
+    // impl into the rest of the crate (which would create inference ambiguity).
+    // It intentionally does NOT implement F64View (no zero-copy strided f64 view
+    // exists for f32 storage), which is the concrete solver/IO boundary.
+    #[derive(Clone, Copy, Debug, PartialEq, PartialOrd, Default)]
+    struct F32(f32);
+
+    impl core::fmt::Display for F32 {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            write!(f, "{}", self.0)
+        }
+    }
+    impl Add for F32 {
+        type Output = Self;
+        fn add(self, rhs: Self) -> Self {
+            Self(self.0 + rhs.0)
+        }
+    }
+    impl Sub for F32 {
+        type Output = Self;
+        fn sub(self, rhs: Self) -> Self {
+            Self(self.0 - rhs.0)
+        }
+    }
+    impl Mul for F32 {
+        type Output = Self;
+        fn mul(self, rhs: Self) -> Self {
+            Self(self.0 * rhs.0)
+        }
+    }
+    impl Div for F32 {
+        type Output = Self;
+        fn div(self, rhs: Self) -> Self {
+            Self(self.0 / rhs.0)
+        }
+    }
+    impl Neg for F32 {
+        type Output = Self;
+        fn neg(self) -> Self {
+            Self(-self.0)
+        }
+    }
+    impl AddAssign for F32 {
+        fn add_assign(&mut self, rhs: Self) {
+            self.0 += rhs.0;
+        }
+    }
+    impl SubAssign for F32 {
+        fn sub_assign(&mut self, rhs: Self) {
+            self.0 -= rhs.0;
+        }
+    }
+    impl MulAssign for F32 {
+        fn mul_assign(&mut self, rhs: Self) {
+            self.0 *= rhs.0;
+        }
+    }
+    impl DivAssign for F32 {
+        fn div_assign(&mut self, rhs: Self) {
+            self.0 /= rhs.0;
+        }
+    }
+    impl Zero for F32 {
+        fn zero() -> Self {
+            Self(0.0)
+        }
+        fn is_zero(&self) -> bool {
+            self.0 == 0.0
+        }
+    }
+    impl One for F32 {
+        fn one() -> Self {
+            Self(1.0)
+        }
+    }
+
+    impl RealLift for F32 {
+        fn from_f64(value: f64) -> Self {
+            Self(value as f32)
+        }
+    }
+    impl RealPart for F32 {
+        fn real_f64(self) -> f64 {
+            self.0 as f64
+        }
+    }
+    impl LieScalar for F32 {
+        fn is_invertible(self) -> bool {
+            self.0 != 0.0
+        }
+        fn sin(self) -> Self {
+            Self(f32::sin(self.0))
+        }
+        fn cos(self) -> Self {
+            Self(f32::cos(self.0))
+        }
+        fn acos(self) -> Self {
+            Self(f32::acos(self.0))
+        }
+        fn atan2(self, x: Self) -> Self {
+            Self(f32::atan2(self.0, x.0))
+        }
+        fn sqrt(self) -> Self {
+            Self(f32::sqrt(self.0))
+        }
+        fn ln(self) -> Self {
+            Self(f32::ln(self.0))
+        }
+    }
+
+    #[test]
+    fn f32_like_scalar_math_works() {
+        let a = F32(0.5);
+        let b = LieScalar::sin(a);
+        let c = LieScalar::cos(a);
+        let one = b * b + c * c;
+        assert!((one.0 - 1.0).abs() < 1e-6);
+        let x: F32 = RealLift::from_f64(1.25);
+        assert!((RealPart::real_f64(x) - 1.25).abs() < 1e-6);
+        assert!(LieScalar::is_invertible(x));
+    }
+}
