@@ -134,29 +134,20 @@ impl BayesTree {
         self.linpoint.contains_key(&id)
     }
 
-    /// Sets the relinearization threshold.
-    ///
-    /// Invalid values (`NaN`, infinite, or negative) are clamped to `0.0`.
-    /// Use [`Self::try_set_relinearize_threshold`] for strict validation.
-    pub(crate) fn set_relinearize_threshold(&mut self, threshold: f64) {
-        if self.try_set_relinearize_threshold(threshold).is_err() {
-            self.relinearize_threshold = 0.0;
-        }
-    }
-
-    /// Strictly validates and sets the relinearization threshold.
+    /// Validates and sets the relinearization threshold.
     ///
     /// # Errors
     ///
-    /// Returns [`GraphError::Invariant`] when `threshold` is not finite or is negative.
-    pub(crate) fn try_set_relinearize_threshold(
+    /// Returns [`OptValidationError`](crate::solvers::solver_traits::OptValidationError)
+    /// when `threshold` is not finite or is negative.
+    pub(crate) fn set_relinearize_threshold(
         &mut self,
         threshold: f64,
-    ) -> Result<(), crate::solvers::graph::GraphError> {
+    ) -> Result<(), crate::solvers::solver_traits::OptValidationError> {
         if !threshold.is_finite() || threshold < 0.0 {
-            return Err(crate::solvers::graph::GraphError::Invariant {
+            return Err(crate::solvers::solver_traits::OptValidationError {
                 message: format!(
-                    "invalid relinearize_threshold {threshold}: must be finite and >= 0"
+                    "relinearize_threshold must be finite and >= 0.0, got {threshold}"
                 ),
             });
         }
@@ -608,7 +599,7 @@ impl BayesTree {
         graph: &mut Graph,
     ) -> Result<f64, crate::solvers::graph::GraphError> {
         let deltas = self.compute_deltas(graph)?;
-        Ok(graph.apply_deltas(&deltas))
+        graph.apply_deltas(&deltas)
     }
 
     /// Debug-only invariant check.

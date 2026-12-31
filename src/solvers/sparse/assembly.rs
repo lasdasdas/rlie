@@ -555,19 +555,36 @@ impl SparseAssembler {
                     )?;
 
                     if offset_i == offset_j {
-                        let indices = (0..hessian_cols)
-                            .map(|j_idx| {
-                                self.workspace
-                                    .get_value_index_k(offset_i + j_idx, offset_j + j_idx)
-                            })
-                            .collect();
+                        let mut indices = Vec::with_capacity(hessian_cols);
+                        for j_idx in 0..hessian_cols {
+                            let i = offset_i + j_idx;
+                            let j = offset_j + j_idx;
+                            let idx =
+                                self.workspace.try_get_value_index_k(i, j).ok_or_else(|| {
+                                    SparseSolverError::Invariant {
+                                        message: format!(
+                                            "missing sparse index ({i}, {j}) in symbolic pattern"
+                                        ),
+                                    }
+                                })?;
+                            indices.push(idx);
+                        }
                         j_v_v.push((true, indices));
                     } else if offset_j < offset_i {
-                        let indices = (0..hessian_cols)
-                            .map(|j_idx| {
-                                self.workspace.get_value_index_k(offset_i, offset_j + j_idx)
-                            })
-                            .collect();
+                        let mut indices = Vec::with_capacity(hessian_cols);
+                        for j_idx in 0..hessian_cols {
+                            let i = offset_i;
+                            let j = offset_j + j_idx;
+                            let idx =
+                                self.workspace.try_get_value_index_k(i, j).ok_or_else(|| {
+                                    SparseSolverError::Invariant {
+                                        message: format!(
+                                            "missing sparse index ({i}, {j}) in symbolic pattern"
+                                        ),
+                                    }
+                                })?;
+                            indices.push(idx);
+                        }
                         j_v_v.push((false, indices));
                     }
                 }

@@ -26,6 +26,16 @@ pub enum GraphError {
         expected: &'static str,
         actual: &'static str,
     },
+    /// A vertex id maps to an unexpected concrete payload type.
+    VertexPayloadTypeMismatch {
+        id: usize,
+        expected: &'static str,
+        actual: &'static str,
+    },
+    /// A vector/state length did not match the expected dimension.
+    DimensionMismatch { expected: usize, actual: usize },
+    /// A raw vertex/edge id would overflow `usize`.
+    IdOverflow { id: usize },
     /// A requested vertex id does not exist.
     UnknownVertex { id: usize },
     /// A requested edge id does not exist.
@@ -47,7 +57,9 @@ pub enum GraphError {
     /// An internal graph invariant was violated.
     Invariant { message: String },
     /// Solver options were invalid.
-    InvalidOptions { message: String },
+    InvalidOptions {
+        source: crate::solvers::solver_traits::OptValidationError,
+    },
 }
 
 impl GraphError {
@@ -91,6 +103,15 @@ impl std::fmt::Display for GraphError {
                 f,
                 "edge {edge} vertex slot {slot} (id {vertex}) has type {actual}, expected {expected}"
             ),
+            Self::VertexPayloadTypeMismatch {
+                id,
+                expected,
+                actual,
+            } => write!(f, "vertex id {id} has type {actual}, expected {expected}"),
+            Self::DimensionMismatch { expected, actual } => {
+                write!(f, "dimension mismatch: expected {expected}, got {actual}")
+            }
+            Self::IdOverflow { id } => write!(f, "id {id} would overflow usize"),
             Self::UnknownVertex { id } => write!(f, "vertex id {id} does not exist"),
             Self::UnknownEdge { id } => write!(f, "edge id {id} does not exist"),
             Self::EdgeVertexTuple { edge, source } => {
@@ -104,7 +125,7 @@ impl std::fmt::Display for GraphError {
                 write!(f, "factorization failed: {message}")
             }
             Self::Invariant { message } => write!(f, "graph invariant violated: {message}"),
-            Self::InvalidOptions { message } => write!(f, "invalid solver options: {message}"),
+            Self::InvalidOptions { source } => write!(f, "invalid solver options: {source}"),
         }
     }
 }
@@ -114,25 +135,26 @@ impl std::error::Error for GraphError {
         match self {
             Self::EdgeVertexTuple { source, .. } => Some(source),
             Self::EdgeEvaluation { source, .. } => Some(source),
+            Self::InvalidOptions { source } => Some(source),
             Self::DuplicateVertex { .. }
             | Self::DuplicateEdge { .. }
             | Self::EdgeVertexCount { .. }
             | Self::MissingVertex { .. }
             | Self::VertexTypeMismatch { .. }
+            | Self::VertexPayloadTypeMismatch { .. }
+            | Self::DimensionMismatch { .. }
+            | Self::IdOverflow { .. }
             | Self::UnknownVertex { .. }
             | Self::UnknownEdge { .. }
             | Self::NonFinite { .. }
             | Self::FactorizationFailed { .. }
-            | Self::Invariant { .. }
-            | Self::InvalidOptions { .. } => None,
+            | Self::Invariant { .. } => None,
         }
     }
 }
 
 impl From<crate::solvers::solver_traits::OptValidationError> for GraphError {
     fn from(value: crate::solvers::solver_traits::OptValidationError) -> Self {
-        Self::InvalidOptions {
-            message: value.message,
-        }
+        Self::InvalidOptions { source: value }
     }
 }

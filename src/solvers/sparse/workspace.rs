@@ -65,12 +65,6 @@ impl SparseWorkspace {
         }
     }
 
-    #[inline]
-    pub(crate) fn get_value_index_k(&self, i: usize, j: usize) -> usize {
-        self.try_get_value_index_k(i, j)
-            .unwrap_or_else(|| panic!("missing sparse index ({i}, {j}) in symbolic pattern"))
-    }
-
     #[allow(clippy::default_trait_access)] // faer API takes generic `Spec`; explicit type path is verbose here.
     pub(crate) fn solve(&mut self) -> Result<(), SparseSolverError> {
         let mut s = Timer::new("in_solve_iter");
@@ -128,8 +122,10 @@ impl SparseWorkspace {
                 stack,
                 Default::default(),
             )
-            .map_err(|_| SparseSolverError::FactorizationFailed {
-                message: "supernodal LLT numerical factorization failed (matrix may be rank-deficient, indefinite, or NaN-contaminated)".to_string(),
+            .map_err(|e| SparseSolverError::FactorizationFailed {
+                message: format!(
+                    "supernodal LLT numerical factorization failed (matrix may be rank-deficient, indefinite, or NaN-contaminated): {e:?}"
+                ),
             })?;
 
             let llt =

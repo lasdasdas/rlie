@@ -1,4 +1,5 @@
 use crate::solvers::graph::GraphError;
+use crate::solvers::solver_traits::OptValidationError;
 use crate::solvers::sparse::solver::SparseSolverError;
 
 /// Error raised by [`BayesSolver`](super::solver::BayesSolver).
@@ -9,6 +10,8 @@ pub enum BayesSolverError {
     Graph(GraphError),
     /// Sparse solver error (from delegated dogleg solve).
     Sparse(SparseSolverError),
+    /// Solver options/configuration validation error.
+    Options(OptValidationError),
 }
 
 impl std::fmt::Display for BayesSolverError {
@@ -16,6 +19,7 @@ impl std::fmt::Display for BayesSolverError {
         match self {
             Self::Graph(err) => write!(f, "bayes solver graph error: {err}"),
             Self::Sparse(err) => write!(f, "bayes solver delegated sparse error: {err}"),
+            Self::Options(err) => write!(f, "bayes solver options error: {err}"),
         }
     }
 }
@@ -25,6 +29,7 @@ impl std::error::Error for BayesSolverError {
         match self {
             Self::Graph(err) => Some(err),
             Self::Sparse(err) => Some(err),
+            Self::Options(err) => Some(err),
         }
     }
 }
@@ -41,10 +46,8 @@ impl From<SparseSolverError> for BayesSolverError {
     }
 }
 
-impl From<crate::solvers::solver_traits::OptValidationError> for BayesSolverError {
-    fn from(value: crate::solvers::solver_traits::OptValidationError) -> Self {
-        Self::Graph(GraphError::InvalidOptions {
-            message: value.message,
-        })
+impl From<OptValidationError> for BayesSolverError {
+    fn from(value: OptValidationError) -> Self {
+        Self::Options(value)
     }
 }

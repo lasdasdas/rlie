@@ -12,7 +12,7 @@ use crate::solvers::graph::GraphError;
 
 pub use crate::solvers::bayes::error::BayesSolverError;
 use crate::solvers::solver_traits::{
-    GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason,
+    GN, GNOpts, LM, LMOpts, OptValidationError, SolveResult, SolverTraits, StopReason,
 };
 use crate::vertices::vertex::{VertexId, VertexTrait};
 
@@ -30,6 +30,29 @@ impl Default for BayesSolverConfig {
             default_update_opts: LMOpts::default(),
         }
     }
+}
+
+impl BayesSolverConfig {
+    /// Validates the configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OptValidationError`] when update options or the relinearization
+    /// threshold are invalid.
+    pub fn validate(&self) -> Result<(), OptValidationError> {
+        self.default_update_opts.validate()?;
+        validate_relinearize_threshold(self.relinearize_threshold)?;
+        Ok(())
+    }
+}
+
+fn validate_relinearize_threshold(threshold: f64) -> Result<(), OptValidationError> {
+    if !threshold.is_finite() || threshold < 0.0 {
+        return Err(OptValidationError {
+            message: format!("relinearize_threshold must be finite and >= 0.0, got {threshold}"),
+        });
+    }
+    Ok(())
 }
 
 /// Incremental Bayes-tree solver (iSAM2-style), supporting GN/LM/Dogleg.
@@ -64,19 +87,15 @@ impl<'a> BayesSolver<'a> {
         config: BayesSolverConfig,
     ) -> Result<Self, BayesSolverError> {
         base.validate()?;
-        config.default_update_opts.validate()?;
+        config.validate()?;
         let mut tree = BayesTree::default();
-        tree.try_set_relinearize_threshold(config.relinearize_threshold)?;
+        tree.set_relinearize_threshold(config.relinearize_threshold)?;
         let graph_generation = base.generation();
-        let relinearize_threshold = tree.relinearize_threshold();
         Ok(Self {
             base,
             tree,
             graph_generation,
-            config: BayesSolverConfig {
-                relinearize_threshold,
-                default_update_opts: config.default_update_opts,
-            },
+            config,
         })
     }
 
@@ -94,7 +113,7 @@ impl<'a> BayesSolver<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`BayesSolverError`] on graph/linearization/factorization failures.
+    /// Returns [`BayesSolverError`] on graph/linearization/factorization/option failures.
     pub fn solve_gn(&mut self, opts: GNOpts) -> Result<SolveResult, BayesSolverError> {
         <Self as SolverTraits<GN>>::solve(self, opts)
     }
@@ -103,7 +122,7 @@ impl<'a> BayesSolver<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`BayesSolverError`] on graph/linearization/factorization failures.
+    /// Returns [`BayesSolverError`] on graph/linearization/factorization/option failures.
     pub fn solve_lm(&mut self, opts: LMOpts) -> Result<SolveResult, BayesSolverError> {
         <Self as SolverTraits<LM>>::solve(self, opts)
     }
@@ -112,7 +131,7 @@ impl<'a> BayesSolver<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`BayesSolverError`] on graph/linearization/factorization failures.
+    /// Returns [`BayesSolverError`] on graph/linearization/factorization/option failures.
     pub fn solve_dogleg(
         &mut self,
         opts: crate::solvers::solver_traits::DoglegOpts,
@@ -120,21 +139,13 @@ impl<'a> BayesSolver<'a> {
         <Self as SolverTraits<crate::solvers::solver_traits::Dogleg>>::solve(self, opts)
     }
 
-    pub fn set_relinearize_threshold(&mut self, threshold: f64) {
-        self.tree.set_relinearize_threshold(threshold);
-        self.config.relinearize_threshold = self.tree.relinearize_threshold();
-    }
-
-    /// Strictly validates and sets the relinearization threshold.
+    /// Sets the relinearization threshold.
     ///
     /// # Errors
     ///
-    /// Returns [`GraphError::Invariant`](crate::solvers::graph::GraphError::Invariant) for invalid threshold values.
-    pub fn try_set_relinearize_threshold(
-        &mut self,
-        threshold: f64,
-    ) -> Result<(), BayesSolverError> {
-        self.tree.try_set_relinearize_threshold(threshold)?;
+    /// Returns [`BayesSolverError::Options`] when `threshold` is not finite or negative.
+    pub fn set_relinearize_threshold(&mut self, threshold: f64) -> Result<(), BayesSolverError> {
+        self.tree.set_relinearize_threshold(threshold)?;
         self.config.relinearize_threshold = self.tree.relinearize_threshold();
         Ok(())
     }

@@ -38,6 +38,7 @@ macro_rules! assert_matrices_approx_eq {
 
 pub trait CastAsAny {
     fn as_any(&self) -> &dyn Any;
+    fn as_any_mut(&mut self) -> &mut dyn Any;
 
     /// Concrete type name for diagnostics.
     fn type_name(&self) -> &'static str {
@@ -46,6 +47,10 @@ pub trait CastAsAny {
 }
 impl<T: 'static> CastAsAny for T {
     fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
 }

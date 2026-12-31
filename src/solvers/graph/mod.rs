@@ -80,9 +80,18 @@ impl Graph {
     }
 
     /// Read access to a vertex by typed handle.
+    ///
+    /// Returns `None` if the id is missing, or if `V` is a concrete vertex type
+    /// and the stored payload is a different type. Use [`VertexId::<()>`] as an
+    /// explicit erased escape hatch.
     #[must_use]
-    pub fn vertex<V>(&self, id: VertexId<V>) -> Option<&dyn VertexTrait> {
-        self.vertices.get(&id.as_usize()).map(AsRef::as_ref)
+    pub fn vertex<V: 'static>(&self, id: VertexId<V>) -> Option<&dyn VertexTrait> {
+        let v = self.vertices.get(&id.as_usize())?;
+        let expected = std::any::TypeId::of::<V>();
+        if expected != std::any::TypeId::of::<()>() && v.as_ref().as_any().type_id() != expected {
+            return None;
+        }
+        Some(v.as_ref())
     }
 
     /// Read access by raw usize (explicit escape hatch).
@@ -92,14 +101,84 @@ impl Graph {
     }
 
     /// Mutable access to a vertex by typed handle.
+    ///
+    /// Returns `None` if the id is missing, or if `V` is a concrete vertex type
+    /// and the stored payload is a different type. Use [`VertexId::<()>`] as an
+    /// explicit erased escape hatch.
     #[must_use]
     #[allow(clippy::option_if_let_else)]
-    pub fn vertex_mut<V>(&mut self, id: VertexId<V>) -> Option<&mut dyn VertexTrait> {
-        if let Some(vertex) = self.vertices.get_mut(&id.as_usize()) {
-            Some(vertex.as_mut())
-        } else {
-            None
+    pub fn vertex_mut<V: 'static>(&mut self, id: VertexId<V>) -> Option<&mut dyn VertexTrait> {
+        let v = self.vertices.get_mut(&id.as_usize())?;
+        let expected = std::any::TypeId::of::<V>();
+        if expected != std::any::TypeId::of::<()>() && v.as_ref().as_any().type_id() != expected {
+            return None;
         }
+        Some(v.as_mut())
+    }
+
+    /// Typed read access to a vertex.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError::UnknownVertex`] when the id is missing, or
+    /// [`GraphError::VertexPayloadTypeMismatch`] when the stored payload type
+    /// does not match `V`.
+    pub fn try_vertex<V: VertexTrait + 'static>(&self, id: VertexId<V>) -> Result<&V, GraphError> {
+        let raw = id.as_usize();
+        let v = self
+            .vertices
+            .get(&raw)
+            .ok_or(GraphError::UnknownVertex { id: raw })?;
+        v.as_ref().as_any().downcast_ref::<V>().ok_or_else(|| {
+            GraphError::VertexPayloadTypeMismatch {
+                id: raw,
+                expected: std::any::type_name::<V>(),
+                actual: v.as_ref().type_name(),
+            }
+        })
+    }
+
+    /// Typed mutable access to a vertex.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError::UnknownVertex`] when the id is missing, or
+    /// [`GraphError::VertexPayloadTypeMismatch`] when the stored payload type
+    /// does not match `V`.
+    pub fn try_vertex_mut<V: VertexTrait + 'static>(
+        &mut self,
+        id: VertexId<V>,
+    ) -> Result<&mut V, GraphError> {
+        let raw = id.as_usize();
+        let actual_name = {
+            let v = self
+                .vertices
+                .get(&raw)
+                .ok_or(GraphError::UnknownVertex { id: raw })?;
+            if v.as_ref().as_any().is::<V>() {
+                None
+            } else {
+                Some(v.as_ref().type_name())
+            }
+        };
+        if let Some(actual) = actual_name {
+            return Err(GraphError::VertexPayloadTypeMismatch {
+                id: raw,
+                expected: std::any::type_name::<V>(),
+                actual,
+            });
+        }
+        let v = self
+            .vertices
+            .get_mut(&raw)
+            .ok_or(GraphError::UnknownVertex { id: raw })?;
+        v.as_mut().as_any_mut().downcast_mut::<V>().ok_or_else(|| {
+            GraphError::VertexPayloadTypeMismatch {
+                id: raw,
+                expected: std::any::type_name::<V>(),
+                actual: "<unknown>",
+            }
+        })
     }
 
     /// Iterate over every vertex id and vertex.
@@ -154,7 +233,7 @@ impl Graph {
     /// # Errors
     ///
     /// Returns [`GraphError`] if the id is invalid, duplicate, or payload type mismatches.
-    pub fn insert_vertex<V>(
+    pub fn insert_vertex<V: 'static>(
         &mut self,
         id: VertexId<V>,
         vertex: Box<dyn VertexTrait>,
@@ -162,7 +241,7 @@ impl Graph {
         self.insert_vertex_raw(id, vertex)
     }
 
-    pub(crate) fn insert_vertex_raw<V>(
+    pub(crate) fn insert_vertex_raw<V: 'static>(
         &mut self,
         id: VertexId<V>,
         vertex: Box<dyn VertexTrait>,
@@ -171,8 +250,22 @@ impl Graph {
         if self.vertices.contains_key(&raw) {
             return Err(GraphError::DuplicateVertex { id: raw });
         }
+        let expected = std::any::TypeId::of::<V>();
+        if expected != std::any::TypeId::of::<()>() {
+            let actual = vertex.as_ref().as_any().type_id();
+            if actual != expected {
+                return Err(GraphError::VertexPayloadTypeMismatch {
+                    id: raw,
+                    expected: std::any::type_name::<V>(),
+                    actual: vertex.as_ref().type_name(),
+                });
+            }
+        }
+        let next = raw
+            .checked_add(1)
+            .ok_or(GraphError::IdOverflow { id: raw })?;
         self.vertices.insert(raw, vertex);
-        self.next_vertex_id = self.next_vertex_id.max(raw + 1);
+        self.next_vertex_id = self.next_vertex_id.max(next);
         self.bump_generation();
         Ok(id)
     }
@@ -202,11 +295,14 @@ impl Graph {
             return Err(GraphError::DuplicateEdge { id: raw });
         }
         self.validate_edge_vertices(raw, edge.as_ref())?;
+        let next = raw
+            .checked_add(1)
+            .ok_or(GraphError::IdOverflow { id: raw })?;
         for &v_id in edge.vertices() {
             self.edges_by_vertex.entry(v_id).or_default().push(raw);
         }
         self.edges.insert(raw, edge);
-        self.next_edge_id = self.next_edge_id.max(raw + 1);
+        self.next_edge_id = self.next_edge_id.max(next);
         self.bump_generation();
         Ok(id)
     }
@@ -700,9 +796,22 @@ impl Graph {
     ///
     /// # Errors
     ///
-    /// Returns [`GraphError::Invariant`] if the vertex map is inconsistent.
+    /// Returns [`GraphError::DimensionMismatch`] when `delta.len()` does not match
+    /// the graph's total vertex DOF, [`GraphError::NonFinite`] when a delta
+    /// applied to an optimizable vertex contains non-finite values, or
+    /// [`GraphError::Invariant`] if the vertex map is inconsistent.
     pub(crate) fn update_delta(&mut self, delta: &na::DVector<f64>) -> Result<(), GraphError> {
         let ids: Vec<usize> = self.vertices.keys().copied().collect();
+        let expected: usize = ids
+            .iter()
+            .map(|id| self.vertices.get(id).map_or(0, |v| v.get_optim_size()))
+            .sum();
+        if delta.len() != expected {
+            return Err(GraphError::DimensionMismatch {
+                expected,
+                actual: delta.len(),
+            });
+        }
         let mut offset = 0usize;
         for id in ids {
             let vertex = self
@@ -715,7 +824,7 @@ impl Graph {
             if vertex.is_optimizable() {
                 let d = delta.rows(offset, vtx_size);
                 if d.iter().any(|v| !v.is_finite()) {
-                    return Err(GraphError::Invariant {
+                    return Err(GraphError::NonFinite {
                         message: format!("non-finite delta for vertex {id}"),
                     });
                 }
@@ -727,20 +836,42 @@ impl Graph {
     }
 
     /// Apply per-variable increments and return the largest displacement.
-    pub(crate) fn apply_deltas(&mut self, deltas: &HashMap<usize, na::DVector<f64>>) -> f64 {
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError::UnknownVertex`] when a delta targets a missing vertex,
+    /// [`GraphError::DimensionMismatch`] when a delta length does not match the
+    /// vertex optimization size, and [`GraphError::NonFinite`] when a delta
+    /// contains non-finite values. Non-optimizable vertices are skipped.
+    pub(crate) fn apply_deltas(
+        &mut self,
+        deltas: &HashMap<usize, na::DVector<f64>>,
+    ) -> Result<f64, GraphError> {
         let mut maxd: f64 = 0.0;
         for (id, delta) in deltas {
             let Some(vertex) = self.vertices.get_mut(id) else {
-                continue;
+                return Err(GraphError::UnknownVertex { id: *id });
             };
             if !vertex.is_optimizable() {
                 continue;
+            }
+            let expected = vertex.get_optim_size();
+            if delta.len() != expected {
+                return Err(GraphError::DimensionMismatch {
+                    expected,
+                    actual: delta.len(),
+                });
+            }
+            if delta.iter().any(|v| !v.is_finite()) {
+                return Err(GraphError::NonFinite {
+                    message: format!("non-finite delta for vertex {id}"),
+                });
             }
             let before = vertex.clone_as_box();
             vertex.delta_update(delta);
             maxd = maxd.max(before.as_ref().cmp(vertex.as_ref()));
         }
-        maxd
+        Ok(maxd)
     }
 
     /// Copy every vertex state for LM/Dogleg rollback.

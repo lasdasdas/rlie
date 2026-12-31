@@ -6,7 +6,7 @@ use crate::lie_types::lie::{LieTrait, ManifoldW, TangentW};
 use crate::lie_types::matrix::{DMatrixViewF64Dyn, SqMatrixTrait};
 use crate::lie_types::se2::SE2;
 use crate::lie_types::se3::SE3;
-use crate::vertices::vertex::{LieVertex, SE2Vertex, VertexTrait};
+use crate::vertices::vertex::{LieVertex, SE2Vertex, VertexMeta, VertexTrait};
 
 #[test]
 fn add_vertex_rejects_duplicate_id() {
@@ -79,6 +79,175 @@ fn add_edge_rejects_wrong_vertex_type() {
         } => {}
         other => panic!("unexpected error: {other:?}"),
     }
+}
+
+#[test]
+fn insert_vertex_rejects_payload_type_mismatch() {
+    let mut g = Graph::default();
+    let err = g
+        .insert_vertex(
+            VertexId::<SE2Vertex>::from_raw(1),
+            Box::new(LieVertex::<SE3>::new(ManifoldW::<SE3>::identity(), true)),
+        )
+        .unwrap_err();
+    match err {
+        GraphError::VertexPayloadTypeMismatch {
+            id,
+            expected,
+            actual,
+        } => {
+            assert_eq!(id, 1);
+            assert!(!expected.is_empty());
+            assert!(
+                actual.contains("SE3")
+                    || actual.contains("LieVertex")
+                    || actual.contains("BaseVertex")
+            );
+        }
+        other => panic!("unexpected error: {other:?}"),
+    }
+}
+
+#[test]
+fn vertex_typed_access_returns_none_on_type_mismatch_but_erased_works() {
+    let mut g = Graph::default();
+    let id = g
+        .add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), true))
+        .unwrap();
+    let wrong: VertexId<LieVertex<SE3>> = VertexId::from_raw(id.as_usize());
+    assert!(g.vertex(wrong).is_none());
+    assert!(g.vertex_mut(wrong).is_none());
+    // Erased escape hatch still works.
+    assert!(g.vertex(VertexId::<()>::from_raw(id.as_usize())).is_some());
+    assert!(g.vertex_raw(id.as_usize()).is_some());
+}
+
+#[test]
+fn try_vertex_reports_missing_and_type_mismatch() {
+    let mut g = Graph::default();
+    let id = g
+        .add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), true))
+        .unwrap();
+    let missing: VertexId<SE2Vertex> = VertexId::from_raw(999);
+    let err = match g.try_vertex(missing) {
+        Ok(_) => panic!("expected missing vertex"),
+        Err(err) => err,
+    };
+    assert_eq!(err, GraphError::UnknownVertex { id: 999 });
+
+    let wrong: VertexId<LieVertex<SE3>> = VertexId::from_raw(id.as_usize());
+    let err = match g.try_vertex(wrong) {
+        Ok(_) => panic!("expected type mismatch"),
+        Err(err) => err,
+    };
+    match err {
+        GraphError::VertexPayloadTypeMismatch { id: got, .. } => assert_eq!(got, id.as_usize()),
+        other => panic!("unexpected error: {other:?}"),
+    }
+
+    let err = match g.try_vertex_mut(wrong) {
+        Ok(_) => panic!("expected type mismatch"),
+        Err(err) => err,
+    };
+    match err {
+        GraphError::VertexPayloadTypeMismatch { id: got, .. } => assert_eq!(got, id.as_usize()),
+        other => panic!("unexpected error: {other:?}"),
+    }
+
+    // Correct typed access works.
+    let v = g.try_vertex(id).unwrap();
+    assert!(v.is_optimizable());
+    let v = g.try_vertex_mut(id).unwrap();
+    assert!(v.is_optimizable());
+}
+
+#[test]
+fn update_delta_validates_length_and_nonfinite() {
+    let mut g = Graph::default();
+    g.add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), true))
+        .unwrap();
+    let err = g
+        .update_delta(&nalgebra::DVector::from_vec(vec![0.0, 0.0]))
+        .unwrap_err();
+    assert_eq!(
+        err,
+        GraphError::DimensionMismatch {
+            expected: 3,
+            actual: 2
+        }
+    );
+
+    let err = g
+        .update_delta(&nalgebra::DVector::from_vec(vec![0.0, f64::NAN, 0.0]))
+        .unwrap_err();
+    match err {
+        GraphError::NonFinite { message } => assert!(message.contains("non-finite delta")),
+        other => panic!("unexpected error: {other:?}"),
+    }
+}
+
+#[test]
+fn apply_deltas_reports_missing_vertex() {
+    let mut g = Graph::default();
+    let mut deltas = std::collections::HashMap::new();
+    deltas.insert(42usize, nalgebra::DVector::from_vec(vec![0.0, 0.0, 0.0]));
+    let err = g.apply_deltas(&deltas).unwrap_err();
+    assert_eq!(err, GraphError::UnknownVertex { id: 42 });
+}
+
+#[test]
+fn apply_deltas_reports_dimension_mismatch_and_nonfinite() {
+    let mut g = Graph::default();
+    let id = g
+        .add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), true))
+        .unwrap();
+    let mut deltas = std::collections::HashMap::new();
+    deltas.insert(id.as_usize(), nalgebra::DVector::from_vec(vec![0.0, 1.0]));
+    let err = g.apply_deltas(&deltas).unwrap_err();
+    assert_eq!(
+        err,
+        GraphError::DimensionMismatch {
+            expected: 3,
+            actual: 2
+        }
+    );
+
+    let mut deltas = std::collections::HashMap::new();
+    deltas.insert(
+        id.as_usize(),
+        nalgebra::DVector::from_vec(vec![f64::INFINITY, 0.0, 0.0]),
+    );
+    let err = g.apply_deltas(&deltas).unwrap_err();
+    match err {
+        GraphError::NonFinite { message } => assert!(message.contains("non-finite delta")),
+        other => panic!("unexpected error: {other:?}"),
+    }
+}
+
+#[test]
+fn insert_raw_reports_id_overflow() {
+    let mut g = Graph::default();
+    let err = g
+        .insert_vertex(
+            VertexId::<SE2Vertex>::from_raw(usize::MAX),
+            Box::new(SE2Vertex::new(ManifoldW::<SE2>::identity(), true)),
+        )
+        .unwrap_err();
+    assert_eq!(err, GraphError::IdOverflow { id: usize::MAX });
+
+    let v0 = g
+        .add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), false))
+        .unwrap();
+    let edge = UnaryEdgeAnalytic::<SE2>::try_new(
+        ManifoldW::<SE2>::identity(),
+        (v0,),
+        <SE2 as LieTrait>::JacobianT::identity(),
+    )
+    .unwrap();
+    let err = g
+        .insert_edge(EdgeId::<()>::from_raw(usize::MAX), Box::new(edge))
+        .unwrap_err();
+    assert_eq!(err, GraphError::IdOverflow { id: usize::MAX });
 }
 
 #[test]

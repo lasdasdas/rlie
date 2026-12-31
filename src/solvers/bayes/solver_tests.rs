@@ -117,7 +117,7 @@ fn incremental_matches_batch_impl(threshold: f64, n: usize) {
 
     let mut inc_graph = Graph::default();
     let mut inc = BayesSolver::new(&mut inc_graph).unwrap();
-    inc.set_relinearize_threshold(threshold);
+    inc.set_relinearize_threshold(threshold).unwrap();
     let r_inc = inc.update(clone_verts(&verts), clone_edges(&odo)).unwrap();
 
     let mut batch_graph = Graph::default();
@@ -159,10 +159,21 @@ fn incremental_matches_batch_impl(threshold: f64, n: usize) {
 fn invalid_relinearize_threshold_is_rejected() {
     let mut g = Graph::default();
     let mut solver = BayesSolver::new(&mut g).unwrap();
-    assert!(solver.try_set_relinearize_threshold(f64::NAN).is_err());
-    assert!(solver.try_set_relinearize_threshold(f64::INFINITY).is_err());
-    assert!(solver.try_set_relinearize_threshold(-1.0).is_err());
-    solver.try_set_relinearize_threshold(0.5).unwrap();
+    for bad in [f64::NAN, f64::INFINITY, -1.0] {
+        let err = solver.set_relinearize_threshold(bad).unwrap_err();
+        match err {
+            BayesSolverError::Options(source) => {
+                let msg = source.to_string();
+                assert!(msg.contains("relinearize_threshold"));
+                let err = BayesSolverError::Options(source);
+                use std::error::Error;
+                let src = err.source().expect("options source");
+                assert!(src.to_string().contains("relinearize_threshold"));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+    solver.set_relinearize_threshold(0.5).unwrap();
     assert_eq!(solver.config().relinearize_threshold, 0.5);
 }
 
@@ -173,15 +184,18 @@ fn with_config_rejects_invalid_threshold() {
         relinearize_threshold: f64::NAN,
         ..BayesSolverConfig::default()
     };
-    let Err(err) = BayesSolver::with_config(&mut g, cfg) else {
-        panic!("expected invalid config error")
+    let err = match BayesSolver::with_config(&mut g, cfg) {
+        Ok(_) => panic!("expected invalid config error"),
+        Err(err) => err,
     };
-    match err {
-        crate::solvers::bayes::solver::BayesSolverError::Graph(
-            crate::solvers::graph::GraphError::Invariant { .. },
-        ) => {}
+    match &err {
+        BayesSolverError::Options(source) => {
+            assert!(source.to_string().contains("relinearize_threshold"));
+        }
         other => panic!("unexpected error: {other:?}"),
     }
+    use std::error::Error;
+    assert!(err.source().is_some());
 }
 
 #[test]
@@ -246,7 +260,7 @@ fn incremental_insertion_impl(threshold: f64, n: usize, loop_every: usize) {
     let info = na::SMatrix::<f64, 3, 3>::identity();
     let mut incremental_graph = Graph::default();
     let mut incremental = BayesSolver::new(&mut incremental_graph).unwrap();
-    incremental.set_relinearize_threshold(threshold);
+    incremental.set_relinearize_threshold(threshold).unwrap();
 
     // Everything fed to the incremental solver, recorded so the batch solve
     // sees exactly the same problem.
@@ -344,7 +358,7 @@ fn incremental_local_loop_closure() {
 
     let mut incremental_graph = Graph::default();
     let mut incremental = BayesSolver::new(&mut incremental_graph).unwrap();
-    incremental.set_relinearize_threshold(threshold);
+    incremental.set_relinearize_threshold(threshold).unwrap();
     let mut fed_vertices: Vec<(usize, Box<dyn VertexTrait>)> = Vec::new();
     let mut fed_edges: Vec<Box<dyn EdgeTrait>> = Vec::new();
 

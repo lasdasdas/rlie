@@ -1,7 +1,9 @@
 use crate::solvers::graph::GraphError;
+use crate::solvers::solver_traits::OptValidationError;
 
 /// Error raised while validating or building a [`SparseSolver`](super::solver::SparseSolver).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SparseSolverError {
     /// Graph structure is invalid (missing/mistyped/duplicate/arity mismatch).
     Graph(GraphError),
@@ -35,7 +37,7 @@ pub enum SparseSolverError {
     /// Internal solver/workspace invariant was violated.
     Invariant { message: String },
     /// Solver options were invalid.
-    InvalidOptions { message: String },
+    InvalidOptions { source: OptValidationError },
 }
 
 impl std::fmt::Display for SparseSolverError {
@@ -71,8 +73,8 @@ impl std::fmt::Display for SparseSolverError {
             Self::Invariant { message } => {
                 write!(f, "sparse solver invariant violated: {message}")
             }
-            Self::InvalidOptions { message } => {
-                write!(f, "invalid solver options: {message}")
+            Self::InvalidOptions { source } => {
+                write!(f, "invalid solver options: {source}")
             }
         }
     }
@@ -83,13 +85,13 @@ impl std::error::Error for SparseSolverError {
         match self {
             Self::Graph(err) => Some(err),
             Self::EdgeEvaluation { source, .. } => Some(source),
+            Self::InvalidOptions { source } => Some(source),
             Self::UnsupportedFactorKind { .. }
             | Self::MissingVertexMap { .. }
             | Self::MissingFactor { .. }
             | Self::Topology { .. }
             | Self::FactorizationFailed { .. }
-            | Self::Invariant { .. }
-            | Self::InvalidOptions { .. } => None,
+            | Self::Invariant { .. } => None,
         }
     }
 }
@@ -100,10 +102,8 @@ impl From<GraphError> for SparseSolverError {
     }
 }
 
-impl From<crate::solvers::solver_traits::OptValidationError> for SparseSolverError {
-    fn from(value: crate::solvers::solver_traits::OptValidationError) -> Self {
-        Self::InvalidOptions {
-            message: value.message,
-        }
+impl From<OptValidationError> for SparseSolverError {
+    fn from(value: OptValidationError) -> Self {
+        Self::InvalidOptions { source: value }
     }
 }
