@@ -92,6 +92,8 @@ pymodule = [
 ]
 # Parallel factor linearization / cost evaluation via Rayon.
 par-factors = ["dep:rayon"]
+# Fixed-size stack fast path for small binary factor assembly.
+fast-assembly = []
 # Parallel faer sparse Cholesky factorization/solve via Rayon.
 par-faer = ["faer/rayon"]
 # Enable all parallel paths.

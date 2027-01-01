@@ -165,6 +165,420 @@ fn build_block_graph(
     })
 }
 
+/// Maximum arity/residual/block dimensions covered by the fixed-size binary
+/// assembly fast path.
+#[cfg(feature = "fast-assembly")]
+const FAST_MAX_SLOTS: usize = 2;
+#[cfg(feature = "fast-assembly")]
+const FAST_MAX_RESIDUAL: usize = 6;
+#[cfg(feature = "fast-assembly")]
+const FAST_MAX_BLOCK: usize = 6;
+#[cfg(all(feature = "fast-assembly", not(feature = "par-factors")))]
+const FAST_MAX_GRAD: usize = FAST_MAX_SLOTS * FAST_MAX_BLOCK;
+#[cfg(all(feature = "fast-assembly", not(feature = "par-factors")))]
+const FAST_MAX_HESS: usize = FAST_MAX_SLOTS * FAST_MAX_SLOTS * FAST_MAX_BLOCK * FAST_MAX_BLOCK;
+
+#[cfg(feature = "fast-assembly")]
+fn fast_binary_plan_candidate(plan: &FactorPlan) -> bool {
+    plan.slots.len() == FAST_MAX_SLOTS && plan.slots.iter().all(|slot| slot.cols <= FAST_MAX_BLOCK)
+}
+
+#[cfg(feature = "fast-assembly")]
+enum FastBinaryOutcome {
+    Done {
+        edge_chi2: f64,
+        residual_norm_sq: f64,
+    },
+    Fallback,
+}
+
+/// Safe fixed-size binary-factor contribution path.
+///
+/// Covers the common 2-vertex case (SE2/SE3 between factors and other small
+/// binary edges) with stack buffers and plain loops, avoiding dynamic nalgebra
+/// `gemm` dispatch and scratch matrix metadata. Produces the same gradient /
+/// Hessian block layout and robust-cost semantics as the dynamic path. Returns
+/// [`FastBinaryOutcome::Fallback`] whenever the factor falls outside the fixed
+/// bounds so the caller can run the general dynamic path unchanged.
+#[cfg(feature = "fast-assembly")]
+#[allow(clippy::too_many_lines, clippy::needless_range_loop)]
+fn compute_binary_contribution_fast(
+    key: usize,
+    edge: &dyn EdgeTrait,
+    vvec: &[&dyn VertexTrait],
+    plan: &FactorPlan,
+    grad_out: &mut [f64],
+    hess_out: &mut [f64],
+) -> Result<FastBinaryOutcome, SparseSolverError> {
+    let slots = &plan.slots;
+    if slots.len() != edge.vertices().len() {
+        return Err(SparseSolverError::Invariant {
+            message: format!(
+                "jacobian plan slot count mismatch for edge {key}: expected {}, got {}",
+                slots.len(),
+                edge.vertices().len()
+            ),
+        });
+    }
+    if slots
+        .iter()
+        .zip(edge.vertices())
+        .any(|(slot, &vertex_id)| slot.vertex_id != vertex_id)
+    {
+        return Err(SparseSolverError::Invariant {
+            message: format!("jacobian plan vertex mismatch for edge {key}"),
+        });
+    }
+    if !fast_binary_plan_candidate(plan) {
+        return Ok(FastBinaryOutcome::Fallback);
+    }
+
+    let info_view = edge.get_info();
+    let info_rows = info_view.nrows();
+    let info_cols = info_view.ncols();
+    if info_rows != info_cols || info_rows > FAST_MAX_RESIDUAL {
+        return Ok(FastBinaryOutcome::Fallback);
+    }
+
+    let residual_owned;
+    let residual: &na::DVector<f64> = if let Some(r) = edge.cached_residual() {
+        r
+    } else {
+        residual_owned = edge
+            .try_get_residual(vvec)
+            .map_err(|source| SparseSolverError::Graph(GraphError::from_edge_error(key, source)))?;
+        &residual_owned
+    };
+    let m = residual.len();
+    if m != info_rows || m > FAST_MAX_RESIDUAL {
+        return Ok(FastBinaryOutcome::Fallback);
+    }
+
+    let mut r_buf = [0.0f64; FAST_MAX_RESIDUAL];
+    let mut residual_norm_sq = 0.0;
+    let residual_slice = residual.as_slice();
+    for i in 0..m {
+        let x = residual_slice[i];
+        r_buf[i] = x;
+        residual_norm_sq += x * x;
+    }
+
+    let mut info_buf = [0.0f64; FAST_MAX_RESIDUAL * FAST_MAX_RESIDUAL];
+    for c in 0..m {
+        for r in 0..m {
+            info_buf[r + c * FAST_MAX_RESIDUAL] = info_view[(r, c)];
+        }
+    }
+
+    let mut info_r = [0.0f64; FAST_MAX_RESIDUAL];
+    for i in 0..m {
+        let mut acc = 0.0;
+        for j in 0..m {
+            acc += info_buf[i + j * FAST_MAX_RESIDUAL] * r_buf[j];
+        }
+        info_r[i] = acc;
+    }
+    let mut chi2_unhalved = 0.0;
+    for i in 0..m {
+        chi2_unhalved += r_buf[i] * info_r[i];
+    }
+    let edge_chi2 = 0.5 * edge.robust_rho(chi2_unhalved);
+    if !edge_chi2.is_finite() {
+        return Err(SparseSolverError::Graph(GraphError::NonFinite {
+            message: format!("edge {key} produced non-finite chi2"),
+        }));
+    }
+    let w = edge.robust_weight(chi2_unhalved);
+
+    // Fetch each optimizable Jacobian once, copying into a stack buffer with a
+    // fixed stride so the inner loops stay contiguous and stride-metadata free.
+    let mut jac_bufs = [[0.0f64; FAST_MAX_BLOCK * FAST_MAX_RESIDUAL]; FAST_MAX_SLOTS];
+    let mut n_cols = [0usize; FAST_MAX_SLOTS];
+    for i in 0..FAST_MAX_SLOTS {
+        let slot_i = &slots[i];
+        if !slot_i.optimizable {
+            continue;
+        }
+        let j_at_i = edge
+            .try_get_jacobian(i)
+            .map_err(|source| SparseSolverError::EdgeEvaluation { edge: key, source })?;
+        if j_at_i.nrows() != m || j_at_i.ncols() != slot_i.cols {
+            return Ok(FastBinaryOutcome::Fallback);
+        }
+        let n_i = j_at_i.ncols();
+        for c in 0..n_i {
+            for r in 0..m {
+                jac_bufs[i][c * FAST_MAX_RESIDUAL + r] = j_at_i[(r, c)];
+            }
+        }
+        n_cols[i] = n_i;
+    }
+
+    // Specialized square kernels for the canonical SE2 (3x3) and SE3 (6x6)
+    // binary pose factors. Const dimensions let the compiler unroll the tiny
+    // inner loops.
+    if slots.iter().all(|slot| slot.cols == 3) && m == 3 {
+        compute_binary_square_blocks::<3>(
+            key, slots, &jac_bufs, &r_buf, &info_buf, w, plan, grad_out, hess_out,
+        )?;
+        return Ok(FastBinaryOutcome::Done {
+            edge_chi2,
+            residual_norm_sq,
+        });
+    }
+    if slots.iter().all(|slot| slot.cols == 6) && m == 6 {
+        compute_binary_square_blocks::<6>(
+            key, slots, &jac_bufs, &r_buf, &info_buf, w, plan, grad_out, hess_out,
+        )?;
+        return Ok(FastBinaryOutcome::Done {
+            edge_chi2,
+            residual_norm_sq,
+        });
+    }
+
+    let mut grad_cursor = 0usize;
+    let mut hess_cursor = 0usize;
+    let mut block_count = 0usize;
+    let mut jt = [0.0f64; FAST_MAX_BLOCK * FAST_MAX_RESIDUAL];
+    for i in 0..FAST_MAX_SLOTS {
+        let slot_i = &slots[i];
+        if !slot_i.optimizable {
+            continue;
+        }
+        let n_i = n_cols[i];
+
+        // jt = w * J_i^T * info
+        for r in 0..n_i {
+            for c in 0..m {
+                let mut acc = 0.0;
+                for p in 0..m {
+                    acc += jac_bufs[i][r * FAST_MAX_RESIDUAL + p]
+                        * info_buf[p + c * FAST_MAX_RESIDUAL];
+                }
+                jt[r + c * FAST_MAX_BLOCK] = w * acc;
+            }
+        }
+
+        let grad_end = grad_cursor + n_i;
+        let grad_slice = grad_out.get_mut(grad_cursor..grad_end).ok_or_else(|| {
+            SparseSolverError::Invariant {
+                message: format!("jacobian gradient buffer too small for edge {key}"),
+            }
+        })?;
+        for r in 0..n_i {
+            let mut acc = 0.0;
+            for c in 0..m {
+                acc += jt[r + c * FAST_MAX_BLOCK] * r_buf[c];
+            }
+            grad_slice[r] = acc;
+        }
+        grad_cursor = grad_end;
+
+        let offset_i = slot_i.offset;
+        for j in 0..FAST_MAX_SLOTS {
+            let slot_j = &slots[j];
+            if !slot_j.optimizable || slot_j.offset > offset_i {
+                continue;
+            }
+            let n_j = n_cols[j];
+            let block_len = n_i * n_j;
+            let hess_end = hess_cursor + block_len;
+            let block_slice = hess_out.get_mut(hess_cursor..hess_end).ok_or_else(|| {
+                SparseSolverError::Invariant {
+                    message: format!("jacobian Hessian buffer too small for edge {key}"),
+                }
+            })?;
+            for c in 0..n_j {
+                for r in 0..n_i {
+                    let mut acc = 0.0;
+                    for k in 0..m {
+                        acc += jt[r + k * FAST_MAX_BLOCK] * jac_bufs[j][c * FAST_MAX_RESIDUAL + k];
+                    }
+                    block_slice[r + c * n_i] = acc;
+                }
+            }
+            hess_cursor = hess_end;
+            block_count += 1;
+        }
+    }
+    if block_count != plan.lut_blocks.len() {
+        return Err(SparseSolverError::Invariant {
+            message: format!(
+                "jacobian LUT count mismatch for edge {key}: wrote {block_count}, expected {}",
+                plan.lut_blocks.len()
+            ),
+        });
+    }
+    Ok(FastBinaryOutcome::Done {
+        edge_chi2,
+        residual_norm_sq,
+    })
+}
+
+/// Compute local gradient/Hessian blocks for binary factors whose residual and
+/// both slot dimensions all equal `D` (SE2: 3, SE3: 6).
+#[cfg(feature = "fast-assembly")]
+#[allow(clippy::too_many_arguments, clippy::needless_range_loop)]
+fn compute_binary_square_blocks<const D: usize>(
+    key: usize,
+    slots: &[SlotPlan],
+    jac_bufs: &[[f64; FAST_MAX_BLOCK * FAST_MAX_RESIDUAL]; FAST_MAX_SLOTS],
+    r_buf: &[f64; FAST_MAX_RESIDUAL],
+    info_buf: &[f64; FAST_MAX_RESIDUAL * FAST_MAX_RESIDUAL],
+    w: f64,
+    plan: &FactorPlan,
+    grad_out: &mut [f64],
+    hess_out: &mut [f64],
+) -> Result<(), SparseSolverError> {
+    let mut grad_cursor = 0usize;
+    let mut hess_cursor = 0usize;
+    let mut block_count = 0usize;
+    let mut jt = [0.0f64; FAST_MAX_BLOCK * FAST_MAX_RESIDUAL];
+    for i in 0..FAST_MAX_SLOTS {
+        let slot_i = &slots[i];
+        if !slot_i.optimizable {
+            continue;
+        }
+        for r in 0..D {
+            for c in 0..D {
+                let mut acc = 0.0;
+                for p in 0..D {
+                    acc += jac_bufs[i][r * FAST_MAX_RESIDUAL + p]
+                        * info_buf[p + c * FAST_MAX_RESIDUAL];
+                }
+                jt[r + c * D] = w * acc;
+            }
+        }
+
+        let grad_end = grad_cursor + D;
+        let grad_slice = grad_out.get_mut(grad_cursor..grad_end).ok_or_else(|| {
+            SparseSolverError::Invariant {
+                message: format!("jacobian gradient buffer too small for edge {key}"),
+            }
+        })?;
+        for r in 0..D {
+            let mut acc = 0.0;
+            for c in 0..D {
+                acc += jt[r + c * D] * r_buf[c];
+            }
+            grad_slice[r] = acc;
+        }
+        grad_cursor = grad_end;
+
+        let offset_i = slot_i.offset;
+        for j in 0..FAST_MAX_SLOTS {
+            let slot_j = &slots[j];
+            if !slot_j.optimizable || slot_j.offset > offset_i {
+                continue;
+            }
+            let hess_end = hess_cursor + D * D;
+            let block_slice = hess_out.get_mut(hess_cursor..hess_end).ok_or_else(|| {
+                SparseSolverError::Invariant {
+                    message: format!("jacobian Hessian buffer too small for edge {key}"),
+                }
+            })?;
+            for c in 0..D {
+                for r in 0..D {
+                    let mut acc = 0.0;
+                    for k in 0..D {
+                        acc += jt[r + k * D] * jac_bufs[j][c * FAST_MAX_RESIDUAL + k];
+                    }
+                    block_slice[r + c * D] = acc;
+                }
+            }
+            hess_cursor = hess_end;
+            block_count += 1;
+        }
+    }
+    if block_count != plan.lut_blocks.len() {
+        return Err(SparseSolverError::Invariant {
+            message: format!(
+                "jacobian LUT count mismatch for edge {key}: wrote {block_count}, expected {}",
+                plan.lut_blocks.len()
+            ),
+        });
+    }
+    Ok(())
+}
+
+/// Scatter local gradient/Hessian slices into the workspace in deterministic
+/// factor/block order, mirroring the dynamic scatter path.
+#[cfg(feature = "fast-assembly")]
+#[allow(clippy::too_many_lines, clippy::needless_range_loop)]
+fn scatter_contribution_slices(
+    key: usize,
+    plan: &FactorPlan,
+    grad: &[f64],
+    hess: &[f64],
+    workspace: &mut SparseWorkspace,
+) -> Result<(), SparseSolverError> {
+    let slots = &plan.slots;
+    let mut grad_cursor = 0usize;
+    let mut hess_cursor = 0usize;
+    let mut block_count = 0usize;
+    for i in 0..slots.len() {
+        let slot_i = &slots[i];
+        if !slot_i.optimizable {
+            continue;
+        }
+        let n_i = slot_i.cols;
+        let grad_end = grad_cursor + n_i;
+        let grad_slice =
+            grad.get(grad_cursor..grad_end)
+                .ok_or_else(|| SparseSolverError::Invariant {
+                    message: format!("jacobian gradient buffer too small for edge {key}"),
+                })?;
+        let offset_i = slot_i.offset;
+        for (k, &g) in grad_slice.iter().enumerate() {
+            workspace.neg_grad[offset_i + k] -= g;
+        }
+        grad_cursor = grad_end;
+
+        for j in 0..slots.len() {
+            let slot_j = &slots[j];
+            if !slot_j.optimizable || slot_j.offset > offset_i {
+                continue;
+            }
+            let n_j = slot_j.cols;
+            let lut =
+                plan.lut_blocks
+                    .get(block_count)
+                    .ok_or_else(|| SparseSolverError::Invariant {
+                        message: format!(
+                            "jacobian LUT count mismatch for edge {key}: wrote {}, expected {}",
+                            block_count + 1,
+                            plan.lut_blocks.len()
+                        ),
+                    })?;
+            let end = lut.start + lut.len;
+            let indices = plan.lut_indices.get(lut.start..end).ok_or_else(|| {
+                SparseSolverError::Invariant {
+                    message: format!("jacobian LUT indices out of range for edge {key}"),
+                }
+            })?;
+            let block_len = n_i * n_j;
+            let hess_end = hess_cursor + block_len;
+            let block =
+                hess.get(hess_cursor..hess_end)
+                    .ok_or_else(|| SparseSolverError::Invariant {
+                        message: format!("jacobian Hessian buffer too small for edge {key}"),
+                    })?;
+            workspace.insert_matrix_lut_slice(block, n_i, n_j, lut.is_diag, indices);
+            hess_cursor = hess_end;
+            block_count += 1;
+        }
+    }
+    if block_count != plan.lut_blocks.len() {
+        return Err(SparseSolverError::Invariant {
+            message: format!(
+                "jacobian LUT count mismatch for edge {key}: wrote {block_count}, expected {}",
+                plan.lut_blocks.len()
+            ),
+        });
+    }
+    Ok(())
+}
+
 /// Linearize one factor's contribution into the sparse workspace using its
 /// precomputed plan.
 #[cfg(not(feature = "par-factors"))]
@@ -186,6 +600,22 @@ fn assemble_factor(
     chi2_acc: &mut f64,
     residual_norm_sq: &mut f64,
 ) -> Result<(), SparseSolverError> {
+    #[cfg(feature = "fast-assembly")]
+    if fast_binary_plan_candidate(plan) {
+        let mut grad = [0.0f64; FAST_MAX_GRAD];
+        let mut hess = [0.0f64; FAST_MAX_HESS];
+        if let FastBinaryOutcome::Done {
+            edge_chi2,
+            residual_norm_sq: factor_norm_sq,
+        } = compute_binary_contribution_fast(key, edge, vvec, plan, &mut grad, &mut hess)?
+        {
+            scatter_contribution_slices(key, plan, &grad, &hess, workspace)?;
+            *chi2_acc += 2.0 * edge_chi2;
+            *residual_norm_sq += factor_norm_sq;
+            return Ok(());
+        }
+    }
+
     let slots = &plan.slots;
     if slots.len() != edge.vertices().len() {
         return Err(SparseSolverError::Invariant {
@@ -377,6 +807,27 @@ fn compute_factor_contribution(
     plan: &FactorPlan,
     out: &mut FactorContribution,
 ) -> Result<(), SparseSolverError> {
+    #[cfg(feature = "fast-assembly")]
+    if fast_binary_plan_candidate(plan) {
+        let (grad_len, hess_len, _) = contribution_sizes(plan);
+        if out.grad.len() != grad_len {
+            out.grad.resize(grad_len, 0.0);
+        }
+        if out.hess.len() != hess_len {
+            out.hess.resize(hess_len, 0.0);
+        }
+        if let FastBinaryOutcome::Done {
+            edge_chi2,
+            residual_norm_sq,
+        } =
+            compute_binary_contribution_fast(key, edge, vvec, plan, &mut out.grad, &mut out.hess)?
+        {
+            out.edge_chi2 = edge_chi2;
+            out.residual_norm_sq = residual_norm_sq;
+            return Ok(());
+        }
+    }
+
     let slots = &plan.slots;
     if slots.len() != edge.vertices().len() {
         return Err(SparseSolverError::Invariant {
@@ -554,72 +1005,77 @@ fn scatter_factor_contribution(
     *chi2_acc += 2.0 * contrib.edge_chi2;
     *residual_norm_sq += contrib.residual_norm_sq;
 
-    let slots = &plan.slots;
-    let mut grad_cursor = 0usize;
-    let mut hess_cursor = 0usize;
-    let mut block_count = 0usize;
-    for i in 0..slots.len() {
-        let slot_i = &slots[i];
-        if !slot_i.optimizable {
-            continue;
-        }
-        let n_i = slot_i.cols;
-        let grad_end = grad_cursor + n_i;
-        let grad_slice = contrib.grad.get(grad_cursor..grad_end).ok_or_else(|| {
-            SparseSolverError::Invariant {
-                message: format!("jacobian gradient buffer too small for edge {key}"),
-            }
-        })?;
-        let offset_i = slot_i.offset;
-        for (k, &g) in grad_slice.iter().enumerate() {
-            workspace.neg_grad[offset_i + k] -= g;
-        }
-        grad_cursor = grad_end;
+    #[cfg(feature = "fast-assembly")]
+    return scatter_contribution_slices(key, plan, &contrib.grad, &contrib.hess, workspace);
 
-        for j in 0..slots.len() {
-            let slot_j = &slots[j];
-            if !slot_j.optimizable || slot_j.offset > offset_i {
+    #[cfg(not(feature = "fast-assembly"))]
+    {
+        let slots = &plan.slots;
+        let mut grad_cursor = 0usize;
+        let mut hess_cursor = 0usize;
+        let mut block_count = 0usize;
+        for i in 0..slots.len() {
+            let slot_i = &slots[i];
+            if !slot_i.optimizable {
                 continue;
             }
-            let n_j = slot_j.cols;
-            let lut =
-                plan.lut_blocks
-                    .get(block_count)
-                    .ok_or_else(|| SparseSolverError::Invariant {
+            let n_i = slot_i.cols;
+            let grad_end = grad_cursor + n_i;
+            let grad_slice = contrib.grad.get(grad_cursor..grad_end).ok_or_else(|| {
+                SparseSolverError::Invariant {
+                    message: format!("jacobian gradient buffer too small for edge {key}"),
+                }
+            })?;
+            let offset_i = slot_i.offset;
+            for (k, &g) in grad_slice.iter().enumerate() {
+                workspace.neg_grad[offset_i + k] -= g;
+            }
+            grad_cursor = grad_end;
+
+            for j in 0..slots.len() {
+                let slot_j = &slots[j];
+                if !slot_j.optimizable || slot_j.offset > offset_i {
+                    continue;
+                }
+                let n_j = slot_j.cols;
+                let lut = plan.lut_blocks.get(block_count).ok_or_else(|| {
+                    SparseSolverError::Invariant {
                         message: format!(
                             "jacobian LUT count mismatch for edge {key}: wrote {}, expected {}",
                             block_count + 1,
                             plan.lut_blocks.len()
                         ),
-                    })?;
-            let end = lut.start + lut.len;
-            let indices = plan.lut_indices.get(lut.start..end).ok_or_else(|| {
-                SparseSolverError::Invariant {
-                    message: format!("jacobian LUT indices out of range for edge {key}"),
-                }
-            })?;
-            let block_len = n_i * n_j;
-            let hess_end = hess_cursor + block_len;
-            let block = contrib.hess.get(hess_cursor..hess_end).ok_or_else(|| {
-                SparseSolverError::Invariant {
-                    message: format!("jacobian Hessian buffer too small for edge {key}"),
-                }
-            })?;
-            let h_view = na::DMatrixView::from_slice(block, n_i, n_j);
-            workspace.insert_matrix_lut(&h_view, lut.is_diag, indices);
-            hess_cursor = hess_end;
-            block_count += 1;
+                    }
+                })?;
+                let end = lut.start + lut.len;
+                let indices = plan.lut_indices.get(lut.start..end).ok_or_else(|| {
+                    SparseSolverError::Invariant {
+                        message: format!("jacobian LUT indices out of range for edge {key}"),
+                    }
+                })?;
+                let block_len = n_i * n_j;
+                let hess_end = hess_cursor + block_len;
+                let block = contrib.hess.get(hess_cursor..hess_end).ok_or_else(|| {
+                    SparseSolverError::Invariant {
+                        message: format!("jacobian Hessian buffer too small for edge {key}"),
+                    }
+                })?;
+                let h_view = na::DMatrixView::from_slice(block, n_i, n_j);
+                workspace.insert_matrix_lut(&h_view, lut.is_diag, indices);
+                hess_cursor = hess_end;
+                block_count += 1;
+            }
         }
+        if block_count != plan.lut_blocks.len() {
+            return Err(SparseSolverError::Invariant {
+                message: format!(
+                    "jacobian LUT count mismatch for edge {key}: wrote {block_count}, expected {}",
+                    plan.lut_blocks.len()
+                ),
+            });
+        }
+        Ok(())
     }
-    if block_count != plan.lut_blocks.len() {
-        return Err(SparseSolverError::Invariant {
-            message: format!(
-                "jacobian LUT count mismatch for edge {key}: wrote {block_count}, expected {}",
-                plan.lut_blocks.len()
-            ),
-        });
-    }
-    Ok(())
 }
 
 impl SparseAssembler {
