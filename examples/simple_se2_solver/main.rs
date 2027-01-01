@@ -1,6 +1,6 @@
-use rlie::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
+use rlie::edges::impls::binary_lie_between::BetweenSE2EdgeAnalytic;
+use rlie::lie_types::groups::se2::SE2;
 use rlie::lie_types::lie::{LieTrait, TangentW};
-use rlie::lie_types::se2::SE2;
 use rlie::solvers::graph::Graph;
 use rlie::solvers::solver_traits::{LM, SolverTraits};
 use rlie::solvers::sparse_solver::SparseSolver;

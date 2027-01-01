@@ -5,17 +5,17 @@ use std::path::Path;
 
 use nalgebra as na;
 
-use crate::edges::binary_lie_between::{BetweenSE2EdgeAnalytic, BetweenSE3EdgeAnalytic};
-use crate::edges::cam_edge::{CamInfo, PointCam3dEdgeAnalytic};
 use crate::edges::dual_measurement::DualMeasurement;
 use crate::edges::edge::{
     BaseEdge, GraphEdge, JacobianArity, JacobianMode, JacobianTuple, VertexArity, VertexTuple,
 };
+use crate::edges::impls::binary_lie_between::{BetweenSE2EdgeAnalytic, BetweenSE3EdgeAnalytic};
+use crate::edges::impls::cam_edge::{CamInfo, PointCam3dEdgeAnalytic};
 use crate::edges::vertex_tuple::VertexTupleIds;
+use crate::lie_types::groups::se2::SE2;
+use crate::lie_types::groups::se3::SE3;
 use crate::lie_types::lie::{LieTrait, ManifoldW, PointW};
 use crate::lie_types::matrix::{FromDMatrix, ScalarMatrix};
-use crate::lie_types::se2::SE2;
-use crate::lie_types::se3::SE3;
 use crate::na::types::OMatrixf;
 use crate::solvers::graph::{Graph, GraphError};
 use crate::vertices::vertex::{

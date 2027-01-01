@@ -8,3 +8,5 @@ pub(crate) mod error;
 pub(crate) mod separator;
 pub(crate) mod solver;
 pub(crate) mod tree;
+
+pub use solver::{BayesSolver, BayesSolverConfig, BayesSolverError};

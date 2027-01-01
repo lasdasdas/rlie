@@ -130,8 +130,6 @@ pub type PointOf<T, S> = PointW<<T as LieTrait>::Of<S>>;
 // Intentionally no blanket `From<T>`: raw matrices must be wrapped explicitly
 // via `Wrapper::new` / typed constructors so Lie markers are not acquired unchecked.
 
-pub use crate::lie_types::force_into::{ForceInto, ForceIntoRef};
-
 /// Core Lie-group interface used by wrappers and edges.
 ///
 /// A `LieTrait` implementation defines the group's scalar family (`Of<S>`), storage types,

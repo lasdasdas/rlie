@@ -148,7 +148,8 @@ fn pointcam_edge_parses_legacy_layout() {
     use crate::edges::edge::EdgeTraitBase;
     // tag point_id cam_id u v info00 info01 info11
     let line = "EDGE_PROJECT_P2MC 10 20 100 200 1 0 2";
-    let (_id, edge) = <crate::edges::cam_edge::PointCam3dEdgeAnalytic as IO>::read(line).unwrap();
+    let (_id, edge) =
+        <crate::edges::impls::cam_edge::PointCam3dEdgeAnalytic as IO>::read(line).unwrap();
     assert_eq!(edge.get_vertices(), &[10, 20]);
     let meas = edge.meas().into_inner();
     assert_eq!(meas[0], 100.0);
@@ -167,7 +168,8 @@ fn pointcam_edge_parses_inline_intrinsics_layout() {
     // Intrinsics are carried inline in the file but are owned by CamVertex; parser must
     // ignore them and read the actual pixel measurement (u,v).
     let line = "EDGE_PROJECT_XYZ2UVU 10 20 500 600 320 240 100 200 1 0 2";
-    let (_id, edge) = <crate::edges::cam_edge::PointCam3dEdgeAnalytic as IO>::read(line).unwrap();
+    let (_id, edge) =
+        <crate::edges::impls::cam_edge::PointCam3dEdgeAnalytic as IO>::read(line).unwrap();
     assert_eq!(edge.get_vertices(), &[10, 20]);
     let meas = edge.meas().into_inner();
     assert_eq!(meas[0], 100.0);
@@ -183,7 +185,7 @@ fn pointcam_edge_parses_inline_intrinsics_layout() {
 fn pointcam_edge_rejects_wrong_token_count() {
     // 6 values after ids is neither legacy (5) nor inline-intrinsics (9)
     let line = "EDGE_PROJECT_XYZ2UVU 10 20 1 2 3 4 5 6";
-    let err = match <crate::edges::cam_edge::PointCam3dEdgeAnalytic as IO>::read(line) {
+    let err = match <crate::edges::impls::cam_edge::PointCam3dEdgeAnalytic as IO>::read(line) {
         Ok(_) => panic!("expected parse error"),
         Err(err) => err,
     };

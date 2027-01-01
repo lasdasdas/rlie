@@ -1335,9 +1335,9 @@ mod tests {
         clippy::items_after_statements
     )] // Test assertions use exact numeric comparisons/casts/indexing.
     use super::*;
+    use crate::lie_types::groups::se2::SE2;
+    use crate::lie_types::groups::se3::SE3;
     use crate::lie_types::lie::TangentW;
-    use crate::lie_types::se2::SE2;
-    use crate::lie_types::se3::SE3;
     use crate::vertices::vertex::{LieVertex, PointLieVertex};
     use nalgebra as na;
 

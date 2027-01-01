@@ -21,14 +21,6 @@ pub mod edges {
     }
 
     pub use dual_measurement::DualMeasurement;
-
-    // Backward-compatible module paths.
-    pub use impls::binary_lie_between;
-    pub use impls::cam_edge;
-    pub use impls::cam_relative_edge;
-    pub use impls::cam_relative_scale_free_edge;
-    pub use impls::pt_lie;
-    pub use impls::unary_lie;
 }
 
 pub mod kernels;
@@ -39,7 +31,6 @@ pub mod vertices {
 
 pub mod lie_types {
     pub mod composition;
-    pub mod force_into;
     pub mod lie;
     pub mod lie_na;
     pub mod matrix;
@@ -53,11 +44,6 @@ pub mod lie_types {
         pub mod se3;
         pub mod so3;
     }
-
-    // Backward-compatible module paths.
-    pub use groups::se2;
-    pub use groups::se3;
-    pub use groups::so3;
 }
 
 pub mod na {
@@ -65,7 +51,6 @@ pub mod na {
 }
 
 pub mod solvers {
-    pub(crate) mod bayes;
     pub mod bayes_solver;
     #[cfg(test)]
     mod dense_parity_test;
@@ -73,7 +58,6 @@ pub mod solvers {
     pub(crate) mod lm_policy;
     pub mod noise;
     pub mod solver_traits;
-    pub(crate) mod sparse;
     pub mod sparse_solver;
 }
 

@@ -8,14 +8,14 @@ use std::marker::PhantomData;
 use rand::RngExt;
 use rand_distr::num_traits::Inv;
 
-use rlie::edges::binary_lie_between::BetweenEdgeAnalytic;
-use rlie::edges::pt_lie::*;
-use rlie::edges::unary_lie::*;
+use rlie::edges::impls::binary_lie_between::BetweenEdgeAnalytic;
+use rlie::edges::impls::pt_lie::*;
+use rlie::edges::impls::unary_lie::*;
+use rlie::lie_types::groups::se2::SE2;
+use rlie::lie_types::groups::se3::SE3;
+use rlie::lie_types::groups::so3::SO3;
 use rlie::lie_types::lie::*;
 use rlie::lie_types::matrix::*;
-use rlie::lie_types::se2::SE2;
-use rlie::lie_types::se3::SE3;
-use rlie::lie_types::so3::SO3;
 use rlie::na::types::*;
 use rlie::solvers::graph::Graph;
 use rlie::solvers::noise::try_sample_normal;
@@ -152,9 +152,9 @@ where
     rlie::vertices::vertex::PointLieVertex<LieType>:
         rlie::edges::edge::VertexSpec + Clone + Send + Sync + 'static,
     BetweenEdgeAnalytic<LieType>: rlie::edges::edge::EdgeTrait + Clone + Send + Sync + 'static,
-    rlie::edges::unary_lie::UnaryEdgeAnalytic<LieType>:
+    rlie::edges::impls::unary_lie::UnaryEdgeAnalytic<LieType>:
         rlie::edges::edge::EdgeTrait + Clone + Send + Sync + 'static,
-    rlie::edges::pt_lie::PointLieEdgeAnalytic<LieType>:
+    rlie::edges::impls::pt_lie::PointLieEdgeAnalytic<LieType>:
         rlie::edges::edge::EdgeTrait + Clone + Send + Sync + 'static,
 {
     fn new_trajectory(num_poses: usize) -> Self {

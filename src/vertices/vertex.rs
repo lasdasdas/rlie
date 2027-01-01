@@ -2,12 +2,12 @@ use std::marker::PhantomData;
 
 use nalgebra as na;
 
+use crate::lie_types::groups::se2::SE2;
+use crate::lie_types::groups::se3::SE3;
+use crate::lie_types::groups::so3::SO3;
 use crate::lie_types::lie::{AlgebraW, LieTrait, ManifoldW, PointW, TangentW, VertexDataFamily};
 use crate::lie_types::matrix::{FromDMatrix, RealNorm};
 use crate::lie_types::scalar::{LieScalar, RealLift, RealPart};
-use crate::lie_types::se2::SE2;
-use crate::lie_types::se3::SE3;
-use crate::lie_types::so3::SO3;
 use crate::na::types::OVectorf;
 
 use crate::utils::CastAsAny;
@@ -724,7 +724,7 @@ pub struct Calib4;
 ///
 /// This is a plain 4D optimizable parameter (not a Lie-group manifold). It is
 /// intended for differentiable calibration edges (see
-/// [`crate::edges::cam_edge::PointCamCalib3dEdgeAnalytic`]).
+/// [`crate::edges::impls::cam_edge::PointCamCalib3dEdgeAnalytic`]).
 pub type CamCalibVertex =
     BaseVertex<na::SVector<f64, 4>, na::SVector<f64, 4>, PhantomData<NoneT>, Calib4>;
 

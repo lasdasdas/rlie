@@ -1,14 +1,14 @@
 use crate::edges::edge::{
     Analytic, AnalyticJacobian, Autodiff, EdgeOf, JacobianMode, TypedEdge, VertexTuple,
 };
+use crate::lie_types::groups::se2::SE2;
+use crate::lie_types::groups::se3::SE3;
+use crate::lie_types::groups::so3::SO3;
 use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, LieScalar, LieTrait, ManifoldOf, ManifoldW, PointOf,
     PointW, RealLift, RealPart,
 };
 use crate::lie_types::matrix::{SqMatrixTrait, ToDMatrix};
-use crate::lie_types::se2::SE2;
-use crate::lie_types::se3::SE3;
-use crate::lie_types::so3::SO3;
 use crate::vertices::vertex::{LieVertex, PointLieVertex};
 
 #[derive(Clone, Copy, Debug, Default)]

@@ -8,11 +8,11 @@ mod tests {
     )] // Test assertions use exact numeric comparisons/casts/indexing.
     use nalgebra as na;
 
-    use crate::edges::binary_lie_between::{BetweenSE2EdgeAnalytic, BetweenSE3EdgeAnalytic};
+    use crate::edges::impls::binary_lie_between::{BetweenSE2EdgeAnalytic, BetweenSE3EdgeAnalytic};
+    use crate::lie_types::groups::se2::SE2;
+    use crate::lie_types::groups::se3::SE3;
     use crate::lie_types::lie::{LieTrait, ManifoldW, TangentW};
     use crate::lie_types::matrix::SqMatrixTrait;
-    use crate::lie_types::se2::SE2;
-    use crate::lie_types::se3::SE3;
     use crate::solvers::bayes_solver::BayesSolver;
     use crate::solvers::graph::Graph;
     use crate::solvers::solver_traits::{LM, LMOpts, SolveResult, SolverTraits};

@@ -6,8 +6,8 @@ use crate::solvers::lm_policy::{StepDecision, chi2_converged, decide_lm_step, gr
 use crate::solvers::solver_traits::{
     Dogleg, DoglegOpts, GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason,
 };
-use crate::solvers::sparse::Ordering;
-use crate::solvers::sparse::assembly::SparseAssembler;
+use crate::solvers::sparse_solver::Ordering;
+use crate::solvers::sparse_solver::assembly::SparseAssembler;
 use crate::utils::Timer;
 
 #[cfg(test)]
@@ -15,7 +15,7 @@ use crate::solvers::graph::GraphError;
 #[cfg(test)]
 use crate::vertices::vertex::EdgeId;
 
-pub use crate::solvers::sparse::error::SparseSolverError;
+pub use crate::solvers::sparse_solver::error::SparseSolverError;
 
 /// Batch sparse solver (Gauss-Newton / LM / Dogleg).
 ///
@@ -562,12 +562,12 @@ mod tests {
         clippy::items_after_statements
     )] // Test assertions use exact numeric comparisons/casts/indexing.
     use super::*;
-    use crate::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
     use crate::edges::edge::{ComputeJacobianTrait, EdgeError, EdgeEvaluateTrait, EdgeTraitBase};
-    use crate::edges::unary_lie::UnarySE2EdgeAnalytic;
+    use crate::edges::impls::binary_lie_between::BetweenSE2EdgeAnalytic;
+    use crate::edges::impls::unary_lie::UnarySE2EdgeAnalytic;
+    use crate::lie_types::groups::se2::SE2;
     use crate::lie_types::lie::{LieTrait, ManifoldW, TangentW};
     use crate::lie_types::matrix::{DMatrixViewF64Dyn, SqMatrixTrait};
-    use crate::lie_types::se2::SE2;
     use crate::vertices::vertex::{LieVertex, SE2Vertex, VertexTrait};
     use nalgebra as na;
     use std::sync::Arc;
@@ -575,8 +575,8 @@ mod tests {
 
     #[test]
     fn assembler_incremental_structural_edits_keep_results() {
-        use crate::solvers::sparse::assembly::SparseAssembler;
-        use crate::solvers::sparse::workspace::Ordering;
+        use crate::solvers::sparse_solver::assembly::SparseAssembler;
+        use crate::solvers::sparse_solver::workspace::Ordering;
 
         fn add_between(g: &mut Graph, a: usize, b: usize, dx: f64, dy: f64, dtheta: f64) -> usize {
             let e = BetweenSE2EdgeAnalytic::try_new_raw(
@@ -633,7 +633,7 @@ mod tests {
 
     fn assembler_linearize_chi2(
         g: &mut Graph,
-        assembler: &mut crate::solvers::sparse::assembly::SparseAssembler,
+        assembler: &mut crate::solvers::sparse_solver::assembly::SparseAssembler,
     ) -> f64 {
         let max_grad = assembler.linearize(g).unwrap();
         assert!(max_grad.is_finite());
@@ -989,7 +989,7 @@ mod tests {
 
     #[test]
     fn dogleg_solves_simple_se2_problem() {
-        use crate::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
+        use crate::edges::impls::binary_lie_between::BetweenSE2EdgeAnalytic;
         use crate::solvers::solver_traits::{Dogleg, DoglegOpts, SolverTraits};
 
         let mut graph = Graph::default();
@@ -1024,12 +1024,12 @@ mod tests {
 
     #[test]
     fn huber_kernel_downweights_outlier_end_to_end() {
-        use crate::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
-        use crate::edges::unary_lie::UnarySE2EdgeAnalytic;
+        use crate::edges::impls::binary_lie_between::BetweenSE2EdgeAnalytic;
+        use crate::edges::impls::unary_lie::UnarySE2EdgeAnalytic;
         use crate::edges::vertex_tuple::VertexSpec;
         use crate::kernels::huber::Huber;
+        use crate::lie_types::groups::se2::SE2;
         use crate::lie_types::lie::{LieTrait, TangentW};
-        use crate::lie_types::se2::SE2;
         use crate::vertices::vertex::LieVertex;
 
         fn solve(use_huber: bool) -> f64 {

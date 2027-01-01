@@ -2,9 +2,9 @@ use std::hint::black_box;
 
 use criterion::{Criterion, criterion_group, criterion_main};
 
+use rlie::lie_types::groups::se3::SE3;
+use rlie::lie_types::groups::so3::SO3;
 use rlie::lie_types::lie::TangentW;
-use rlie::lie_types::se3::SE3;
-use rlie::lie_types::so3::SO3;
 
 fn bench_so3(c: &mut Criterion) {
     let t = TangentW::<SO3>::na_new([0.1, -0.2, 0.3]);

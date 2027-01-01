@@ -1,12 +1,12 @@
 use super::*;
-use crate::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
 use crate::edges::edge::{ComputeJacobianTrait, EdgeError, EdgeEvaluateTrait, EdgeTraitBase};
-use crate::edges::unary_lie::UnaryEdgeAnalytic;
+use crate::edges::impls::binary_lie_between::BetweenSE2EdgeAnalytic;
+use crate::edges::impls::unary_lie::UnaryEdgeAnalytic;
 use crate::kernels::Kernel;
+use crate::lie_types::groups::se2::SE2;
+use crate::lie_types::groups::se3::SE3;
 use crate::lie_types::lie::{LieTrait, ManifoldW, TangentW};
 use crate::lie_types::matrix::{DMatrixViewF64Dyn, RealNorm, SqMatrixTrait};
-use crate::lie_types::se2::SE2;
-use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::{LieVertex, SE2Vertex, VertexMeta, VertexTrait};
 
 #[test]
@@ -661,7 +661,7 @@ fn non_send_sync_kernel_can_be_used_outside_graph_storage() {
 #[test]
 fn bayes_solver_dogleg_handles_linear_marginal_factors() {
     use crate::edges::edge::BoxedEdge;
-    use crate::solvers::bayes::solver::BayesSolver;
+    use crate::solvers::bayes_solver::solver::BayesSolver;
     use crate::solvers::solver_traits::DoglegOpts;
     use crate::vertices::vertex::BoxedVertex;
 

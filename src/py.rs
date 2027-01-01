@@ -50,12 +50,12 @@ fn extract_fixed_matrix_rows(obj: &Bound<'_, PyAny>, er: usize, ec: usize) -> Py
     }
 }
 
-use crate::edges::binary_lie_between::*;
 use crate::edges::edge::EdgeEvaluateTrait;
+use crate::edges::impls::binary_lie_between::*;
+use crate::lie_types::groups::se2::SE2;
+use crate::lie_types::groups::se3::SE3;
+use crate::lie_types::groups::so3::SO3;
 use crate::lie_types::lie::*;
-use crate::lie_types::se2::SE2;
-use crate::lie_types::se3::SE3;
-use crate::lie_types::so3::SO3;
 use crate::vertices::vertex::{
     BoxedVertex, GraphVertex, SE2Vertex, SE3Vertex, SO3Vertex, VertexTrait,
 };

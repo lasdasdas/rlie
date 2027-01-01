@@ -5,8 +5,8 @@ use nalgebra as na;
 
 use crate::edges::edge::EdgeTrait;
 use crate::solvers::graph::{Graph, GraphError};
-use crate::solvers::sparse::error::SparseSolverError;
-use crate::solvers::sparse::workspace::{
+use crate::solvers::sparse_solver::error::SparseSolverError;
+use crate::solvers::sparse_solver::workspace::{
     BlockGraph, GraphShape, Ordering, OrderingStats, SparseWorkspace,
 };
 use crate::vertices::vertex::VertexTrait;
@@ -1342,10 +1342,10 @@ struct LutBlock {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
+    use crate::edges::impls::binary_lie_between::BetweenSE2EdgeAnalytic;
+    use crate::lie_types::groups::se2::SE2;
     use crate::lie_types::lie::{LieTrait, ManifoldW, TangentW};
     use crate::lie_types::matrix::SqMatrixTrait;
-    use crate::lie_types::se2::SE2;
     use crate::vertices::vertex::{SE2Vertex, VertexId};
     use nalgebra as na;
 

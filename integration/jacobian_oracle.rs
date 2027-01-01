@@ -4,24 +4,24 @@
 mod tests {
     use nalgebra as na;
 
-    use rlie::edges::binary_lie_between::{
+    use rlie::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait};
+    use rlie::edges::impls::binary_lie_between::{
         BetweenSE2EdgeAnalytic, BetweenSE3EdgeAnalytic, BetweenSE3EdgeAutodiff,
     };
-    use rlie::edges::cam_edge::{PointCam3dEdgeAnalytic, PointCam3dEdgeAutodiff};
-    use rlie::edges::cam_relative_edge::CamRelativeSE3EdgeAnalytic;
-    use rlie::edges::cam_relative_scale_free_edge::{
+    use rlie::edges::impls::cam_edge::{PointCam3dEdgeAnalytic, PointCam3dEdgeAutodiff};
+    use rlie::edges::impls::cam_relative_edge::CamRelativeSE3EdgeAnalytic;
+    use rlie::edges::impls::cam_relative_scale_free_edge::{
         CamRelativeScaleFreeSE3EdgeAnalytic, CamRelativeScaleFreeSE3EdgeAutodiff,
     };
-    use rlie::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait};
-    use rlie::edges::pt_lie::{
+    use rlie::edges::impls::pt_lie::{
         PointLieSE2EdgeAnalytic, PointLieSE2EdgeAutodiff, PointLieSE3EdgeAnalytic,
         PointLieSE3EdgeAutodiff,
     };
-    use rlie::edges::unary_lie::{UnarySE2EdgeAnalytic, UnarySE3EdgeAnalytic};
+    use rlie::edges::impls::unary_lie::{UnarySE2EdgeAnalytic, UnarySE3EdgeAnalytic};
+    use rlie::lie_types::groups::se2::SE2;
+    use rlie::lie_types::groups::se3::SE3;
     use rlie::lie_types::lie::{LieTrait, ManifoldW, TangentW};
     use rlie::lie_types::matrix::SqMatrixTrait;
-    use rlie::lie_types::se2::SE2;
-    use rlie::lie_types::se3::SE3;
     use rlie::vertices::vertex::{CamVertex, LieVertex, PointLieVertex, VertexTrait};
 
     const FD_EPS: f64 = 1e-6;
@@ -340,7 +340,7 @@ mod tests {
         let meas = TangentW::<SE3>::na_new([0.18, 0.02, -0.12, 0.09, -0.04, 0.18]).eexp();
         let info = <SE3 as LieTrait>::JacobianT::identity();
         let mut analytic = UnarySE3EdgeAnalytic::try_new_raw(meas, [0], info).unwrap();
-        let mut autodiff = rlie::edges::unary_lie::UnaryEdgeAutodiff::<
+        let mut autodiff = rlie::edges::impls::unary_lie::UnaryEdgeAutodiff::<
             rlie::lie_types::groups::se3::SE3,
         >::try_new_raw(meas, [0], info)
         .unwrap();
@@ -365,7 +365,7 @@ mod tests {
         let meas = TangentW::<SE2>::na_new([0.18, -0.08, 0.28]).eexp();
         let info = <SE2 as LieTrait>::JacobianT::identity();
         let mut analytic = UnarySE2EdgeAnalytic::try_new_raw(meas, [0], info).unwrap();
-        let mut autodiff = rlie::edges::unary_lie::UnaryEdgeAutodiff::<
+        let mut autodiff = rlie::edges::impls::unary_lie::UnaryEdgeAutodiff::<
             rlie::lie_types::groups::se2::SE2,
         >::try_new_raw(meas, [0], info)
         .unwrap();
@@ -491,12 +491,13 @@ mod tests {
         let meas = TangentW::<SE3>::na_new([0.18, -0.09, 0.39, 0.04, -0.02, 0.09]).eexp();
         let info = <SE3 as LieTrait>::JacobianT::identity();
         let mut analytic = CamRelativeSE3EdgeAnalytic::try_new_raw(meas, [0, 1], info).unwrap();
-        let mut autodiff = rlie::edges::cam_relative_edge::CamRelativeSE3EdgeAutodiff::try_new_raw(
-            meas,
-            [0, 1],
-            info,
-        )
-        .unwrap();
+        let mut autodiff =
+            rlie::edges::impls::cam_relative_edge::CamRelativeSE3EdgeAutodiff::try_new_raw(
+                meas,
+                [0, 1],
+                info,
+            )
+            .unwrap();
         analytic.compute_jacobians(&vrefs);
         autodiff.compute_jacobians(&vrefs);
         let j_a = vec![

@@ -2,7 +2,7 @@
 name = "rlie"
 version = "1.91.0"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.101"
 exclude = ["testdata/**"]
 
 [lints.clippy]
@@ -118,6 +118,10 @@ path = "integration/vertex_alloc_count.rs"
 [[test]]
 name = "graph_chi2_alloc"
 path = "integration/graph_chi2_alloc.rs"
+
+[[test]]
+name = "bayes_alloc_count"
+path = "integration/bayes_alloc_count.rs"
 
 [dev-dependencies]
 criterion = "0.8.2"

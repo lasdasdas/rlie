@@ -4,9 +4,9 @@ use nalgebra as na;
 use crate::edges::edge::{
     Analytic, AnalyticJacobian, Autodiff, BaseEdge, EdgeOf, JacobianMode, TypedEdge, VertexTuple,
 };
+use crate::lie_types::groups::se2::SE2;
+use crate::lie_types::groups::se3::SE3;
 use crate::lie_types::lie::{LieScalar, ManifoldW, PointW, RealLift, RealPart};
-use crate::lie_types::se2::SE2;
-use crate::lie_types::se3::SE3;
 use crate::na::types::OMatrixf;
 use crate::vertices::vertex::{
     CamCalibVertex, CamVertex, CameraIntrinsics, PointLieVertex, SE3Vertex,
@@ -30,7 +30,7 @@ pub trait CamDepthPolicy: Copy {
 }
 
 impl CamDepthPolicy for PointCamKind {
-    const MIN_DEPTH: f64 = crate::edges::cam_edge::MIN_DEPTH;
+    const MIN_DEPTH: f64 = crate::edges::impls::cam_edge::MIN_DEPTH;
 }
 
 pub type JacobianTypes = (ActJacobianCamPointW, ActJacobianCamW);

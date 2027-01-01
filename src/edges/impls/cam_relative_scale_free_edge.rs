@@ -4,8 +4,8 @@ use nalgebra as na;
 use crate::edges::edge::{
     Analytic, AnalyticJacobian, Autodiff, EdgeOf, JacobianMode, TypedEdge, VertexTuple,
 };
+use crate::lie_types::groups::se3::SE3;
 use crate::lie_types::lie::{JacobianW, LieScalar, LieTrait, ManifoldW, RealLift, RealPart};
-use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::CamVertex;
 
 #[derive(Clone, Copy, Debug, Default)]
