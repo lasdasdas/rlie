@@ -36,11 +36,9 @@ impl CamDepthPolicy for PointCamKind {
 pub type JacobianTypes = (ActJacobianCamPointW, ActJacobianCamW);
 pub type VertexTypes = (PointLieVertex<SE3>, CamVertex);
 
-/// Represents the constraint between point projected in a camera
-/// and a point in space.
+/// Camera-point reprojection constraint (2D pixel measurement).
 ///
-/// The factor is skipped while the point has no usable depth in the camera frame:
-/// residual and jacobian are set to zero, so the observation does not move the solve. Use
+/// Skipped (zero residual/jacobian) when depth is not usable. Use
 /// [`PointCam3dEdgeAnalytic::projects_point`] to reject such measurements up front.
 pub type PointCam3dEdge<Mode> =
     EdgeOf<PointW<SE2>, CamInfo, 2, JacobianTypes, VertexTypes, Mode, PointCamKind>;
@@ -235,14 +233,8 @@ where
     }
 }
 
-// -----------------------------------------------------------------------------
-// Calibration-differentiable camera edge (A11)
-// -----------------------------------------------------------------------------
-//
-// This variant treats camera intrinsics (fx, fy, cx, cy) as an optimizable 4D
-// Euclidean vertex instead of fixed f64 storage. Residual evaluation is written
-// over the generic scalar `S`, so autodiff propagates derivatives through
-// intrinsics as well as pose/point.
+// Calibration-differentiable camera edge: intrinsics `(fx, fy, cx, cy)` are an
+// optimizable 4D vertex, and residuals are generic over `S` for autodiff.
 
 pub type ActJacobianCamCalibW = OMatrixf<f64, 2, 4>;
 pub type JacobianTypesCalib = (ActJacobianCamPointW, ActJacobianCamW, ActJacobianCamCalibW);

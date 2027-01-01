@@ -200,7 +200,6 @@ fn rejected_step_does_not_commit_pending_linpoint() {
     let mut g = Graph::default();
     let mut verts = perturbed_vertices(3);
     let edges = odometry_edges(3);
-    // Build manually so we can inspect tree state.
     let mut solver = BayesSolver::new(&mut g).unwrap();
     solver
         .update_with_opts(
@@ -212,7 +211,7 @@ fn rejected_step_does_not_commit_pending_linpoint() {
             },
         )
         .unwrap();
-    // no iterations run, but build/extend set linpoints directly
+    // max_iter=0: build/extend set linpoints, but no LM iteration runs.
     assert!(solver.tree.linpoint_contains(0));
     assert!(solver.tree.linpoint_contains(1));
 }
@@ -259,8 +258,7 @@ fn incremental_insertion_impl(threshold: f64, n: usize, loop_every: usize) {
     let mut incremental = BayesSolver::new(&mut incremental_graph).unwrap();
     incremental.set_relinearize_threshold(threshold).unwrap();
 
-    // Everything fed to the incremental solver, recorded so the batch solve
-    // sees exactly the same problem.
+    // Record inputs so the batch solve sees the same problem.
     let mut fed_vertices: Vec<(usize, BoxedVertex)> = Vec::new();
     let mut fed_edges: Vec<BoxedEdge> = Vec::new();
 

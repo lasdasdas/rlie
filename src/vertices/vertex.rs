@@ -680,9 +680,7 @@ mod tests {
     }
 }
 
-// //
-// // ------------------ CUSTOM IMPLEMENTATIONS ------------------
-// //
+// Concrete vertex type aliases.
 
 pub type LieVertex<LieType> =
     BaseVertex<ManifoldW<LieType>, TangentW<LieType>, PhantomData<NoneT>, LieType>;
@@ -698,7 +696,6 @@ pub type SE3PtVertex = PointLieVertex<SE3>;
 pub type SO3PtVertex = PointLieVertex<SO3>;
 
 pub type CamVertex = BaseVertex<ManifoldW<SE3>, TangentW<SE3>, CameraIntrinsics, SE3>;
-// pub type CamVertex = VertexCam<ManifoldW<SE3>, CameraIntrinsics>;
 
 impl CamVertex {
     /// Creates a camera vertex after validating intrinsics.

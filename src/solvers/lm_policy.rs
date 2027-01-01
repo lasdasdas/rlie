@@ -49,8 +49,7 @@ pub fn decide_lm_step(
     let numerical_failure = !prev_chi2.is_finite() || !new_chi2.is_finite();
     let actual = prev_chi2 - new_chi2;
 
-    // C5: when a model-predicted reduction is available, require a positive
-    // gain ratio (rho) for acceptance, not just any tiny chi2 decrease.
+    // Require a positive gain ratio when a predicted reduction is available.
     let rho_ok = match predicted_reduction {
         Some(pred) if pred.is_finite() && pred > 0.0 && actual.is_finite() => {
             (actual / pred) > 1e-3

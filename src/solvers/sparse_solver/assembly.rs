@@ -407,22 +407,18 @@ impl SparseAssembler {
         let layout_changed = new_layout != self.layout_sig;
 
         if layout_changed {
-            // Supported layout edit: append new vertices at the end while preserving
-            // all existing vertex offsets/dofs/optimizable flags. We can extend the
-            // existing permutation and rebuild symbolic structure without an
-            // expensive METIS/AMD recomputation.
+            // Append-only layout edits can extend the existing permutation.
             if Self::is_layout_append_compatible(&self.layout_sig, &new_layout)
                 && self.rebuild_keeping_perm(graph, new_layout)?
             {
                 return Ok(());
             }
-            // Unsupported layout change (removed/moved/shrunk/retyped vertices): full rebuild.
+            // Unsupported layout change: full rebuild.
             *self = Self::try_new(graph, self.ordering)?;
             return Ok(());
         }
 
-        // Layout unchanged: structural edit is an edge add/remove (or equivalent).
-        // Try an incremental symbolic/LUT update before falling back.
+        // Layout unchanged: edge add/remove (or equivalent).
         let new_factor_ids: HashSet<usize> = graph.factor_ids().into_iter().collect();
         let old_factor_ids: HashSet<usize> = self
             .jacobian_ws
@@ -432,8 +428,7 @@ impl SparseAssembler {
             .collect();
 
         if new_factor_ids == old_factor_ids {
-            // Same layout and same edge-id set, but generation changed. This can
-            // happen with unchecked/test-only edge replacement; be conservative.
+            // Same layout/edge ids but generation changed (e.g. unchecked replacement): rebuild.
             *self = Self::try_new(graph, self.ordering)?;
             return Ok(());
         }
@@ -471,9 +466,7 @@ impl SparseAssembler {
             }
 
             if needs_pattern_rebuild {
-                // New edge introduces blocks outside the existing symbolic pattern.
-                // Rebuild pattern+symbolic factorization but REUSE the existing
-                // permutation (skip METIS/AMD), which is the expensive part.
+                // New blocks outside the symbolic pattern: rebuild pattern/factorization, keep permutation.
                 if !self.rebuild_keeping_perm(graph, new_layout)? {
                     *self = Self::try_new(graph, self.ordering)?;
                 }

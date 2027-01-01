@@ -19,7 +19,6 @@ pub struct SO3<S: LieScalar + RealLift + RealPart + 'static = f64>(
     core::marker::PhantomData<fn() -> S>,
 );
 
-//Jblanco eq: TODO
 #[allow(clippy::suboptimal_flops)]
 #[must_use]
 pub fn rotation_matrix(n: na::Vector3<f64>, theta: f64) -> OMatrixf<f64, 3, 3> {
@@ -367,7 +366,6 @@ mod tests {
         TangentW::<SO3>::new(OVectorf::<f64, 3>::new(v.x, v.y, v.z))
     }
 
-    // Variants of log exp round trip at 0
     #[test]
     fn log_exp_at_zero_0() {
         test_log_exp(axis_angle([1.0, 1.0, 1.0], 0.0), CMP_E);
@@ -388,9 +386,6 @@ mod tests {
         test_log_exp(axis_angle([1.0, 1.0, 1.0], 0.0 - EPS_HALF), CMP_E);
     }
 
-    // TODO test continuity
-
-    // Variants of log exp round trip at PI
     #[test]
     fn log_exp_at_pi_0() {
         test_log_exp(
@@ -423,9 +418,6 @@ mod tests {
         );
     }
 
-    // TODO check continuity
-
-    // Test for single axis
     #[test]
     fn log_exp_axis_0() {
         test_log_exp(
@@ -487,10 +479,8 @@ mod tests {
             axis_angle([0.0, 0.0, 1.0], std::f64::consts::PI - EPS_DOUBLE),
             CMP_HIGH,
         );
-        // TODO check continuity
     }
 
-    // Test fractions of pi
     #[test]
     fn test_so3_edge_cases10() {
         test_log_exp(
@@ -593,9 +583,6 @@ mod tests {
         let t_above = axis_angle([0.0, 0.0, 1.0], std::f64::consts::PI + EPS_DOUBLE);
         let R_above = t_above.eexp();
         let R_underlying = t_above.eexp().into_inner();
-        // let R_view: &ManifoldW<SO3> = (&R_underlying).into();
-
-        // assert_matrices_approx_eq!(R_above.as_inner(), R_pi.as_inner(), CMP_E);
     }
 
     #[test]

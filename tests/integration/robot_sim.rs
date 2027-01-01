@@ -1,6 +1,5 @@
-// Shared test fixture module; not all helpers are used by every test target.
+// Shared test fixture module; not every test target uses every helper.
 #![allow(dead_code)]
-// #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 
 use core::f64;
 use std::marker::PhantomData;
@@ -158,28 +157,20 @@ where
         rlie::edges::edge::EdgeTrait + Clone + Send + Sync + 'static,
 {
     fn new_trajectory(num_poses: usize) -> Self {
-        // type LieVertex<U> = BaseVertex<ManifoldW<U>, U>;
         let mut s = Graph::default();
-        // Base reference
         let mut sbr = Graph::default();
 
         let x0 = ManifoldW::<LieType>::identity();
 
         let mut state_s = x0;
-        // Base reference
         let mut state_sbr = x0;
         let start = s.add_vertex(LieVertex::new(x0, false)).unwrap().as_usize() + 1;
         sbr.add_vertex(LieVertex::new(x0, false)).unwrap();
         for i in start..(num_poses + start) {
-            //Produce a random step in the robot.
-            //x_meas will be the true pose of the robot.
-            //x its SE3 representation in step
-            //we update state_sbr
             let x_true = LieType::rand_tangent_0(1.4, 1e-1).eexp();
             state_sbr *= x_true;
             sbr.add_vertex(LieVertex::new(state_sbr, true)).unwrap();
 
-            //We add noise to the noised measurement
             let x_meas = x_true * LieType::rand_tangent_0(1e-10, 1e-10).eexp();
 
             state_s *= x_meas;
@@ -199,7 +190,6 @@ where
         }
     }
 
-    /// Add `num_loop_closures` of loop closure events
     fn add_random_loop_closures(&mut self, num_loop_closures: usize) {
         let scale = 4.0;
         let sigma_t = scale * 1e-1;
@@ -268,7 +258,6 @@ where
             inserted_lp_edges += 1;
         }
     }
-    /// Add a INS measurement for all vertices in our trajetory.
     fn add_unary_for_all(&mut self) {
         let scale = 4.0;
         let sigma_t = scale * 1e-1;
@@ -352,15 +341,12 @@ where
             let pose = self.get_manifold(idx);
             let pt_global = pose * pt;
 
-            // We insert the point as if we observed it
             let pt_global_meas = pt_global + LieType::rand_pt(sigma_t, sigma_r);
 
-            // Insert ground truth to solver base reference
             self.sc
                 .sbr
                 .add_vertex(PointLieVertex::new(pt_global, true))
                 .unwrap();
-            // Insert simulated value in solver
             let vertex_id = self
                 .sc
                 .s
@@ -374,7 +360,6 @@ where
                 let pose_neighbor = self.get_manifold(local_idx);
                 //TODO insert local measurement to base reference
                 let pt_local = pose_neighbor.inverse() * pt_global;
-                // We insert the point as if we observed it
                 let pt_local_meas = pt_local + LieType::rand_pt(sigma_t, sigma_r);
                 let information = LieType::info_pt(sigma_t, sigma_r);
 
@@ -411,9 +396,7 @@ mod test_io {
 
         println!("init noise is: {}", sf.sc.s.chi2().unwrap());
 
-        // -------------------------------------------------------------------------
-        // SPARSE SOLVER
-        // -------------------------------------------------------------------------
+        // Sparse solver.
         let (chi2_sparse, graph_sparse) = {
             let mut graph = sf.sc.s.clone();
             graph.vertex_mut(gauge_vertex).unwrap().optimizable(false);
@@ -424,9 +407,7 @@ mod test_io {
             (opt_res.chi, graph)
         };
 
-        // -------------------------------------------------------------------------
-        // BAYES SOLVER
-        // -------------------------------------------------------------------------
+        // Bayes solver.
         let (chi2_bayes, graph_bayes) = {
             let mut graph = sf.sc.s.clone();
             graph.vertex_mut(gauge_vertex).unwrap().optimizable(false);
@@ -449,7 +430,7 @@ mod test_io {
         println!("SparseSolver chi2: {chi2_sparse}");
         println!("BayesSolver chi2:  {chi2_bayes}");
 
-        // Compare with ground truth
+        // Compare with ground truth.
         let gt = &sf.sc.sbr;
         let compare_graph = |name: &str, g: &Graph| {
             let mut total = 0.0;
@@ -494,9 +475,7 @@ mod test_io {
         let split_threshold: usize = 100;
         let gauge_vertex = sf.sc.s.vertices().map(|(id, _)| id).min().unwrap();
 
-        // -------------------------------------------------------------------------
-        // FULL BAYES SOLVE
-        // -------------------------------------------------------------------------
+        // Full Bayes solve.
         let (chi2_full_bayes, graph_full_bayes) = {
             let mut graph = sf.sc.s.clone();
             graph.vertex_mut(gauge_vertex).unwrap().optimizable(false);
@@ -517,9 +496,7 @@ mod test_io {
             (chi2, graph)
         };
 
-        // -------------------------------------------------------------------------
-        // FULL SPARSE SOLVE
-        // -------------------------------------------------------------------------
+        // Full sparse solve.
         let (chi2_full_sparse, graph_full_sparse) = {
             let mut graph = sf.sc.s.clone();
             graph.vertex_mut(gauge_vertex).unwrap().optimizable(false);
@@ -545,9 +522,7 @@ mod test_io {
             .chi
         };
 
-        // -------------------------------------------------------------------------
-        // INCREMENTAL BAYES SOLVE
-        // -------------------------------------------------------------------------
+        // Incremental Bayes solve.
         let (chi2_incremental_bayes, graph_incremental_bayes) = {
             let mut graph_split = sf.sc.s.clone();
             graph_split
@@ -649,9 +624,7 @@ mod test_io {
             (chi2, graph)
         };
 
-        // -------------------------------------------------------------------------
-        // PRINT RESULTS
-        // -------------------------------------------------------------------------
+        // Results.
         println!("chi2 results ===");
         println!("full bayes:            {chi2_full_bayes}");
         println!("full sparse:           {chi2_full_sparse}");
@@ -671,9 +644,7 @@ mod test_io {
             "chi2 diff -- full sparse vs incremental bayes --: {chi2_diff_full_sparse_vs_incremental_bayes}"
         );
 
-        // -------------------------------------------------------------------------
-        // VERTEX COMPARISONS
-        // -------------------------------------------------------------------------
+        // Vertex comparisons.
         let graph_vertex_cmp = |a: &Graph, b: &Graph| -> Option<f64> {
             if a.vertices().count() != b.vertices().count() {
                 return None;

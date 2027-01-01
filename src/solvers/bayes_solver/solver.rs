@@ -184,19 +184,15 @@ impl<'a> BayesSolver<'a> {
             opts.lambda_init.max(opts.lambda_min)
         };
 
-        // Reuse elimination scratch across LM iterations (D4).
+        // Reuse elimination scratch and order across iterations.
         let mut work = BayesTree::default();
         self.tree.swap_elim_scratch(&mut work);
-
-        // Topology is immutable during the solve (generation guard), so reuse
-        // the elimination order across iterations (P3).
         let order = self.base.elimination_order();
 
         for _ in 0..opts.max_iter {
             self.base.compute_all_jacobians()?;
 
-            // Retry elimination on damping failure without recomputing
-            // Jacobians or the elimination order (same linearization point).
+            // Retry elimination on damping failure at the same linearization point.
             loop {
                 let mut scratch_graph = self.base.without_linear_factors()?;
                 work.clear_logical_state();
@@ -207,7 +203,6 @@ impl<'a> BayesSolver<'a> {
                             self.tree.swap_elim_scratch(&mut work);
                             return Err(e.into());
                         }
-                        // Damping recovery: increase lambda and retry.
                         lambda *= opts.lambda_factor.max(2.0);
                         if lambda > opts.lambda_max || !lambda.is_finite() {
                             self.tree.swap_elim_scratch(&mut work);
@@ -258,9 +253,7 @@ impl<'a> BayesSolver<'a> {
                     prev_chi2 = chi2;
                     lambda = lambda_next;
                     work.commit_pending_linpoint(self.base);
-                    // Keep the accepted tree/linpoint so subsequent incremental
-                    // operations don't observe a stale solver tree.
-                    // Preserve scratch for future iterations/solves.
+                    // Keep accepted tree/linpoint; preserve scratch for future solves.
                     let mut accepted = std::mem::take(&mut work);
                     let mut scratch_carrier = BayesTree::default();
                     accepted.swap_elim_scratch(&mut scratch_carrier);
@@ -338,8 +331,7 @@ impl BayesSolver<'_> {
         let opts = opts.clone();
         let base_generation = self.base.generation();
 
-        // Bayes graphs may contain marginal/linear factors from tree elimination.
-        // Solve on a nonlinear-only copy, then copy vertex states back.
+        // Solve on a nonlinear-only copy (marginals have no chi2/Jacobian support).
         let mut work = self.base.without_linear_factors()?;
         let mut solver = SparseSolver::new(&mut work)?;
         let res = <SparseSolver<'_> as SolverTraits<Dogleg>>::solve(&mut solver, opts)?;
@@ -352,12 +344,10 @@ impl BayesSolver<'_> {
             .into());
         }
 
-        // Dogleg mutates graph state directly; reset Bayes tree so future
-        // incremental operations rebuild from current graph/linpoint state.
+        // Reset tree so future incremental operations rebuild from current state.
         self.tree = BayesTree::default();
         self.graph_generation = self.base.generation();
 
-        // Report chi/err on the full graph (including any linear factors).
         Ok(SolveResult {
             chi: self.base.chi2()?,
             err: self.base.residual()?.norm(),
@@ -423,9 +413,7 @@ impl BayesSolver<'_> {
         self.graph_generation = self.base.generation();
 
         let mut lambda = lambda_start;
-        // Only the factors still in the graph contribute here: a marginalized
-        // factor carries its cost at its own (stale) linearization point, so it
-        // cannot be compared across iterations.
+        // Compare only factors still in the graph (marginalized factors keep stale linpoints).
         let mut prev_chi2 = self.base.chi2()?;
         let mut stop = StopReason::IterReached;
 
@@ -490,8 +478,7 @@ impl BayesSolver<'_> {
         }
 
         let res = self.result(self.base.chi2()?, stop)?;
-        // No accepted step may leave pending linpoints from the last relinearize
-        // attempt; discard them so state is explicit.
+        // Discard any pending linpoints left by a non-accepted final attempt.
         self.tree.discard_pending_linpoint();
         Ok((res, inserted_factor_ids))
     }

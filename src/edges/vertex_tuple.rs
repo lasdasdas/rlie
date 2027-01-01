@@ -166,8 +166,6 @@ pub trait VertexTupleIds<const N: usize>: VertexTuple {
     fn into_usize_array(ids: Self::IdTuple) -> [usize; N];
 }
 
-// Explicit tuple impls (arities 1..=4) replace the former `impl_vertex_tuple!` macro.
-
 impl<V0> VertexArity<1> for (V0,) {}
 
 impl<V0: VertexSpec> VertexTupleIds<1> for (V0,) {

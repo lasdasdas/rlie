@@ -118,7 +118,6 @@ mod tests {
             g.add_edge(BetweenSE2EdgeAnalytic::try_new_raw(meas, [i - 1, i], info).unwrap())
                 .unwrap();
         }
-        // loop closure
         let loop_meas = truth[0].inverse() * truth[4];
         g.add_edge(BetweenSE2EdgeAnalytic::try_new_raw(loop_meas, [0, 4], info * 10.0).unwrap())
             .unwrap();
