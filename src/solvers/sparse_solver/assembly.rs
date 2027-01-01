@@ -7,6 +7,7 @@ use rayon::prelude::*;
 
 use crate::edges::edge::EdgeTrait;
 use crate::solvers::graph::{Graph, GraphError};
+use crate::solvers::sparse_solver::driver::SparseAssemblerOps;
 use crate::solvers::sparse_solver::error::SparseSolverError;
 use crate::solvers::sparse_solver::workspace::{
     BlockGraph, BlockIncidence, Ordering, SparseWorkspace,
@@ -1694,7 +1695,9 @@ impl SparseAssembler {
         )?;
         Self::remap_plan_indices(&mut jacobian_ws, &orig_to_factored)?;
         let layout_sig = LayoutSignature::from_graph(graph)?;
-        let (optimizable_diag, fixed_diag) = Self::build_diag_plan(&workspace, &layout_sig)?;
+        let (optimizable_diag, fixed_diag) = build_diag_plan(&layout_sig, |row, col| {
+            workspace.try_get_value_index_k(row, col)
+        })?;
         Ok(Self {
             vertex_map,
             jacobian_ws,
@@ -1709,33 +1712,6 @@ impl SparseAssembler {
             last_chi2: 0.0,
             last_residual_norm_sq: 0.0,
         })
-    }
-
-    fn build_diag_plan(
-        workspace: &SparseWorkspace,
-        layout_sig: &LayoutSignature,
-    ) -> Result<(Vec<usize>, Vec<usize>), SparseSolverError> {
-        let mut optimizable_diag = Vec::new();
-        let mut fixed_diag = Vec::new();
-        for (id, offset, dof, is_optimizable) in &layout_sig.entries {
-            let target = if *is_optimizable {
-                &mut optimizable_diag
-            } else {
-                &mut fixed_diag
-            };
-            for k in 0..*dof {
-                let idx = offset + k;
-                let pos = workspace.try_get_value_index_k(idx, idx).ok_or_else(|| {
-                    SparseSolverError::Invariant {
-                        message: format!(
-                            "missing diagonal entry for vertex {id} dof {k} in symbolic pattern"
-                        ),
-                    }
-                })?;
-                target.push(pos);
-            }
-        }
-        Ok((optimizable_diag, fixed_diag))
     }
 
     pub(crate) fn ensure_current(&mut self, graph: &Graph) -> Result<(), SparseSolverError> {
@@ -1759,76 +1735,37 @@ impl SparseAssembler {
         }
 
         // Layout unchanged: edge add/remove (or equivalent).
-        let new_factor_ids: HashSet<usize> = graph.factor_ids().into_iter().collect();
-        let old_factor_ids: HashSet<usize> = self
-            .jacobian_ws
-            .plans
-            .iter()
-            .map(|plan| plan.edge_id)
-            .collect();
-
-        if new_factor_ids == old_factor_ids {
-            // Same layout/edge ids but generation changed (e.g. unchecked replacement): rebuild.
-            *self = Self::try_new(graph, self.ordering)?;
-            return Ok(());
-        }
-
-        // Removals: drop plan entries. Existing symbolic pattern is a safe superset.
         #[cfg(feature = "par-scatter")]
         self.scratch.invalidate_scatter();
-        self.jacobian_ws
-            .plans
-            .retain(|plan| new_factor_ids.contains(&plan.edge_id));
-
-        let mut added: Vec<usize> = new_factor_ids
-            .iter()
-            .copied()
-            .filter(|id| !old_factor_ids.contains(id))
-            .collect();
-        added.sort_unstable();
-
-        if !added.is_empty() {
-            let mut new_entries = Vec::with_capacity(added.len());
-            let mut needs_pattern_rebuild = false;
-            for edge_id in added {
-                let Some(edge) = graph.factor_raw(edge_id) else {
-                    return Err(SparseSolverError::MissingFactor { edge: edge_id });
-                };
-                match self.build_factor_plan(graph, edge_id, edge)? {
-                    FactorPlanBuild::Ready {
-                        plan,
-                        max_block,
-                        max_residual,
-                    } => new_entries.push((plan, max_block, max_residual)),
-                    FactorPlanBuild::MissingIndex => {
-                        needs_pattern_rebuild = true;
-                        break;
-                    }
-                }
+        let outcome = {
+            let Self {
+                jacobian_ws,
+                workspace,
+                vertex_map,
+                ..
+            } = self;
+            update_plans_incremental(graph, jacobian_ws, vertex_map, |row, col| {
+                workspace.try_get_value_index_k(row, col)
+            })?
+        };
+        match outcome {
+            PlanUpdateOutcome::SameFactorIds => {
+                // Same layout/edge ids but generation changed (e.g. unchecked replacement): rebuild.
+                *self = Self::try_new(graph, self.ordering)?;
             }
-
-            if needs_pattern_rebuild {
+            PlanUpdateOutcome::NeedsSymbolicRebuild => {
                 // New blocks outside the symbolic pattern: rebuild pattern/factorization, keep permutation.
                 if !self.rebuild_keeping_perm(graph, new_layout)? {
                     *self = Self::try_new(graph, self.ordering)?;
                 }
                 return Ok(());
             }
-
-            for (plan, max_block, max_residual) in new_entries {
-                self.jacobian_ws.max_block = self.jacobian_ws.max_block.max(max_block);
-                self.jacobian_ws.max_residual = self.jacobian_ws.max_residual.max(max_residual);
-                self.jacobian_ws.plans.push(plan);
+            PlanUpdateOutcome::Updated => {
+                // Removals may leave max_block/max_residual overestimated; harmless.
+                self.generation = graph.generation();
+                self.layout_sig = new_layout;
             }
-            // Keep plans aligned with ascending factor-id iteration.
-            self.jacobian_ws
-                .plans
-                .sort_unstable_by_key(|plan| plan.edge_id);
         }
-
-        // Removals may leave max_block/max_residual overestimated; harmless.
-        self.generation = graph.generation();
-        self.layout_sig = new_layout;
         Ok(())
     }
 
@@ -1875,7 +1812,9 @@ impl SparseAssembler {
             return Ok(false);
         };
         Self::remap_plan_indices(&mut jacobian_ws, &orig_to_factored)?;
-        let (optimizable_diag, fixed_diag) = Self::build_diag_plan(&workspace, &new_layout)?;
+        let (optimizable_diag, fixed_diag) = build_diag_plan(&new_layout, |row, col| {
+            workspace.try_get_value_index_k(row, col)
+        })?;
         self.workspace = workspace;
         self.vertex_map = vertex_map;
         self.layout_sig = new_layout;
@@ -1886,130 +1825,6 @@ impl SparseAssembler {
         #[cfg(feature = "par-scatter")]
         self.scratch.invalidate_scatter();
         Ok(true)
-    }
-
-    /// Build a flat assembly plan for one factor: per-slot offsets/optimizability
-    /// and the flattened Hessian scatter LUT.
-    ///
-    /// Returns `FactorPlanBuild::MissingIndex` when the current symbolic pattern
-    /// does not yet contain a required Hessian entry (incremental caller must
-    /// rebuild the pattern).
-    #[allow(clippy::too_many_lines, clippy::needless_range_loop)] // Single cohesive structural plan build.
-    fn build_factor_plan(
-        &self,
-        graph: &Graph,
-        edge_id: usize,
-        edge: &dyn EdgeTrait,
-    ) -> Result<FactorPlanBuild, SparseSolverError> {
-        let ii = edge.vertices();
-        let mut slots = Vec::with_capacity(ii.len());
-        let mut optimizable = Vec::with_capacity(ii.len());
-        for &v_id in ii {
-            let Some(vertex) = graph.vertex_raw(v_id) else {
-                return Err(GraphError::UnknownVertex { id: v_id }.into());
-            };
-            optimizable.push(vertex.is_optimizable());
-        }
-
-        let max_residual = edge.get_info().ncols();
-        let mut max_block = 0usize;
-        for (slot, &is_opt) in optimizable.iter().enumerate() {
-            let cols =
-                edge.jacobian_cols(slot)
-                    .map_err(|source| SparseSolverError::EdgeEvaluation {
-                        edge: edge_id,
-                        source,
-                    })?;
-            max_block = max_block.max(cols);
-            slots.push(SlotPlan {
-                vertex_id: ii[slot],
-                offset: 0,
-                optimizable: is_opt,
-                cols,
-            });
-        }
-
-        let mut plan = FactorPlan {
-            edge_id,
-            slots,
-            lut_blocks: Vec::new(),
-            lut_indices: Vec::new(),
-        };
-        for i in 0..ii.len() {
-            if !plan.slots[i].optimizable {
-                continue;
-            }
-            let offset_i =
-                *self
-                    .vertex_map
-                    .get(&ii[i])
-                    .ok_or(SparseSolverError::MissingVertexMap {
-                        edge: edge_id,
-                        slot: i,
-                        vertex: ii[i],
-                    })?;
-            let rows_i = plan.slots[i].cols;
-            plan.slots[i].offset = offset_i;
-
-            for j in 0..ii.len() {
-                if !plan.slots[j].optimizable {
-                    continue;
-                }
-                let cols_j = plan.slots[j].cols;
-                let offset_j =
-                    *self
-                        .vertex_map
-                        .get(&ii[j])
-                        .ok_or(SparseSolverError::MissingVertexMap {
-                            edge: edge_id,
-                            slot: j,
-                            vertex: ii[j],
-                        })?;
-                plan.slots[j].offset = offset_j;
-
-                if offset_i == offset_j {
-                    let start = plan.lut_indices.len();
-                    for j_idx in 0..cols_j {
-                        for i_idx in j_idx..rows_i {
-                            let row = offset_i + i_idx;
-                            let col = offset_j + j_idx;
-                            let Some(idx) = self.workspace.try_get_value_index_k(row, col) else {
-                                return Ok(FactorPlanBuild::MissingIndex);
-                            };
-                            plan.lut_indices.push(idx);
-                        }
-                    }
-                    plan.lut_blocks.push(LutBlock {
-                        is_diag: true,
-                        len: plan.lut_indices.len() - start,
-                        start,
-                    });
-                } else if offset_j < offset_i {
-                    let start = plan.lut_indices.len();
-                    for j_idx in 0..cols_j {
-                        for i_idx in 0..rows_i {
-                            let row = offset_i + i_idx;
-                            let col = offset_j + j_idx;
-                            let Some(idx) = self.workspace.try_get_value_index_k(row, col) else {
-                                return Ok(FactorPlanBuild::MissingIndex);
-                            };
-                            plan.lut_indices.push(idx);
-                        }
-                    }
-                    plan.lut_blocks.push(LutBlock {
-                        is_diag: false,
-                        len: plan.lut_indices.len() - start,
-                        start,
-                    });
-                }
-            }
-        }
-
-        Ok(FactorPlanBuild::Ready {
-            plan,
-            max_block,
-            max_residual,
-        })
     }
 
     /// Remaps one factor plan's original-order CSC indices into factored order.
@@ -2842,71 +2657,60 @@ impl SparseAssembler {
             ..
         } = self;
 
-        match damping {
-            Some(lambda) => {
-                let opt_len = optimizable_diag.len();
-                let total = opt_len + fixed_diag.len();
-                diag_backup.resize(total, 0.0);
+        let state = apply_diagonal_adjustment(
+            workspace.mat.val_mut(),
+            optimizable_diag,
+            fixed_diag,
+            diag_backup,
+            damping,
+        );
+        // Preserve the assembled gradient so a repeated solve at the same linearization
+        // can solve from the same right-hand side without re-linearizing.
+        let grad = workspace.neg_grad.clone();
+        let solve_res = workspace.solve();
+        let sol = std::mem::replace(&mut workspace.neg_grad, grad);
+        restore_diagonal_adjustment(
+            workspace.mat.val_mut(),
+            optimizable_diag,
+            fixed_diag,
+            diag_backup,
+            state,
+        );
+        solve_res?;
+        Ok(sol)
+    }
+}
 
-                {
-                    let vals = workspace.mat.val_mut();
-                    for (slot, &idx) in optimizable_diag.iter().enumerate() {
-                        let v = &mut vals[idx];
-                        diag_backup[slot] = *v;
-                        let scale = v.abs().max(1e-6);
-                        *v += lambda * scale;
-                    }
-                    for (k, &idx) in fixed_diag.iter().enumerate() {
-                        let v = &mut vals[idx];
-                        diag_backup[opt_len + k] = *v;
-                        *v = 1.0;
-                    }
-                }
+#[allow(clippy::use_self)]
+impl SparseAssemblerOps for SparseAssembler {
+    type Error = SparseSolverError;
 
-                // Preserve the assembled gradient so a damped retry at the same linearization
-                // can solve from the same right-hand side without re-linearizing.
-                let grad = workspace.neg_grad.clone();
-                let solve_res = workspace.solve();
-                let sol = std::mem::replace(&mut workspace.neg_grad, grad);
-                // Restore diagonal so repeated solves / next linearization see the original Hessian.
-                {
-                    let vals = workspace.mat.val_mut();
-                    for (slot, &idx) in optimizable_diag.iter().enumerate() {
-                        vals[idx] = diag_backup[slot];
-                    }
-                    for (k, &idx) in fixed_diag.iter().enumerate() {
-                        vals[idx] = diag_backup[opt_len + k];
-                    }
-                }
-                solve_res?;
-                Ok(sol)
-            }
-            None => {
-                let total = fixed_diag.len();
-                diag_backup.resize(total, 0.0);
-                {
-                    let vals = workspace.mat.val_mut();
-                    for (slot, &idx) in fixed_diag.iter().enumerate() {
-                        let v = &mut vals[idx];
-                        diag_backup[slot] = *v;
-                        *v = 1.0;
-                    }
-                }
-                // Preserve the assembled gradient so a repeated solve at the same linearization
-                // can solve from the same right-hand side without re-linearizing.
-                let grad = workspace.neg_grad.clone();
-                let solve_res = workspace.solve();
-                let sol = std::mem::replace(&mut workspace.neg_grad, grad);
-                {
-                    let vals = workspace.mat.val_mut();
-                    for (slot, &idx) in fixed_diag.iter().enumerate() {
-                        vals[idx] = diag_backup[slot];
-                    }
-                }
-                solve_res?;
-                Ok(sol)
-            }
-        }
+    fn linearize(&mut self, graph: &mut Graph) -> Result<f64, Self::Error> {
+        Self::linearize(self, graph)
+    }
+
+    fn solve(
+        &mut self,
+        graph: &Graph,
+        damping: Option<f64>,
+    ) -> Result<na::DVector<f64>, Self::Error> {
+        Self::solve(self, graph, damping)
+    }
+
+    fn chi2(&self) -> f64 {
+        Self::chi2(self)
+    }
+
+    fn residual_norm(&self) -> f64 {
+        Self::residual_norm(self)
+    }
+
+    fn gradient(&self) -> &na::DVector<f64> {
+        Self::gradient(self)
+    }
+
+    fn hessian_mul(&self, x: &na::DVector<f64>) -> na::DVector<f64> {
+        Self::hessian_mul(self, x)
     }
 }
 
@@ -3007,6 +2811,294 @@ pub(crate) struct LutBlock {
     pub(crate) len: usize,
     /// Start offset into `FactorPlan::lut_indices`.
     pub(crate) start: usize,
+}
+
+/// State returned by [`apply_diagonal_adjustment`] so the caller can restore
+/// the Hessian diagonal after solving.
+#[derive(Clone, Copy)]
+pub(crate) enum DiagonalAdjustment {
+    Damped { optimizable_len: usize },
+    PinnedOnly,
+}
+
+/// Adds LM damping and pins fixed diagonals for one solve attempt.
+///
+/// The caller must call [`restore_diagonal_adjustment`] even when the solve
+/// fails so repeated damped retries start from the true assembled Hessian.
+pub(crate) fn apply_diagonal_adjustment(
+    values: &mut [f64],
+    optimizable_diag: &[usize],
+    fixed_diag: &[usize],
+    diag_backup: &mut Vec<f64>,
+    damping: Option<f64>,
+) -> DiagonalAdjustment {
+    match damping {
+        Some(lambda) => {
+            let optimizable_len = optimizable_diag.len();
+            let total = optimizable_len + fixed_diag.len();
+            diag_backup.resize(total, 0.0);
+            for (slot, &idx) in optimizable_diag.iter().enumerate() {
+                let value = &mut values[idx];
+                diag_backup[slot] = *value;
+                let scale = value.abs().max(1e-6);
+                *value += lambda * scale;
+            }
+            for (k, &idx) in fixed_diag.iter().enumerate() {
+                let value = &mut values[idx];
+                diag_backup[optimizable_len + k] = *value;
+                *value = 1.0;
+            }
+            DiagonalAdjustment::Damped { optimizable_len }
+        }
+        None => {
+            diag_backup.resize(fixed_diag.len(), 0.0);
+            for (slot, &idx) in fixed_diag.iter().enumerate() {
+                let value = &mut values[idx];
+                diag_backup[slot] = *value;
+                *value = 1.0;
+            }
+            DiagonalAdjustment::PinnedOnly
+        }
+    }
+}
+
+/// Restores the original Hessian diagonal after [`apply_diagonal_adjustment`].
+pub(crate) fn restore_diagonal_adjustment(
+    values: &mut [f64],
+    optimizable_diag: &[usize],
+    fixed_diag: &[usize],
+    diag_backup: &[f64],
+    adjustment: DiagonalAdjustment,
+) {
+    match adjustment {
+        DiagonalAdjustment::Damped { optimizable_len } => {
+            for (slot, &idx) in optimizable_diag.iter().enumerate() {
+                values[idx] = diag_backup[slot];
+            }
+            for (k, &idx) in fixed_diag.iter().enumerate() {
+                values[idx] = diag_backup[optimizable_len + k];
+            }
+        }
+        DiagonalAdjustment::PinnedOnly => {
+            for (slot, &idx) in fixed_diag.iter().enumerate() {
+                values[idx] = diag_backup[slot];
+            }
+        }
+    }
+}
+
+/// Builds the optimizable/fixed diagonal CSC index plans for a vertex layout.
+pub(crate) fn build_diag_plan(
+    layout_sig: &LayoutSignature,
+    lookup: impl Fn(usize, usize) -> Option<usize>,
+) -> Result<(Vec<usize>, Vec<usize>), SparseSolverError> {
+    let mut optimizable_diag = Vec::new();
+    let mut fixed_diag = Vec::new();
+    for (id, offset, dof, is_optimizable) in &layout_sig.entries {
+        let target = if *is_optimizable {
+            &mut optimizable_diag
+        } else {
+            &mut fixed_diag
+        };
+        for k in 0..*dof {
+            let idx = offset + k;
+            let pos = lookup(idx, idx).ok_or_else(|| SparseSolverError::Invariant {
+                message: format!(
+                    "missing diagonal entry for vertex {id} dof {k} in symbolic pattern"
+                ),
+            })?;
+            target.push(pos);
+        }
+    }
+    Ok((optimizable_diag, fixed_diag))
+}
+
+/// Result of incrementally updating factor plans after edge add/remove edits.
+pub(crate) enum PlanUpdateOutcome {
+    /// Generation changed without any factor-id set change; caller rebuilds.
+    SameFactorIds,
+    /// Plans were updated in place; symbolic pattern/workspace stays valid.
+    Updated,
+    /// A new factor needs sparse entries outside the current symbolic pattern.
+    NeedsSymbolicRebuild,
+}
+
+/// Updates `jacobian_ws.plans` for edge removals/additions when the vertex
+/// layout is unchanged. `lookup` resolves original-order `(row, col)` entries
+/// in the caller's numeric workspace.
+pub(crate) fn update_plans_incremental(
+    graph: &Graph,
+    jacobian_ws: &mut JacobianWorkspace,
+    vertex_map: &HashMap<usize, usize>,
+    lookup: impl Fn(usize, usize) -> Option<usize>,
+) -> Result<PlanUpdateOutcome, SparseSolverError> {
+    let new_factor_ids: HashSet<usize> = graph.factor_ids().into_iter().collect();
+    let old_factor_ids: HashSet<usize> =
+        jacobian_ws.plans.iter().map(|plan| plan.edge_id).collect();
+    if new_factor_ids == old_factor_ids {
+        return Ok(PlanUpdateOutcome::SameFactorIds);
+    }
+
+    // Removals: drop plan entries. Existing symbolic pattern is a safe superset.
+    jacobian_ws
+        .plans
+        .retain(|plan| new_factor_ids.contains(&plan.edge_id));
+
+    let mut added: Vec<usize> = new_factor_ids
+        .iter()
+        .copied()
+        .filter(|id| !old_factor_ids.contains(id))
+        .collect();
+    added.sort_unstable();
+
+    if !added.is_empty() {
+        let mut new_entries = Vec::with_capacity(added.len());
+        let mut needs_pattern_rebuild = false;
+        for edge_id in added {
+            let Some(edge) = graph.factor_raw(edge_id) else {
+                return Err(SparseSolverError::MissingFactor { edge: edge_id });
+            };
+            match build_factor_plan_with_lookup(graph, edge_id, edge, vertex_map, &lookup)? {
+                FactorPlanBuild::Ready {
+                    plan,
+                    max_block,
+                    max_residual,
+                } => new_entries.push((plan, max_block, max_residual)),
+                FactorPlanBuild::MissingIndex => {
+                    needs_pattern_rebuild = true;
+                    break;
+                }
+            }
+        }
+        if needs_pattern_rebuild {
+            return Ok(PlanUpdateOutcome::NeedsSymbolicRebuild);
+        }
+        for (plan, max_block, max_residual) in new_entries {
+            jacobian_ws.max_block = jacobian_ws.max_block.max(max_block);
+            jacobian_ws.max_residual = jacobian_ws.max_residual.max(max_residual);
+            jacobian_ws.plans.push(plan);
+        }
+        // Keep plans aligned with ascending factor-id iteration.
+        jacobian_ws.plans.sort_unstable_by_key(|plan| plan.edge_id);
+    }
+
+    Ok(PlanUpdateOutcome::Updated)
+}
+
+/// Build a flat assembly plan for one factor: per-slot offsets/optimizability
+/// and the flattened Hessian scatter LUT.
+fn build_factor_plan_with_lookup(
+    graph: &Graph,
+    edge_id: usize,
+    edge: &dyn EdgeTrait,
+    vertex_map: &HashMap<usize, usize>,
+    lookup: &impl Fn(usize, usize) -> Option<usize>,
+) -> Result<FactorPlanBuild, SparseSolverError> {
+    let ii = edge.vertices();
+    let mut slots = Vec::with_capacity(ii.len());
+    let mut optimizable = Vec::with_capacity(ii.len());
+    for &v_id in ii {
+        let Some(vertex) = graph.vertex_raw(v_id) else {
+            return Err(GraphError::UnknownVertex { id: v_id }.into());
+        };
+        optimizable.push(vertex.is_optimizable());
+    }
+
+    let max_residual = edge.get_info().ncols();
+    let mut max_block = 0usize;
+    for (slot, &is_opt) in optimizable.iter().enumerate() {
+        let cols =
+            edge.jacobian_cols(slot)
+                .map_err(|source| SparseSolverError::EdgeEvaluation {
+                    edge: edge_id,
+                    source,
+                })?;
+        max_block = max_block.max(cols);
+        slots.push(SlotPlan {
+            vertex_id: ii[slot],
+            offset: 0,
+            optimizable: is_opt,
+            cols,
+        });
+    }
+
+    let mut plan = FactorPlan {
+        edge_id,
+        slots,
+        lut_blocks: Vec::new(),
+        lut_indices: Vec::new(),
+    };
+    for i in 0..ii.len() {
+        if !plan.slots[i].optimizable {
+            continue;
+        }
+        let offset_i = *vertex_map
+            .get(&ii[i])
+            .ok_or(SparseSolverError::MissingVertexMap {
+                edge: edge_id,
+                slot: i,
+                vertex: ii[i],
+            })?;
+        let rows_i = plan.slots[i].cols;
+        plan.slots[i].offset = offset_i;
+
+        for j in 0..ii.len() {
+            if !plan.slots[j].optimizable {
+                continue;
+            }
+            let cols_j = plan.slots[j].cols;
+            let offset_j = *vertex_map
+                .get(&ii[j])
+                .ok_or(SparseSolverError::MissingVertexMap {
+                    edge: edge_id,
+                    slot: j,
+                    vertex: ii[j],
+                })?;
+            plan.slots[j].offset = offset_j;
+
+            if offset_i == offset_j {
+                let start = plan.lut_indices.len();
+                for j_idx in 0..cols_j {
+                    for i_idx in j_idx..rows_i {
+                        let row = offset_i + i_idx;
+                        let col = offset_j + j_idx;
+                        let Some(idx) = lookup(row, col) else {
+                            return Ok(FactorPlanBuild::MissingIndex);
+                        };
+                        plan.lut_indices.push(idx);
+                    }
+                }
+                plan.lut_blocks.push(LutBlock {
+                    is_diag: true,
+                    len: plan.lut_indices.len() - start,
+                    start,
+                });
+            } else if offset_j < offset_i {
+                let start = plan.lut_indices.len();
+                for j_idx in 0..cols_j {
+                    for i_idx in 0..rows_i {
+                        let row = offset_i + i_idx;
+                        let col = offset_j + j_idx;
+                        let Some(idx) = lookup(row, col) else {
+                            return Ok(FactorPlanBuild::MissingIndex);
+                        };
+                        plan.lut_indices.push(idx);
+                    }
+                }
+                plan.lut_blocks.push(LutBlock {
+                    is_diag: false,
+                    len: plan.lut_indices.len() - start,
+                    start,
+                });
+            }
+        }
+    }
+
+    Ok(FactorPlanBuild::Ready {
+        plan,
+        max_block,
+        max_residual,
+    })
 }
 
 #[cfg(test)]
