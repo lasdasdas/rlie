@@ -470,9 +470,9 @@ where
     }
 }
 
-impl<T, J, VertexTypes, const V: usize, const R: usize, const S: usize, Mode, Kind> IO
+impl<T, D, J, VertexTypes, const V: usize, const R: usize, const S: usize, Mode, Kind> IO
     for BaseEdge<
-        DualMeasurement<ManifoldW<T>>,
+        DualMeasurement<ManifoldW<T>, D>,
         <T as LieTrait>::JacobianT,
         V,
         J,
@@ -490,7 +490,8 @@ where
     fn read(s: &str) -> Result<(usize, Box<Self>), ParseError> {
         let info_size = (T::OSIZE * (T::OSIZE + 1)) / 2;
         let (vertices, meas_f, info_f) = parse_edge_tokens::<V>(s, T::USIZE, info_size)?;
-        let liemeas = DualMeasurement::new(ManifoldW::<T>::try_from_iterator(&meas_f)?);
+        let liemeas =
+            DualMeasurement::new_with_derived(ManifoldW::<T>::try_from_iterator(&meas_f)?);
         let info = parse_edge_info::<T, R>(info_f)?;
         Ok((
             1,
