@@ -1,8 +1,11 @@
 [package]
 name = "rlie"
-version = "1.91.0"
+version = "0.0.2"
 edition = "2024"
 rust-version = "1.101"
+description = "Rust factor-graph / nonlinear least-squares library for Lie-group SLAM"
+license = "LGPL-2.1-or-later"
+repository = "https://github.com/lasdasdas/rlie"
 exclude = ["testdata/**"]
 
 [lints.clippy]
