@@ -100,11 +100,12 @@ jobs:
   security:
     name: security
     runs-on: ubuntu-24.04
-    # Advisory scan: cargo-geiger warnings should not fail the workflow.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo install --locked cargo-geiger
-      - run: cargo geiger --all-targets
+      - run: cargo install --locked cargo-audit
+      - name: Generate lockfile
+        run: cargo generate-lockfile
+      - name: Audit dependencies
+        run: cargo audit
