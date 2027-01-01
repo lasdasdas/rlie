@@ -821,6 +821,7 @@ impl SparseWorkspace {
     /// `indices` stores an explicit factored-ordering CSC index per matrix entry,
     /// in column-major block order (lower triangle only for diagonal blocks), so
     /// assembly does not rely on contiguous unpermuted block rows.
+    #[allow(dead_code)] // Used by dynamic assembly paths; some feature combos use only the slice variant.
     pub(crate) fn insert_matrix_lut<R: na::Dim, C: na::Dim, S>(
         &mut self,
         m: &na::Matrix<f64, R, C, S>,
@@ -844,6 +845,39 @@ impl SparseWorkspace {
             for j in 0..cols {
                 for i in 0..rows {
                     val_mut[indices[flat]] += m[(i, j)];
+                    flat += 1;
+                }
+            }
+        }
+        debug_assert_eq!(flat, indices.len());
+    }
+
+    /// Scatter a contiguous column-major `rows x cols` block using explicit
+    /// CSC indices, avoiding dynamic view construction on the assembly fast path.
+    #[cfg(feature = "fast-assembly")]
+    pub(crate) fn insert_matrix_lut_slice(
+        &mut self,
+        block: &[f64],
+        rows: usize,
+        cols: usize,
+        is_diag_block: bool,
+        indices: &[usize],
+    ) {
+        debug_assert_eq!(block.len(), rows * cols);
+        let val_mut = self.mat.val_mut();
+        let mut flat = 0usize;
+
+        if is_diag_block {
+            for j in 0..cols {
+                for i in j..rows {
+                    val_mut[indices[flat]] += block[i + j * rows];
+                    flat += 1;
+                }
+            }
+        } else {
+            for j in 0..cols {
+                for i in 0..rows {
+                    val_mut[indices[flat]] += block[i + j * rows];
                     flat += 1;
                 }
             }
