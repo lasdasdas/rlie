@@ -45,6 +45,7 @@ enum OrderingArg {
     Metis,
     BlockMetis,
     BlockAmd,
+    BlockColamd,
 }
 
 impl OrderingArg {
@@ -54,8 +55,9 @@ impl OrderingArg {
             "metis" => Ok(Self::Metis),
             "blockmetis" => Ok(Self::BlockMetis),
             "blockamd" => Ok(Self::BlockAmd),
+            "colamd" | "blockcolamd" => Ok(Self::BlockColamd),
             other => Err(invalid_arg(format!(
-                "invalid --ordering '{other}' (expected amd, metis, blockmetis, or blockamd)"
+                "invalid --ordering '{other}' (expected amd, metis, blockmetis, blockamd, colamd, or blockcolamd)"
             ))),
         }
     }
@@ -66,6 +68,7 @@ impl OrderingArg {
             Self::Metis => "metis",
             Self::BlockMetis => "blockmetis",
             Self::BlockAmd => "blockamd",
+            Self::BlockColamd => "blockcolamd",
         }
     }
 
@@ -75,6 +78,7 @@ impl OrderingArg {
             Self::Metis => Ordering::Metis,
             Self::BlockMetis => Ordering::BlockMetis,
             Self::BlockAmd => Ordering::BlockAmd,
+            Self::BlockColamd => Ordering::BlockColamd,
         }
     }
 }
@@ -95,7 +99,7 @@ fn invalid_arg(message: impl Into<String>) -> io::Error {
 
 fn usage() -> &'static str {
     "Usage: parallel_bench --dataset <path> [--algorithm <gn|lm>] \
-     [--ordering <amd|metis|blockmetis|blockamd>] [--repeats <n>] \
+     [--ordering <amd|metis|blockmetis|blockamd|colamd|blockcolamd>] [--repeats <n>] \
      [--max-iterations <n>] [--tolerance <f>] [--json]"
 }
 
