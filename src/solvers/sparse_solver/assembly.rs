@@ -1455,9 +1455,7 @@ impl SparseAssembler {
             .is_some_and(|value| value != std::ffi::OsStr::new("0"));
         let start = profile.then(std::time::Instant::now);
 
-        graph.precompute_jacobians_parallel()?;
         self.ensure_contributions();
-        let pre_done = profile.then(std::time::Instant::now);
 
         let factor_count = graph.factor_count();
         let Self {
@@ -1486,7 +1484,7 @@ impl SparseAssembler {
             });
         }
 
-        graph.par_for_each_precomputed_factor::<FactorContribution, SparseSolverError, _>(
+        graph.par_linearize_and_for_each_factor::<FactorContribution, SparseSolverError, _>(
             contributions,
             |idx, key, edge, vvec, out| {
                 let plan = plans.get(idx).ok_or_else(|| SparseSolverError::Invariant {
@@ -1533,15 +1531,14 @@ impl SparseAssembler {
         }
         let scatter_done = profile.then(std::time::Instant::now);
 
-        if let (Some(start), Some(pre_done), Some(compute_done), Some(scatter_done)) =
-            (start, pre_done, compute_done, scatter_done)
+        if let (Some(start), Some(compute_done), Some(scatter_done)) =
+            (start, compute_done, scatter_done)
         {
-            let precompute_ms = pre_done.duration_since(start).as_secs_f64() * 1e3;
-            let compute_ms = compute_done.duration_since(pre_done).as_secs_f64() * 1e3;
+            let compute_ms = compute_done.duration_since(start).as_secs_f64() * 1e3;
             let scatter_ms = scatter_done.duration_since(compute_done).as_secs_f64() * 1e3;
             let total_ms = scatter_done.duration_since(start).as_secs_f64() * 1e3;
             eprintln!(
-                "[rlie:profile] linearize: precompute={precompute_ms:.3}ms compute={compute_ms:.3}ms scatter={scatter_ms:.3}ms total={total_ms:.3}ms factors={}",
+                "[rlie:profile] linearize: fused={compute_ms:.3}ms scatter={scatter_ms:.3}ms total={total_ms:.3}ms factors={}",
                 plans.len()
             );
         }

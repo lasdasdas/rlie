@@ -89,6 +89,60 @@ impl Default for Graph {
     }
 }
 
+/// Compact vertex-id lookup table reused across a graph traversal.
+enum VertexLookup<'g> {
+    Dense {
+        base: usize,
+        slots: Vec<Option<&'g dyn GraphVertex>>,
+    },
+    Sparse {
+        ids: Vec<usize>,
+        refs: Vec<&'g dyn GraphVertex>,
+    },
+}
+
+impl<'g> VertexLookup<'g> {
+    fn new(vertices: &'g BTreeMap<usize, BoxedVertex>) -> Self {
+        let Some((&first, _)) = vertices.iter().next() else {
+            return Self::Dense {
+                base: 0,
+                slots: Vec::new(),
+            };
+        };
+        let last = *vertices.keys().next_back().unwrap_or(&first);
+        let range = last.saturating_sub(first).saturating_add(1);
+        if range <= vertices.len().saturating_mul(4).max(64) {
+            let mut slots: Vec<Option<&'g dyn GraphVertex>> = vec![None; range];
+            for (&id, vertex) in vertices {
+                slots[id - first] = Some(vertex.as_ref() as &dyn GraphVertex);
+            }
+            Self::Dense { base: first, slots }
+        } else {
+            let mut ids = Vec::with_capacity(vertices.len());
+            let mut refs = Vec::with_capacity(vertices.len());
+            for (&id, vertex) in vertices {
+                ids.push(id);
+                refs.push(vertex.as_ref() as &dyn GraphVertex);
+            }
+            Self::Sparse { ids, refs }
+        }
+    }
+
+    #[inline]
+    fn get(&self, id: usize) -> Option<&'g dyn GraphVertex> {
+        match self {
+            Self::Dense { base, slots } => {
+                let idx = id.checked_sub(*base)?;
+                slots.get(idx).copied().flatten()
+            }
+            Self::Sparse { ids, refs } => {
+                let idx = ids.binary_search(&id).ok()?;
+                refs.get(idx).copied()
+            }
+        }
+    }
+}
+
 impl Graph {
     /// Monotonic structural generation counter.
     ///
@@ -723,15 +777,16 @@ impl Graph {
         let Self {
             edges, vertices, ..
         } = self;
+        let lookup = VertexLookup::new(vertices);
         let mut vvec: Vec<&dyn VertexTrait> = Vec::with_capacity(4);
         for (&key, edge) in edges.iter_mut() {
             vvec.clear();
             vvec.reserve(edge.vertices().len());
             for &id in edge.vertices() {
-                let vertex = vertices
-                    .get(&id)
+                let vertex = lookup
+                    .get(id)
                     .ok_or_else(|| E::from(GraphError::UnknownVertex { id }))?;
-                vvec.push(vertex.as_ref());
+                vvec.push(vertex as &dyn VertexTrait);
             }
             edge.try_compute_jacobians(&vvec)
                 .map_err(|source| E::from(GraphError::from_edge_error(key, source)))?;
@@ -758,30 +813,38 @@ impl Graph {
     /// factor-id order, or [`GraphError::Invariant`] if an edge fails to report
     /// itself linearized after a successful Jacobian computation.
     #[cfg(feature = "par-factors")]
+    #[allow(dead_code)] // Retained as the split parallel precompute reference path.
     pub(crate) fn precompute_jacobians_parallel(&mut self) -> Result<(), GraphError> {
         let Self {
             edges, vertices, ..
         } = self;
+        let lookup = VertexLookup::new(vertices);
         let mut entries: Vec<(&usize, &mut BoxedEdge)> = edges.iter_mut().collect();
         let results: Vec<Result<(), GraphError>> = entries
             .par_iter_mut()
-            .map(|entry| {
-                let key = *entry.0;
-                let edge = entry.1.as_mut();
-                let mut vvec: Vec<&dyn VertexTrait> = Vec::with_capacity(edge.vertices().len());
-                for &id in edge.vertices() {
-                    let vertex = vertices.get(&id).ok_or(GraphError::UnknownVertex { id })?;
-                    vvec.push(vertex.as_ref() as &dyn VertexTrait);
-                }
-                edge.try_compute_jacobians(&vvec)
-                    .map_err(|source| GraphError::from_edge_error(key, source))?;
-                if !edge.is_linearized() {
-                    return Err(GraphError::Invariant {
-                        message: format!("edge {key} was not linearized after compute_jacobians"),
-                    });
-                }
-                Ok(())
-            })
+            .map_init(
+                || Vec::<&dyn VertexTrait>::with_capacity(4),
+                |vvec, entry| {
+                    let key = *entry.0;
+                    let edge = entry.1.as_mut();
+                    vvec.clear();
+                    vvec.reserve(edge.vertices().len());
+                    for &id in edge.vertices() {
+                        let vertex = lookup.get(id).ok_or(GraphError::UnknownVertex { id })?;
+                        vvec.push(vertex as &dyn VertexTrait);
+                    }
+                    edge.try_compute_jacobians(vvec)
+                        .map_err(|source| GraphError::from_edge_error(key, source))?;
+                    if !edge.is_linearized() {
+                        return Err(GraphError::Invariant {
+                            message: format!(
+                                "edge {key} was not linearized after compute_jacobians"
+                            ),
+                        });
+                    }
+                    Ok(())
+                },
+            )
             .collect();
         for result in results {
             result?;
@@ -802,16 +865,16 @@ impl Graph {
         E: From<GraphError>,
         F: FnMut(usize, &dyn EdgeTrait, &[&dyn VertexTrait]) -> Result<(), E>,
     {
+        let lookup = VertexLookup::new(&self.vertices);
         let mut vvec: Vec<&dyn VertexTrait> = Vec::with_capacity(4);
         for (&key, edge) in &self.edges {
             vvec.clear();
             vvec.reserve(edge.vertices().len());
             for &id in edge.vertices() {
-                let vertex = self
-                    .vertices
-                    .get(&id)
+                let vertex = lookup
+                    .get(id)
                     .ok_or_else(|| E::from(GraphError::UnknownVertex { id }))?;
-                vvec.push(vertex.as_ref());
+                vvec.push(vertex as &dyn VertexTrait);
             }
             if !edge.is_linearized() {
                 return Err(E::from(GraphError::Invariant {
@@ -819,6 +882,73 @@ impl Graph {
                 }));
             }
             visit(key, edge.as_ref(), &vvec)?;
+        }
+        Ok(())
+    }
+
+    /// Recompute Jacobians and visit each factor in one parallel pass.
+    ///
+    /// This fuses [`Self::precompute_jacobians_parallel`] with
+    /// [`Self::par_for_each_precomputed_factor`], avoiding a second parallel
+    /// scheduling barrier and reusing the freshly resolved vertex slice. Errors
+    /// are still returned deterministically in ascending factor-id order.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first edge/graph error in ascending factor-id order, or the
+    /// first error returned by `visit` in that same order.
+    #[cfg(feature = "par-factors")]
+    pub(crate) fn par_linearize_and_for_each_factor<T, E, F>(
+        &mut self,
+        outputs: &mut [T],
+        visit: F,
+    ) -> Result<(), E>
+    where
+        T: Send,
+        E: From<GraphError> + Send,
+        F: Fn(usize, usize, &dyn EdgeTrait, &[&dyn VertexTrait], &mut T) -> Result<(), E>
+            + Sync
+            + Send,
+    {
+        let Self {
+            edges, vertices, ..
+        } = self;
+        let lookup = VertexLookup::new(vertices);
+        let mut entries: Vec<(&usize, &mut BoxedEdge)> = edges.iter_mut().collect();
+        debug_assert_eq!(entries.len(), outputs.len());
+        let results: Vec<Result<(), E>> = entries
+            .par_iter_mut()
+            .zip(outputs.par_iter_mut())
+            .enumerate()
+            .map_init(
+                || Vec::<&dyn VertexTrait>::with_capacity(4),
+                |vvec, (idx, (entry, out))| {
+                    let key = *entry.0;
+                    let edge = entry.1.as_mut();
+                    vvec.clear();
+                    vvec.reserve(edge.vertices().len());
+                    for &id in edge.vertices() {
+                        let vertex = lookup
+                            .get(id)
+                            .ok_or_else(|| E::from(GraphError::UnknownVertex { id }))?;
+                        vvec.push(vertex as &dyn VertexTrait);
+                    }
+                    edge.try_compute_jacobians(vvec)
+                        .map_err(|source| E::from(GraphError::from_edge_error(key, source)))?;
+                    if !edge.is_linearized() {
+                        return Err(E::from(GraphError::Invariant {
+                            message: format!(
+                                "edge {key} was not linearized after compute_jacobians"
+                            ),
+                        }));
+                    }
+                    let edge_ref: &dyn EdgeTrait = &*edge;
+                    visit(idx, key, edge_ref, vvec.as_slice(), out)
+                },
+            )
+            .collect();
+        for result in results {
+            result?;
         }
         Ok(())
     }
@@ -836,6 +966,7 @@ impl Graph {
     /// Returns the first graph/edge-structure error in ascending factor-id order,
     /// or the first error returned by `visit` in that same order.
     #[cfg(feature = "par-factors")]
+    #[allow(dead_code)] // Retained as the split parallel assembly reference path.
     pub(crate) fn par_for_each_precomputed_factor<T, E, F>(
         &self,
         outputs: &mut [T],
@@ -848,9 +979,8 @@ impl Graph {
             + Sync
             + Send,
     {
-        let Self {
-            edges, vertices, ..
-        } = self;
+        let lookup = VertexLookup::new(&self.vertices);
+        let Self { edges, .. } = self;
         let entries: Vec<(&usize, &BoxedEdge)> = edges.iter().collect();
         debug_assert_eq!(entries.len(), outputs.len());
         let results: Vec<Result<(), E>> = entries
@@ -865,17 +995,18 @@ impl Graph {
                     vvec.clear();
                     vvec.reserve(edge.vertices().len());
                     for &id in edge.vertices() {
-                        let vertex = vertices
-                            .get(&id)
+                        let vertex = lookup
+                            .get(id)
                             .ok_or_else(|| E::from(GraphError::UnknownVertex { id }))?;
-                        vvec.push(vertex.as_ref() as &dyn VertexTrait);
+                        vvec.push(vertex as &dyn VertexTrait);
                     }
                     if !edge.is_linearized() {
                         return Err(E::from(GraphError::Invariant {
                             message: format!("edge {key} was not linearized before assembly"),
                         }));
                     }
-                    visit(idx, key, edge.as_ref(), vvec.as_slice(), out)
+                    let edge_ref: &dyn EdgeTrait = &**edge;
+                    visit(idx, key, edge_ref, vvec.as_slice(), out)
                 },
             )
             .collect();
@@ -893,28 +1024,31 @@ impl Graph {
     pub fn chi2(&self) -> Result<f64, GraphError> {
         #[cfg(feature = "par-factors")]
         if self.linear_factor_count == 0 {
-            let Self {
-                edges, vertices, ..
-            } = self;
+            let lookup = VertexLookup::new(&self.vertices);
+            let Self { edges, .. } = self;
             let entries: Vec<(&usize, &BoxedEdge)> = edges.iter().collect();
             let results: Vec<Result<f64, GraphError>> = entries
                 .par_iter()
-                .map(|&(fid, edge)| {
-                    let mut vvec: Vec<&dyn VertexTrait> = Vec::with_capacity(edge.vertices().len());
-                    for &id in edge.vertices() {
-                        let v = vertices.get(&id).ok_or(GraphError::UnknownVertex { id })?;
-                        vvec.push(v.as_ref() as &dyn VertexTrait);
-                    }
-                    let chi2 = edge
-                        .try_get_chi2(vvec.as_slice())
-                        .map_err(|source| GraphError::from_edge_error(*fid, source))?;
-                    if !chi2.is_finite() {
-                        return Err(GraphError::NonFinite {
-                            message: format!("edge {fid} produced non-finite chi2"),
-                        });
-                    }
-                    Ok(chi2)
-                })
+                .map_init(
+                    || Vec::<&dyn VertexTrait>::with_capacity(4),
+                    |vvec, &(fid, edge)| {
+                        vvec.clear();
+                        vvec.reserve(edge.vertices().len());
+                        for &id in edge.vertices() {
+                            let v = lookup.get(id).ok_or(GraphError::UnknownVertex { id })?;
+                            vvec.push(v as &dyn VertexTrait);
+                        }
+                        let chi2 = edge
+                            .try_get_chi2(vvec.as_slice())
+                            .map_err(|source| GraphError::from_edge_error(*fid, source))?;
+                        if !chi2.is_finite() {
+                            return Err(GraphError::NonFinite {
+                                message: format!("edge {fid} produced non-finite chi2"),
+                            });
+                        }
+                        Ok(chi2)
+                    },
+                )
                 .collect();
             let mut acc = 0.0;
             for result in results {
@@ -1022,28 +1156,31 @@ impl Graph {
 
         #[cfg(feature = "par-factors")]
         {
-            let Self {
-                edges, vertices, ..
-            } = self;
+            let lookup = VertexLookup::new(&self.vertices);
+            let Self { edges, .. } = self;
             let entries: Vec<(&usize, &BoxedEdge)> = edges.iter().collect();
             let results: Vec<Result<(f64, f64), GraphError>> = entries
                 .par_iter()
-                .map(|&(fid, edge)| {
-                    let mut vvec: Vec<&dyn VertexTrait> = Vec::with_capacity(edge.vertices().len());
-                    for &id in edge.vertices() {
-                        let v = vertices.get(&id).ok_or(GraphError::UnknownVertex { id })?;
-                        vvec.push(v.as_ref() as &dyn VertexTrait);
-                    }
-                    let cost = edge
-                        .try_get_cost(vvec.as_slice())
-                        .map_err(|source| GraphError::from_edge_error(*fid, source))?;
-                    if !cost.chi2.is_finite() {
-                        return Err(GraphError::NonFinite {
-                            message: format!("edge {fid} produced non-finite chi2"),
-                        });
-                    }
-                    Ok((cost.chi2, cost.residual_norm_sq))
-                })
+                .map_init(
+                    || Vec::<&dyn VertexTrait>::with_capacity(4),
+                    |vvec, &(fid, edge)| {
+                        vvec.clear();
+                        vvec.reserve(edge.vertices().len());
+                        for &id in edge.vertices() {
+                            let v = lookup.get(id).ok_or(GraphError::UnknownVertex { id })?;
+                            vvec.push(v as &dyn VertexTrait);
+                        }
+                        let cost = edge
+                            .try_get_cost(vvec.as_slice())
+                            .map_err(|source| GraphError::from_edge_error(*fid, source))?;
+                        if !cost.chi2.is_finite() {
+                            return Err(GraphError::NonFinite {
+                                message: format!("edge {fid} produced non-finite chi2"),
+                            });
+                        }
+                        Ok((cost.chi2, cost.residual_norm_sq))
+                    },
+                )
                 .collect();
             let mut acc = 0.0;
             let mut residual_norm_sq = 0.0;
@@ -1058,7 +1195,7 @@ impl Graph {
                     message: "graph chi2 is non-finite".to_owned(),
                 });
             }
-            return Ok((total, residual_norm_sq.sqrt()));
+            Ok((total, residual_norm_sq.sqrt()))
         }
 
         #[cfg(not(feature = "par-factors"))]
