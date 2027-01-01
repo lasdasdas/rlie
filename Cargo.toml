@@ -83,6 +83,8 @@ path = "tests/integration/jacobian_oracle.rs"
 required-features = ["integration"]
 
 [features]
+# Default production path: fixed-size small-binary assembly fast path.
+default = ["fast-assembly"]
 # Enables integration test targets under tests/integration/.
 integration = []
 # Enables python library
@@ -96,10 +98,10 @@ par-factors = ["dep:rayon"]
 fast-assembly = []
 # Parallel deterministic scatter of factor contributions into the sparse workspace.
 par-scatter = ["par-factors"]
-# Parallel faer sparse Cholesky factorization/solve via Rayon.
+# Experimental: faer parallel Cholesky is slower on the tested pose graphs.
 par-faer = ["faer/rayon"]
-# Enable all parallel paths.
-parallel = ["par-factors", "par-scatter", "par-faer"]
+# Recommended parallel preset (excludes experimental par-faer).
+parallel = ["par-factors", "par-scatter", "fast-assembly"]
 
 [[test]]
 name = "lie_types_parity"
