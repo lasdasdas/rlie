@@ -1,6 +1,7 @@
 use crate::solvers::graph::GraphError;
 use crate::solvers::solver_traits::OptValidationError;
 use crate::solvers::sparse_solver::SparseSolverError;
+use crate::solvers::sparse_solver::driver::BatchSolverError;
 
 /// Error raised by [`SparseGpuSolver`](super::solver::SparseGpuSolver).
 #[derive(Debug)]
@@ -67,5 +68,14 @@ impl From<singe_cudss::error::Error> for SparseGpuSolverError {
 impl From<singe_cuda::error::Error> for SparseGpuSolverError {
     fn from(value: singe_cuda::error::Error) -> Self {
         Self::Cuda(value)
+    }
+}
+
+impl BatchSolverError for SparseGpuSolverError {
+    fn is_factorization_failed(&self) -> bool {
+        matches!(
+            self,
+            Self::Sparse(SparseSolverError::FactorizationFailed { .. })
+        )
     }
 }

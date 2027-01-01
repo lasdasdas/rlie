@@ -1,14 +1,15 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use nalgebra as na;
 
-use crate::edges::edge::EdgeTrait;
 use crate::solvers::graph::{Graph, GraphError};
 use crate::solvers::sparse_solver::SparseSolverError;
 use crate::solvers::sparse_solver::assembly::{
-    FactorPlan, JacobianWorkspace, LayoutSignature, LinearizerScratch, LutBlock, SlotPlan,
-    SparseAssembler, SymbolicBuild,
+    JacobianWorkspace, LayoutSignature, LinearizerScratch, PlanUpdateOutcome, SparseAssembler,
+    SymbolicBuild, apply_diagonal_adjustment, build_diag_plan, restore_diagonal_adjustment,
+    update_plans_incremental,
 };
+use crate::solvers::sparse_solver::driver::SparseAssemblerOps;
 
 use super::error::SparseGpuSolverError;
 use super::workspace::GpuWorkspace;
@@ -43,7 +44,9 @@ impl GpuSparseAssembler {
         let row_idx = symbolic.row_idx().to_vec();
         let workspace = GpuWorkspace::new(cols, &col_ptr, &row_idx)?;
         let layout_sig = LayoutSignature::from_graph(graph)?;
-        let (optimizable_diag, fixed_diag) = Self::build_diag_plan(&workspace, &layout_sig)?;
+        let (optimizable_diag, fixed_diag) = build_diag_plan(&layout_sig, |row, col| {
+            workspace.try_get_value_index_original(row, col)
+        })?;
 
         Ok(Self {
             vertex_map,
@@ -58,33 +61,6 @@ impl GpuSparseAssembler {
             last_chi2: 0.0,
             last_residual_norm_sq: 0.0,
         })
-    }
-
-    fn build_diag_plan(
-        workspace: &GpuWorkspace,
-        layout_sig: &LayoutSignature,
-    ) -> Result<(Vec<usize>, Vec<usize>), SparseSolverError> {
-        let mut optimizable_diag = Vec::new();
-        let mut fixed_diag = Vec::new();
-        for (id, offset, dof, is_optimizable) in &layout_sig.entries {
-            let target = if *is_optimizable {
-                &mut optimizable_diag
-            } else {
-                &mut fixed_diag
-            };
-            for k in 0..*dof {
-                let idx = offset + k;
-                let pos = workspace
-                    .try_get_value_index_original(idx, idx)
-                    .ok_or_else(|| SparseSolverError::Invariant {
-                        message: format!(
-                            "missing diagonal entry for vertex {id} dof {k} in symbolic pattern"
-                        ),
-                    })?;
-                target.push(pos);
-            }
-        }
-        Ok((optimizable_diag, fixed_diag))
     }
 
     fn rebuild(&mut self, graph: &Graph) -> Result<(), SparseGpuSolverError> {
@@ -106,187 +82,29 @@ impl GpuSparseAssembler {
             return Ok(());
         }
 
-        let new_factor_ids: HashSet<usize> = graph.factor_ids().into_iter().collect();
-        let old_factor_ids: HashSet<usize> = self
-            .jacobian_ws
-            .plans
-            .iter()
-            .map(|plan| plan.edge_id)
-            .collect();
-
-        if new_factor_ids == old_factor_ids {
-            self.rebuild(graph)?;
-            return Ok(());
-        }
-
-        // Removals: drop plans (symbolic superset remains safe).
-        self.jacobian_ws
-            .plans
-            .retain(|plan| new_factor_ids.contains(&plan.edge_id));
-
-        let mut added: Vec<usize> = new_factor_ids
-            .iter()
-            .copied()
-            .filter(|id| !old_factor_ids.contains(id))
-            .collect();
-        added.sort_unstable();
-
-        if !added.is_empty() {
-            let mut new_entries = Vec::new();
-            let mut needs_pattern_rebuild = false;
-            for edge_id in added {
-                let Some(edge) = graph.factor_raw(edge_id) else {
-                    return Err(SparseSolverError::MissingFactor { edge: edge_id }.into());
-                };
-                match self.build_factor_plan(graph, edge_id, edge)? {
-                    Some((plan, max_block, max_residual)) => {
-                        new_entries.push((plan, max_block, max_residual));
-                    }
-                    None => {
-                        needs_pattern_rebuild = true;
-                        break;
-                    }
-                }
-            }
-
-            if needs_pattern_rebuild {
-                self.rebuild(graph)?;
-                return Ok(());
-            }
-
-            for (plan, max_block, max_residual) in new_entries {
-                self.jacobian_ws.max_block = self.jacobian_ws.max_block.max(max_block);
-                self.jacobian_ws.max_residual = self.jacobian_ws.max_residual.max(max_residual);
-                self.jacobian_ws.plans.push(plan);
-            }
-            self.jacobian_ws
-                .plans
-                .sort_unstable_by_key(|plan| plan.edge_id);
-        }
-
         #[cfg(feature = "par-scatter")]
         self.scratch.invalidate_scatter();
-        self.generation = graph.generation();
-        self.layout_sig = new_layout;
-        // Structure unchanged => keep workspace and its analysis.
-        Ok(())
-    }
-
-    fn build_factor_plan(
-        &self,
-        graph: &Graph,
-        edge_id: usize,
-        edge: &dyn EdgeTrait,
-    ) -> Result<Option<(FactorPlan, usize, usize)>, SparseGpuSolverError> {
-        let ii = edge.vertices();
-        let mut slots = Vec::with_capacity(ii.len());
-        let mut optimizable = Vec::with_capacity(ii.len());
-        for &v_id in ii {
-            let Some(vertex) = graph.vertex_raw(v_id) else {
-                return Err(
-                    SparseSolverError::Graph(GraphError::UnknownVertex { id: v_id }).into(),
-                );
-            };
-            optimizable.push(vertex.is_optimizable());
-        }
-
-        let max_residual = edge.get_info().ncols();
-        let mut max_block = 0usize;
-        for (slot, &is_opt) in optimizable.iter().enumerate() {
-            let cols = edge.jacobian_cols(slot).map_err(|source| {
-                SparseGpuSolverError::Sparse(SparseSolverError::EdgeEvaluation {
-                    edge: edge_id,
-                    source,
-                })
-            })?;
-            max_block = max_block.max(cols);
-            slots.push(SlotPlan {
-                vertex_id: ii[slot],
-                offset: 0,
-                optimizable: is_opt,
-                cols,
-            });
-        }
-
-        let mut plan = FactorPlan {
-            edge_id,
-            slots,
-            lut_blocks: Vec::new(),
-            lut_indices: Vec::new(),
+        let outcome = {
+            let Self {
+                jacobian_ws,
+                workspace,
+                vertex_map,
+                ..
+            } = self;
+            update_plans_incremental(graph, jacobian_ws, vertex_map, |row, col| {
+                workspace.try_get_value_index_original(row, col)
+            })?
         };
-        for i in 0..ii.len() {
-            if !plan.slots[i].optimizable {
-                continue;
+        match outcome {
+            PlanUpdateOutcome::SameFactorIds | PlanUpdateOutcome::NeedsSymbolicRebuild => {
+                self.rebuild(graph)?;
             }
-            let offset_i =
-                *self
-                    .vertex_map
-                    .get(&ii[i])
-                    .ok_or(SparseSolverError::MissingVertexMap {
-                        edge: edge_id,
-                        slot: i,
-                        vertex: ii[i],
-                    })?;
-            let rows_i = plan.slots[i].cols;
-            plan.slots[i].offset = offset_i;
-
-            for j in 0..ii.len() {
-                if !plan.slots[j].optimizable {
-                    continue;
-                }
-                let cols_j = plan.slots[j].cols;
-                let offset_j =
-                    *self
-                        .vertex_map
-                        .get(&ii[j])
-                        .ok_or(SparseSolverError::MissingVertexMap {
-                            edge: edge_id,
-                            slot: j,
-                            vertex: ii[j],
-                        })?;
-                plan.slots[j].offset = offset_j;
-
-                if offset_i == offset_j {
-                    let start = plan.lut_indices.len();
-                    for j_idx in 0..cols_j {
-                        for i_idx in j_idx..rows_i {
-                            let row = offset_i + i_idx;
-                            let col = offset_j + j_idx;
-                            let Some(idx) = self.workspace.try_get_value_index_original(row, col)
-                            else {
-                                return Ok(None);
-                            };
-                            plan.lut_indices.push(idx);
-                        }
-                    }
-                    plan.lut_blocks.push(LutBlock {
-                        is_diag: true,
-                        len: plan.lut_indices.len() - start,
-                        start,
-                    });
-                } else if offset_j < offset_i {
-                    let start = plan.lut_indices.len();
-                    for j_idx in 0..cols_j {
-                        for i_idx in 0..rows_i {
-                            let row = offset_i + i_idx;
-                            let col = offset_j + j_idx;
-                            let Some(idx) = self.workspace.try_get_value_index_original(row, col)
-                            else {
-                                return Ok(None);
-                            };
-                            plan.lut_indices.push(idx);
-                        }
-                    }
-                    plan.lut_blocks.push(LutBlock {
-                        is_diag: false,
-                        len: plan.lut_indices.len() - start,
-                        start,
-                    });
-                }
+            PlanUpdateOutcome::Updated => {
+                self.generation = graph.generation();
+                self.layout_sig = new_layout;
             }
         }
-
-        Ok(Some((plan, max_block, max_residual)))
+        Ok(())
     }
 
     pub(crate) fn linearize(&mut self, graph: &mut Graph) -> Result<f64, SparseGpuSolverError> {
@@ -354,51 +172,55 @@ impl GpuSparseAssembler {
             ..
         } = self;
 
-        match damping {
-            Some(lambda) => {
-                let opt_len = optimizable_diag.len();
-                let total = opt_len + fixed_diag.len();
-                diag_backup.resize(total, 0.0);
-                let vals = workspace.values_mut();
-                for (slot, &idx) in optimizable_diag.iter().enumerate() {
-                    let v = &mut vals[idx];
-                    diag_backup[slot] = *v;
-                    let scale = v.abs().max(1e-6);
-                    *v += lambda * scale;
-                }
-                for (k, &idx) in fixed_diag.iter().enumerate() {
-                    let v = &mut vals[idx];
-                    diag_backup[opt_len + k] = *v;
-                    *v = 1.0;
-                }
+        let state = apply_diagonal_adjustment(
+            workspace.values_mut(),
+            optimizable_diag,
+            fixed_diag,
+            diag_backup,
+            damping,
+        );
+        let solve_res = workspace.solve();
+        restore_diagonal_adjustment(
+            workspace.values_mut(),
+            optimizable_diag,
+            fixed_diag,
+            diag_backup,
+            state,
+        );
+        solve_res
+    }
+}
 
-                let solve_res = workspace.solve();
-                let vals = workspace.values_mut();
-                for (slot, &idx) in optimizable_diag.iter().enumerate() {
-                    vals[idx] = diag_backup[slot];
-                }
-                for (k, &idx) in fixed_diag.iter().enumerate() {
-                    vals[idx] = diag_backup[opt_len + k];
-                }
-                solve_res
-            }
-            None => {
-                let total = fixed_diag.len();
-                diag_backup.resize(total, 0.0);
-                let vals = workspace.values_mut();
-                for (slot, &idx) in fixed_diag.iter().enumerate() {
-                    let v = &mut vals[idx];
-                    diag_backup[slot] = *v;
-                    *v = 1.0;
-                }
-                let solve_res = workspace.solve();
-                let vals = workspace.values_mut();
-                for (slot, &idx) in fixed_diag.iter().enumerate() {
-                    vals[idx] = diag_backup[slot];
-                }
-                solve_res
-            }
-        }
+#[allow(clippy::use_self)]
+impl SparseAssemblerOps for GpuSparseAssembler {
+    type Error = SparseGpuSolverError;
+
+    fn linearize(&mut self, graph: &mut Graph) -> Result<f64, Self::Error> {
+        Self::linearize(self, graph)
+    }
+
+    fn solve(
+        &mut self,
+        graph: &Graph,
+        damping: Option<f64>,
+    ) -> Result<na::DVector<f64>, Self::Error> {
+        Self::solve(self, graph, damping)
+    }
+
+    fn chi2(&self) -> f64 {
+        Self::chi2(self)
+    }
+
+    fn residual_norm(&self) -> f64 {
+        Self::residual_norm(self)
+    }
+
+    fn gradient(&self) -> &na::DVector<f64> {
+        Self::gradient(self)
+    }
+
+    fn hessian_mul(&self, x: &na::DVector<f64>) -> na::DVector<f64> {
+        Self::hessian_mul(self, x)
     }
 }
 
