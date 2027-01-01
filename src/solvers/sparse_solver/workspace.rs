@@ -8,6 +8,7 @@ use faer::sparse::SymbolicSparseColMat;
 use faer::sparse::linalg::amd;
 use faer::sparse::linalg::cholesky::supernodal::SymbolicSupernodalCholesky;
 use faer::sparse::linalg::cholesky::{simplicial, supernodal};
+use faer::sparse::linalg::colamd;
 
 use std::time::Instant;
 
@@ -45,6 +46,10 @@ pub enum Ordering {
     /// Approximate minimum degree on the vertex-block graph, expanded back to a
     /// scalar permutation while keeping each vertex's DOFs contiguous.
     BlockAmd,
+    /// COLAMD on the factor-by-vertex-block incidence matrix (key/block
+    /// granularity, analogous to GTSAM's `Ordering::COLAMD`), expanded back to a
+    /// scalar permutation while keeping each vertex's DOFs contiguous.
+    BlockColamd,
 }
 
 /// Vertex-block graph used for block-level fill-reducing ordering.
@@ -56,6 +61,21 @@ pub(crate) struct BlockGraph {
     pub dims: Vec<usize>,
     /// Symmetric, sorted, deduplicated block adjacency lists.
     pub neighbors: Vec<Vec<usize>>,
+}
+
+/// Factor-by-vertex-block incidence matrix in CSC form for COLAMD ordering.
+///
+/// Columns are vertex blocks in layout order, rows are factors. Each column's
+/// row indices are sorted ascending and deduplicated (a factor referencing the
+/// same vertex more than once records only one incidence).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct BlockIncidence {
+    /// Number of factor rows.
+    pub nrows: usize,
+    /// CSC column pointers, one per vertex block plus terminator.
+    pub col_ptrs: Vec<usize>,
+    /// Factor row indices, sorted per column without duplicates.
+    pub row_idx: Vec<usize>,
 }
 
 pub(crate) struct SparseWorkspace {
@@ -170,11 +190,13 @@ impl SparseWorkspace {
         spmap: SymbolicSparseColMat<usize>,
         ordering: Ordering,
         block_graph: Option<&BlockGraph>,
+        block_incidence: Option<&BlockIncidence>,
     ) -> Result<(Self, Vec<usize>), SparseSolverError> {
         let dim = spmap.nrows();
         let nnz = spmap.compute_nnz();
         let smat = SparseColMat::new(spmap, vec![0.0; nnz]);
         let perm = match ordering {
+            Ordering::Amd | Ordering::Metis => Self::compute_perm(&smat, ordering, dim, nnz)?,
             Ordering::BlockMetis => {
                 let block_graph = block_graph.ok_or_else(|| SparseSolverError::Invariant {
                     message: "block METIS ordering requires block graph metadata".to_string(),
@@ -190,7 +212,17 @@ impl SparseWorkspace {
                     Self::compute_perm(&smat, Ordering::Amd, dim, nnz)?
                 }
             }
-            _ => Self::compute_perm(&smat, ordering, dim, nnz)?,
+            Ordering::BlockColamd => {
+                let block_graph = block_graph.ok_or_else(|| SparseSolverError::Invariant {
+                    message: "block COLAMD ordering requires block graph metadata".to_string(),
+                })?;
+                let block_incidence =
+                    block_incidence.ok_or_else(|| SparseSolverError::Invariant {
+                        message: "block COLAMD ordering requires factor-block incidence metadata"
+                            .to_string(),
+                    })?;
+                Self::compute_block_colamd_perm(block_graph, block_incidence, dim)?
+            }
         };
         Self::build_from_smat(smat, perm)
     }
@@ -420,6 +452,126 @@ impl SparseWorkspace {
         Self::expand_block_perm(block, &block_perm, dim)
     }
 
+    fn validate_block_incidence(
+        incidence: &BlockIncidence,
+        nblocks: usize,
+    ) -> Result<usize, SparseSolverError> {
+        if incidence.col_ptrs.len() != nblocks + 1 {
+            return Err(SparseSolverError::Invariant {
+                message: format!(
+                    "factor-block incidence has {} column pointers for {nblocks} blocks",
+                    incidence.col_ptrs.len()
+                ),
+            });
+        }
+        if incidence.col_ptrs.first().copied() != Some(0) {
+            return Err(SparseSolverError::Invariant {
+                message: "factor-block incidence column pointers must start at 0".to_string(),
+            });
+        }
+        let nnz = *incidence.col_ptrs.last().unwrap_or(&0);
+        if nnz != incidence.row_idx.len() {
+            return Err(SparseSolverError::Invariant {
+                message: format!(
+                    "factor-block incidence column pointers end at {nnz}, but {} row indices are stored",
+                    incidence.row_idx.len()
+                ),
+            });
+        }
+        for col in 0..nblocks {
+            let start = incidence.col_ptrs[col];
+            let end = incidence.col_ptrs[col + 1];
+            if start > end || end > incidence.row_idx.len() {
+                return Err(SparseSolverError::Invariant {
+                    message: format!(
+                        "factor-block incidence column {col} has invalid range {start}..{end}"
+                    ),
+                });
+            }
+            let rows = &incidence.row_idx[start..end];
+            for window in rows.windows(2) {
+                if window[0] >= window[1] {
+                    return Err(SparseSolverError::Invariant {
+                        message: format!(
+                            "factor-block incidence column {col} rows are not strictly ascending"
+                        ),
+                    });
+                }
+            }
+            for &row in rows {
+                if row >= incidence.nrows {
+                    return Err(SparseSolverError::Invariant {
+                        message: format!(
+                            "factor-block incidence row {row} out of range for {} factors",
+                            incidence.nrows
+                        ),
+                    });
+                }
+            }
+        }
+        Ok(nnz)
+    }
+
+    /// Runs COLAMD on the factor-by-block incidence matrix and expands the
+    /// resulting block permutation to scalar columns while keeping each block's
+    /// DOFs contiguous.
+    fn compute_block_colamd_perm(
+        block: &BlockGraph,
+        incidence: &BlockIncidence,
+        dim: usize,
+    ) -> Result<faer::perm::Perm<usize>, SparseSolverError> {
+        let nblocks = Self::validate_block_graph(block, dim)?;
+        let nnz = Self::validate_block_incidence(incidence, nblocks)?;
+        if nblocks == 0 {
+            return Ok(Self::empty_block_perm());
+        }
+        if nblocks == 1 {
+            return Self::expand_block_perm(block, &[0], dim);
+        }
+        if incidence.nrows == 0 || nnz == 0 {
+            // No factor incidences: every block is structurally isolated, so
+            // preserve layout order.
+            let identity: Vec<usize> = (0..nblocks).collect();
+            return Self::expand_block_perm(block, &identity, dim);
+        }
+
+        let nrows = incidence.nrows;
+        let symbolic = SymbolicSparseColMat::new_checked(
+            nrows,
+            nblocks,
+            incidence.col_ptrs.clone(),
+            None,
+            incidence.row_idx.clone(),
+        );
+        let mut block_perm = vec![0usize; nblocks];
+        let mut block_inv = vec![0usize; nblocks];
+        let mut mem = MemBuffer::try_new(colamd::order_scratch::<usize>(nrows, nblocks, nnz))
+            .map_err(|_| SparseSolverError::Invariant {
+                message: "failed to allocate block COLAMD scratch buffer".to_string(),
+            })?;
+        // faer maps negative thresholds to `n - 1`/`m - 1`, which still treats
+        // all-row/all-column incidences as dense. Use +inf to fully disable
+        // adaptive dense row/column handling, matching GTSAM's dense-disable
+        // intent for key-level COLAMD.
+        let control = colamd::Control {
+            dense_row: f64::INFINITY,
+            dense_col: f64::INFINITY,
+            aggressive: true,
+        };
+        colamd::order(
+            &mut block_perm,
+            &mut block_inv,
+            symbolic.as_ref(),
+            control,
+            MemStack::new(&mut mem),
+        )
+        .map_err(|_| SparseSolverError::Invariant {
+            message: "block COLAMD ordering failed".to_string(),
+        })?;
+
+        Self::expand_block_perm(block, &block_perm, dim)
+    }
+
     fn expand_block_perm(
         block: &BlockGraph,
         block_perm: &[usize],
@@ -507,65 +659,73 @@ impl SparseWorkspace {
     ) -> Result<faer::perm::Perm<usize>, SparseSolverError> {
         // Fill-reducing ordering. faer only consumes the permuted matrix, so
         // the ordering does not have to come from faer.
-        let metis_perm = if ordering == Ordering::Metis {
-            let col_ptrs = smat.symbolic().col_ptr();
-            let row_indices = smat.symbolic().row_idx();
-            // Symmetric adjacency of the lower-triangular pattern, in CSR.
-            let mut degrees = vec![0_i32; dim];
-            for j in 0..dim {
-                for &i in &row_indices[col_ptrs[j]..col_ptrs[j + 1]] {
-                    if i != j {
-                        degrees[i] += 1;
-                        degrees[j] += 1;
+        let metis_perm = match ordering {
+            Ordering::Metis => {
+                let col_ptrs = smat.symbolic().col_ptr();
+                let row_indices = smat.symbolic().row_idx();
+                // Symmetric adjacency of the lower-triangular pattern, in CSR.
+                let mut degrees = vec![0_i32; dim];
+                for j in 0..dim {
+                    for &i in &row_indices[col_ptrs[j]..col_ptrs[j + 1]] {
+                        if i != j {
+                            degrees[i] += 1;
+                            degrees[j] += 1;
+                        }
                     }
                 }
-            }
-            let mut xadj = vec![0_i32; dim + 1];
-            for i in 0..dim {
-                xadj[i + 1] = xadj[i] + degrees[i];
-            }
-            let mut adjncy = vec![0_i32; xadj[dim] as usize];
-            let mut cursor = xadj.clone();
-            for j in 0..dim {
-                for &i in &row_indices[col_ptrs[j]..col_ptrs[j + 1]] {
-                    if i != j {
-                        adjncy[cursor[i] as usize] = j as i32;
-                        cursor[i] += 1;
-                        adjncy[cursor[j] as usize] = i as i32;
-                        cursor[j] += 1;
+                let mut xadj = vec![0_i32; dim + 1];
+                for i in 0..dim {
+                    xadj[i + 1] = xadj[i] + degrees[i];
+                }
+                let mut adjncy = vec![0_i32; xadj[dim] as usize];
+                let mut cursor = xadj.clone();
+                for j in 0..dim {
+                    for &i in &row_indices[col_ptrs[j]..col_ptrs[j + 1]] {
+                        if i != j {
+                            adjncy[cursor[i] as usize] = j as i32;
+                            cursor[i] += 1;
+                            adjncy[cursor[j] as usize] = i as i32;
+                            cursor[j] += 1;
+                        }
                     }
                 }
-            }
 
-            let mut n = dim as i32;
-            let mut perm = vec![0_i32; dim];
-            let mut iperm = vec![0_i32; dim];
-            let ret = unsafe {
-                metis_sys::METIS_NodeND(
-                    &raw mut n,
-                    xadj.as_mut_ptr(),
-                    adjncy.as_mut_ptr(),
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                    perm.as_mut_ptr(),
-                    iperm.as_mut_ptr(),
-                )
-            };
-            if ret == 1 {
-                let perm: Vec<usize> = perm.iter().map(|&v| v as usize).collect();
-                let iperm: Vec<usize> = iperm.iter().map(|&v| v as usize).collect();
-                // SAFETY: METIS returns a valid permutation and its inverse when ret == 1.
-                Some(unsafe {
-                    faer::perm::Perm::new_unchecked(
-                        perm.into_boxed_slice(),
-                        iperm.into_boxed_slice(),
+                let mut n = dim as i32;
+                let mut perm = vec![0_i32; dim];
+                let mut iperm = vec![0_i32; dim];
+                let ret = unsafe {
+                    metis_sys::METIS_NodeND(
+                        &raw mut n,
+                        xadj.as_mut_ptr(),
+                        adjncy.as_mut_ptr(),
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                        perm.as_mut_ptr(),
+                        iperm.as_mut_ptr(),
                     )
-                })
-            } else {
-                None
+                };
+                if ret == 1 {
+                    let perm: Vec<usize> = perm.iter().map(|&v| v as usize).collect();
+                    let iperm: Vec<usize> = iperm.iter().map(|&v| v as usize).collect();
+                    // SAFETY: METIS returns a valid permutation and its inverse when ret == 1.
+                    Some(unsafe {
+                        faer::perm::Perm::new_unchecked(
+                            perm.into_boxed_slice(),
+                            iperm.into_boxed_slice(),
+                        )
+                    })
+                } else {
+                    None
+                }
             }
-        } else {
-            None
+            Ordering::Amd => None,
+            Ordering::BlockMetis | Ordering::BlockAmd | Ordering::BlockColamd => {
+                return Err(SparseSolverError::Invariant {
+                    message: format!(
+                        "{ordering:?} ordering requires factored block metadata, not the scalar Hessian"
+                    ),
+                });
+            }
         };
         let perm = if let Some(p) = metis_perm {
             p
@@ -994,7 +1154,8 @@ mod tests {
             vec![0, 1, 2, 3, 4],
         );
         let (ws, _) =
-            SparseWorkspace::new_with_ordering(sym, Ordering::BlockAmd, Some(&block)).unwrap();
+            SparseWorkspace::new_with_ordering(sym, Ordering::BlockAmd, Some(&block), None)
+                .unwrap();
         assert_valid_block_contiguous_perm(&block, ws.perm(), dim);
 
         let sym = SymbolicSparseColMat::new_checked(
@@ -1004,7 +1165,8 @@ mod tests {
             None,
             vec![0, 1, 2, 3, 4],
         );
-        let (ws, _) = SparseWorkspace::new_with_ordering(sym, Ordering::BlockAmd, None).unwrap();
+        let (ws, _) =
+            SparseWorkspace::new_with_ordering(sym, Ordering::BlockAmd, None, None).unwrap();
         let (fwd, inv) = ws.perm().as_ref().arrays();
         assert_eq!(fwd.len(), dim);
         for (old, &new) in inv.iter().enumerate() {
@@ -1020,6 +1182,162 @@ mod tests {
             neighbors: vec![vec![2], vec![0]],
         };
         assert!(SparseWorkspace::compute_block_amd_perm(&block, 4).is_err());
+    }
+
+    fn chain_incidence() -> BlockIncidence {
+        // Four blocks, three chain factors:
+        // row 0 touches blocks 0,1; row 1 touches 1,2; row 2 touches 2,3.
+        BlockIncidence {
+            nrows: 3,
+            col_ptrs: vec![0, 1, 3, 5, 6],
+            row_idx: vec![0, 0, 1, 1, 2, 2],
+        }
+    }
+
+    #[test]
+    fn block_colamd_produces_valid_block_contiguous_permutation() {
+        let block = BlockGraph {
+            offsets: vec![0, 6, 9, 12],
+            dims: vec![6, 3, 3, 6],
+            neighbors: vec![vec![1], vec![0, 2], vec![1, 3], vec![2]],
+        };
+        let perm =
+            SparseWorkspace::compute_block_colamd_perm(&block, &chain_incidence(), 18).unwrap();
+        assert_valid_block_contiguous_perm(&block, &perm, 18);
+    }
+
+    #[test]
+    fn block_colamd_handles_empty_single_no_incidence_and_disconnected() {
+        let empty = BlockGraph {
+            offsets: vec![],
+            dims: vec![],
+            neighbors: vec![],
+        };
+        let empty_incidence = BlockIncidence {
+            nrows: 0,
+            col_ptrs: vec![0],
+            row_idx: vec![],
+        };
+        let perm = SparseWorkspace::compute_block_colamd_perm(&empty, &empty_incidence, 0).unwrap();
+        assert_eq!(perm.as_ref().arrays().0.len(), 0);
+        assert!(SparseWorkspace::compute_block_colamd_perm(&empty, &empty_incidence, 1).is_err());
+
+        let single = BlockGraph {
+            offsets: vec![0],
+            dims: vec![6],
+            neighbors: vec![vec![]],
+        };
+        let single_incidence = BlockIncidence {
+            nrows: 2,
+            col_ptrs: vec![0, 2],
+            row_idx: vec![0, 1],
+        };
+        let perm =
+            SparseWorkspace::compute_block_colamd_perm(&single, &single_incidence, 6).unwrap();
+        assert_eq!(perm.as_ref().arrays().0, &[0, 1, 2, 3, 4, 5]);
+
+        let no_incidence = BlockGraph {
+            offsets: vec![0, 2, 5, 9],
+            dims: vec![2, 3, 4, 3],
+            neighbors: vec![vec![]; 4],
+        };
+        let empty_rows = BlockIncidence {
+            nrows: 0,
+            col_ptrs: vec![0, 0, 0, 0, 0],
+            row_idx: vec![],
+        };
+        let perm =
+            SparseWorkspace::compute_block_colamd_perm(&no_incidence, &empty_rows, 12).unwrap();
+        assert_eq!(perm.as_ref().arrays().0, (0..12).collect::<Vec<_>>());
+
+        let disconnected = BlockGraph {
+            offsets: vec![0, 2, 5, 6, 9],
+            dims: vec![2, 3, 1, 3, 3],
+            neighbors: vec![vec![1], vec![0], vec![], vec![4], vec![3]],
+        };
+        // Two components plus an isolated block: rows 0=(0,1), 1=(3,4).
+        let disconnected_incidence = BlockIncidence {
+            nrows: 2,
+            col_ptrs: vec![0, 1, 2, 2, 3, 4],
+            row_idx: vec![0, 0, 1, 1],
+        };
+        let disconnected_dim: usize = disconnected.dims.iter().sum();
+        let perm = SparseWorkspace::compute_block_colamd_perm(
+            &disconnected,
+            &disconnected_incidence,
+            disconnected_dim,
+        )
+        .unwrap();
+        assert_valid_block_contiguous_perm(&disconnected, &perm, disconnected_dim);
+    }
+
+    #[test]
+    fn block_colamd_validates_incidence_and_required_metadata() {
+        let block = BlockGraph {
+            offsets: vec![0, 2],
+            dims: vec![2, 3],
+            neighbors: vec![vec![1], vec![0]],
+        };
+        // Column rows are not strictly ascending.
+        let unsorted = BlockIncidence {
+            nrows: 2,
+            col_ptrs: vec![0, 2, 3],
+            row_idx: vec![1, 0, 0],
+        };
+        assert!(SparseWorkspace::compute_block_colamd_perm(&block, &unsorted, 5).is_err());
+        // Duplicate row in one column.
+        let duplicate = BlockIncidence {
+            nrows: 2,
+            col_ptrs: vec![0, 2, 3],
+            row_idx: vec![0, 0, 1],
+        };
+        assert!(SparseWorkspace::compute_block_colamd_perm(&block, &duplicate, 5).is_err());
+        // Out-of-range row.
+        let out_of_range = BlockIncidence {
+            nrows: 2,
+            col_ptrs: vec![0, 1, 2],
+            row_idx: vec![0, 2],
+        };
+        assert!(SparseWorkspace::compute_block_colamd_perm(&block, &out_of_range, 5).is_err());
+        // Column pointer mismatch.
+        let bad_ptrs = BlockIncidence {
+            nrows: 2,
+            col_ptrs: vec![0, 1],
+            row_idx: vec![0],
+        };
+        assert!(SparseWorkspace::compute_block_colamd_perm(&block, &bad_ptrs, 5).is_err());
+
+        let sym = SymbolicSparseColMat::new_checked(
+            5,
+            5,
+            vec![0, 1, 2, 3, 4, 5],
+            None,
+            vec![0, 1, 2, 3, 4],
+        );
+        assert!(
+            SparseWorkspace::new_with_ordering(sym, Ordering::BlockColamd, Some(&block), None)
+                .is_err()
+        );
+        let sym = SymbolicSparseColMat::new_checked(
+            5,
+            5,
+            vec![0, 1, 2, 3, 4, 5],
+            None,
+            vec![0, 1, 2, 3, 4],
+        );
+        let incidence = BlockIncidence {
+            nrows: 1,
+            col_ptrs: vec![0, 1, 1],
+            row_idx: vec![0],
+        };
+        let (ws, _) = SparseWorkspace::new_with_ordering(
+            sym,
+            Ordering::BlockColamd,
+            Some(&block),
+            Some(&incidence),
+        )
+        .unwrap();
+        assert_valid_block_contiguous_perm(&block, ws.perm(), 5);
     }
 
     #[test]

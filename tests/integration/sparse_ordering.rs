@@ -10,11 +10,12 @@ use rlie::solvers::solver_traits::{LM, LMOpts, SolveResult, SolverTraits};
 use rlie::solvers::sparse_solver::{Ordering, SparseSolver};
 use rlie::vertices::vertex::SE2Vertex;
 
-const ORDERINGS: [Ordering; 4] = [
+const ORDERINGS: [Ordering; 5] = [
     Ordering::Amd,
     Ordering::Metis,
     Ordering::BlockMetis,
     Ordering::BlockAmd,
+    Ordering::BlockColamd,
 ];
 
 fn chain_graph() -> Graph {
@@ -109,6 +110,10 @@ fn with_ordering_accepts_public_ordering_variants() {
     assert_ne!(Ordering::BlockMetis, Ordering::Metis);
     assert_ne!(Ordering::BlockAmd, Ordering::BlockMetis);
     assert_ne!(Ordering::BlockAmd, Ordering::Amd);
+    assert_ne!(Ordering::BlockColamd, Ordering::BlockAmd);
+    assert_ne!(Ordering::BlockColamd, Ordering::BlockMetis);
+    assert_ne!(Ordering::BlockColamd, Ordering::Amd);
+    assert_ne!(Ordering::BlockColamd, Ordering::Metis);
 
     for ordering in ORDERINGS {
         let mut graph = chain_graph();

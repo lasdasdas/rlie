@@ -6,7 +6,9 @@ use nalgebra as na;
 use crate::edges::edge::EdgeTrait;
 use crate::solvers::graph::{Graph, GraphError};
 use crate::solvers::sparse_solver::error::SparseSolverError;
-use crate::solvers::sparse_solver::workspace::{BlockGraph, Ordering, SparseWorkspace};
+use crate::solvers::sparse_solver::workspace::{
+    BlockGraph, BlockIncidence, Ordering, SparseWorkspace,
+};
 use crate::vertices::vertex::VertexTrait;
 
 #[derive(Clone, Copy, Debug)]
@@ -89,13 +91,20 @@ pub(crate) struct SparseAssembler {
     last_residual_norm_sq: f64,
 }
 
+/// Builds the vertex-block metadata used by block-level ordering.
+///
+/// The block graph skips fixed-fixed factor connections, matching the symbolic
+/// Hessian pattern. The factor-by-block incidence matrix used by COLAMD keeps
+/// every vertex block (including fixed ones, which remain pinned matrix
+/// columns) and every factor row. Repeated vertices within one factor record a
+/// single incidence for that block.
 fn build_block_graph(
     graph: &Graph,
     layout_ids: &[usize],
     vertex_map: &HashMap<usize, usize>,
     layout_dims: &HashMap<usize, usize>,
     factor_ids: &[usize],
-) -> Result<BlockGraph, SparseSolverError> {
+) -> Result<(BlockGraph, BlockIncidence), SparseSolverError> {
     let nblocks = layout_ids.len();
     let mut id_to_block = HashMap::with_capacity(nblocks);
     let mut offsets = Vec::with_capacity(nblocks);
@@ -124,11 +133,13 @@ fn build_block_graph(
     }
 
     let mut neighbors = vec![Vec::<usize>::new(); nblocks];
-    for &edge_id in factor_ids {
+    let mut incidence_cols = vec![Vec::<usize>::new(); nblocks];
+    for (factor_row, &edge_id) in factor_ids.iter().enumerate() {
         let edge = graph
             .factor_raw(edge_id)
             .ok_or(SparseSolverError::MissingFactor { edge: edge_id })?;
         let verts = edge.vertices();
+        let mut factor_blocks = Vec::with_capacity(verts.len());
         for i in 0..verts.len() {
             let bi = *id_to_block
                 .get(&verts[i])
@@ -138,6 +149,7 @@ fn build_block_graph(
                         verts[i]
                     ),
                 })?;
+            factor_blocks.push(bi);
             for &vj in &verts[i + 1..] {
                 let bj = *id_to_block
                     .get(&vj)
@@ -153,16 +165,36 @@ fn build_block_graph(
                 neighbors[bj].push(bi);
             }
         }
+        factor_blocks.sort_unstable();
+        factor_blocks.dedup();
+        for block in factor_blocks {
+            incidence_cols[block].push(factor_row);
+        }
     }
     for nbrs in &mut neighbors {
         nbrs.sort_unstable();
         nbrs.dedup();
     }
-    Ok(BlockGraph {
-        offsets,
-        dims,
-        neighbors,
-    })
+
+    let mut col_ptrs = Vec::with_capacity(nblocks + 1);
+    col_ptrs.push(0);
+    let mut row_idx = Vec::new();
+    for col in incidence_cols {
+        row_idx.extend(col);
+        col_ptrs.push(row_idx.len());
+    }
+    Ok((
+        BlockGraph {
+            offsets,
+            dims,
+            neighbors,
+        },
+        BlockIncidence {
+            nrows: factor_ids.len(),
+            col_ptrs,
+            row_idx,
+        },
+    ))
 }
 
 /// Maximum arity/residual/block dimensions covered by the fixed-size binary
@@ -1121,19 +1153,20 @@ impl SparseAssembler {
             symbolic,
             mut jacobian_ws,
         } = Self::build_symbolic(graph, &vertex_map, cols, &factor_ids)?;
-        let block_graph = if matches!(ordering, Ordering::BlockMetis | Ordering::BlockAmd) {
-            Some(build_block_graph(
-                graph,
-                &layout.ids,
-                &vertex_map,
-                &layout.dims,
-                &factor_ids,
-            )?)
-        } else {
-            None
+        let (block_graph, block_incidence) = match ordering {
+            Ordering::Amd | Ordering::Metis => (None, None),
+            Ordering::BlockMetis | Ordering::BlockAmd | Ordering::BlockColamd => {
+                let (block_graph, block_incidence) =
+                    build_block_graph(graph, &layout.ids, &vertex_map, &layout.dims, &factor_ids)?;
+                (Some(block_graph), Some(block_incidence))
+            }
         };
-        let (workspace, orig_to_factored) =
-            SparseWorkspace::new_with_ordering(symbolic, ordering, block_graph.as_ref())?;
+        let (workspace, orig_to_factored) = SparseWorkspace::new_with_ordering(
+            symbolic,
+            ordering,
+            block_graph.as_ref(),
+            block_incidence.as_ref(),
+        )?;
         Self::remap_plan_indices(&mut jacobian_ws, &orig_to_factored)?;
         let layout_sig = LayoutSignature::from_graph(graph)?;
         let (optimizable_diag, fixed_diag) = Self::build_diag_plan(&workspace, &layout_sig)?;
@@ -2908,5 +2941,80 @@ mod tests {
         assert_ne!(old_gen, a.generation);
         let delta = solve_delta(&mut g, &mut a);
         assert!(delta.iter().all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn block_incidence_tracks_factor_rows_and_dedups_repeated_vertices() {
+        let (mut g, _v0, v1, _v2) = build_chain3();
+        // Factor referencing the same vertex twice: one incidence for that block.
+        add_between(&mut g, v1, v1, 0.0, 0.0, 0.0);
+        let layout = g.vertex_layout().unwrap();
+        let factor_ids = g.factor_ids();
+        let (block_graph, incidence) =
+            build_block_graph(&g, &layout.ids, &layout.offsets, &layout.dims, &factor_ids).unwrap();
+        let id_to_block: HashMap<usize, usize> = layout
+            .ids
+            .iter()
+            .enumerate()
+            .map(|(block, &id)| (id, block))
+            .collect();
+
+        assert_eq!(incidence.nrows, factor_ids.len());
+        assert_eq!(incidence.col_ptrs.len(), layout.ids.len() + 1);
+        assert_eq!(incidence.col_ptrs[0], 0);
+        assert_eq!(*incidence.col_ptrs.last().unwrap(), incidence.row_idx.len());
+        for col in 0..layout.ids.len() {
+            let rows = &incidence.row_idx[incidence.col_ptrs[col]..incidence.col_ptrs[col + 1]];
+            assert!(rows.windows(2).all(|window| window[0] < window[1]));
+        }
+        for (row, &edge_id) in factor_ids.iter().enumerate() {
+            let edge = g.factor_raw(edge_id).unwrap();
+            let mut blocks: Vec<usize> = edge
+                .vertices()
+                .iter()
+                .map(|vertex| id_to_block[vertex])
+                .collect();
+            blocks.sort_unstable();
+            blocks.dedup();
+            for block in blocks {
+                let rows =
+                    &incidence.row_idx[incidence.col_ptrs[block]..incidence.col_ptrs[block + 1]];
+                assert_eq!(
+                    rows.iter().filter(|&&r| r == row).count(),
+                    1,
+                    "factor row {row} should appear exactly once in block {block}"
+                );
+            }
+        }
+        // The duplicate-vertex factor contributes no block-graph self edge.
+        assert_eq!(block_graph.neighbors, vec![vec![1], vec![0, 2], vec![1]]);
+    }
+
+    #[test]
+    fn block_colamd_agrees_with_amd_on_chain_solve() {
+        let (g, _v0, _v1, _v2) = build_chain3();
+        let mut g_amd = g.clone();
+        let mut amd = SparseAssembler::try_new(&g_amd, Ordering::Amd).unwrap();
+        let delta_amd = solve_delta(&mut g_amd, &mut amd);
+
+        let mut g_colamd = g;
+        let mut colamd = SparseAssembler::try_new(&g_colamd, Ordering::BlockColamd).unwrap();
+        let delta_colamd = solve_delta(&mut g_colamd, &mut colamd);
+        assert_eq!(delta_amd.len(), delta_colamd.len());
+        for (amd_v, colamd_v) in delta_amd.iter().zip(delta_colamd.iter()) {
+            assert!((amd_v - colamd_v).abs() < 1e-10);
+        }
+
+        let (fwd, inv) = colamd.workspace.perm().as_ref().arrays();
+        assert_eq!(fwd.len(), inv.len());
+        for (old, &new) in inv.iter().enumerate() {
+            assert_eq!(fwd[new], old);
+        }
+        for block in 0..3 {
+            let base = block * 3;
+            let mut positions: Vec<usize> = (base..base + 3).map(|old| inv[old]).collect();
+            positions.sort_unstable();
+            assert_eq!(positions.last().unwrap() - positions[0] + 1, 3);
+        }
     }
 }

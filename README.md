@@ -48,7 +48,7 @@ More examples: `examples/custom_lie_group/main.rs` (custom additive group), `exa
 
 ## Features
 
-`SO3`/`SE2`/`SE3` scalar-generic Lie types with `DualN` autodiff; typed vertices/edges and robust kernels; `SparseSolver` (batch GN/LM/Dogleg; `Ordering::Amd` default, explicit `Metis`/`BlockMetis`); `BayesSolver` (incremental/Bayes-tree, supports linear separator factors); g2o parsing via `parse_to_solver`.
+`SO3`/`SE2`/`SE3` scalar-generic Lie types with `DualN` autodiff; typed vertices/edges and robust kernels; `SparseSolver` (batch GN/LM/Dogleg; `Ordering::Amd` default, explicit `Metis`/`BlockMetis`/`BlockAmd`/`BlockColamd`); `BayesSolver` (incremental/Bayes-tree, supports linear separator factors); g2o parsing via `parse_to_solver`.
 
 ## Extension points
 
