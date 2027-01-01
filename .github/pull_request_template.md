@@ -2,4 +2,4 @@
 
 ## Release
 
-PR title must contain exactly one of: `[major]`, `[minor]`, `[patch]`.
+PR title may contain one of: `[major]`, `[minor]`, `[patch]` (defaults to patch).
