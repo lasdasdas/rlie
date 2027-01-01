@@ -10,7 +10,8 @@ use rlie::solvers::solver_traits::{LM, LMOpts, SolveResult, SolverTraits};
 use rlie::solvers::sparse_solver::{Ordering, SparseSolver};
 use rlie::vertices::vertex::SE2Vertex;
 
-const ORDERINGS: [Ordering; 5] = [
+const ORDERINGS: [Ordering; 6] = [
+    Ordering::Auto,
     Ordering::Amd,
     Ordering::Metis,
     Ordering::BlockMetis,
@@ -106,6 +107,8 @@ fn assert_results_agree(dataset: &str, results: &[(Ordering, SolveResult)]) {
 
 #[test]
 fn with_ordering_accepts_public_ordering_variants() {
+    assert_ne!(Ordering::Auto, Ordering::Amd);
+    assert_ne!(Ordering::Auto, Ordering::Metis);
     assert_ne!(Ordering::Amd, Ordering::Metis);
     assert_ne!(Ordering::BlockMetis, Ordering::Metis);
     assert_ne!(Ordering::BlockAmd, Ordering::BlockMetis);

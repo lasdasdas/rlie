@@ -31,24 +31,29 @@ pub struct SparseSolver<'a> {
 }
 
 impl<'a> SparseSolver<'a> {
-    /// Builds a solver with AMD fill-reducing ordering.
+    /// Builds a solver with automatic fill-reducing ordering selection.
+    ///
+    /// [`Ordering::Auto`] resolves from graph structure once the symbolic
+    /// workspace is built: METIS for large regular grid-like graphs and AMD
+    /// otherwise. Use [`Self::with_ordering`] to force a specific ordering.
     ///
     /// # Errors
     ///
     /// Returns [`SparseSolverError`] if the graph is structurally invalid or
     /// contains a linear factor.
     pub fn new(base: &'a mut Graph) -> Result<Self, SparseSolverError> {
-        Self::with_ordering(base, Ordering::Amd)
+        Self::with_ordering(base, Ordering::Auto)
     }
 
-    /// Builds a solver for 2-D data (AMD ordering).
+    /// Builds a solver for 2-D data (automatic ordering, which selects AMD for
+    /// typical 2-D graphs).
     ///
     /// # Errors
     ///
     /// Returns [`SparseSolverError`] if the graph is structurally invalid or
     /// contains a linear factor.
     pub fn new_2d(base: &'a mut Graph) -> Result<Self, SparseSolverError> {
-        Self::with_ordering(base, Ordering::Amd)
+        Self::with_ordering(base, Ordering::Auto)
     }
 
     #[must_use]
@@ -83,7 +88,7 @@ impl<'a> SparseSolver<'a> {
         <Self as SolverTraits<Dogleg>>::solve(self, opts)
     }
 
-    /// Builds a solver with an explicit ordering.
+    /// Builds a solver with an explicit ordering (or [`Ordering::Auto`]).
     ///
     /// # Errors
     ///

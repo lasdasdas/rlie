@@ -118,7 +118,8 @@ fn build_block_graph(
     vertex_map: &HashMap<usize, usize>,
     layout_dims: &HashMap<usize, usize>,
     factor_ids: &[usize],
-) -> Result<(BlockGraph, BlockIncidence), SparseSolverError> {
+    build_incidence: bool,
+) -> Result<(BlockGraph, Option<BlockIncidence>), SparseSolverError> {
     let nblocks = layout_ids.len();
     let mut id_to_block = HashMap::with_capacity(nblocks);
     let mut offsets = Vec::with_capacity(nblocks);
@@ -147,13 +148,17 @@ fn build_block_graph(
     }
 
     let mut neighbors = vec![Vec::<usize>::new(); nblocks];
-    let mut incidence_cols = vec![Vec::<usize>::new(); nblocks];
+    let mut incidence_cols = build_incidence.then(|| vec![Vec::<usize>::new(); nblocks]);
     for (factor_row, &edge_id) in factor_ids.iter().enumerate() {
         let edge = graph
             .factor_raw(edge_id)
             .ok_or(SparseSolverError::MissingFactor { edge: edge_id })?;
         let verts = edge.vertices();
-        let mut factor_blocks = Vec::with_capacity(verts.len());
+        let mut factor_blocks = if build_incidence {
+            Vec::with_capacity(verts.len())
+        } else {
+            Vec::new()
+        };
         for i in 0..verts.len() {
             let bi = *id_to_block
                 .get(&verts[i])
@@ -163,7 +168,9 @@ fn build_block_graph(
                         verts[i]
                     ),
                 })?;
-            factor_blocks.push(bi);
+            if build_incidence {
+                factor_blocks.push(bi);
+            }
             for &vj in &verts[i + 1..] {
                 let bj = *id_to_block
                     .get(&vj)
@@ -179,10 +186,12 @@ fn build_block_graph(
                 neighbors[bj].push(bi);
             }
         }
-        factor_blocks.sort_unstable();
-        factor_blocks.dedup();
-        for block in factor_blocks {
-            incidence_cols[block].push(factor_row);
+        if let Some(incidence_cols) = incidence_cols.as_mut() {
+            factor_blocks.sort_unstable();
+            factor_blocks.dedup();
+            for block in factor_blocks {
+                incidence_cols[block].push(factor_row);
+            }
         }
     }
     for nbrs in &mut neighbors {
@@ -190,25 +199,148 @@ fn build_block_graph(
         nbrs.dedup();
     }
 
-    let mut col_ptrs = Vec::with_capacity(nblocks + 1);
-    col_ptrs.push(0);
-    let mut row_idx = Vec::new();
-    for col in incidence_cols {
-        row_idx.extend(col);
-        col_ptrs.push(row_idx.len());
-    }
+    let incidence = incidence_cols.map(|incidence_cols| {
+        let mut col_ptrs = Vec::with_capacity(nblocks + 1);
+        col_ptrs.push(0);
+        let mut row_idx = Vec::new();
+        for col in incidence_cols {
+            row_idx.extend(col);
+            col_ptrs.push(row_idx.len());
+        }
+        BlockIncidence {
+            nrows: factor_ids.len(),
+            col_ptrs,
+            row_idx,
+        }
+    });
     Ok((
         BlockGraph {
             offsets,
             dims,
             neighbors,
         },
-        BlockIncidence {
-            nrows: factor_ids.len(),
-            col_ptrs,
-            row_idx,
-        },
+        incidence,
     ))
+}
+
+/// Minimum vertex-block count eligible for grid-like automatic METIS selection.
+const AUTO_METIS_MIN_BLOCKS: usize = 4_096;
+/// Minimum average block-graph degree for a regular 3-D-grid-like graph.
+const AUTO_METIS_MIN_AVG_DEGREE: f64 = 4.5;
+/// Maximum block-graph degree still considered bounded/regular.
+const AUTO_METIS_MAX_DEGREE: usize = 8;
+/// Maximum global clustering (transitivity) for a grid-like graph.
+const AUTO_METIS_MAX_CLUSTERING: f64 = 0.05;
+
+/// Cheap structural summary used by the automatic ordering selector.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct AutoOrderingStats {
+    blocks: usize,
+    avg_degree: f64,
+    max_degree: usize,
+    clustering: f64,
+}
+
+impl AutoOrderingStats {
+    fn from_neighbors(neighbors: &[Vec<usize>]) -> Self {
+        let blocks = neighbors.len();
+        if blocks == 0 {
+            return Self {
+                blocks: 0,
+                avg_degree: 0.0,
+                max_degree: 0,
+                clustering: 0.0,
+            };
+        }
+        let degree_sum: usize = neighbors.iter().map(Vec::len).sum();
+        let max_degree = neighbors.iter().map(Vec::len).max().unwrap_or(0);
+        let avg_degree = degree_sum as f64 / blocks as f64;
+        // Global clustering/transitivity: closed neighbor-pair wedges over all
+        // neighbor-pair wedges. Regular grids have no triangles (0); sensor
+        // graphs with local loops have substantially higher values.
+        let mut wedges = 0usize;
+        let mut closed_wedges = 0usize;
+        for nbrs in neighbors {
+            let degree = nbrs.len();
+            if degree < 2 {
+                continue;
+            }
+            wedges += degree * (degree - 1) / 2;
+            for i in 0..degree {
+                let a = nbrs[i];
+                for &b in &nbrs[i + 1..] {
+                    if neighbors
+                        .get(a)
+                        .is_some_and(|a_nbrs| a_nbrs.binary_search(&b).is_ok())
+                    {
+                        closed_wedges += 1;
+                    }
+                }
+            }
+        }
+        let clustering = if wedges == 0 {
+            0.0
+        } else {
+            closed_wedges as f64 / wedges as f64
+        };
+        Self {
+            blocks,
+            avg_degree,
+            max_degree,
+            clustering,
+        }
+    }
+}
+
+/// Conservative graph-only automatic ordering heuristic.
+///
+/// METIS/BlockMetis is a clear win on large regular low-clustering bounded-
+/// degree 3-D-grid-like graphs, primarily because it cuts fill substantially
+/// enough to outweigh its extra small supernodes and setup cost. Everywhere
+/// else (small graphs, irregular chains/trees, dense or high-degree hubs, and
+/// clustered sphere-like graphs) AMD stays the safer default: its lower
+/// supernode overhead dominates small solves and its fill is competitive with
+/// or better than METIS on the irregular/clustered shapes tested.
+fn select_auto_ordering(stats: AutoOrderingStats) -> Ordering {
+    let grid_like = stats.blocks >= AUTO_METIS_MIN_BLOCKS
+        && stats.max_degree >= 5
+        && stats.max_degree <= AUTO_METIS_MAX_DEGREE
+        && stats.avg_degree >= AUTO_METIS_MIN_AVG_DEGREE
+        && stats.clustering <= AUTO_METIS_MAX_CLUSTERING;
+    if grid_like {
+        Ordering::Metis
+    } else {
+        Ordering::Amd
+    }
+}
+
+fn resolve_auto_ordering(
+    graph: &Graph,
+    layout_ids: &[usize],
+    vertex_map: &HashMap<usize, usize>,
+    layout_dims: &HashMap<usize, usize>,
+    factor_ids: &[usize],
+    potential_degree_sum: usize,
+) -> Result<Ordering, SparseSolverError> {
+    let blocks = layout_ids.len();
+    if blocks < AUTO_METIS_MIN_BLOCKS
+        || (potential_degree_sum as f64) < AUTO_METIS_MIN_AVG_DEGREE * blocks as f64
+    {
+        // Fast path: too small or too sparse to qualify as grid-like without
+        // paying for block adjacency construction.
+        return Ok(Ordering::Amd);
+    }
+    let (block_graph, _) = build_block_graph(
+        graph,
+        layout_ids,
+        vertex_map,
+        layout_dims,
+        factor_ids,
+        false,
+    )?;
+    Ok(select_auto_ordering(AutoOrderingStats::from_neighbors(
+        &block_graph.neighbors,
+    )))
 }
 
 /// Maximum arity/residual/block dimensions covered by the fixed-size binary
@@ -1419,10 +1551,17 @@ impl SparseAssembler {
         let cols = layout.total_dof;
         let factor_ids = graph.factor_ids();
 
+        // Upper bound on the block-graph degree sum from factor arities. Used
+        // only as a cheap prefilter before building the block adjacency for
+        // automatic ordering selection.
+        let mut potential_degree_sum = 0usize;
         for &edge_id in &factor_ids {
             let Some(edge) = graph.factor_raw(edge_id) else {
                 return Err(SparseSolverError::MissingFactor { edge: edge_id });
             };
+            let slots = edge.vertices().len();
+            potential_degree_sum =
+                potential_degree_sum.saturating_add(slots.saturating_mul(slots.saturating_sub(1)));
             for (slot, &v_id) in edge.vertices().iter().enumerate() {
                 let Some(&offset) = vertex_map.get(&v_id) else {
                     return Err(SparseSolverError::MissingVertexMap {
@@ -1454,17 +1593,46 @@ impl SparseAssembler {
             symbolic,
             mut jacobian_ws,
         } = Self::build_symbolic(graph, &vertex_map, cols, &factor_ids)?;
-        let (block_graph, block_incidence) = match ordering {
+        let resolved_ordering = match ordering {
+            Ordering::Auto => resolve_auto_ordering(
+                graph,
+                &layout.ids,
+                &vertex_map,
+                &layout.dims,
+                &factor_ids,
+                potential_degree_sum,
+            )?,
+            other => other,
+        };
+        let (block_graph, block_incidence) = match resolved_ordering {
             Ordering::Amd | Ordering::Metis => (None, None),
-            Ordering::BlockMetis | Ordering::BlockAmd | Ordering::BlockColamd => {
-                let (block_graph, block_incidence) =
-                    build_block_graph(graph, &layout.ids, &vertex_map, &layout.dims, &factor_ids)?;
-                (Some(block_graph), Some(block_incidence))
+            Ordering::BlockMetis | Ordering::BlockAmd => {
+                let (block_graph, _) = build_block_graph(
+                    graph,
+                    &layout.ids,
+                    &vertex_map,
+                    &layout.dims,
+                    &factor_ids,
+                    false,
+                )?;
+                (Some(block_graph), None)
             }
+            Ordering::BlockColamd => {
+                let (block_graph, block_incidence) = build_block_graph(
+                    graph,
+                    &layout.ids,
+                    &vertex_map,
+                    &layout.dims,
+                    &factor_ids,
+                    true,
+                )?;
+                (Some(block_graph), block_incidence)
+            }
+            Ordering::Auto => unreachable!("automatic ordering must resolve to a concrete variant"),
         };
         let (workspace, orig_to_factored) = SparseWorkspace::new_with_ordering(
             symbolic,
-            ordering,
+            resolved_ordering,
             block_graph.as_ref(),
             block_incidence.as_ref(),
         )?;
@@ -1476,7 +1644,7 @@ impl SparseAssembler {
             jacobian_ws,
             workspace,
             generation: graph.generation(),
-            ordering,
+            ordering: resolved_ordering,
             layout_sig,
             #[cfg(not(feature = "par-factors"))]
             jt_info: na::DMatrix::<f64>::zeros(0, 0),
@@ -3431,8 +3599,16 @@ mod tests {
         add_between(&mut g, v1, v1, 0.0, 0.0, 0.0);
         let layout = g.vertex_layout().unwrap();
         let factor_ids = g.factor_ids();
-        let (block_graph, incidence) =
-            build_block_graph(&g, &layout.ids, &layout.offsets, &layout.dims, &factor_ids).unwrap();
+        let (block_graph, incidence) = build_block_graph(
+            &g,
+            &layout.ids,
+            &layout.offsets,
+            &layout.dims,
+            &factor_ids,
+            true,
+        )
+        .unwrap();
+        let incidence = incidence.expect("incidence requested");
         let id_to_block: HashMap<usize, usize> = layout
             .ids
             .iter()
@@ -3469,6 +3645,126 @@ mod tests {
         }
         // The duplicate-vertex factor contributes no block-graph self edge.
         assert_eq!(block_graph.neighbors, vec![vec![1], vec![0, 2], vec![1]]);
+    }
+
+    fn grid_like_neighbors(side: usize) -> Vec<Vec<usize>> {
+        let n = side * side * side;
+        let index = |x: usize, y: usize, z: usize| (z * side + y) * side + x;
+        let mut neighbors = vec![Vec::new(); n];
+        for z in 0..side {
+            for y in 0..side {
+                for x in 0..side {
+                    let u = index(x, y, z);
+                    let mut push = |v: usize| {
+                        neighbors[u].push(v);
+                        neighbors[v].push(u);
+                    };
+                    if x + 1 < side {
+                        push(index(x + 1, y, z));
+                    }
+                    if y + 1 < side {
+                        push(index(x, y + 1, z));
+                    }
+                    if z + 1 < side {
+                        push(index(x, y, z + 1));
+                    }
+                }
+            }
+        }
+        for nbrs in &mut neighbors {
+            nbrs.sort_unstable();
+        }
+        neighbors
+    }
+
+    fn clustered_neighbors(blocks: usize) -> Vec<Vec<usize>> {
+        // Disjoint 8-cliques: regular degree 7 with maximal clustering.
+        const CLIQUE: usize = 8;
+        let mut neighbors = vec![Vec::new(); blocks];
+        for start in (0..blocks).step_by(CLIQUE) {
+            for i in 0..CLIQUE {
+                for j in 0..CLIQUE {
+                    if i != j {
+                        neighbors[start + i].push(start + j);
+                    }
+                }
+            }
+        }
+        for nbrs in &mut neighbors {
+            nbrs.sort_unstable();
+        }
+        neighbors
+    }
+
+    #[test]
+    fn auto_ordering_selects_metis_for_large_grid_like_graph() {
+        // 16^3 regular grid: 4096 blocks, low clustering, bounded degree ~5.6.
+        let stats = AutoOrderingStats::from_neighbors(&grid_like_neighbors(16));
+        assert!(stats.blocks >= AUTO_METIS_MIN_BLOCKS);
+        assert!(stats.avg_degree >= AUTO_METIS_MIN_AVG_DEGREE);
+        assert!(stats.max_degree <= AUTO_METIS_MAX_DEGREE);
+        assert_eq!(stats.clustering, 0.0);
+        assert_eq!(select_auto_ordering(stats), Ordering::Metis);
+    }
+
+    #[test]
+    fn auto_ordering_defaults_to_amd_for_small_and_irregular_graphs() {
+        // Small regular grid (8^3): below the size threshold, METIS setup and
+        // extra supernodes do not pay off.
+        let small = AutoOrderingStats::from_neighbors(&grid_like_neighbors(8));
+        assert_eq!(select_auto_ordering(small), Ordering::Amd);
+
+        // Large but clustered (disjoint 8-cliques): high-degree dense clusters.
+        let clustered = AutoOrderingStats::from_neighbors(&clustered_neighbors(4096));
+        assert!(clustered.blocks >= AUTO_METIS_MIN_BLOCKS);
+        assert!(clustered.clustering > AUTO_METIS_MAX_CLUSTERING);
+        assert_eq!(select_auto_ordering(clustered), Ordering::Amd);
+
+        // Large irregular chain: bounded degree 2, below average-degree floor.
+        let chain: Vec<Vec<usize>> = (0..4096)
+            .map(|i| {
+                let mut nbrs = Vec::new();
+                if i > 0 {
+                    nbrs.push(i - 1);
+                }
+                if i + 1 < 4096 {
+                    nbrs.push(i + 1);
+                }
+                nbrs
+            })
+            .collect();
+        let chain_stats = AutoOrderingStats::from_neighbors(&chain);
+        assert_eq!(select_auto_ordering(chain_stats), Ordering::Amd);
+
+        // Large regular 4-neighbor torus-like graph: max degree below the
+        // grid-like band, where AMD is faster on tested torus graphs.
+        let side = 64usize;
+        let n = side * side;
+        let mut torus = vec![Vec::new(); n];
+        for y in 0..side {
+            for x in 0..side {
+                let u = y * side + x;
+                let right = y * side + (x + 1) % side;
+                let down = ((y + 1) % side) * side + x;
+                torus[u].push(right);
+                torus[right].push(u);
+                torus[u].push(down);
+                torus[down].push(u);
+            }
+        }
+        for nbrs in &mut torus {
+            nbrs.sort_unstable();
+            nbrs.dedup();
+        }
+        let torus_stats = AutoOrderingStats::from_neighbors(&torus);
+        assert_eq!(select_auto_ordering(torus_stats), Ordering::Amd);
+    }
+
+    #[test]
+    fn auto_ordering_resolves_inside_assembler() {
+        let (g, _v0, _v1, _v2) = build_chain3();
+        let a = SparseAssembler::try_new(&g, Ordering::Auto).unwrap();
+        assert_eq!(a.ordering, Ordering::Amd);
     }
 
     #[test]

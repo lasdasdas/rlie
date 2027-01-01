@@ -92,8 +92,19 @@ fn supernodal_params() -> faer::sparse::linalg::SymbolicSupernodalParams<'static
 /// Fill-reducing ordering for the sparse Cholesky.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ordering {
-    /// Approximate minimum degree: the tuned default across tested graph shapes
-    /// with faer's default supernodal relaxation.
+    /// Automatic graph-structure-based selection, resolved once when the
+    /// sparse assembler builds the symbolic workspace.
+    ///
+    /// Uses scalar METIS nested dissection for large, regular, low-clustering,
+    /// bounded-degree graphs (3-D-grid-like: enough vertices, average degree
+    /// high enough to be grid-like but bounded, and negligible clustering),
+    /// where METIS cuts fill and factorization time substantially. Defaults to
+    /// AMD for small, irregular, high-degree, or clustered graphs, where the
+    /// extra supernodes and ordering setup from METIS tend to cost more than
+    /// the fill reduction saves.
+    Auto,
+    /// Approximate minimum degree: the conservative default across small or
+    /// irregular graph shapes with faer's default supernodal relaxation.
     Amd,
     /// METIS nested dissection on the scalar Hessian graph.
     Metis,
@@ -257,7 +268,10 @@ impl SparseWorkspace {
         let nnz = spmap.compute_nnz();
         let smat = SparseColMat::new(spmap, vec![0.0; nnz]);
         let perm = match ordering {
-            Ordering::Amd | Ordering::Metis => Self::compute_perm(&smat, ordering, dim, nnz)?,
+            // `Auto` is resolved by the assembler before building the workspace;
+            // fall back to AMD if a workspace is constructed directly with it.
+            Ordering::Amd | Ordering::Auto => Self::compute_perm(&smat, Ordering::Amd, dim, nnz)?,
+            Ordering::Metis => Self::compute_perm(&smat, ordering, dim, nnz)?,
             Ordering::BlockMetis => {
                 let block_graph = block_graph.ok_or_else(|| SparseSolverError::Invariant {
                     message: "block METIS ordering requires block graph metadata".to_string(),
@@ -779,7 +793,7 @@ impl SparseWorkspace {
                     None
                 }
             }
-            Ordering::Amd => None,
+            Ordering::Amd | Ordering::Auto => None,
             Ordering::BlockMetis | Ordering::BlockAmd | Ordering::BlockColamd => {
                 return Err(SparseSolverError::Invariant {
                     message: format!(

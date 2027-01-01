@@ -41,6 +41,7 @@ impl Algorithm {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum OrderingArg {
+    Auto,
     Amd,
     Metis,
     BlockMetis,
@@ -51,19 +52,21 @@ enum OrderingArg {
 impl OrderingArg {
     fn parse(value: &str) -> Result<Self, io::Error> {
         match value.to_ascii_lowercase().as_str() {
+            "auto" => Ok(Self::Auto),
             "amd" => Ok(Self::Amd),
             "metis" => Ok(Self::Metis),
             "blockmetis" => Ok(Self::BlockMetis),
             "blockamd" => Ok(Self::BlockAmd),
             "colamd" | "blockcolamd" => Ok(Self::BlockColamd),
             other => Err(invalid_arg(format!(
-                "invalid --ordering '{other}' (expected amd, metis, blockmetis, blockamd, colamd, or blockcolamd)"
+                "invalid --ordering '{other}' (expected auto, amd, metis, blockmetis, blockamd, colamd, or blockcolamd)"
             ))),
         }
     }
 
     const fn as_str(self) -> &'static str {
         match self {
+            Self::Auto => "auto",
             Self::Amd => "amd",
             Self::Metis => "metis",
             Self::BlockMetis => "blockmetis",
@@ -74,6 +77,7 @@ impl OrderingArg {
 
     const fn to_ordering(self) -> Ordering {
         match self {
+            Self::Auto => Ordering::Auto,
             Self::Amd => Ordering::Amd,
             Self::Metis => Ordering::Metis,
             Self::BlockMetis => Ordering::BlockMetis,
@@ -99,14 +103,14 @@ fn invalid_arg(message: impl Into<String>) -> io::Error {
 
 const fn usage() -> &'static str {
     "Usage: parallel_bench --dataset <path> [--algorithm <gn|lm>] \
-     [--ordering <amd|metis|blockmetis|blockamd|colamd|blockcolamd>] [--repeats <n>] \
+     [--ordering <auto|amd|metis|blockmetis|blockamd|colamd|blockcolamd>] [--repeats <n>] \
      [--max-iterations <n>] [--tolerance <f>] [--json]"
 }
 
 fn parse_cli() -> Result<Cli, io::Error> {
     let mut dataset: Option<PathBuf> = None;
     let mut algorithm = Algorithm::Gn;
-    let mut ordering = OrderingArg::Amd;
+    let mut ordering = OrderingArg::Auto;
     let mut repeats: usize = 5;
     let mut max_iterations: usize = 100;
     let mut tolerance: f64 = 1e-6;
