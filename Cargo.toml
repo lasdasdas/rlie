@@ -1,6 +1,6 @@
 [package]
 name = "rlie"
-version = "0.0.2"
+version = "0.0.4"
 edition = "2024"
 rust-version = "1.101"
 description = "Rust factor-graph / nonlinear least-squares library for Lie-group SLAM"
