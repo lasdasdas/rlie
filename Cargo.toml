@@ -98,10 +98,10 @@ par-factors = ["dep:rayon"]
 fast-assembly = []
 # Parallel deterministic scatter of factor contributions into the sparse workspace.
 par-scatter = ["par-factors"]
-# Experimental: faer parallel Cholesky is slower on the tested pose graphs.
-par-faer = ["faer/rayon"]
-# Recommended parallel preset (excludes experimental par-faer).
-parallel = ["par-factors", "par-scatter", "fast-assembly"]
+# Adaptive faer parallel Cholesky (only enabled on large-fill factorizations).
+par-faer = ["faer/rayon", "dep:rayon"]
+# Recommended parallel preset.
+parallel = ["par-factors", "par-scatter", "fast-assembly", "par-faer"]
 
 [[test]]
 name = "lie_types_parity"
@@ -161,4 +161,8 @@ harness = false
 
 [[bench]]
 name = "solver_step"
+harness = false
+
+[[bench]]
+name = "mt_solver"
 harness = false
