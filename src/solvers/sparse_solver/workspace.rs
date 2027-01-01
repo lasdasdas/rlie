@@ -9,9 +9,27 @@ use faer::sparse::linalg::amd;
 use faer::sparse::linalg::cholesky::supernodal::SymbolicSupernodalCholesky;
 use faer::sparse::linalg::cholesky::{simplicial, supernodal};
 
+use std::time::Instant;
+
 use nalgebra as na;
 
 use crate::solvers::sparse_solver::solver::SparseSolverError;
+
+/// faer parallelism selection: Rayon when `par-faer` is enabled, sequential
+/// otherwise. Uses the global Rayon thread pool (0 = its current thread count).
+#[cfg(feature = "par-faer")]
+#[inline]
+fn faer_par() -> faer::Par {
+    faer::Par::rayon(0)
+}
+
+/// faer parallelism selection: Rayon when `par-faer` is enabled, sequential
+/// otherwise. Uses the global Rayon thread pool (0 = its current thread count).
+#[cfg(not(feature = "par-faer"))]
+#[inline]
+const fn faer_par() -> faer::Par {
+    faer::Par::Seq
+}
 
 /// Fill-reducing ordering for the sparse Cholesky.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,6 +42,9 @@ pub enum Ordering {
     /// METIS nested dissection on the vertex-block graph, expanded back to a
     /// scalar permutation while keeping each vertex's DOFs contiguous.
     BlockMetis,
+    /// Approximate minimum degree on the vertex-block graph, expanded back to a
+    /// scalar permutation while keeping each vertex's DOFs contiguous.
+    BlockAmd,
 }
 
 /// Vertex-block graph used for block-level fill-reducing ordering.
@@ -80,19 +101,22 @@ impl SparseWorkspace {
     pub(crate) fn solve(&mut self) -> Result<(), SparseSolverError> {
         let dim = self.neg_grad.nrows();
         let mat_perm = self.mat.as_ref();
+        let par = faer_par();
+        let profile = std::env::var_os("RLIE_PROFILE")
+            .is_some_and(|value| value != std::ffi::OsStr::new("0"));
+        let start = profile.then(Instant::now);
 
         // numerical factorization
         {
             let stack = MemStack::new(self.solve_memory_buffer.as_mut());
-            // Parallelism loses on these problem sizes: rayon scheduling per
-            // supernode costs more than the factor work it splits. Use Seq to
-            // avoid hidden global rayon contention and keep runtime predictable.
+            // `par-faer` enables faer's Rayon backend; otherwise stay sequential
+            // (faer's `Par::Seq`) to avoid scheduling overhead on small systems.
             supernodal::factorize_supernodal_numeric_llt::<usize, f64>(
                 self.l_values.as_mut_slice(),
                 mat_perm,
                 LltRegularization::default(),
                 &self.sym_cho,
-                faer::Par::Seq,
+                par,
                 stack,
                 Default::default(),
             )
@@ -101,6 +125,7 @@ impl SparseWorkspace {
                     "supernodal LLT numerical factorization failed (matrix may be rank-deficient, indefinite, or NaN-contaminated): {e:?}"
                 ),
             })?;
+            let factor_done = profile.then(Instant::now);
 
             let llt =
                 supernodal::SupernodalLltRef::<'_, usize, f64>::new(&self.sym_cho, &self.l_values);
@@ -110,17 +135,30 @@ impl SparseWorkspace {
 
             faer::perm::permute_rows_in_place(dm_faer.as_mut(), self.perm.as_ref().as_ref(), stack);
 
-            llt.solve_in_place_with_conj(faer::Conj::No, dm_faer.as_mut(), faer::Par::Seq, stack);
+            llt.solve_in_place_with_conj(faer::Conj::No, dm_faer.as_mut(), par, stack);
             faer::perm::permute_rows_in_place(
                 dm_faer.as_mut(),
                 self.perm.as_ref().inverse(),
                 stack,
             );
+            let solve_done = profile.then(Instant::now);
+
+            if let (Some(start), Some(factor_done), Some(solve_done)) =
+                (start, factor_done, solve_done)
+            {
+                let factor_ms = factor_done.duration_since(start).as_secs_f64() * 1e3;
+                let solve_ms = solve_done.duration_since(factor_done).as_secs_f64() * 1e3;
+                eprintln!(
+                    "[rlie:profile] faer solve: factorize={factor_ms:.3}ms solve={solve_ms:.3}ms dim={dim} nnz={}",
+                    mat_perm.compute_nnz()
+                );
+            }
         }
         Ok(())
     }
 
-    /// Builds workspace with a fresh fill-reducing ordering (METIS/AMD).
+    /// Builds workspace with a fresh fill-reducing ordering (AMD/METIS and their
+    /// block-graph variants).
     #[allow(
         clippy::too_many_lines, // Builds symbolic/numeric workspace in one place for clarity.
         clippy::default_trait_access, // faer generic `Spec` params; explicit type path is noisy.
@@ -142,6 +180,15 @@ impl SparseWorkspace {
                     message: "block METIS ordering requires block graph metadata".to_string(),
                 })?;
                 Self::compute_block_perm(block_graph, dim)?
+            }
+            Ordering::BlockAmd => {
+                if let Some(block_graph) = block_graph {
+                    Self::compute_block_amd_perm(block_graph, dim)?
+                } else {
+                    // Without block metadata, fall back to scalar AMD so a valid
+                    // permutation is still produced.
+                    Self::compute_perm(&smat, Ordering::Amd, dim, nnz)?
+                }
             }
             _ => Self::compute_perm(&smat, ordering, dim, nnz)?,
         };
@@ -207,6 +254,28 @@ impl SparseWorkspace {
         })
     }
 
+    fn validate_block_graph(block: &BlockGraph, dim: usize) -> Result<usize, SparseSolverError> {
+        let nblocks = block.offsets.len();
+        if block.dims.len() != nblocks || block.neighbors.len() != nblocks {
+            return Err(SparseSolverError::Invariant {
+                message: "block graph arrays have inconsistent lengths".to_string(),
+            });
+        }
+        if nblocks == 0 && dim != 0 {
+            return Err(SparseSolverError::Invariant {
+                message: "empty block graph with non-empty matrix".to_string(),
+            });
+        }
+        Ok(nblocks)
+    }
+
+    fn empty_block_perm() -> faer::perm::Perm<usize> {
+        // SAFETY: the empty permutation/inverse is valid over [0, 0).
+        unsafe {
+            faer::perm::Perm::new_unchecked(Box::<[usize]>::default(), Box::<[usize]>::default())
+        }
+    }
+
     #[allow(
         clippy::too_many_lines, // Block METIS + expansion is one cohesive routine.
         clippy::missing_const_for_fn
@@ -215,25 +284,9 @@ impl SparseWorkspace {
         block: &BlockGraph,
         dim: usize,
     ) -> Result<faer::perm::Perm<usize>, SparseSolverError> {
-        let nblocks = block.offsets.len();
-        if block.dims.len() != nblocks || block.neighbors.len() != nblocks {
-            return Err(SparseSolverError::Invariant {
-                message: "block graph arrays have inconsistent lengths".to_string(),
-            });
-        }
+        let nblocks = Self::validate_block_graph(block, dim)?;
         if nblocks == 0 {
-            if dim != 0 {
-                return Err(SparseSolverError::Invariant {
-                    message: "empty block graph with non-empty matrix".to_string(),
-                });
-            }
-            // SAFETY: the empty permutation/inverse is valid over [0, 0).
-            return Ok(unsafe {
-                faer::perm::Perm::new_unchecked(
-                    Box::<[usize]>::default(),
-                    Box::<[usize]>::default(),
-                )
-            });
+            return Ok(Self::empty_block_perm());
         }
         if nblocks == 1 {
             return Self::expand_block_perm(block, &[0], dim);
@@ -302,6 +355,68 @@ impl SparseWorkspace {
                 })
             })
             .collect::<Result<_, _>>()?;
+        Self::expand_block_perm(block, &block_perm, dim)
+    }
+
+    /// Runs AMD on the vertex-block graph (using the lower-triangular block
+    /// adjacency pattern) and expands the resulting block permutation to scalar
+    /// columns while keeping each block's DOFs contiguous.
+    fn compute_block_amd_perm(
+        block: &BlockGraph,
+        dim: usize,
+    ) -> Result<faer::perm::Perm<usize>, SparseSolverError> {
+        let nblocks = Self::validate_block_graph(block, dim)?;
+        if nblocks == 0 {
+            return Ok(Self::empty_block_perm());
+        }
+        if nblocks == 1 {
+            return Self::expand_block_perm(block, &[0], dim);
+        }
+
+        let mut col_idx = Vec::with_capacity(nblocks + 1);
+        let mut row_idx = Vec::new();
+        col_idx.push(0);
+        for (j, nbrs) in block.neighbors.iter().enumerate() {
+            let mut lower = Vec::new();
+            for &i in nbrs {
+                if i >= nblocks {
+                    return Err(SparseSolverError::Invariant {
+                        message: format!("block graph neighbor {i} out of range for block {j}"),
+                    });
+                }
+                if i < j {
+                    lower.push(i);
+                }
+            }
+            lower.sort_unstable();
+            lower.dedup();
+            row_idx.extend(lower);
+            // Diagonal entry last so each column's row indices stay sorted.
+            row_idx.push(j);
+            col_idx.push(row_idx.len());
+        }
+        let block_nnz = row_idx.len();
+        let symbolic = SymbolicSparseColMat::new_checked(nblocks, nblocks, col_idx, None, row_idx);
+
+        let mut block_perm = vec![0usize; nblocks];
+        let mut block_inv = vec![0usize; nblocks];
+        let mut mem =
+            MemBuffer::try_new(amd::order_scratch::<usize>(nblocks, block_nnz)).map_err(|_| {
+                SparseSolverError::Invariant {
+                    message: "failed to allocate block AMD scratch buffer".to_string(),
+                }
+            })?;
+        amd::order(
+            &mut block_perm,
+            &mut block_inv,
+            symbolic.as_ref(),
+            amd::Control::default(),
+            MemStack::new(&mut mem),
+        )
+        .map_err(|_| SparseSolverError::Invariant {
+            message: "block AMD ordering failed".to_string(),
+        })?;
+
         Self::expand_block_perm(block, &block_perm, dim)
     }
 
@@ -615,24 +730,25 @@ impl SparseWorkspace {
             })?
         };
 
+        let par = faer_par();
         let solve_mem = MemBuffer::try_new(StackReq::any_of(&[
             supernodal::factorize_supernodal_numeric_llt_scratch::<usize, f64>(
                 &symbolic,
-                faer::Par::Seq,
+                par,
                 faer::Spec::default(),
             ),
             supernodal::factorize_supernodal_numeric_ldlt_scratch::<usize, f64>(
                 &symbolic,
-                faer::Par::Seq,
+                par,
                 faer::Spec::default(),
             ),
             supernodal::factorize_supernodal_numeric_intranode_lblt_scratch::<usize, f64>(
                 &symbolic,
-                faer::Par::Seq,
+                par,
                 faer::Spec::default(),
             ),
             faer::perm::permute_rows_in_place_scratch::<usize, f64>(dim, 1),
-            symbolic.solve_in_place_scratch::<f64>(dim, faer::Par::Seq),
+            symbolic.solve_in_place_scratch::<f64>(dim, par),
         ]))
         .map_err(|_| SparseSolverError::Invariant {
             message: "failed to allocate solve scratch buffer".to_string(),
@@ -779,6 +895,99 @@ mod tests {
         }
     }
 
+    fn assert_valid_block_contiguous_perm(
+        block: &BlockGraph,
+        perm: &faer::perm::Perm<usize>,
+        dim: usize,
+    ) {
+        let (fwd, inv) = perm.as_ref().arrays();
+        assert_eq!(fwd.len(), dim);
+        assert_eq!(inv.len(), dim);
+        let mut seen = vec![false; dim];
+        for (new, &old) in fwd.iter().enumerate() {
+            assert!(old < dim, "old scalar {old} out of range");
+            assert!(!seen[old], "scalar {old} appears more than once");
+            seen[old] = true;
+            assert_eq!(inv[old], new, "permutation/inverse mismatch at {old}");
+        }
+        assert!(seen.into_iter().all(|s| s));
+        for (&offset, &block_dim) in block.offsets.iter().zip(&block.dims) {
+            let mut positions: Vec<usize> =
+                (offset..offset + block_dim).map(|old| inv[old]).collect();
+            positions.sort_unstable();
+            assert_eq!(positions.last().unwrap() - positions[0] + 1, block_dim);
+        }
+    }
+
+    #[test]
+    fn block_amd_produces_valid_block_contiguous_permutation() {
+        let block = BlockGraph {
+            // Mixed block dimensions totaling 18 scalar columns.
+            offsets: vec![0, 6, 9, 12],
+            dims: vec![6, 3, 3, 6],
+            neighbors: vec![vec![1, 3], vec![0, 2], vec![1, 3], vec![0, 2]],
+        };
+        let perm = SparseWorkspace::compute_block_amd_perm(&block, 18).unwrap();
+        assert_valid_block_contiguous_perm(&block, &perm, 18);
+    }
+
+    #[test]
+    fn block_amd_handles_disconnected_and_isolated_blocks() {
+        // Two connected components plus an isolated block of mixed dimensions.
+        let block = BlockGraph {
+            offsets: vec![0, 2, 5, 6, 9],
+            dims: vec![2, 3, 1, 3, 3],
+            neighbors: vec![vec![1], vec![0], vec![], vec![4], vec![3]],
+        };
+        let dim: usize = block.dims.iter().sum();
+        let perm = SparseWorkspace::compute_block_amd_perm(&block, dim).unwrap();
+        assert_valid_block_contiguous_perm(&block, &perm, dim);
+    }
+
+    #[test]
+    fn block_amd_new_with_ordering_uses_block_graph_and_falls_back_without_it() {
+        let block = BlockGraph {
+            offsets: vec![0, 2],
+            dims: vec![2, 3],
+            neighbors: vec![vec![1], vec![0]],
+        };
+        let dim = 5;
+        let sym = SymbolicSparseColMat::new_checked(
+            dim,
+            dim,
+            vec![0, 1, 2, 3, 4, 5],
+            None,
+            vec![0, 1, 2, 3, 4],
+        );
+        let (ws, _) =
+            SparseWorkspace::new_with_ordering(sym, Ordering::BlockAmd, Some(&block)).unwrap();
+        assert_valid_block_contiguous_perm(&block, ws.perm(), dim);
+
+        let sym = SymbolicSparseColMat::new_checked(
+            dim,
+            dim,
+            vec![0, 1, 2, 3, 4, 5],
+            None,
+            vec![0, 1, 2, 3, 4],
+        );
+        let (ws, _) = SparseWorkspace::new_with_ordering(sym, Ordering::BlockAmd, None).unwrap();
+        let (fwd, inv) = ws.perm().as_ref().arrays();
+        assert_eq!(fwd.len(), dim);
+        for (old, &new) in inv.iter().enumerate() {
+            assert_eq!(fwd[new], old);
+        }
+    }
+
+    #[test]
+    fn block_amd_rejects_out_of_range_neighbor() {
+        let block = BlockGraph {
+            offsets: vec![0, 2],
+            dims: vec![2, 2],
+            neighbors: vec![vec![2], vec![0]],
+        };
+        assert!(SparseWorkspace::compute_block_amd_perm(&block, 4).is_err());
+    }
+
     #[test]
     fn block_perm_handles_empty_and_single_block_graphs() {
         let empty = BlockGraph {
@@ -789,6 +998,9 @@ mod tests {
         let perm = SparseWorkspace::compute_block_perm(&empty, 0).unwrap();
         assert_eq!(perm.as_ref().arrays().0.len(), 0);
         assert!(SparseWorkspace::compute_block_perm(&empty, 1).is_err());
+        let amd_perm = SparseWorkspace::compute_block_amd_perm(&empty, 0).unwrap();
+        assert_eq!(amd_perm.as_ref().arrays().0.len(), 0);
+        assert!(SparseWorkspace::compute_block_amd_perm(&empty, 1).is_err());
 
         let single = BlockGraph {
             offsets: vec![0],
@@ -797,6 +1009,8 @@ mod tests {
         };
         let perm = SparseWorkspace::compute_block_perm(&single, 6).unwrap();
         assert_eq!(perm.as_ref().arrays().0, &[0, 1, 2, 3, 4, 5]);
+        let amd_perm = SparseWorkspace::compute_block_amd_perm(&single, 6).unwrap();
+        assert_eq!(amd_perm.as_ref().arrays().0, &[0, 1, 2, 3, 4, 5]);
     }
 
     #[test]

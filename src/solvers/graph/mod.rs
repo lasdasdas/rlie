@@ -13,6 +13,8 @@ mod layout;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use nalgebra as na;
+#[cfg(feature = "par-factors")]
+use rayon::prelude::*;
 
 use crate::edges::edge::{BoxedEdge, EdgeTrait, GraphEdge};
 use crate::vertices::vertex::{
@@ -384,6 +386,12 @@ impl Graph {
         self.edges.keys().copied().collect()
     }
 
+    #[cfg(feature = "par-factors")]
+    #[must_use]
+    pub(crate) fn factor_count(&self) -> usize {
+        self.edges.len()
+    }
+
     #[must_use]
     pub(crate) fn factor_ids_touching<V>(&self, vertex_id: VertexId<V>) -> Vec<usize> {
         let mut ids = self
@@ -737,12 +745,190 @@ impl Graph {
         Ok(())
     }
 
+    /// Recompute every edge's residual/Jacobians in parallel at the current
+    /// vertex states, populating each edge's linearization cache.
+    ///
+    /// Errors are reported deterministically in ascending factor-id order even
+    /// though edges are evaluated concurrently.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphError::UnknownVertex`] if an edge references a missing
+    /// vertex, [`GraphError`] wrapping the first edge evaluation failure in
+    /// factor-id order, or [`GraphError::Invariant`] if an edge fails to report
+    /// itself linearized after a successful Jacobian computation.
+    #[cfg(feature = "par-factors")]
+    pub(crate) fn precompute_jacobians_parallel(&mut self) -> Result<(), GraphError> {
+        let Self {
+            edges, vertices, ..
+        } = self;
+        let mut entries: Vec<(&usize, &mut BoxedEdge)> = edges.iter_mut().collect();
+        let results: Vec<Result<(), GraphError>> = entries
+            .par_iter_mut()
+            .map(|entry| {
+                let key = *entry.0;
+                let edge = entry.1.as_mut();
+                let mut vvec: Vec<&dyn VertexTrait> = Vec::with_capacity(edge.vertices().len());
+                for &id in edge.vertices() {
+                    let vertex = vertices.get(&id).ok_or(GraphError::UnknownVertex { id })?;
+                    vvec.push(vertex.as_ref() as &dyn VertexTrait);
+                }
+                edge.try_compute_jacobians(&vvec)
+                    .map_err(|source| GraphError::from_edge_error(key, source))?;
+                if !edge.is_linearized() {
+                    return Err(GraphError::Invariant {
+                        message: format!("edge {key} was not linearized after compute_jacobians"),
+                    });
+                }
+                Ok(())
+            })
+            .collect();
+        for result in results {
+            result?;
+        }
+        Ok(())
+    }
+
+    /// Visit every edge in ascending factor-id order without recomputing
+    /// Jacobians, assuming [`Self::precompute_jacobians_parallel`] has already
+    /// populated each edge's linearization cache.
+    ///
+    /// The visitor may return an error to stop the traversal. Graph and edge
+    /// evaluation errors are converted into `E` via `From<GraphError>`.
+    #[cfg(feature = "par-factors")]
+    #[allow(dead_code)] // Retained as the serial precomputed traversal reference path.
+    pub(crate) fn for_each_precomputed_factor<E, F>(&self, mut visit: F) -> Result<(), E>
+    where
+        E: From<GraphError>,
+        F: FnMut(usize, &dyn EdgeTrait, &[&dyn VertexTrait]) -> Result<(), E>,
+    {
+        let mut vvec: Vec<&dyn VertexTrait> = Vec::with_capacity(4);
+        for (&key, edge) in &self.edges {
+            vvec.clear();
+            vvec.reserve(edge.vertices().len());
+            for &id in edge.vertices() {
+                let vertex = self
+                    .vertices
+                    .get(&id)
+                    .ok_or_else(|| E::from(GraphError::UnknownVertex { id }))?;
+                vvec.push(vertex.as_ref());
+            }
+            if !edge.is_linearized() {
+                return Err(E::from(GraphError::Invariant {
+                    message: format!("edge {key} was not linearized before assembly"),
+                }));
+            }
+            visit(key, edge.as_ref(), &vvec)?;
+        }
+        Ok(())
+    }
+
+    /// Parallel counterpart to [`Self::for_each_precomputed_factor`] for
+    /// per-factor outputs.
+    ///
+    /// Each edge is paired with the output slot at the same ascending factor-id
+    /// position and visited concurrently. Structural graph errors are collected
+    /// deterministically in ascending factor-id order; per-factor evaluation
+    /// results are written into the corresponding output slot.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first graph/edge-structure error in ascending factor-id order,
+    /// or the first error returned by `visit` in that same order.
+    #[cfg(feature = "par-factors")]
+    pub(crate) fn par_for_each_precomputed_factor<T, E, F>(
+        &self,
+        outputs: &mut [T],
+        visit: F,
+    ) -> Result<(), E>
+    where
+        T: Send,
+        E: From<GraphError> + Send,
+        F: Fn(usize, usize, &dyn EdgeTrait, &[&dyn VertexTrait], &mut T) -> Result<(), E>
+            + Sync
+            + Send,
+    {
+        let Self {
+            edges, vertices, ..
+        } = self;
+        let entries: Vec<(&usize, &BoxedEdge)> = edges.iter().collect();
+        debug_assert_eq!(entries.len(), outputs.len());
+        let results: Vec<Result<(), E>> = entries
+            .par_iter()
+            .zip(outputs.par_iter_mut())
+            .enumerate()
+            .map_init(
+                || Vec::<&dyn VertexTrait>::with_capacity(4),
+                |vvec, (idx, (entry, out))| {
+                    let key = *entry.0;
+                    let edge = entry.1;
+                    vvec.clear();
+                    vvec.reserve(edge.vertices().len());
+                    for &id in edge.vertices() {
+                        let vertex = vertices
+                            .get(&id)
+                            .ok_or_else(|| E::from(GraphError::UnknownVertex { id }))?;
+                        vvec.push(vertex.as_ref() as &dyn VertexTrait);
+                    }
+                    if !edge.is_linearized() {
+                        return Err(E::from(GraphError::Invariant {
+                            message: format!("edge {key} was not linearized before assembly"),
+                        }));
+                    }
+                    visit(idx, key, edge.as_ref(), vvec.as_slice(), out)
+                },
+            )
+            .collect();
+        for result in results {
+            result?;
+        }
+        Ok(())
+    }
+
     /// Sum of factor costs, skipping factors already covered by a linear factor.
     ///
     /// # Errors
     ///
     /// Returns [`GraphError`] if referenced vertices/edges are missing or edge evaluation fails.
     pub fn chi2(&self) -> Result<f64, GraphError> {
+        #[cfg(feature = "par-factors")]
+        if self.linear_factor_count == 0 {
+            let Self {
+                edges, vertices, ..
+            } = self;
+            let entries: Vec<(&usize, &BoxedEdge)> = edges.iter().collect();
+            let results: Vec<Result<f64, GraphError>> = entries
+                .par_iter()
+                .map(|&(fid, edge)| {
+                    let mut vvec: Vec<&dyn VertexTrait> = Vec::with_capacity(edge.vertices().len());
+                    for &id in edge.vertices() {
+                        let v = vertices.get(&id).ok_or(GraphError::UnknownVertex { id })?;
+                        vvec.push(v.as_ref() as &dyn VertexTrait);
+                    }
+                    let chi2 = edge
+                        .try_get_chi2(vvec.as_slice())
+                        .map_err(|source| GraphError::from_edge_error(*fid, source))?;
+                    if !chi2.is_finite() {
+                        return Err(GraphError::NonFinite {
+                            message: format!("edge {fid} produced non-finite chi2"),
+                        });
+                    }
+                    Ok(chi2)
+                })
+                .collect();
+            let mut acc = 0.0;
+            for result in results {
+                acc += 2.0 * result?;
+            }
+            let total = acc / 2.0;
+            if !total.is_finite() {
+                return Err(GraphError::NonFinite {
+                    message: "graph chi2 is non-finite".to_owned(),
+                });
+            }
+            return Ok(total);
+        }
+
         let mut absorbed_ids: Option<HashSet<usize>> = None;
         if self.linear_factor_count != 0 {
             for edge in self.edges.values() {
@@ -834,36 +1020,80 @@ impl Graph {
             return Ok((self.chi2()?, self.residual()?.norm()));
         }
 
-        let mut acc = 0.0;
-        let mut residual_norm_sq = 0.0;
-        let mut vvec: Vec<&dyn VertexTrait> = Vec::with_capacity(4);
-        for (&fid, edge) in &self.edges {
-            vvec.clear();
-            for &id in edge.vertices() {
-                let v = self
-                    .vertices
-                    .get(&id)
-                    .ok_or(GraphError::UnknownVertex { id })?;
-                vvec.push(v.as_ref());
+        #[cfg(feature = "par-factors")]
+        {
+            let Self {
+                edges, vertices, ..
+            } = self;
+            let entries: Vec<(&usize, &BoxedEdge)> = edges.iter().collect();
+            let results: Vec<Result<(f64, f64), GraphError>> = entries
+                .par_iter()
+                .map(|&(fid, edge)| {
+                    let mut vvec: Vec<&dyn VertexTrait> = Vec::with_capacity(edge.vertices().len());
+                    for &id in edge.vertices() {
+                        let v = vertices.get(&id).ok_or(GraphError::UnknownVertex { id })?;
+                        vvec.push(v.as_ref() as &dyn VertexTrait);
+                    }
+                    let cost = edge
+                        .try_get_cost(vvec.as_slice())
+                        .map_err(|source| GraphError::from_edge_error(*fid, source))?;
+                    if !cost.chi2.is_finite() {
+                        return Err(GraphError::NonFinite {
+                            message: format!("edge {fid} produced non-finite chi2"),
+                        });
+                    }
+                    Ok((cost.chi2, cost.residual_norm_sq))
+                })
+                .collect();
+            let mut acc = 0.0;
+            let mut residual_norm_sq = 0.0;
+            for result in results {
+                let (edge_chi2, edge_residual_norm_sq) = result?;
+                acc += 2.0 * edge_chi2;
+                residual_norm_sq += edge_residual_norm_sq;
             }
-            let cost = edge
-                .try_get_cost(vvec.as_slice())
-                .map_err(|source| GraphError::from_edge_error(fid, source))?;
-            if !cost.chi2.is_finite() {
+            let total = acc / 2.0;
+            if !total.is_finite() {
                 return Err(GraphError::NonFinite {
-                    message: format!("edge {fid} produced non-finite chi2"),
+                    message: "graph chi2 is non-finite".to_owned(),
                 });
             }
-            acc += 2.0 * cost.chi2;
-            residual_norm_sq += cost.residual_norm_sq;
+            return Ok((total, residual_norm_sq.sqrt()));
         }
-        let total = acc / 2.0;
-        if !total.is_finite() {
-            return Err(GraphError::NonFinite {
-                message: "graph chi2 is non-finite".to_owned(),
-            });
+
+        #[cfg(not(feature = "par-factors"))]
+        {
+            let mut acc = 0.0;
+            let mut residual_norm_sq = 0.0;
+            let mut vvec: Vec<&dyn VertexTrait> = Vec::with_capacity(4);
+            for (&fid, edge) in &self.edges {
+                vvec.clear();
+                for &id in edge.vertices() {
+                    let v = self
+                        .vertices
+                        .get(&id)
+                        .ok_or(GraphError::UnknownVertex { id })?;
+                    vvec.push(v.as_ref());
+                }
+                let cost = edge
+                    .try_get_cost(vvec.as_slice())
+                    .map_err(|source| GraphError::from_edge_error(fid, source))?;
+                if !cost.chi2.is_finite() {
+                    return Err(GraphError::NonFinite {
+                        message: format!("edge {fid} produced non-finite chi2"),
+                    });
+                }
+                acc += 2.0 * cost.chi2;
+                residual_norm_sq += cost.residual_norm_sq;
+            }
+            let total = acc / 2.0;
+            if !total.is_finite() {
+                return Err(GraphError::NonFinite {
+                    message: "graph chi2 is non-finite".to_owned(),
+                });
+            }
+            Ok((total, residual_norm_sq.sqrt()))
         }
-        Ok((total, residual_norm_sq.sqrt()))
     }
 
     /// Stacked residuals of all factors in ascending factor-id order.
