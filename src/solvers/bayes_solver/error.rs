@@ -1,6 +1,6 @@
 use crate::solvers::graph::GraphError;
 use crate::solvers::solver_traits::OptValidationError;
-use crate::solvers::sparse::solver::SparseSolverError;
+use crate::solvers::sparse_solver::solver::SparseSolverError;
 
 /// Error raised by [`BayesSolver`](super::solver::BayesSolver).
 #[derive(Debug, Clone, PartialEq, Eq)]

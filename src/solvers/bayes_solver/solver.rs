@@ -6,17 +6,17 @@
 use std::collections::HashSet;
 
 use crate::edges::edge::BoxedEdge;
-use crate::solvers::bayes::tree::BayesTree;
+use crate::solvers::bayes_solver::tree::BayesTree;
 use crate::solvers::graph::Graph;
 use crate::solvers::graph::GraphError;
 
-pub use crate::solvers::bayes::error::BayesSolverError;
+pub use crate::solvers::bayes_solver::error::BayesSolverError;
 use crate::solvers::lm_policy::{StepDecision, decide_lm_step};
 use crate::solvers::solver_traits::{
     Dogleg, DoglegOpts, GN, GNOpts, LM, LMOpts, OptValidationError, SolveResult, SolverTraits,
     StopReason,
 };
-use crate::solvers::sparse::solver::SparseSolver;
+use crate::solvers::sparse_solver::solver::SparseSolver;
 use crate::vertices::vertex::{BoxedVertex, VertexId};
 
 /// Configuration for [`BayesSolver`].

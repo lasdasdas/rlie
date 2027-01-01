@@ -2,10 +2,10 @@ use std::hint::black_box;
 
 use criterion::{Criterion, criterion_group, criterion_main};
 
-use rlie::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
+use rlie::edges::impls::binary_lie_between::BetweenSE2EdgeAnalytic;
+use rlie::lie_types::groups::se2::SE2;
 use rlie::lie_types::lie::{LieTrait, ManifoldW, TangentW};
 use rlie::lie_types::matrix::SqMatrixTrait;
-use rlie::lie_types::se2::SE2;
 use rlie::solvers::graph::Graph;
 use rlie::solvers::solver_traits::{LM, LMOpts, SolveResult, SolverTraits};
 use rlie::solvers::sparse_solver::SparseSolver;

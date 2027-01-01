@@ -11,7 +11,7 @@ use faer::sparse::linalg::cholesky::{simplicial, supernodal};
 
 use nalgebra as na;
 
-use crate::solvers::sparse::solver::SparseSolverError;
+use crate::solvers::sparse_solver::solver::SparseSolverError;
 use crate::utils::Timer;
 
 /// Fill-reducing ordering for the sparse Cholesky.

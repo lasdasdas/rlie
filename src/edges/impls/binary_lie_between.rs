@@ -3,12 +3,12 @@ use crate::edges::edge::{
     Analytic, AnalyticJacobian, Autodiff, EdgeOf, JacobianMode, ResidualSlice, TypedEdge,
     VertexTuple,
 };
+use crate::lie_types::groups::se2::SE2;
+use crate::lie_types::groups::se3::SE3;
 use crate::lie_types::lie::{
     JacobianW, LieScalar, LieTrait, ManifoldOf, ManifoldW, RealLift, RealPart, TangentOf,
 };
 use crate::lie_types::matrix::ToDMatrix;
-use crate::lie_types::se2::SE2;
-use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::LieVertex;
 
 #[derive(Clone, Copy, Debug, Default)]

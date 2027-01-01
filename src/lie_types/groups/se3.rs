@@ -1,12 +1,12 @@
 use crate::io::{G2oParse, ParseError};
 use crate::lie_types::composition::CompositionSE3;
+use crate::lie_types::groups::so3::SO3;
 use crate::lie_types::lie::{
     ActJacobianManifoldW, ActJacobianPointW, AlgebraW, JacobianW, LieTrait, ManifoldW, PointW,
     TangentW, assert_lie_shapes_all,
 };
 use crate::lie_types::matrix::ScalarMatrix;
 use crate::lie_types::scalar::{LieScalar, RealLift, RealPart};
-use crate::lie_types::so3::SO3;
 use crate::na::types::{OMatrixf, OVectorf};
 
 #[derive(Debug, Copy, Clone)]
@@ -664,8 +664,8 @@ mod tests {
 
     #[test]
     fn lie_family_instantiations() {
+        use crate::lie_types::groups::se2::SE2;
         use crate::lie_types::scalar::Dual;
-        use crate::lie_types::se2::SE2;
 
         fn assert_lie<T: LieTrait>() {}
         assert_lie::<<SE3 as LieTrait>::Of<f64>>();

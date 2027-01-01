@@ -13,15 +13,15 @@
 )]
 
 use nalgebra as na;
-use rlie::edges::binary_lie_between::{JacobianTypes, VertexTypes};
 use rlie::edges::edge::{
     Analytic, AnalyticEdgeFormula, Autodiff, ComputeJacobianTrait, EdgeFormula, FormulaEdge,
     VertexTuple,
 };
+use rlie::edges::impls::binary_lie_between::{JacobianTypes, VertexTypes};
+use rlie::lie_types::groups::se3::SE3;
 use rlie::lie_types::lie::{JacobianW, LieScalar, LieTrait, ManifoldW, TangentW};
 use rlie::lie_types::matrix::SqMatrixTrait;
 use rlie::lie_types::scalar::{RealLift, RealPart};
-use rlie::lie_types::se3::SE3;
 use rlie::na::types::OVectorf;
 use rlie::solvers::graph::Graph;
 use rlie::solvers::solver_traits::{LM, SolverTraits};

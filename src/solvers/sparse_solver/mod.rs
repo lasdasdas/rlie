@@ -9,4 +9,5 @@ pub(crate) mod error;
 pub(crate) mod solver;
 pub(crate) mod workspace;
 
+pub use solver::{SparseSolver, SparseSolverError};
 pub use workspace::Ordering;

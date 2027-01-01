@@ -31,9 +31,9 @@ unsafe impl GlobalAlloc for CountingAlloc {
 static ALLOCATOR: CountingAlloc = CountingAlloc;
 
 use nalgebra as na;
-use rlie::edges::binary_lie_between::BetweenSE3EdgeAutodiff;
 use rlie::edges::edge::ComputeJacobianTrait;
-use rlie::lie_types::se3::SE3;
+use rlie::edges::impls::binary_lie_between::BetweenSE3EdgeAutodiff;
+use rlie::lie_types::groups::se3::SE3;
 use rlie::vertices::vertex::LieVertex;
 
 #[test]

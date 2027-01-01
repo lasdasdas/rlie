@@ -31,9 +31,9 @@ unsafe impl GlobalAlloc for CountingAlloc {
 static ALLOCATOR: CountingAlloc = CountingAlloc;
 
 use nalgebra as na;
+use rlie::lie_types::groups::se3::SE3;
+use rlie::lie_types::groups::so3::SO3;
 use rlie::lie_types::lie::{PointW, TangentW};
-use rlie::lie_types::se3::SE3;
-use rlie::lie_types::so3::SO3;
 use rlie::vertices::vertex::{LieVertex, PointLieVertex, VertexTrait};
 
 #[test]

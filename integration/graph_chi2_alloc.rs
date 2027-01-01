@@ -23,10 +23,10 @@ unsafe impl GlobalAlloc for CountingAlloc {
 #[global_allocator]
 static A: CountingAlloc = CountingAlloc;
 
-use rlie::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
+use rlie::edges::impls::binary_lie_between::BetweenSE2EdgeAnalytic;
+use rlie::lie_types::groups::se2::SE2;
 use rlie::lie_types::lie::{LieTrait, ManifoldW, TangentW};
 use rlie::lie_types::matrix::SqMatrixTrait;
-use rlie::lie_types::se2::SE2;
 use rlie::solvers::graph::Graph;
 use rlie::vertices::vertex::{LieVertex, VertexId};
 

@@ -7,11 +7,11 @@
     clippy::needless_range_loop
 )] // Test math uses compact names and numeric casts.
 use super::*;
-use crate::edges::binary_lie_between::BetweenEdgeAnalytic;
 use crate::edges::edge::BoxedEdge;
+use crate::edges::impls::binary_lie_between::BetweenEdgeAnalytic;
+use crate::lie_types::groups::se2::SE2;
 use crate::lie_types::lie::{ManifoldW, TangentW};
 use crate::lie_types::matrix::{SqMatrixTrait, ToDMatrix};
-use crate::lie_types::se2::SE2;
 use crate::vertices::vertex::{BoxedVertex, EdgeId, LieVertex, VertexId};
 use nalgebra as na;
 use rand::rngs::StdRng;
@@ -432,7 +432,7 @@ fn max_vertex_diff(a: &BayesSolver<'_>, b: &BayesSolver<'_>) -> f64 {
 
 #[test]
 fn elimination_step_matches_dense_gn() {
-    use crate::lie_types::se3::SE3;
+    use crate::lie_types::groups::se3::SE3;
 
     fn se3_chain_graph(n: usize, noise: f64) -> Graph {
         let mut g = Graph::default();
@@ -578,8 +578,8 @@ fn dogleg_solves_simple_se2_chain() {
 
 #[test]
 fn b1_incremental_relinearize_preserves_top_marginal_boundary() {
-    use crate::edges::binary_lie_between::BetweenEdgeAnalytic;
-    use crate::edges::unary_lie::UnarySE2EdgeAnalytic;
+    use crate::edges::impls::binary_lie_between::BetweenEdgeAnalytic;
+    use crate::edges::impls::unary_lie::UnarySE2EdgeAnalytic;
     use crate::lie_types::lie::LieTrait;
     use crate::solvers::solver_traits::{LM, LMOpts, SolverTraits};
 

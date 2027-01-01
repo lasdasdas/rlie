@@ -43,10 +43,10 @@ pub type SharedKernel = Arc<dyn Kernel + Send + Sync>;
 mod tests {
     #![allow(clippy::float_cmp)] // Exact-value assertions in kernel tests.
     use super::{Kernel, huber::Huber, l2::L2};
-    use crate::edges::binary_lie_between::BetweenSE2EdgeAnalytic;
     use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait};
+    use crate::edges::impls::binary_lie_between::BetweenSE2EdgeAnalytic;
+    use crate::lie_types::groups::se2::SE2;
     use crate::lie_types::lie::{LieTrait, TangentW};
-    use crate::lie_types::se2::SE2;
     use crate::vertices::vertex::{LieVertex, VertexTrait};
 
     #[test]

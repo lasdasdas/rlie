@@ -2,10 +2,10 @@
 use crate::edges::edge::{
     Analytic, AnalyticJacobian, Autodiff, EdgeOf, JacobianMode, TypedEdge, VertexTuple,
 };
+use crate::lie_types::groups::se3::SE3;
 use crate::lie_types::lie::{
     JacobianW, LieScalar, LieTrait, ManifoldW, RealLift, RealPart, TangentW,
 };
-use crate::lie_types::se3::SE3;
 use crate::vertices::vertex::CamVertex;
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -21,7 +21,7 @@ pub type VertexTypes = (CamVertex, CamVertex);
 /// Camera vertices store `T_cw`, so the relative pose from keyframe `i` into
 /// keyframe `j` is `T_j_i = xj * xi^-1`, and the residual is
 /// `log(z^-1 * xj * xi^-1)`. This is the `T_cw` counterpart of the `T_wc`
-/// between residual in [`crate::edges::binary_lie_between::BetweenSE3EdgeAnalytic`]; a
+/// between residual in [`crate::edges::impls::binary_lie_between::BetweenSE3EdgeAnalytic`]; a
 /// camera vertex also carries the intrinsics the reprojection edges need, and
 /// a graph cannot mix the two vertex types in one edge.
 pub type CamRelativeSE3Edge<Mode> =

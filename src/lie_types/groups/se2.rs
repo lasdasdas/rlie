@@ -430,9 +430,9 @@ mod test_se2 {
     #[test]
     #[allow(clippy::cast_precision_loss)] // Small integer loop index to f64.
     fn se2_dual_exp_log() {
+        use crate::lie_types::groups::se3::SE3;
+        use crate::lie_types::groups::so3::SO3;
         use crate::lie_types::scalar::Dual;
-        use crate::lie_types::se3::SE3;
-        use crate::lie_types::so3::SO3;
 
         fn assert_lie<T: LieTrait>() {}
         assert_lie::<SE2<Dual>>();

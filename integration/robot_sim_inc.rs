@@ -6,11 +6,11 @@ use std::rc::Rc;
 
 use rand::RngExt;
 
-use rlie::edges::binary_lie_between::BetweenEdgeAnalytic;
 use rlie::edges::edge::EdgeTrait;
+use rlie::edges::impls::binary_lie_between::BetweenEdgeAnalytic;
+use rlie::lie_types::groups::se2::SE2;
 use rlie::lie_types::lie::{LieTrait, ManifoldW, TangentW};
 use rlie::lie_types::matrix::{FromDMatrix, SqMatrixTrait, ToDMatrix};
-use rlie::lie_types::se2::SE2;
 #[cfg(test)]
 use rlie::solvers::bayes_solver::BayesSolver;
 use rlie::solvers::graph::Graph;

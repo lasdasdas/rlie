@@ -4,11 +4,11 @@
 //! implementations in `ops.rs`; each concrete group selects a strategy through
 //! its `LieTrait::CompositionT` associated type.
 
+use crate::lie_types::groups::se2::SE2;
+use crate::lie_types::groups::se3::SE3;
+use crate::lie_types::groups::so3::SO3;
 use crate::lie_types::lie::{LieTrait, ManifoldW, PointW};
 use crate::lie_types::scalar::{LieScalar, RealLift, RealPart};
-use crate::lie_types::se2::SE2;
-use crate::lie_types::se3::SE3;
-use crate::lie_types::so3::SO3;
 use crate::na::types::OVectorf;
 
 /// Composition strategy for a Lie group:
@@ -176,7 +176,7 @@ impl<S: LieScalar + RealLift + RealPart + 'static> CompositionTrait<SO3<S>> for 
 mod tests {
     #![allow(clippy::float_cmp)]
     use super::*;
-    use crate::lie_types::se3::SE3;
+    use crate::lie_types::groups::se3::SE3;
 
     #[test]
     fn se3_block_comp_matches_matrix_mul() {
