@@ -94,10 +94,12 @@ pymodule = [
 par-factors = ["dep:rayon"]
 # Fixed-size stack fast path for small binary factor assembly.
 fast-assembly = []
+# Parallel deterministic scatter of factor contributions into the sparse workspace.
+par-scatter = ["par-factors"]
 # Parallel faer sparse Cholesky factorization/solve via Rayon.
 par-faer = ["faer/rayon"]
 # Enable all parallel paths.
-parallel = ["par-factors", "par-faer"]
+parallel = ["par-factors", "par-scatter", "par-faer"]
 
 [[test]]
 name = "lie_types_parity"

@@ -2,6 +2,8 @@ use std::collections::{HashMap, HashSet};
 
 use faer::sparse::SymbolicSparseColMat;
 use nalgebra as na;
+#[cfg(feature = "par-scatter")]
+use rayon::prelude::*;
 
 use crate::edges::edge::EdgeTrait;
 use crate::solvers::graph::{Graph, GraphError};
@@ -80,6 +82,12 @@ pub(crate) struct SparseAssembler {
     /// Per-factor linearization contributions for the parallel assembly path.
     #[cfg(feature = "par-factors")]
     contributions: Vec<FactorContribution>,
+    /// Inverted factor-to-entry scatter plan for the parallel scatter path.
+    #[cfg(feature = "par-scatter")]
+    scatter_index: ScatterIndex,
+    /// Set whenever `jacobian_ws.plans` or the CSC pattern changes.
+    #[cfg(feature = "par-scatter")]
+    scatter_index_dirty: bool,
     // Precomputed factored-ordering CSC positions for vertex diagonal entries.
     optimizable_diag: Vec<usize>,
     fixed_diag: Vec<usize>,
@@ -1021,6 +1029,265 @@ fn compute_factor_contribution(
     Ok(())
 }
 
+/// One scalar contribution to a workspace entry from a factor's local buffer.
+#[cfg(feature = "par-scatter")]
+#[derive(Clone, Copy, Debug, Default)]
+struct ScatterTerm {
+    factor: u32,
+    offset: u32,
+}
+
+/// Inverted scatter plan: for every workspace entry, the factors and local
+/// buffer offsets contributing to it in deterministic factor/block order.
+///
+/// Parallel scatter sums each entry's terms in that fixed order, so the result
+/// is bitwise identical to the serial `scatter_factor_contribution` path while
+/// parallelizing across output entries.
+#[cfg(feature = "par-scatter")]
+#[derive(Default)]
+struct ScatterIndex {
+    nnz: usize,
+    dim: usize,
+    hess_offsets: Vec<u32>,
+    hess_terms: Vec<ScatterTerm>,
+    grad_offsets: Vec<u32>,
+    grad_terms: Vec<ScatterTerm>,
+}
+
+#[cfg(feature = "par-scatter")]
+#[allow(clippy::cast_possible_truncation, clippy::checked_conversions)]
+fn for_each_hess_term<F>(plans: &[FactorPlan], mut emit: F)
+where
+    F: FnMut(usize, ScatterTerm),
+{
+    for (factor_idx, plan) in plans.iter().enumerate() {
+        debug_assert!(factor_idx <= u32::MAX as usize);
+        let factor = factor_idx as u32;
+        let slots = &plan.slots;
+        let mut hess_cursor = 0usize;
+        let mut block_count = 0usize;
+        for i in 0..slots.len() {
+            let slot_i = &slots[i];
+            if !slot_i.optimizable {
+                continue;
+            }
+            let n_i = slot_i.cols;
+            let offset_i = slot_i.offset;
+            for j in 0..slots.len() {
+                let slot_j = &slots[j];
+                if !slot_j.optimizable || slot_j.offset > offset_i {
+                    continue;
+                }
+                let n_j = slot_j.cols;
+                let lut = &plan.lut_blocks[block_count];
+                let end = lut.start + lut.len;
+                let indices = &plan.lut_indices[lut.start..end];
+                let mut flat = 0usize;
+                if lut.is_diag {
+                    for j_idx in 0..n_j {
+                        for i_idx in j_idx..n_i {
+                            let entry = indices[flat];
+                            let offset = (hess_cursor + j_idx * n_i + i_idx) as u32;
+                            emit(entry, ScatterTerm { factor, offset });
+                            flat += 1;
+                        }
+                    }
+                } else {
+                    for j_idx in 0..n_j {
+                        for i_idx in 0..n_i {
+                            let entry = indices[flat];
+                            let offset = (hess_cursor + j_idx * n_i + i_idx) as u32;
+                            emit(entry, ScatterTerm { factor, offset });
+                            flat += 1;
+                        }
+                    }
+                }
+                debug_assert_eq!(flat, indices.len());
+                hess_cursor += n_i * n_j;
+                block_count += 1;
+            }
+        }
+        debug_assert_eq!(block_count, plan.lut_blocks.len());
+    }
+}
+
+#[cfg(feature = "par-scatter")]
+#[allow(clippy::cast_possible_truncation, clippy::checked_conversions)]
+fn for_each_grad_term<F>(plans: &[FactorPlan], mut emit: F)
+where
+    F: FnMut(usize, ScatterTerm),
+{
+    for (factor_idx, plan) in plans.iter().enumerate() {
+        debug_assert!(factor_idx <= u32::MAX as usize);
+        let factor = factor_idx as u32;
+        let mut grad_cursor = 0usize;
+        for slot in &plan.slots {
+            if !slot.optimizable {
+                continue;
+            }
+            for k in 0..slot.cols {
+                let entry = slot.offset + k;
+                let offset = (grad_cursor + k) as u32;
+                emit(entry, ScatterTerm { factor, offset });
+            }
+            grad_cursor += slot.cols;
+        }
+    }
+}
+
+/// Reinterprets a fully initialized `MaybeUninit<T>` vector as `Vec<T>`.
+///
+/// # Safety
+///
+/// Every element must have been initialized.
+#[cfg(feature = "par-scatter")]
+unsafe fn assume_init_vec<T>(mut values: Vec<std::mem::MaybeUninit<T>>) -> Vec<T> {
+    let ptr = values.as_mut_ptr().cast::<T>();
+    let len = values.len();
+    let cap = values.capacity();
+    std::mem::forget(values);
+    // Safety: layout of `MaybeUninit<T>` matches `T`, the allocation came
+    // from the same global allocator, and the caller guarantees init.
+    unsafe { Vec::from_raw_parts(ptr, len, cap) }
+}
+
+#[cfg(feature = "par-scatter")]
+fn build_scatter_index(plans: &[FactorPlan], nnz: usize, dim: usize) -> ScatterIndex {
+    let mut hess_pos = vec![0u32; nnz];
+    for_each_hess_term(plans, |entry, _| {
+        debug_assert!(entry < nnz);
+        hess_pos[entry] += 1;
+    });
+    let mut hess_offsets = Vec::with_capacity(nnz + 1);
+    hess_offsets.push(0);
+    let mut hess_total = 0u32;
+    for &count in &hess_pos {
+        hess_total = hess_total
+            .checked_add(count)
+            .expect("scatter Hessian term count exceeds u32 capacity");
+        hess_offsets.push(hess_total);
+    }
+    let mut hess_terms: Vec<std::mem::MaybeUninit<ScatterTerm>> =
+        Vec::with_capacity(hess_total as usize);
+    hess_terms.resize_with(hess_total as usize, std::mem::MaybeUninit::uninit);
+    for (entry, cursor) in hess_pos.iter_mut().enumerate() {
+        *cursor = hess_offsets[entry];
+    }
+    for_each_hess_term(plans, |entry, term| {
+        let pos = hess_pos[entry] as usize;
+        hess_pos[entry] += 1;
+        hess_terms[pos].write(term);
+    });
+    debug_assert!(
+        hess_pos
+            .iter()
+            .zip(hess_offsets[1..].iter())
+            .all(|(cursor, &end)| *cursor == end)
+    );
+    // Safety: the count and fill traversals walk identical term streams, so
+    // every slot in `hess_terms` is initialized exactly once.
+    let hess_terms = unsafe { assume_init_vec(hess_terms) };
+
+    let mut grad_pos = vec![0u32; dim];
+    for_each_grad_term(plans, |entry, _| {
+        debug_assert!(entry < dim);
+        grad_pos[entry] += 1;
+    });
+    let mut grad_offsets = Vec::with_capacity(dim + 1);
+    grad_offsets.push(0);
+    let mut grad_total = 0u32;
+    for &count in &grad_pos {
+        grad_total = grad_total
+            .checked_add(count)
+            .expect("scatter gradient term count exceeds u32 capacity");
+        grad_offsets.push(grad_total);
+    }
+    let mut grad_terms: Vec<std::mem::MaybeUninit<ScatterTerm>> =
+        Vec::with_capacity(grad_total as usize);
+    grad_terms.resize_with(grad_total as usize, std::mem::MaybeUninit::uninit);
+    for (entry, cursor) in grad_pos.iter_mut().enumerate() {
+        *cursor = grad_offsets[entry];
+    }
+    for_each_grad_term(plans, |entry, term| {
+        let pos = grad_pos[entry] as usize;
+        grad_pos[entry] += 1;
+        grad_terms[pos].write(term);
+    });
+    debug_assert!(
+        grad_pos
+            .iter()
+            .zip(grad_offsets[1..].iter())
+            .all(|(cursor, &end)| *cursor == end)
+    );
+    // Safety: the count and fill traversals walk identical term streams, so
+    // every slot in `grad_terms` is initialized exactly once.
+    let grad_terms = unsafe { assume_init_vec(grad_terms) };
+
+    ScatterIndex {
+        nnz,
+        dim,
+        hess_offsets,
+        hess_terms,
+        grad_offsets,
+        grad_terms,
+    }
+}
+
+#[cfg(feature = "par-scatter")]
+const SCATTER_PARALLEL_BLOCK: usize = 512;
+
+/// Deterministically scatter precomputed factor contributions in parallel.
+///
+/// Each workspace entry is reduced from its inverted term list in fixed
+/// factor/block order, so results match the serial scatter path bitwise while
+/// independent entries are processed concurrently.
+#[cfg(feature = "par-scatter")]
+fn scatter_contributions_parallel(
+    contributions: &[FactorContribution],
+    index: &ScatterIndex,
+    workspace: &mut SparseWorkspace,
+) {
+    debug_assert_eq!(index.hess_offsets.len(), workspace.mat.val().len() + 1);
+    debug_assert_eq!(index.grad_offsets.len(), workspace.neg_grad.len() + 1);
+    debug_assert_eq!(index.nnz, workspace.mat.val().len());
+    debug_assert_eq!(index.dim, workspace.neg_grad.len());
+
+    let hess_vals = workspace.mat.val_mut();
+    hess_vals
+        .par_chunks_mut(SCATTER_PARALLEL_BLOCK)
+        .enumerate()
+        .for_each(|(chunk_idx, chunk)| {
+            let base = chunk_idx * SCATTER_PARALLEL_BLOCK;
+            for (local, out) in chunk.iter_mut().enumerate() {
+                let entry = base + local;
+                let start = index.hess_offsets[entry] as usize;
+                let end = index.hess_offsets[entry + 1] as usize;
+                let mut acc = 0.0;
+                for term in &index.hess_terms[start..end] {
+                    acc += contributions[term.factor as usize].hess[term.offset as usize];
+                }
+                *out = acc;
+            }
+        });
+
+    let grad = workspace.neg_grad.as_mut_slice();
+    grad.par_chunks_mut(SCATTER_PARALLEL_BLOCK)
+        .enumerate()
+        .for_each(|(chunk_idx, chunk)| {
+            let base = chunk_idx * SCATTER_PARALLEL_BLOCK;
+            for (local, out) in chunk.iter_mut().enumerate() {
+                let entry = base + local;
+                let start = index.grad_offsets[entry] as usize;
+                let end = index.grad_offsets[entry + 1] as usize;
+                let mut acc = 0.0;
+                for term in &index.grad_terms[start..end] {
+                    acc -= contributions[term.factor as usize].grad[term.offset as usize];
+                }
+                *out = acc;
+            }
+        });
+}
+
 /// Scatter one precomputed factor contribution into the sparse workspace.
 /// Runs serially in deterministic factor/block order and mirrors the additions
 /// performed by the serial `assemble_factor` path.
@@ -1187,6 +1454,10 @@ impl SparseAssembler {
             jt_r: na::DVector::<f64>::zeros(0),
             #[cfg(feature = "par-factors")]
             contributions: Vec::new(),
+            #[cfg(feature = "par-scatter")]
+            scatter_index: ScatterIndex::default(),
+            #[cfg(feature = "par-scatter")]
+            scatter_index_dirty: true,
             optimizable_diag,
             fixed_diag,
             diag_backup: Vec::new(),
@@ -1258,6 +1529,10 @@ impl SparseAssembler {
         }
 
         // Removals: drop plan entries. Existing symbolic pattern is a safe superset.
+        #[cfg(feature = "par-scatter")]
+        {
+            self.scatter_index_dirty = true;
+        }
         self.jacobian_ws
             .plans
             .retain(|plan| new_factor_ids.contains(&plan.edge_id));
@@ -1382,6 +1657,10 @@ impl SparseAssembler {
         self.jacobian_ws = jacobian_ws;
         self.optimizable_diag = optimizable_diag;
         self.fixed_diag = fixed_diag;
+        #[cfg(feature = "par-scatter")]
+        {
+            self.scatter_index_dirty = true;
+        }
         Ok(true)
     }
 
@@ -1853,6 +2132,30 @@ impl SparseAssembler {
         }
     }
 
+    #[cfg(feature = "par-scatter")]
+    fn ensure_scatter_index(&mut self, nnz: usize, dim: usize) {
+        if !self.scatter_index_dirty
+            && self.scatter_index.nnz == nnz
+            && self.scatter_index.dim == dim
+        {
+            return;
+        }
+        let profile = std::env::var_os("RLIE_PROFILE")
+            .is_some_and(|value| value != std::ffi::OsStr::new("0"));
+        let start = profile.then(std::time::Instant::now);
+        self.scatter_index = build_scatter_index(&self.jacobian_ws.plans, nnz, dim);
+        self.scatter_index_dirty = false;
+        if let Some(start) = start {
+            let elapsed_ms = start.elapsed().as_secs_f64() * 1e3;
+            eprintln!(
+                "[rlie:profile] scatter index build: {elapsed_ms:.3}ms nnz={nnz} dim={dim} factors={} hess_terms={} grad_terms={}",
+                self.jacobian_ws.plans.len(),
+                self.scatter_index.hess_terms.len(),
+                self.scatter_index.grad_terms.len(),
+            );
+        }
+    }
+
     /// Serial reference path used when `par-factors` is disabled.
     #[cfg(not(feature = "par-factors"))]
     fn linearize_serial(&mut self, graph: &mut Graph) -> Result<(f64, f64), SparseSolverError> {
@@ -1936,8 +2239,9 @@ impl SparseAssembler {
     ///
     /// Jacobians/residuals are evaluated in parallel, each factor's local
     /// gradient/Hessian blocks are computed in parallel into reusable per-factor
-    /// buffers, and the contributions are scattered serially in deterministic
-    /// factor/block order.
+    /// buffers, and the contributions are scattered into the workspace. With
+    /// `par-scatter` the scatter is parallel and reduces each workspace entry in
+    /// deterministic factor/block order; otherwise it runs serially.
     #[cfg(feature = "par-factors")]
     fn linearize_parallel(&mut self, graph: &mut Graph) -> Result<(f64, f64), SparseSolverError> {
         let profile = std::env::var_os("RLIE_PROFILE")
@@ -1945,12 +2249,20 @@ impl SparseAssembler {
         let start = profile.then(std::time::Instant::now);
 
         self.ensure_contributions();
+        #[cfg(feature = "par-scatter")]
+        {
+            let nnz = self.workspace.mat.val().len();
+            let dim = self.workspace.neg_grad.len();
+            self.ensure_scatter_index(nnz, dim);
+        }
 
         let factor_count = graph.factor_count();
         let Self {
             jacobian_ws,
             workspace,
             contributions,
+            #[cfg(feature = "par-scatter")]
+            scatter_index,
             ..
         } = self;
         let plans = &jacobian_ws.plans;
@@ -1999,6 +2311,7 @@ impl SparseAssembler {
         let mut chi2_acc = 0.0;
         let mut residual_norm_sq = 0.0;
         let mut deferred_error: Option<SparseSolverError> = None;
+        #[cfg(not(feature = "par-scatter"))]
         for (plan, contrib) in plans.iter().zip(contributions.iter()) {
             if deferred_error.is_some() {
                 continue;
@@ -2016,6 +2329,39 @@ impl SparseAssembler {
                 &mut residual_norm_sq,
             ) {
                 deferred_error = Some(err);
+            }
+        }
+        #[cfg(feature = "par-scatter")]
+        {
+            let has_contrib_error = contributions.iter().any(|c| c.error.is_some());
+            if has_contrib_error {
+                // Preserve exact first-error precedence and partial-scatter
+                // semantics on the rare failure path.
+                for (plan, contrib) in plans.iter().zip(contributions.iter()) {
+                    if deferred_error.is_some() {
+                        continue;
+                    }
+                    if let Some(err) = &contrib.error {
+                        deferred_error = Some(err.clone());
+                        continue;
+                    }
+                    if let Err(err) = scatter_factor_contribution(
+                        plan.edge_id,
+                        plan,
+                        contrib,
+                        workspace,
+                        &mut chi2_acc,
+                        &mut residual_norm_sq,
+                    ) {
+                        deferred_error = Some(err);
+                    }
+                }
+            } else {
+                for contrib in contributions.iter() {
+                    chi2_acc += 2.0 * contrib.edge_chi2;
+                    residual_norm_sq += contrib.residual_norm_sq;
+                }
+                scatter_contributions_parallel(contributions, scatter_index, workspace);
             }
         }
         let scatter_done = profile.then(std::time::Instant::now);
@@ -2045,7 +2391,8 @@ impl SparseAssembler {
     /// factor-order pass: each edge is linearized and immediately scattered into
     /// the workspace using its precomputed [`FactorPlan`]. With `par-factors`,
     /// Jacobian computation and per-factor local contribution assembly run in
-    /// parallel, followed by a deterministic serial scatter into the workspace.
+    /// parallel, followed by a deterministic scatter into the workspace (serial
+    /// by default, parallel with `par-scatter`).
     pub(crate) fn linearize(&mut self, graph: &mut Graph) -> Result<f64, SparseSolverError> {
         self.ensure_current(graph)?;
         self.workspace.reset_val();
