@@ -16,20 +16,77 @@ use nalgebra as na;
 
 use crate::solvers::sparse_solver::solver::SparseSolverError;
 
-/// faer parallelism selection: Rayon when `par-faer` is enabled, sequential
-/// otherwise. Uses the global Rayon thread pool (0 = its current thread count).
+/// Minimum stored factor fill per worker thread before enabling faer's
+/// parallel Cholesky. Small/medium pose-graph factorizations are faster
+/// sequentially because per-supernode scheduling overhead outweighs
+/// parallelism; very large 3-D grids scale substantially better with Rayon.
+#[cfg(feature = "par-faer")]
+const PARALLEL_FAER_MIN_FILL_PER_THREAD: usize = 450_000;
+
+/// Cap faer's parallelism degree to avoid oversubscribing SMT/hyperthreaded
+/// logical CPUs, which is consistently slower on these Cholesky workloads.
+#[cfg(feature = "par-faer")]
+const PARALLEL_FAER_MAX_THREADS: usize = 8;
+
+/// faer parallelism selection: Rayon when `par-faer` is enabled and the
+/// symbolic factorization has enough fill per thread to benefit; sequential
+/// otherwise.
 #[cfg(feature = "par-faer")]
 #[inline]
-fn faer_par() -> faer::Par {
-    faer::Par::rayon(0)
+fn faer_par(symbolic: &SymbolicSupernodalCholesky<usize>) -> faer::Par {
+    let threads = rayon::current_num_threads();
+    if threads <= 1 {
+        return faer::Par::Seq;
+    }
+    let min_fill = PARALLEL_FAER_MIN_FILL_PER_THREAD.saturating_mul(threads);
+    if symbolic.len_val() >= min_fill {
+        faer::Par::rayon(threads.min(PARALLEL_FAER_MAX_THREADS))
+    } else {
+        faer::Par::Seq
+    }
 }
 
-/// faer parallelism selection: Rayon when `par-faer` is enabled, sequential
-/// otherwise. Uses the global Rayon thread pool (0 = its current thread count).
+/// faer parallelism selection: sequential when `par-faer` is disabled.
 #[cfg(not(feature = "par-faer"))]
 #[inline]
-const fn faer_par() -> faer::Par {
+const fn faer_par(_symbolic: &SymbolicSupernodalCholesky<usize>) -> faer::Par {
     faer::Par::Seq
+}
+
+/// Symbolic supernodal relaxation schedule for faer's sparse Cholesky.
+///
+/// `RLIE_SUPERNODAL_RELAX` can select a named schedule for tuning experiments;
+/// unset or unknown values use faer's default schedule.
+fn supernodal_params() -> faer::sparse::linalg::SymbolicSupernodalParams<'static> {
+    const DEFAULT_RELAX: &[(usize, f64)] = &[(4, 1.0), (16, 0.8), (48, 0.1), (usize::MAX, 0.05)];
+    const ALL1_RELAX: &[(usize, f64)] = &[(usize::MAX, 1.0)];
+    const LOOSE_RELAX: &[(usize, f64)] = &[(8, 1.0), (32, 0.9), (96, 0.2), (usize::MAX, 0.1)];
+    const TIGHT_RELAX: &[(usize, f64)] = &[(2, 1.0), (8, 0.5), (24, 0.05), (usize::MAX, 0.01)];
+    const ZERO_RELAX: &[(usize, f64)] = &[(usize::MAX, 0.0)];
+
+    let Some(value) = std::env::var_os("RLIE_SUPERNODAL_RELAX") else {
+        return faer::sparse::linalg::SymbolicSupernodalParams {
+            relax: Some(DEFAULT_RELAX),
+        };
+    };
+    match value.to_str().unwrap_or("") {
+        "none" => faer::sparse::linalg::SymbolicSupernodalParams { relax: None },
+        "all1" => faer::sparse::linalg::SymbolicSupernodalParams {
+            relax: Some(ALL1_RELAX),
+        },
+        "loose" => faer::sparse::linalg::SymbolicSupernodalParams {
+            relax: Some(LOOSE_RELAX),
+        },
+        "tight" => faer::sparse::linalg::SymbolicSupernodalParams {
+            relax: Some(TIGHT_RELAX),
+        },
+        "zero" => faer::sparse::linalg::SymbolicSupernodalParams {
+            relax: Some(ZERO_RELAX),
+        },
+        _ => faer::sparse::linalg::SymbolicSupernodalParams {
+            relax: Some(DEFAULT_RELAX),
+        },
+    }
 }
 
 /// Fill-reducing ordering for the sparse Cholesky.
@@ -88,6 +145,8 @@ pub(crate) struct SparseWorkspace {
     perm: faer::perm::Perm<usize>,
     /// Numeric factorization values for `sym_cho`.
     l_values: Vec<f64>,
+    /// Selected faer parallelism for factorization/solve.
+    par: faer::Par,
     /// Scratch buffer for factorization/solve.
     solve_memory_buffer: MemBuffer,
 }
@@ -121,7 +180,7 @@ impl SparseWorkspace {
     pub(crate) fn solve(&mut self) -> Result<(), SparseSolverError> {
         let dim = self.neg_grad.nrows();
         let mat_perm = self.mat.as_ref();
-        let par = faer_par();
+        let par = self.par;
         let profile = std::env::var_os("RLIE_PROFILE")
             .is_some_and(|value| value != std::ffi::OsStr::new("0"));
         let start = profile.then(Instant::now);
@@ -169,8 +228,10 @@ impl SparseWorkspace {
                 let factor_ms = factor_done.duration_since(start).as_secs_f64() * 1e3;
                 let solve_ms = solve_done.duration_since(factor_done).as_secs_f64() * 1e3;
                 eprintln!(
-                    "[rlie:profile] faer solve: factorize={factor_ms:.3}ms solve={solve_ms:.3}ms dim={dim} nnz={}",
-                    mat_perm.compute_nnz()
+                    "[rlie:profile] faer solve: factorize={factor_ms:.3}ms solve={solve_ms:.3}ms dim={dim} nnz={} fill={} supers={}",
+                    mat_perm.compute_nnz(),
+                    self.l_values.len(),
+                    self.sym_cho.n_supernodes()
                 );
             }
         }
@@ -816,7 +877,8 @@ impl SparseWorkspace {
         }
 
         let mut orig_to_factored = vec![0usize; nnz];
-        for (factored_pos, &encoded) in mat_values.iter().enumerate() {
+        for (factored_pos, value) in mat_values.iter_mut().enumerate() {
+            let encoded = *value;
             let orig_idx = encoded as usize;
             if !encoded.is_finite() || orig_idx >= nnz || encoded != orig_idx as f64 {
                 return Err(SparseSolverError::Invariant {
@@ -825,8 +887,8 @@ impl SparseWorkspace {
                 });
             }
             orig_to_factored[orig_idx] = factored_pos;
+            *value = 0.0;
         }
-        mat_values.fill(0.0);
 
         // The symbolic factorization consumes the upper triangle; transpose the
         // sorted lower pattern directly instead of permuting the matrix again.
@@ -883,14 +945,14 @@ impl SparseWorkspace {
                 unsafe { simplicial::EliminationTreeRef::from_inner(&etree) },
                 &col_counts,
                 stack,
-                faer::sparse::linalg::SymbolicSupernodalParams::default(),
+                supernodal_params(),
             )
             .map_err(|_| SparseSolverError::Invariant {
                 message: "symbolic supernodal Cholesky factorization failed".to_string(),
             })?
         };
 
-        let par = faer_par();
+        let par = faer_par(&symbolic);
         let solve_mem = MemBuffer::try_new(StackReq::any_of(&[
             supernodal::factorize_supernodal_numeric_llt_scratch::<usize, f64>(
                 &symbolic,
@@ -922,6 +984,7 @@ impl SparseWorkspace {
                 sym_cho: symbolic,
                 perm,
                 l_values,
+                par,
                 solve_memory_buffer: solve_mem,
             },
             orig_to_factored,

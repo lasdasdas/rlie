@@ -1,7 +1,7 @@
 //! Standalone optimization-only profiling harness for local rlie builds.
 //!
 //! Timed region per repeat:
-//!   graph clone (untimed) -> SparseSolver::with_ordering -> solve
+//!   graph clone (untimed) -> `SparseSolver::with_ordering` -> solve
 //! Parse/setup and the per-repeat graph clone are intentionally outside timing.
 
 use std::error::Error;
@@ -97,7 +97,7 @@ fn invalid_arg(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message.into())
 }
 
-fn usage() -> &'static str {
+const fn usage() -> &'static str {
     "Usage: parallel_bench --dataset <path> [--algorithm <gn|lm>] \
      [--ordering <amd|metis|blockmetis|blockamd|colamd|blockcolamd>] [--repeats <n>] \
      [--max-iterations <n>] [--tolerance <f>] [--json]"
@@ -283,7 +283,7 @@ fn json_f64(value: f64) -> String {
     }
 }
 
-fn stop_reason_str(reason: StopReason) -> &'static str {
+const fn stop_reason_str(reason: StopReason) -> &'static str {
     match reason {
         StopReason::IterReached => "IterReached",
         StopReason::GradientThresh => "GradientThresh",
