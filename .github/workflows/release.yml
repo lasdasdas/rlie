@@ -2,35 +2,77 @@ name: Release
 
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main]
   workflow_dispatch:
+    inputs:
+      bump:
+        type: choice
+        default: patch
+        options: [patch, minor, major]
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: read
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  check:
+  release:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --all --check
-      - run: cargo clippy --all-targets
-      - run: cargo test --all-targets
-
-  publish:
-    needs: check
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Publish to crates.io
+      - name: Release
         env:
+          GH_TOKEN: ${{ github.token }}
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        run: cargo publish
+        run: |
+          set -euo pipefail
+          BUMP="${{ inputs.bump || 'patch' }}"
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            TITLE=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" \
+              --jq '.[0].title // empty' 2>/dev/null || true)
+            TITLE="${TITLE:-$(git log -1 --pretty=%B)}"
+            LOWER=$(tr '[:upper:]' '[:lower:]' <<< "$TITLE")
+            if [[ "$LOWER" == *"[major]"* ]]; then BUMP=major
+            elif [[ "$LOWER" == *"[minor]"* ]]; then BUMP=minor
+            fi
+          fi
+
+          LATEST=$(git tag -l | sed 's/^v//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
+          IFS=. read -r MAJOR MINOR PATCH <<< "${LATEST:-0.0.0}"
+          case "$BUMP" in
+            major) VERSION="$((10#$MAJOR + 1)).0.0" ;;
+            minor) VERSION="${MAJOR}.$((10#$MINOR + 1)).0" ;;
+            patch) VERSION="${MAJOR}.${MINOR}.$((10#$PATCH + 1))" ;;
+            *) echo "Invalid bump: $BUMP"; exit 1 ;;
+          esac
+          echo "Releasing $VERSION ($BUMP)"
+
+          sed -i "0,/^version = /s/^version = \".*\"/version = \"${VERSION}\"/" Cargo.toml
+
+          cargo fmt --all --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test --all-targets
+          cargo test --doc
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore(release): ${VERSION}"
+          git tag "${VERSION}"
+          git push origin HEAD:main
+          git push origin "${VERSION}"
+
+          [ -n "${CARGO_REGISTRY_TOKEN:-}" ] || { echo "Missing CARGO_REGISTRY_TOKEN secret"; exit 1; }
+          cargo publish
+          gh release create "${VERSION}" --title "${VERSION}" --generate-notes
