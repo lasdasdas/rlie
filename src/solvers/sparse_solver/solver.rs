@@ -8,7 +8,6 @@ use crate::solvers::solver_traits::{
 };
 use crate::solvers::sparse_solver::Ordering;
 use crate::solvers::sparse_solver::assembly::SparseAssembler;
-use crate::utils::Timer;
 
 #[cfg(test)]
 use crate::solvers::graph::GraphError;
@@ -32,17 +31,14 @@ pub struct SparseSolver<'a> {
 }
 
 impl<'a> SparseSolver<'a> {
-    /// Builds a solver with automatic fill-reducing ordering.
-    ///
-    /// Uses [`Ordering::AutoSelect`], a cheap heuristic over graph size,
-    /// block dimensions, factor incidence, and Hessian sparsity.
+    /// Builds a solver with AMD fill-reducing ordering.
     ///
     /// # Errors
     ///
     /// Returns [`SparseSolverError`] if the graph is structurally invalid or
     /// contains a linear factor.
     pub fn new(base: &'a mut Graph) -> Result<Self, SparseSolverError> {
-        Self::with_ordering(base, Ordering::AutoSelect)
+        Self::with_ordering(base, Ordering::Amd)
     }
 
     /// Builds a solver for 2-D data (AMD ordering).
@@ -145,9 +141,7 @@ impl SolverTraits<GN> for SparseSolver<'_> {
             ..LMOpts::default()
         };
 
-        let mut t = Timer::new("gn_setup");
         let (base, assembler) = self.assembler_and_base()?;
-        t.now_and_reset("build_ws");
         let mut vertex_backup = VertexStateBackup::default();
         let mut curr_chi2 = 0.0;
         let mut curr_err = 0.0;
@@ -251,9 +245,7 @@ impl SolverTraits<LM> for SparseSolver<'_> {
         let generation = self.base.generation();
         let mut lambda = lm.lambda_init.max(lm.lambda_min);
 
-        let mut t = Timer::new("gn_setup");
         let (base, assembler) = self.assembler_and_base()?;
-        t.now_and_reset("build_ws");
         let mut vertex_backup = VertexStateBackup::default();
         let mut curr_chi2 = 0.0;
         let mut curr_err = 0.0;

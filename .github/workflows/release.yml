@@ -62,8 +62,8 @@ jobs:
           sed -i "0,/^version = /s/^version = \".*\"/version = \"${VERSION}\"/" Cargo.toml
 
           cargo fmt --all --check
-          cargo clippy --all-targets -- -D warnings
-          cargo test --all-targets
+          cargo clippy --all-targets --features integration -- -D warnings
+          cargo test --all-targets --features integration
           cargo test --doc
 
           git config user.name "github-actions[bot]"

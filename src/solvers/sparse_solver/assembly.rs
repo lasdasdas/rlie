@@ -6,9 +6,7 @@ use nalgebra as na;
 use crate::edges::edge::EdgeTrait;
 use crate::solvers::graph::{Graph, GraphError};
 use crate::solvers::sparse_solver::error::SparseSolverError;
-use crate::solvers::sparse_solver::workspace::{
-    BlockGraph, GraphShape, Ordering, OrderingStats, SparseWorkspace,
-};
+use crate::solvers::sparse_solver::workspace::{BlockGraph, Ordering, SparseWorkspace};
 use crate::vertices::vertex::VertexTrait;
 
 #[derive(Clone, Copy, Debug)]
@@ -299,8 +297,6 @@ impl SparseAssembler {
     #[allow(clippy::too_many_lines)]
     pub(crate) fn try_new(graph: &Graph, ordering: Ordering) -> Result<Self, SparseSolverError> {
         let layout = graph.vertex_layout()?;
-        let vertex_count = layout.ids.len();
-        let max_block_dim = layout.dims.values().copied().max().unwrap_or(0);
         let vertex_map = layout.offsets;
         let cols = layout.total_dof;
         let factor_ids = graph.factor_ids();
@@ -340,14 +336,7 @@ impl SparseAssembler {
             symbolic,
             mut jacobian_ws,
         } = Self::build_symbolic(graph, &vertex_map, cols, &factor_ids)?;
-        let stats = OrderingStats {
-            vertices: vertex_count,
-            factors: factor_ids.len(),
-            dim: cols,
-            nnz: symbolic.compute_nnz(),
-            max_block_dim,
-        };
-        let block_graph = if ordering.resolve(stats) == Ordering::BlockMetis {
+        let block_graph = if ordering == Ordering::BlockMetis {
             Some(build_block_graph(
                 graph,
                 &layout.ids,
@@ -359,7 +348,7 @@ impl SparseAssembler {
             None
         };
         let (workspace, orig_to_factored) =
-            SparseWorkspace::new_with_ordering(symbolic, ordering, stats, block_graph.as_ref())?;
+            SparseWorkspace::new_with_ordering(symbolic, ordering, block_graph.as_ref())?;
         Self::remap_plan_indices(&mut jacobian_ws, &orig_to_factored)?;
         let layout_sig = LayoutSignature::from_graph(graph)?;
         let (optimizable_diag, fixed_diag) = Self::build_diag_plan(&workspace, &layout_sig)?;
@@ -561,16 +550,8 @@ impl SparseAssembler {
             symbolic,
             mut jacobian_ws,
         } = Self::build_symbolic(graph, &vertex_map, cols, &factor_ids)?;
-        let stats = OrderingStats {
-            vertices: layout.ids.len(),
-            factors: factor_ids.len(),
-            dim: cols,
-            nnz: symbolic.compute_nnz(),
-            max_block_dim: layout.dims.values().copied().max().unwrap_or(0),
-        };
-        let shape = GraphShape::from_stats(stats);
         let Some((workspace, orig_to_factored)) =
-            SparseWorkspace::new_reusing_perm(symbolic, self.workspace.perm(), shape)?
+            SparseWorkspace::new_reusing_perm(symbolic, self.workspace.perm())?
         else {
             return Ok(false);
         };
