@@ -1067,60 +1067,72 @@ impl SparseWorkspace {
     ) where
         S: na::Storage<f64, R, C>,
     {
-        let (rows, cols) = m.shape();
-        let val_mut = self.mat.val_mut();
-        let mut flat = 0usize;
+        insert_matrix_lut_into(self.mat.val_mut(), m, is_diag_block, indices);
+    }
+}
 
-        if is_diag_block {
-            for j in 0..cols {
-                for i in j..rows {
-                    val_mut[indices[flat]] += m[(i, j)];
-                    flat += 1;
-                }
-            }
-        } else {
-            for j in 0..cols {
-                for i in 0..rows {
-                    val_mut[indices[flat]] += m[(i, j)];
-                    flat += 1;
-                }
+/// Insert a dense block into a CSC value slice using explicit per-entry indices.
+///
+/// `indices` stores an explicit CSC index per matrix entry, in column-major
+/// block order (lower triangle only for diagonal blocks).
+pub(crate) fn insert_matrix_lut_into<R: na::Dim, C: na::Dim, S>(
+    values: &mut [f64],
+    m: &na::Matrix<f64, R, C, S>,
+    is_diag_block: bool,
+    indices: &[usize],
+) where
+    S: na::Storage<f64, R, C>,
+{
+    let (rows, cols) = m.shape();
+    let mut flat = 0usize;
+
+    if is_diag_block {
+        for j in 0..cols {
+            for i in j..rows {
+                values[indices[flat]] += m[(i, j)];
+                flat += 1;
             }
         }
-        debug_assert_eq!(flat, indices.len());
-    }
-
-    /// Scatter a contiguous column-major `rows x cols` block using explicit
-    /// CSC indices, avoiding dynamic view construction on the assembly fast path.
-    #[cfg(feature = "fast-assembly")]
-    pub(crate) fn insert_matrix_lut_slice(
-        &mut self,
-        block: &[f64],
-        rows: usize,
-        cols: usize,
-        is_diag_block: bool,
-        indices: &[usize],
-    ) {
-        debug_assert_eq!(block.len(), rows * cols);
-        let val_mut = self.mat.val_mut();
-        let mut flat = 0usize;
-
-        if is_diag_block {
-            for j in 0..cols {
-                for i in j..rows {
-                    val_mut[indices[flat]] += block[i + j * rows];
-                    flat += 1;
-                }
-            }
-        } else {
-            for j in 0..cols {
-                for i in 0..rows {
-                    val_mut[indices[flat]] += block[i + j * rows];
-                    flat += 1;
-                }
+    } else {
+        for j in 0..cols {
+            for i in 0..rows {
+                values[indices[flat]] += m[(i, j)];
+                flat += 1;
             }
         }
-        debug_assert_eq!(flat, indices.len());
     }
+    debug_assert_eq!(flat, indices.len());
+}
+
+/// Scatter a contiguous column-major `rows x cols` block into a CSC value slice.
+#[cfg(feature = "fast-assembly")]
+pub(crate) fn insert_matrix_lut_slice_into(
+    values: &mut [f64],
+    block: &[f64],
+    rows: usize,
+    cols: usize,
+    is_diag_block: bool,
+    indices: &[usize],
+) {
+    debug_assert_eq!(block.len(), rows * cols);
+    let mut flat = 0usize;
+
+    if is_diag_block {
+        for j in 0..cols {
+            for i in j..rows {
+                values[indices[flat]] += block[i + j * rows];
+                flat += 1;
+            }
+        }
+    } else {
+        for j in 0..cols {
+            for i in 0..rows {
+                values[indices[flat]] += block[i + j * rows];
+                flat += 1;
+            }
+        }
+    }
+    debug_assert_eq!(flat, indices.len());
 }
 
 #[cfg(test)]
