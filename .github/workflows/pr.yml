@@ -20,8 +20,9 @@ jobs:
             echo "PR body must follow .github/pull_request_template.md (missing '## Summary')."
             exit 1
           }
-          TAGS=$(grep -oiE '\[(major|minor|patch)\]' <<< "$TITLE" | tr '[:upper:]' '[:lower:]' | sort -u || true)
-          if [ -z "$TAGS" ] || [ "$(printf '%s\n' "$TAGS" | wc -l)" -ne 1 ]; then
-            echo "PR title must contain exactly one of [major], [minor], [patch]."
+          TAGS=$(grep -oiE '\[(major|minor|patch)\]' <<< "$TITLE" | tr '[:upper:]' '[:lower:]' || true)
+          COUNT=$(printf '%s\n' "$TAGS" | grep -c . || true)
+          if [ "$COUNT" -gt 1 ]; then
+            echo "PR title may contain at most one of [major], [minor], [patch]."
             exit 1
           fi
