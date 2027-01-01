@@ -21,7 +21,7 @@ pub type VertexTypes<T> = (LieVertex<T>, LieVertex<T>);
 
 /// Represents Manifold-Manifold binary constraints.
 pub type BetweenEdge<T, Mode> = EdgeOf<
-    DualMeasurement<ManifoldW<T>>,
+    DualMeasurement<ManifoldW<T>, JacobianW<T>>,
     InfoMat<T>,
     2,
     JacobianTypes<T>,
@@ -47,6 +47,24 @@ pub type BetweenSE2EdgeAnalytic = BetweenEdge<SE2, Analytic>;
 
 /// SE2-SE2 between edge constraint (autodiff Jacobians).
 pub type BetweenSE2EdgeAutodiff = BetweenEdge<SE2, Autodiff>;
+
+impl<T> From<ManifoldW<T>> for DualMeasurement<ManifoldW<T>, JacobianW<T>>
+where
+    T: LieTrait,
+{
+    fn from(meas: ManifoldW<T>) -> Self {
+        Self::new_with_derived(meas)
+    }
+}
+
+impl<T> From<DualMeasurement<ManifoldW<T>>> for DualMeasurement<ManifoldW<T>, JacobianW<T>>
+where
+    T: LieTrait,
+{
+    fn from(meas: DualMeasurement<ManifoldW<T>>) -> Self {
+        Self::new_with_derived(meas.into_meas())
+    }
+}
 
 impl<T, Mode> TypedEdge<VertexTypes<T>> for BetweenEdge<T, Mode>
 where
@@ -79,13 +97,14 @@ where
         _refs: &<VertexTypes<T> as VertexTuple>::RefTuple<'_>,
     ) {
         let z_inv = *self.meas().meas_inv(|m| m.inverse());
+        let z_inv_adj = *self.meas().derived(|_| z_inv.adjoint());
 
         // Right perturbation (x <- x * exp(dx)) of e = Log(z^-1 * xi^-1 * xj).
         let m = z_inv * (xi.inverse() * *xj);
         let err = m.llog();
         let jl_inv = err.left_jacobian_inv();
         let jacobians = self.jacobians_mut();
-        jacobians.0 = -(jl_inv * z_inv.adjoint());
+        jacobians.0 = -(jl_inv * z_inv_adj);
         jacobians.1 = jl_inv * m.adjoint();
     }
 
@@ -98,6 +117,7 @@ where
         Self: TypedEdge<VertexTypes<T>>,
     {
         let z_inv = *self.meas().meas_inv(|m| m.inverse());
+        let z_inv_adj = *self.meas().derived(|_| z_inv.adjoint());
 
         // Right perturbation (x <- x * exp(dx)) of e = Log(z^-1 * xi^-1 * xj).
         let m = z_inv * (xi.inverse() * *xj);
@@ -110,7 +130,7 @@ where
         }
         let jl_inv = err.left_jacobian_inv();
         let jacobians = self.jacobians_mut();
-        jacobians.0 = -(jl_inv * z_inv.adjoint());
+        jacobians.0 = -(jl_inv * z_inv_adj);
         jacobians.1 = jl_inv * m.adjoint();
     }
 }
@@ -164,8 +184,10 @@ mod tests {
         assert!(edge.meas().cached_meas_inv().is_none());
         edge.compute_jacobians(&[&v0, &v1]);
         assert!(edge.meas().cached_meas_inv().is_some());
+        assert!(edge.meas().cached_derived().is_some());
         edge.set_meas(z);
         assert!(edge.meas().cached_meas_inv().is_none());
+        assert!(edge.meas().cached_derived().is_none());
     }
 
     #[test]
