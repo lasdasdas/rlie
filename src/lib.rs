@@ -2,8 +2,6 @@
 
 pub mod utils;
 
-pub mod prelude;
-
 pub mod edges {
     pub mod dual_measurement;
     pub mod edge;

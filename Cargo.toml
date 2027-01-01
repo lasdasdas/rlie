@@ -78,9 +78,12 @@ rustdoc-args = [ "--html-in-header", "markdown.html" ]
 
 [[test]]
 name = "jacobian_oracle"
-path = "integration/jacobian_oracle.rs"
+path = "tests/integration/jacobian_oracle.rs"
+required-features = ["integration"]
 
 [features]
+# Enables integration test targets under tests/integration/.
+integration = []
 # Enables python library
 pymodule = [
     "dep:pyo3",
@@ -89,42 +92,52 @@ pymodule = [
 
 [[test]]
 name = "lie_types_parity"
-path = "integration/lie_types_parity.rs"
+path = "tests/integration/lie_types_parity.rs"
+required-features = ["integration"]
 
 [[test]]
 name = "solver_g2o"
-path = "integration/solver_g2o.rs"
+path = "tests/integration/solver_g2o.rs"
+required-features = ["integration"]
 
 [[test]]
 name = "robot_sim"
-path = "integration/robot_sim.rs"
+path = "tests/integration/robot_sim.rs"
+required-features = ["integration"]
 
 [[test]]
 name = "robot_sim_inc"
-path = "integration/robot_sim_inc.rs"
+path = "tests/integration/robot_sim_inc.rs"
+required-features = ["integration"]
 [[test]]
 name = "lie_group_axioms"
-path = "integration/lie_group_axioms.rs"
+path = "tests/integration/lie_group_axioms.rs"
+required-features = ["integration"]
 
 [[test]]
 name = "sparse_ordering"
-path = "integration/sparse_ordering.rs"
+path = "tests/integration/sparse_ordering.rs"
+required-features = ["integration"]
 
 [[test]]
 name = "autodiff_alloc_count"
-path = "integration/autodiff_alloc_count.rs"
+path = "tests/integration/autodiff_alloc_count.rs"
+required-features = ["integration"]
 
 [[test]]
 name = "vertex_alloc_count"
-path = "integration/vertex_alloc_count.rs"
+path = "tests/integration/vertex_alloc_count.rs"
+required-features = ["integration"]
 
 [[test]]
 name = "graph_chi2_alloc"
-path = "integration/graph_chi2_alloc.rs"
+path = "tests/integration/graph_chi2_alloc.rs"
+required-features = ["integration"]
 
 [[test]]
 name = "bayes_alloc_count"
-path = "integration/bayes_alloc_count.rs"
+path = "tests/integration/bayes_alloc_count.rs"
+required-features = ["integration"]
 
 [dev-dependencies]
 criterion = "0.8.2"

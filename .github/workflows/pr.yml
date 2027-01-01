@@ -1,0 +1,27 @@
+name: PR
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Validate template and title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          grep -qE '^## Summary[[:space:]]*$' <<< "$BODY" || {
+            echo "PR body must follow .github/pull_request_template.md (missing '## Summary')."
+            exit 1
+          }
+          TAGS=$(grep -oiE '\[(major|minor|patch)\]' <<< "$TITLE" | tr '[:upper:]' '[:lower:]' | sort -u || true)
+          if [ -z "$TAGS" ] || [ "$(printf '%s\n' "$TAGS" | wc -l)" -ne 1 ]; then
+            echo "PR title must contain exactly one of [major], [minor], [patch]."
+            exit 1
+          fi

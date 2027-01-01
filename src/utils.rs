@@ -1,5 +1,4 @@
 use std::any::Any;
-use std::time::Instant;
 
 use crate::lie_types::matrix::DMatrixViewF64Dyn;
 
@@ -63,37 +62,6 @@ impl<T: 'static> CastAsAny for T {
 /// callers map `None` to [`crate::edges::vertex_tuple::VertexTupleError`].
 pub(crate) fn try_downcast_vertex<T: 'static>(v: &dyn Any) -> Option<&T> {
     v.downcast_ref::<T>()
-}
-
-/// Minimal non-stdout timer for internal profiling hooks.
-///
-/// It intentionally does not print on drop and does not panic.
-#[derive(Debug, Clone)]
-pub(crate) struct Timer {
-    t: Instant,
-    _tag: &'static str,
-}
-
-impl Timer {
-    pub(crate) fn new(tag: &'static str) -> Self {
-        Self {
-            t: Instant::now(),
-            _tag: tag,
-        }
-    }
-
-    pub(crate) fn now_and_reset(&mut self, _label: &str) {
-        self.reset();
-    }
-
-    pub(crate) fn reset(&mut self) {
-        self.t = Instant::now();
-    }
-
-    #[allow(dead_code)]
-    pub(crate) fn elapsed(&self) -> std::time::Duration {
-        self.t.elapsed()
-    }
 }
 
 pub(crate) const INFO_SYMMETRY_REL_TOL: f64 = 1e-9;
