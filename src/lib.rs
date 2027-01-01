@@ -56,6 +56,8 @@ pub mod solvers {
     pub(crate) mod lm_policy;
     pub mod noise;
     pub mod solver_traits;
+    #[cfg(feature = "gpu")]
+    pub mod sparse_gpu_solver;
     pub mod sparse_solver;
 }
 
