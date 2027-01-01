@@ -129,9 +129,6 @@ impl From<VertexTupleError> for EdgeError {
 }
 
 /// Validated local binding/layout for an edge evaluation against a vertex slice.
-///
-/// Captures the vertex-slice contract (length) and precomputes per-slot DOF
-/// layout so edge assembly does not repeat ad-hoc offset math.
 #[derive(Clone, Debug)]
 pub(crate) struct EdgeVertexBinding {
     dims: Vec<usize>,

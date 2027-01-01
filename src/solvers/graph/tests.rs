@@ -118,7 +118,6 @@ fn vertex_typed_access_returns_none_on_type_mismatch_but_erased_works() {
     let wrong: VertexId<LieVertex<SE3>> = VertexId::from_raw(id.as_usize());
     assert!(g.vertex(wrong).is_none());
     assert!(g.vertex_mut(wrong).is_none());
-    // Erased escape hatch still works.
     assert!(g.vertex(VertexId::<()>::from_raw(id.as_usize())).is_some());
     assert!(g.vertex_raw(id.as_usize()).is_some());
 }
@@ -155,7 +154,6 @@ fn try_vertex_reports_missing_and_type_mismatch() {
         other => panic!("unexpected error: {other:?}"),
     }
 
-    // Correct typed access works.
     let v = g.try_vertex(id).unwrap();
     assert!(v.is_optimizable());
     let v = g.try_vertex_mut(id).unwrap();

@@ -22,11 +22,11 @@ macro_rules! assert_matrices_approx_eq {
                             eprintln!("Matrix 2 is:  {}", b);
                         }
                         are_equal = false;
-                        break; // Exit inner loop
+                        break;
                     }
                 }
                 if !are_equal {
-                    break; // Exit outer loop
+                    break;
                 }
             }
             if !are_equal {

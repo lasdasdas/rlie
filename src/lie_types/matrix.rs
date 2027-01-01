@@ -16,9 +16,6 @@ pub trait LieTypeTrait: Copy + core::fmt::Debug + core::fmt::Display {}
 
 impl<T> LieTypeTrait for T where T: Copy + core::fmt::Debug + core::fmt::Display {}
 
-// Matrix properties that we will need.
-//
-// M: Matrix type itself.
 /// Minimal rectangular matrix metadata.
 pub trait MatrixTrait {
     fn zeros() -> Self;
@@ -75,18 +72,9 @@ where
     }
 }
 
-/// Borrowed dynamic `f64` view with arbitrary (runtime) strides, so dual
-/// buffers can be viewed zero-copy through their real parts.
+/// Borrowed dynamic `f64` view with arbitrary runtime strides (zero-copy over dual real parts).
 ///
-/// This is the common matrix-view type at the object-safe edge/solver
-/// boundary, not a replacement for fixed-size storage: concrete edges keep
-/// `OMatrix`/`OVector` blocks and only erase their view type when exposed
-/// through `dyn EdgeTrait`. Nalgebra consumes the view directly (`gemm`,
-/// `gemv`, `transpose`, views) without allocating or copying, so retyping it
-/// as an owned matrix or an enum of fixed-shape views would add overhead and
-/// complexity without benefiting the solver loops. The Todo for calls outside
-/// the solver boundary is to preserve fixed-size/typed access where the
-/// concrete edge type is known.
+/// Used at the object-safe edge/solver boundary; concrete edges keep fixed-size storage.
 pub type DMatrixViewF64Dyn<'a> = na::DMatrixView<'a, f64, na::Dyn, na::Dyn>;
 
 /// Mutable column-major `f64` storage for fixed-size Jacobian block writes.

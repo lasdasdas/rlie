@@ -767,36 +767,6 @@ impl PyBetweenSE3EdgeAnalytic {
         Ok(Self(edge))
     }
 
-    // pub fn get_jacobians<'py>(
-    //     &self,
-    //     vertices: &Bound<'py, PyList>,
-    //     py: Python<'py>,
-    // ) -> PyResult<Bound<'py, PyList>>
-    //     {
-    //     let mut py_vertex_refs: Vec<PyRef<'py, PyVertex>> = Vec::new();
-    //
-    //     for item in vertices.iter() {
-    //         let py_any: &Bound<'py, PyAny> = &item;
-    //         let py_vertex: PyRef<'py, PyVertex> = py_any.extract()?;
-    //         py_vertex_refs.push(py_vertex);
-    //     }
-    //
-    //     let rust_vertices: Vec<&dyn VertexTrait> = py_vertex_refs
-    //         .iter()
-    //         .map(|v| v.get_ref() as &dyn VertexTrait)
-    //         .collect();
-    //
-    //     // let ret: Vec<na::DMatrix<f64>> = self.0.get_jacobian(&rust_vertices);
-    //     let vertices_size = EdgeTrait::get_vertices_size(&self.0);
-    //
-    //     let ret = 0..vertices_size.iter(|i| EdgeTrait::get_jacobian(&self.0, i ).clone()).collect();
-    //
-    //     let py_arrays = ret.iter().map(|mat| mat.to_pyarray(py));
-    //
-    //     PyList::new(py, py_arrays)
-    //
-    // }
-
     pub fn get_residual<'py>(
         &self,
         vertices: &Bound<'py, PyList>,
@@ -842,36 +812,6 @@ impl PyBetweenSE2EdgeAnalytic {
             .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
         Ok(Self(edge))
     }
-
-    // pub fn get_jacobians<'py>(
-    //     &self,
-    //     vertices: &Bound<'py, PyList>,
-    //     py: Python<'py>,
-    // ) -> PyResult<Bound<'py, PyList>>
-    //     {
-    //     let mut py_vertex_refs: Vec<PyRef<'py, PyVertex>> = Vec::new();
-    //
-    //     for item in vertices.iter() {
-    //         let py_any: &Bound<'py, PyAny> = &item;
-    //         let py_vertex: PyRef<'py, PyVertex> = py_any.extract()?;
-    //         py_vertex_refs.push(py_vertex);
-    //     }
-    //
-    //     let rust_vertices: Vec<&dyn VertexTrait> = py_vertex_refs
-    //         .iter()
-    //         .map(|v| v.get_ref() as &dyn VertexTrait)
-    //         .collect();
-    //
-    //     // let ret: Vec<na::DMatrix<f64>> = self.0.get_jacobian(&rust_vertices);
-    //     let vertices_size = EdgeTrait::get_vertices_size(&self.0);
-    //
-    //     let ret = 0..vertices_size.iter(|i| EdgeTrait::get_jacobian(&self.0, i ).clone()).collect();
-    //
-    //     let py_arrays = ret.iter().map(|mat| mat.to_pyarray(py));
-    //
-    //     PyList::new(py, py_arrays)
-    //
-    // }
 
     pub fn get_residual<'py>(
         &self,

@@ -37,21 +37,17 @@ pub(crate) struct BlockGraph {
     pub neighbors: Vec<Vec<usize>>,
 }
 
-// Sparse workspace contains all necessary memory
-// for sparse computation.
 pub(crate) struct SparseWorkspace {
-    /// Main value-gathering structure, stored directly in the factored
-    /// (permuted) lower-triangular ordering so solves do not redo the sparse
-    /// matrix permutation. Rows are sorted within each column.
+    /// Numeric CSC in factored lower-triangular ordering (rows sorted per column).
     pub(crate) mat: SparseColMat<usize, f64>,
-    /// Gradient storage, its the negative of the residual acumulated over the edges.
+    /// Negative accumulated gradient/residual term.
     pub(crate) neg_grad: na::DVector<f64>,
-    /// Symbolc structure of the supernodal cholesky factorization.
+    /// Symbolic supernodal Cholesky structure.
     sym_cho: SymbolicSupernodalCholesky<usize>,
     perm: faer::perm::Perm<usize>,
-    /// Values of the factorization for LLT. Contains the values to `sym_cho` representation.
+    /// Numeric factorization values for `sym_cho`.
     l_values: Vec<f64>,
-    /// Memory buffer to compute the solution.
+    /// Scratch buffer for factorization/solve.
     solve_memory_buffer: MemBuffer,
 }
 
@@ -587,7 +583,6 @@ impl SparseWorkspace {
             mat_values,
         );
 
-        // Symbolic decomposition
         let symbolic = {
             let mut mem = MemBuffer::try_new(StackReq::any_of(&[
                 simplicial::prefactorize_symbolic_cholesky_scratch::<usize>(dim, nnz),
@@ -620,7 +615,6 @@ impl SparseWorkspace {
             })?
         };
 
-        // Allocate memory for working buffers
         let solve_mem = MemBuffer::try_new(StackReq::any_of(&[
             supernodal::factorize_supernodal_numeric_llt_scratch::<usize, f64>(
                 &symbolic,
@@ -644,7 +638,6 @@ impl SparseWorkspace {
             message: "failed to allocate solve scratch buffer".to_string(),
         })?;
 
-        // Chunk of memory to allocate factorized values.
         let l_values = vec![0.0; symbolic.len_val()];
         Ok((
             Self {
@@ -659,7 +652,7 @@ impl SparseWorkspace {
         ))
     }
 
-    // Clear cache after LM loop
+    // Clears Hessian values and gradient for the next linearization.
     pub(crate) fn reset_val(&mut self) {
         self.mat.val_mut().iter_mut().for_each(|f| {
             *f = 0.0;

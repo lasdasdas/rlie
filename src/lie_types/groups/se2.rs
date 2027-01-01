@@ -332,9 +332,8 @@ mod test_se2 {
             let base = SE2::<f64>::left_jacobian(&TangentW::<SE2>::na_new(tangent)).into_inner();
             assert!(base.iter().all(|x| x.is_finite()));
 
-            // Away from the tiny-angle branch, f64 `left_jacobian` uses the
-            // closed form; `h = 1e-4` keeps its cancellation near θ = 0
-            // tractable while still giving a stable central difference.
+            // Away from the tiny-angle branch, use a central difference step
+            // large enough to avoid cancellation in the closed form near 0.
             let h = 1.0e-4;
             for k in 0..3 {
                 let seeded = na::SVector::<Dual, 3>::from_fn(|i, _| {
@@ -470,7 +469,6 @@ mod test_se2 {
 
         let t2 = t1.eexp().adjoint();
         println!("{}", t2.as_inner());
-        // assert_matrices_approx_eq!(t1.as_inner(), t2.as_inner(), 1e-13);
     }
     #[test]
     fn dimtest() {

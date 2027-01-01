@@ -724,7 +724,6 @@ impl BayesTree {
                 }
             }
 
-            // cycle check
             for idx in self.cliques.keys().copied() {
                 let mut cur = self.cliques.get(&idx).and_then(|c| c.parent);
                 let mut seen_chain = HashSet::new();
@@ -818,8 +817,7 @@ impl BayesTree {
                 acc += dim;
             }
 
-            // For linear separator factors, use the stored Hessian/gradient
-            // directly (P4: avoid residual eval/weighting work).
+            // Linear separator factor: use stored Hessian/gradient directly.
             if linear {
                 let vvec = graph.query_vertices(&f_vars)?;
                 let (_residual, gradient) = factor
@@ -873,9 +871,7 @@ impl BayesTree {
                 continue;
             }
 
-            // Nonlinear factor: use cached residual/jacobians and accumulate
-            // J^T*info*J and J^T*info*r directly into scratch (P4), scaling by
-            // robust weight during accumulation.
+            // Nonlinear factor: accumulate J^T*info*J and J^T*info*r with robust weight.
             let residual: na::DVector<f64> = if let Some(r) = factor.cached_residual() {
                 r.clone()
             } else {
@@ -889,7 +885,6 @@ impl BayesTree {
 
             let m = residual.len();
             EliminationScratch::ensure_vec(&mut scratch.info_r, m);
-            // info_r = info * residual
             scratch.info_r.gemv(1.0, &info_view, &residual, 0.0);
 
             let mut max_dim = 0usize;
@@ -902,7 +897,6 @@ impl BayesTree {
             }
             EliminationScratch::ensure_mat(&mut scratch.omega, m, max_dim);
 
-            // Accumulate gradient and Hessian blocks.
             for j in 0..n {
                 if !scratch.optimized[j] {
                     continue;
@@ -919,19 +913,17 @@ impl BayesTree {
                 debug_assert_eq!(jac_j.nrows(), m);
                 debug_assert_eq!(jac_j.ncols(), col_dim);
 
-                // omega_j = info * J_j
                 {
                     let mut omega_j = scratch.omega.view_mut((0, 0), (m, col_dim));
                     omega_j.gemm(1.0, &info_view, &jac_j, 0.0);
                 }
 
-                // b_j += -w * J_j^T * (info * r)  (matches assemble_linear_term sign)
+                // Gradient sign matches assemble_linear_term.
                 {
                     let mut dst_b = scratch.big_b.rows_mut(global_col, col_dim);
                     dst_b.gemv(-w, &jac_j.transpose(), &scratch.info_r, 1.0);
                 }
 
-                // H_ij += w * J_i^T * omega_j
                 let omega_j = scratch.omega.view((0, 0), (m, col_dim));
                 for i in 0..n {
                     if !scratch.optimized[i] {
@@ -983,7 +975,7 @@ impl BayesTree {
             .b_s
             .copy_from(&scratch.big_b.rows(target_dim, separator_dim));
 
-        // Marquardt-style diagonal scaling (C4): scale damping by local curvature.
+        // Marquardt-style diagonal scaling by local curvature.
         let mut damping = if lambda > 0.0 && lambda.is_finite() {
             lambda
         } else {
@@ -1007,7 +999,7 @@ impl BayesTree {
                 scratch.h_damped[(k, k)] += lambda * diag;
             }
         }
-        // Cholesky consumes its input; clone the reusable work buffer (P5).
+        // Cholesky consumes its input; clone the reusable work buffer.
         let mut chol = scratch.h_damped.clone().cholesky();
         let mut attempts = 0usize;
         while chol.is_none() {
@@ -1034,8 +1026,7 @@ impl BayesTree {
         let g = chol.solve(&scratch.b_t);
         let gg = chol.solve(&scratch.h_ts);
 
-        // Compute the Schur complement in place using scratch buffers so only
-        // the final owned marginals are allocated (one matrix / one vector).
+        // Schur complement in scratch; clone only the final marginals.
         EliminationScratch::ensure_mat(&mut scratch.h_marginal_tmp, separator_dim, separator_dim);
         EliminationScratch::ensure_vec(&mut scratch.b_marginal_tmp, separator_dim);
         scratch.h_marginal_tmp.gemm(1.0, &scratch.h_st, &gg, 0.0);
@@ -1103,7 +1094,7 @@ impl BayesTree {
         let mut marginals = Vec::with_capacity(order.len());
         for &id in order {
             let (marginal, stale) = Self::eliminate_one(scratch, conditionals, graph, id, lambda)?;
-            // P11: reuse the touched-factor list already computed by eliminate_one.
+            // Reuse the touched-factor list already computed by eliminate_one.
             for fid in stale {
                 graph.remove_edge_raw(fid)?;
             }

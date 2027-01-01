@@ -138,19 +138,13 @@ pub type PointOf<T, S> = PointW<<T as LieTrait>::Of<S>>;
 #[allow(clippy::type_repetition_in_bounds)]
 pub trait LieTrait: Sized + Copy + Clone
 where
-    //
-    // Common traits for underlying storage types.
-    //
-    // Storage is scalar-generic for Lie math (`ScalarMatrix` no longer requires
-    // f64 view/conversion traits). `FromDMatrix`/`RealNorm` are explicit f64
-    // construction/observation boundaries used by vertex/IO/solver-adjacent code;
-    // solver/edge extraction uses `ToDMatrix`/`F64View` at its own boundary.
+    // Storage bounds. `FromDMatrix`/`RealNorm` are f64 construction/observation
+    // boundaries; solver/edge extraction uses `ToDMatrix`/`F64View` at its own boundary.
     Self::ActJacobianManifoldT: ScalarMatrix<Scalar = Self::Scalar> + FromDMatrix + RealNorm,
     Self::ActJacobianPointT: SqScalarMatrix<Scalar = Self::Scalar> + FromDMatrix + RealNorm,
-    // Algebra storage is representation-specific (matrix algebra or vector algebra).
+    // Algebra/manifold storage may be vector or square-matrix representation.
     Self::AlgebraT: ScalarMatrix<Scalar = Self::Scalar> + FromDMatrix + RealNorm,
     Self::JacobianT: SqScalarMatrix<Scalar = Self::Scalar> + FromDMatrix + RealNorm,
-    // Manifold storage is representation-specific (matrix group or vector manifold).
     Self::ManifoldT: ScalarMatrix<Scalar = Self::Scalar> + FromDMatrix + RealNorm,
     Self::PointT: ScalarMatrix<Scalar = Self::Scalar> + FromDMatrix + RealNorm,
     Self::TangentT: ScalarMatrix<Scalar = Self::Scalar> + FromDMatrix + RealNorm,

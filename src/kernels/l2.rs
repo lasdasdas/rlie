@@ -6,13 +6,13 @@ pub struct L2;
 
 impl Kernel for L2 {
     fn weight(&self, chi2: f64) -> f64 {
-        // Contract: non-finite/negative chi2 falls back to neutral weight.
+        // Invalid chi2 falls back to neutral weight.
         let _ = chi2;
         1.0
     }
 
     fn rho(&self, chi2: f64) -> f64 {
-        // Contract: invalid chi2 contributes no cost.
+        // Invalid chi2 contributes no cost.
         if !chi2.is_finite() || chi2 < 0.0 {
             0.0
         } else {

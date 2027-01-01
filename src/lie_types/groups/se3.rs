@@ -454,7 +454,7 @@ mod tests {
 
     #[test]
     fn se3_small_angle_jacobians() {
-        // Covers the get_q small-angle series/closed-form boundary (C1).
+        // Covers the get_q small-angle series/closed-form boundary.
         let mags = [1e-10, 1e-8, 1e-6, 1e-4, 1e-3, 2e-3, 1e-2];
         for &mag in &mags {
             let t = TangentW::<SE3>::na_new([

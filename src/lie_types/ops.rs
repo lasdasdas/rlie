@@ -19,7 +19,7 @@ impl<T: LieTrait> std::ops::Mul<PointW<T>> for ManifoldW<T> {
     }
 }
 
-/// Matrix product of two jacobian blocks of the same Lie type.
+/// Matrix product of two Jacobian blocks.
 impl<T: LieTrait> std::ops::Mul for JacobianW<T> {
     type Output = Self;
     fn mul(self, rhs: Self) -> Self {
@@ -27,21 +27,19 @@ impl<T: LieTrait> std::ops::Mul for JacobianW<T> {
     }
 }
 
-/// Implements mul assign for all manifold types,
 impl<T: LieTrait> std::ops::MulAssign<Self> for ManifoldW<T> {
     fn mul_assign(&mut self, rhs: Self) {
         <T::CompositionT as CompositionTrait<T>>::comp_assign(self, rhs);
     }
 }
 
-/// Implements mul assign for all manifold-pt types,
 impl<T: LieTrait> std::ops::MulAssign<ManifoldW<T>> for PointW<T> {
     fn mul_assign(&mut self, rhs: ManifoldW<T>) {
         <T::CompositionT as CompositionTrait<T>>::comp_pt_assign(self, rhs);
     }
 }
 
-// Non-composition operations, implemented for all wrapper types.
+// Non-composition wrapper operations.
 
 impl<U, M, LiePart> std::ops::Neg for Wrapper<U, M, LiePart>
 where

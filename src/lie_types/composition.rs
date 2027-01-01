@@ -111,7 +111,6 @@ impl<S: LieScalar + RealLift + RealPart + 'static> CompositionTrait<SE3<S>> for 
             out[(i, 3)] =
                 l[(i, 0)] * r[(0, 3)] + l[(i, 1)] * r[(1, 3)] + l[(i, 2)] * r[(2, 3)] + l[(i, 3)];
         }
-        // bottom row remains [0, 0, 0, 1]
         ManifoldW::new(out)
     }
 
@@ -128,7 +127,6 @@ impl<S: LieScalar + RealLift + RealPart + 'static> CompositionTrait<SE3<S>> for 
             m[(i, 3)] =
                 l[(i, 0)] * r[(0, 3)] + l[(i, 1)] * r[(1, 3)] + l[(i, 2)] * r[(2, 3)] + l[(i, 3)];
         }
-        // bottom row remains [0, 0, 0, 1]
     }
 
     fn comp_pt(lhs: ManifoldW<SE3<S>>, rhs: PointW<SE3<S>>) -> PointW<SE3<S>> {
@@ -199,7 +197,6 @@ mod tests {
         let mut lhs = a;
         CompositionSE3::<f64>::comp_assign(&mut lhs, b);
         assert!((lhs.into_inner() - expected.into_inner()).norm() < 1e-12);
-        // bottom row preserved
         let m = lhs.into_inner();
         assert_eq!(m[(3, 0)], 0.0);
         assert_eq!(m[(3, 1)], 0.0);
