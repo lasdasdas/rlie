@@ -3,9 +3,24 @@ mod se2_chain_scope {
         pub use crate::{edges, lie_types, solvers, vertices};
     }
 }
+mod se3_chain_scope {
+    pub mod rlie {
+        pub use crate::{edges, lie_types, solvers, vertices};
+    }
+}
+mod solver_contract_scope {
+    pub mod rlie {
+        pub use crate::solvers;
+    }
+}
 
+#[allow(clippy::duplicate_mod)]
+#[path = "../../tests/support/dense_gn.rs"]
+mod dense_gn_support;
 #[path = "../../tests/support/se2_chain.rs"]
 mod se2_chain_support;
+#[path = "../../tests/support/se3_chain.rs"]
+mod se3_chain_support;
 
 #[cfg(test)]
 mod tests {
@@ -14,87 +29,11 @@ mod tests {
         clippy::cast_precision_loss,
         clippy::needless_range_loop,
         clippy::items_after_statements
-    )] // Test assertions use exact numeric comparisons/casts/indexing.
-    use nalgebra as na;
-
-    use crate::edges::impls::binary_lie_between::BetweenSE3EdgeAnalytic;
-    use crate::lie_types::groups::se3::SE3;
-    use crate::lie_types::lie::{LieTrait, ManifoldW, TangentW};
-    use crate::lie_types::matrix::SqMatrixTrait;
+    )]
     use crate::solvers::bayes_solver::BayesSolver;
     use crate::solvers::graph::Graph;
     use crate::solvers::solver_traits::{LM, LMOpts, SolveResult, SolverTraits};
     use crate::solvers::sparse_solver::SparseSolver;
-    use crate::vertices::vertex::{LieVertex, VertexId};
-
-    fn dense_solve_step(graph: &mut Graph) -> na::DVector<f64> {
-        graph.compute_all_jacobians().unwrap();
-        let layout = graph.vertex_layout().unwrap();
-        let n = layout.total_dof;
-        let mut h = na::DMatrix::<f64>::zeros(n, n);
-        let mut b = na::DVector::<f64>::zeros(n);
-
-        for fid in graph.factor_ids() {
-            let factor = graph.factor_raw(fid).unwrap();
-            let vids = factor.get_vertices();
-            let vvec = graph.query_vertices(&vids).unwrap();
-            let local_h = factor.try_get_hessian().unwrap();
-            let local_b = factor.try_get_linear_term(vvec.as_slice()).unwrap();
-            let mut blocks = Vec::with_capacity(vids.len());
-            let mut cursor = 0usize;
-            for &vid in &vids {
-                let dim = layout.dim(vid).unwrap();
-                let go = layout.offset(vid).unwrap();
-                blocks.push((go, dim, cursor));
-                cursor += dim;
-            }
-            assert_eq!(cursor, local_h.nrows(), "local hessian size mismatch");
-            assert_eq!(cursor, local_b.len(), "local gradient size mismatch");
-
-            for &(go_i, di, lo_i) in &blocks {
-                for r in 0..di {
-                    b[go_i + r] += local_b[lo_i + r];
-                }
-                for &(go_j, dj, lo_j) in &blocks {
-                    for r in 0..di {
-                        for c in 0..dj {
-                            h[(go_i + r, go_j + c)] += local_h[(lo_i + r, lo_j + c)];
-                        }
-                    }
-                }
-            }
-        }
-
-        // Pin fixed vertices (gauge/fixed priors).
-        for (&id, &offset) in &layout.offsets {
-            let v = graph.vertex_raw(id).unwrap();
-            if v.is_optimizable() {
-                continue;
-            }
-            let dim = layout.dim(id).unwrap();
-            for k in 0..dim {
-                let idx = offset + k;
-                for c in 0..n {
-                    h[(idx, c)] = 0.0;
-                    h[(c, idx)] = 0.0;
-                }
-                h[(idx, idx)] = 1.0;
-                b[idx] = 0.0;
-            }
-        }
-
-        h.clone()
-            .lu()
-            .solve(&b)
-            .unwrap_or_else(|| panic!("dense solve failed (singular system)"))
-    }
-
-    fn run_dense_gn(graph: &mut Graph, max_iter: usize) {
-        for _ in 0..max_iter {
-            let delta = dense_solve_step(graph);
-            graph.update_delta(&delta).unwrap();
-        }
-    }
 
     fn assert_dense_parity<F>(dense_graph: Graph, label: &str, tol: f64, solve_other: F)
     where
@@ -102,7 +41,7 @@ mod tests {
     {
         let mut other = dense_graph.clone();
         let mut dense_graph = dense_graph;
-        run_dense_gn(&mut dense_graph, 20);
+        super::dense_gn_support::run_dense_gn(&mut dense_graph, 20);
         let res = solve_other(&mut other);
 
         let dense_chi2 = dense_graph.chi2().unwrap();
@@ -118,90 +57,63 @@ mod tests {
         );
     }
 
-    fn build_se2_problem() -> Graph {
-        let mut opts = super::se2_chain_support::Se2ChainOptions::new(5);
-        opts.init_noise = Some([0.2, -0.1, 0.15]);
-        opts.loop_closure = Some(super::se2_chain_support::Se2LoopClosure { info_scale: 10.0 });
-        super::se2_chain_support::build_se2_chain_graph(opts)
-    }
-
     #[test]
     fn dense_vs_sparse_se2_gn_parity() {
-        assert_dense_parity(build_se2_problem(), "sparse", 1e-6, |graph| {
-            let mut solver = SparseSolver::new(graph).unwrap();
-            <SparseSolver as SolverTraits<LM>>::solve(
-                &mut solver,
-                LMOpts {
-                    max_iter: 20,
-                    ..LMOpts::default()
-                },
-            )
-            .unwrap()
-        });
+        assert_dense_parity(
+            super::se2_chain_support::build_se2_problem(),
+            "sparse",
+            1e-6,
+            |graph| {
+                let mut solver = SparseSolver::new(graph).unwrap();
+                <SparseSolver as SolverTraits<LM>>::solve(
+                    &mut solver,
+                    LMOpts {
+                        max_iter: 20,
+                        ..LMOpts::default()
+                    },
+                )
+                .unwrap()
+            },
+        );
     }
 
     #[test]
     fn dense_vs_bayes_se2_parity() {
-        assert_dense_parity(build_se2_problem(), "bayes", 1e-5, |graph| {
-            let mut solver = BayesSolver::new(graph).unwrap();
-            <BayesSolver as SolverTraits<LM>>::solve(
-                &mut solver,
-                LMOpts {
-                    max_iter: 20,
-                    ..LMOpts::default()
-                },
-            )
-            .unwrap()
-        });
-    }
-
-    fn build_se3_problem() -> Graph {
-        let mut g = Graph::default();
-        let mut truth = Vec::new();
-        let mut p = ManifoldW::<SE3>::identity();
-        truth.push(p);
-        for _ in 1..4 {
-            p *= TangentW::<SE3>::na_new([0.2, -0.1, 0.3, 0.05, 0.02, -0.03]).eexp();
-            truth.push(p);
-        }
-        g.insert_vertex(
-            VertexId::<()>::from_raw(0),
-            Box::new(LieVertex::<SE3>::new(truth[0], false)),
-        )
-        .unwrap();
-        for i in 1..truth.len() {
-            let noisy =
-                truth[i] * TangentW::<SE3>::na_new([0.05, -0.02, 0.03, 0.01, -0.01, 0.02]).eexp();
-            g.insert_vertex(
-                VertexId::<()>::from_raw(i),
-                Box::new(LieVertex::<SE3>::new(noisy, true)),
-            )
-            .unwrap();
-        }
-        let info = <SE3 as LieTrait>::JacobianT::identity();
-        for i in 1..truth.len() {
-            let meas = truth[i - 1].inverse() * truth[i];
-            g.add_edge(BetweenSE3EdgeAnalytic::try_new_raw(meas, [i - 1, i], info).unwrap())
-                .unwrap();
-        }
-        let loop_meas = truth[0].inverse() * truth[3];
-        g.add_edge(BetweenSE3EdgeAnalytic::try_new_raw(loop_meas, [0, 3], info).unwrap())
-            .unwrap();
-        g
+        assert_dense_parity(
+            super::se2_chain_support::build_se2_problem(),
+            "bayes",
+            1e-5,
+            |graph| {
+                let mut solver = BayesSolver::new(graph).unwrap();
+                <BayesSolver as SolverTraits<LM>>::solve(
+                    &mut solver,
+                    LMOpts {
+                        max_iter: 20,
+                        ..LMOpts::default()
+                    },
+                )
+                .unwrap()
+            },
+        );
     }
 
     #[test]
     fn dense_vs_sparse_se3_parity() {
-        assert_dense_parity(build_se3_problem(), "sparse", 1e-6, |graph| {
-            let mut solver = SparseSolver::new(graph).unwrap();
-            <SparseSolver as SolverTraits<LM>>::solve(
-                &mut solver,
-                LMOpts {
-                    max_iter: 20,
-                    ..LMOpts::default()
-                },
-            )
-            .unwrap()
-        });
+        assert_dense_parity(
+            super::se3_chain_support::build_se3_problem(),
+            "sparse",
+            1e-6,
+            |graph| {
+                let mut solver = SparseSolver::new(graph).unwrap();
+                <SparseSolver as SolverTraits<LM>>::solve(
+                    &mut solver,
+                    LMOpts {
+                        max_iter: 20,
+                        ..LMOpts::default()
+                    },
+                )
+                .unwrap()
+            },
+        );
     }
 }

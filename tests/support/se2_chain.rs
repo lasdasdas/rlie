@@ -53,11 +53,18 @@ impl Se2ChainOptions {
     }
 }
 
-pub fn build_se2_chain_graph(opts: Se2ChainOptions) -> Graph {
-    assert!(opts.n >= 2, "se2 chain needs at least 2 poses");
-    let mut graph = Graph::default();
-    let mut truth = Vec::with_capacity(opts.n);
+pub fn se2_problem_options() -> Se2ChainOptions {
+    let mut opts = Se2ChainOptions::new(5);
+    opts.init_noise = Some([0.2, -0.1, 0.15]);
+    opts.loop_closure = Some(Se2LoopClosure { info_scale: 10.0 });
+    opts
+}
 
+pub fn se2_chain_truth_and_odometry(
+    opts: Se2ChainOptions,
+) -> (Vec<ManifoldW<SE2>>, Vec<ManifoldW<SE2>>) {
+    assert!(opts.n >= 2, "se2 chain needs at least 2 poses");
+    let mut truth = Vec::with_capacity(opts.n);
     let mut p = ManifoldW::<SE2>::identity();
     for i in 0..opts.n {
         let pose = match opts.pose_mode {
@@ -73,6 +80,20 @@ pub fn build_se2_chain_graph(opts: Se2ChainOptions) -> Graph {
         };
         truth.push(pose);
     }
+    let mut odom = Vec::with_capacity(opts.n - 1);
+    for i in 1..opts.n {
+        let meas = match opts.measurement {
+            Se2MeasurementMode::TruthRelative => truth[i - 1].inverse() * truth[i],
+            Se2MeasurementMode::Identity => ManifoldW::<SE2>::identity(),
+        };
+        odom.push(meas);
+    }
+    (truth, odom)
+}
+
+pub fn build_se2_chain_graph(opts: Se2ChainOptions) -> Graph {
+    let (truth, odom) = se2_chain_truth_and_odometry(opts);
+    let mut graph = Graph::default();
 
     for (i, &t) in truth.iter().enumerate().take(opts.n) {
         let fixed = opts.fixed_first && i == 0;
@@ -92,11 +113,8 @@ pub fn build_se2_chain_graph(opts: Se2ChainOptions) -> Graph {
     }
 
     let info = <SE2 as LieTrait>::JacobianT::identity();
-    for i in 1..opts.n {
-        let meas = match opts.measurement {
-            Se2MeasurementMode::TruthRelative => truth[i - 1].inverse() * truth[i],
-            Se2MeasurementMode::Identity => ManifoldW::<SE2>::identity(),
-        };
+    for (k, &meas) in odom.iter().enumerate() {
+        let i = k + 1;
         graph
             .add_edge(BetweenSE2EdgeAnalytic::try_new_raw(meas, [i - 1, i], info).unwrap())
             .unwrap();
@@ -113,4 +131,8 @@ pub fn build_se2_chain_graph(opts: Se2ChainOptions) -> Graph {
     }
 
     graph
+}
+
+pub fn build_se2_problem() -> Graph {
+    build_se2_chain_graph(se2_problem_options())
 }

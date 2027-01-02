@@ -17,6 +17,18 @@ use nalgebra as na;
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 
+mod solver_contract_scope {
+    pub mod rlie {
+        pub use crate::{edges, kernels, lie_types, solvers, vertices};
+    }
+}
+#[allow(clippy::duplicate_mod)]
+#[path = "../../../tests/support/dense_gn.rs"]
+mod dense_gn_support;
+#[allow(clippy::duplicate_mod)]
+#[path = "../../../tests/support/solver_contract.rs"]
+mod solver_contract_support;
+
 fn perturbed_vertices(n: usize) -> Vec<(usize, BoxedVertex)> {
     let mut verts = Vec::new();
     let mut truth = ManifoldW::<SE2>::identity();
@@ -483,53 +495,9 @@ fn elimination_step_matches_dense_gn() {
         };
         let _ = solver.run_lm(&opts, true).unwrap();
 
-        // reference dense GN step (undamped, matches GN mode)
-        let lambda = 0.0;
         let mut g = g0.clone();
-        g.compute_all_jacobians().unwrap();
-        let ids: Vec<usize> = (1..n).collect();
-        let total: usize = ids.iter().map(|_| 6).sum();
-        let mut h = na::DMatrix::zeros(total, total);
-        let mut b = na::DVector::zeros(total);
-        let mut off = std::collections::HashMap::new();
-        let mut acc = 0;
-        for &id in &ids {
-            off.insert(id, acc);
-            acc += 6;
-        }
-        for (_, e) in g.factors() {
-            let vs = e.get_vertices();
-            let vvec = g.query_vertices(&vs).unwrap();
-            let info = e.get_info();
-            let r = e.try_get_residual(vvec.as_slice()).unwrap();
-            let j: Vec<na::DMatrix<f64>> = (0..vs.len())
-                .map(|i| e.get_jacobian(i).into_owned())
-                .collect();
-            for (i, &vi) in vs.iter().enumerate() {
-                let Some(&oi) = off.get(&vi) else {
-                    continue;
-                };
-                let contrib = j[i].transpose() * info * r.clone();
-                let mut blk = b.view((oi, 0), (6, 1)).into_owned();
-                blk += contrib;
-                b.view_mut((oi, 0), (6, 1)).copy_from(&blk);
-                for (jj, &vj) in vs.iter().enumerate() {
-                    let Some(&oj) = off.get(&vj) else {
-                        continue;
-                    };
-                    let block = j[i].transpose() * info * &j[jj];
-                    let mut cur = h.view((oi, oj), (6, 6)).into_owned();
-                    cur += block;
-                    h.view_mut((oi, oj), (6, 6)).copy_from(&cur);
-                }
-            }
-        }
-        // Marquardt-style diagonal scaling (matches solver C4).
-        for k in 0..total {
-            let diag = h[(k, k)].abs().max(1e-6);
-            h[(k, k)] += lambda * diag;
-        }
-        let delta = h.cholesky().unwrap().solve(&(-b));
+        let delta = dense_gn_support::dense_solve_step(&mut g);
+        let layout = g.vertex_layout().unwrap();
 
         let mut worst: f64 = 0.0;
         for (id, v) in solver.graph().vertices() {
@@ -541,10 +509,11 @@ fn elimination_step_matches_dense_gn() {
                 .downcast_ref::<LieVertex<SE3>>()
                 .unwrap();
             let applied = (x0.data.inverse() * x.data).llog().to_dv();
-            let Some(&o) = off.get(&id.as_usize()) else {
+            let Some(o) = layout.offset(id.as_usize()) else {
                 continue;
             };
-            worst = worst.max((&applied - delta.rows(o, 6)).abs().max());
+            let dim = layout.dim(id.as_usize()).unwrap();
+            worst = worst.max((&applied - delta.rows(o, dim)).abs().max());
         }
         assert!(
             worst < 1e-7,

@@ -80,6 +80,17 @@ impl_batch_solver_traits!(SparseSolver<'_>, SparseSolverError);
 impl_solver_ext_inherent!(SparseSolver, 'a);
 
 #[cfg(test)]
+mod solver_contract_scope {
+    pub mod rlie {
+        pub use crate::{edges, kernels, lie_types, solvers, vertices};
+    }
+}
+#[cfg(test)]
+#[allow(clippy::duplicate_mod)]
+#[path = "../../../tests/support/solver_contract.rs"]
+mod solver_contract_support;
+
+#[cfg(test)]
 mod tests {
     #![allow(
         clippy::float_cmp,
@@ -87,6 +98,8 @@ mod tests {
         clippy::needless_range_loop,
         clippy::items_after_statements
     )] // Test assertions use exact numeric comparisons/casts/indexing.
+    use super::solver_contract_support;
+
     use super::*;
     use crate::edges::edge::{ComputeJacobianTrait, EdgeError, EdgeEvaluateTrait, EdgeTraitBase};
     use crate::edges::impls::binary_lie_between::BetweenSE2EdgeAnalytic;
@@ -656,13 +669,8 @@ mod tests {
     }
 
     fn assert_result_matches_graph(graph: &Graph, res: &SolveResult) {
-        let chi = graph.chi2().unwrap();
+        solver_contract_support::assert_result_matches_graph(graph, res);
         let err = graph.residual().unwrap().norm();
-        assert!(
-            (res.chi - chi).abs() <= 1e-9,
-            "result chi {} vs graph chi {chi}",
-            res.chi
-        );
         assert!(
             (res.err - err).abs() <= 1e-9,
             "result err {} vs graph err {err}",
@@ -673,30 +681,27 @@ mod tests {
     #[test]
     fn sparse_solver_results_report_graph_cost_and_residual_norm() {
         for robust in [false, true] {
-            for solver_kind in 0..3 {
+            for kind in solver_contract_support::ALL_SOLVER_KINDS {
                 let mut g = build_se2_chain_graph(robust);
                 let res = {
                     let mut solver = SparseSolver::new(&mut g).unwrap();
-                    match solver_kind {
-                        0 => solver
-                            .solve_gn(GNOpts {
-                                max_iter: 2,
-                                ..GNOpts::default()
-                            })
-                            .unwrap(),
-                        1 => solver
-                            .solve_lm(LMOpts {
-                                max_iter: 2,
-                                ..LMOpts::default()
-                            })
-                            .unwrap(),
-                        _ => solver
-                            .solve_dogleg(DoglegOpts {
-                                max_iter: 2,
-                                ..DoglegOpts::default()
-                            })
-                            .unwrap(),
-                    }
+                    solver_contract_support::solve_with_kind::<SparseSolver<'_>, _>(
+                        &mut solver,
+                        kind,
+                        GNOpts {
+                            max_iter: 2,
+                            ..GNOpts::default()
+                        },
+                        LMOpts {
+                            max_iter: 2,
+                            ..LMOpts::default()
+                        },
+                        DoglegOpts {
+                            max_iter: 2,
+                            ..DoglegOpts::default()
+                        },
+                    )
+                    .unwrap()
                 };
                 assert_result_matches_graph(&g, &res);
             }
