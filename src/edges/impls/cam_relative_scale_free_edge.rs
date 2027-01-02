@@ -261,21 +261,11 @@ mod tests {
         );
     }
 
-    /// Analytic jacobians must match finite differences of the residual under
-    /// right perturbations of each camera.
-    #[test]
-    fn jacobians_match_finite_difference() {
-        let xi = SE3::from_xyzrpy(0.3, -0.2, 0.1, 0.02, -0.01, 0.03);
-        let xj = SE3::from_xyzrpy(1.1, 0.4, -0.3, 0.05, 0.02, -0.04);
-        // A measurement that is close to, but not exactly, the relative pose:
-        // the residual is non-zero, which is where the jacobians matter.
-        let xi_inv = xi
-            .as_inner()
-            .try_inverse()
-            .unwrap_or_else(|| panic!("cam relative scale-free: inverse failed"));
-        let truth = xj * ManifoldW::<SE3>::na_new(xi_inv);
-        let z = truth * SE3::from_xyzrpy(0.2, -0.1, 0.05, 0.01, 0.02, -0.01);
-
+    fn assert_jacobians_match_finite_difference(
+        z: ManifoldW<SE3>,
+        xi: ManifoldW<SE3>,
+        xj: ManifoldW<SE3>,
+    ) {
         let (v0, v1) = (camera(xi), camera(xj));
         let mut e = edge(z);
         e.compute_jacobians(&[&v0, &v1]);
@@ -312,6 +302,21 @@ mod tests {
                 analytic[slot]
             );
         }
+    }
+
+    /// Analytic jacobians must match finite differences of the residual under
+    /// right perturbations of each camera.
+    #[test]
+    fn jacobians_match_finite_difference() {
+        let xi = SE3::from_xyzrpy(0.3, -0.2, 0.1, 0.02, -0.01, 0.03);
+        let xj = SE3::from_xyzrpy(1.1, 0.4, -0.3, 0.05, 0.02, -0.04);
+        let xi_inv = xi
+            .as_inner()
+            .try_inverse()
+            .unwrap_or_else(|| panic!("cam relative scale-free: inverse failed"));
+        let truth = xj * ManifoldW::<SE3>::na_new(xi_inv);
+        let z = truth * SE3::from_xyzrpy(0.2, -0.1, 0.05, 0.01, 0.02, -0.01);
+        assert_jacobians_match_finite_difference(z, xi, xj);
     }
 
     fn truth_pair() -> (ManifoldW<SE3>, ManifoldW<SE3>, ManifoldW<SE3>) {
@@ -329,43 +334,7 @@ mod tests {
     #[test]
     fn degenerate_branch_jacobian_matches_finite_difference() {
         let (xi, xj, _truth) = truth_pair();
-        let z = ManifoldW::<SE3>::identity();
-        let (v0, v1) = (camera(xi), camera(xj));
-        let mut e = edge(z);
-        e.compute_jacobians(&[&v0, &v1]);
-        let analytic = [
-            e.jacobians().0.as_inner().clone_owned(),
-            e.jacobians().1.as_inner().clone_owned(),
-        ];
-
-        let eps = 1.0e-6;
-        for (slot, base) in [(0usize, xi), (1usize, xj)] {
-            let mut numeric = na::SMatrix::<f64, 6, 6>::zeros();
-            for k in 0..6 {
-                let mut delta = na::SVector::<f64, 6>::zeros();
-                delta[k] = eps;
-                let plus = base * TangentW::<SE3>::na_new(delta).eexp();
-                let minus = base * TangentW::<SE3>::na_new(-delta).eexp();
-                let (vp, vm) = (camera(plus), camera(minus));
-                let rp = if slot == 0 {
-                    edge(z).get_residual(&[&vp, &v1])
-                } else {
-                    edge(z).get_residual(&[&v0, &vp])
-                };
-                let rm = if slot == 0 {
-                    edge(z).get_residual(&[&vm, &v1])
-                } else {
-                    edge(z).get_residual(&[&v0, &vm])
-                };
-                numeric.set_column(k, &((rp - rm) / (2.0 * eps)));
-            }
-            let error = (numeric - analytic[slot]).norm();
-            assert!(
-                error < 1.0e-4,
-                "vertex {slot}: numeric\n{numeric}\nvs analytic\n{}",
-                analytic[slot]
-            );
-        }
+        assert_jacobians_match_finite_difference(ManifoldW::<SE3>::identity(), xi, xj);
     }
 
     /// The dual autodiff twin must agree with the hand-written Jacobians.

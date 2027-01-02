@@ -140,6 +140,11 @@ path = "tests/integration/sparse_ordering.rs"
 required-features = ["integration"]
 
 [[test]]
+name = "edge_contracts"
+path = "tests/integration/edge_contracts.rs"
+required-features = ["integration"]
+
+[[test]]
 name = "autodiff_alloc_count"
 path = "tests/integration/autodiff_alloc_count.rs"
 required-features = ["integration"]
