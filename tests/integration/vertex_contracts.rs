@@ -170,31 +170,14 @@ impl vertex_contract::VertexFixture for CamCalibFixture {
     }
 }
 
-vertex_contract_tests!(se2_vertex, crate::Se2Fixture);
+vertex_contract_tests!(se2_vertex, crate::Se2Fixture, io_roundtrip);
 vertex_contract_tests!(se3_vertex, crate::Se3Fixture);
 vertex_contract_tests!(so3_vertex, crate::So3Fixture);
-vertex_contract_tests!(se2_pt_vertex, crate::Se2PtFixture);
-vertex_contract_tests!(se3_pt_vertex, crate::Se3PtFixture);
+vertex_contract_tests!(se2_pt_vertex, crate::Se2PtFixture, io_roundtrip);
+vertex_contract_tests!(se3_pt_vertex, crate::Se3PtFixture, io_roundtrip);
 vertex_contract_tests!(so3_pt_vertex, crate::So3PtFixture);
-vertex_contract_tests!(cam_vertex, crate::CamFixture);
+vertex_contract_tests!(cam_vertex, crate::CamFixture, io_roundtrip);
 vertex_contract_tests!(cam_calib_vertex, crate::CamCalibFixture);
-
-#[test]
-fn se2_vertex_io_roundtrip() {
-    vertex_contract::check_vertex_io_contract::<Se2Fixture>("se2_vertex");
-}
-#[test]
-fn se2_pt_vertex_io_roundtrip() {
-    vertex_contract::check_vertex_io_contract::<Se2PtFixture>("se2_pt_vertex");
-}
-#[test]
-fn se3_pt_vertex_io_roundtrip() {
-    vertex_contract::check_vertex_io_contract::<Se3PtFixture>("se3_pt_vertex");
-}
-#[test]
-fn cam_vertex_io_roundtrip() {
-    vertex_contract::check_vertex_io_contract::<CamFixture>("cam_vertex");
-}
 
 #[test]
 fn camera_intrinsics_validation_and_storage() {

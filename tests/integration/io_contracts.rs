@@ -3,6 +3,7 @@
 #[path = "../support/io_contract.rs"]
 mod io_contract;
 
+use io_contract::IoErrorKind as ErrKind;
 use rlie::edges::impls::binary_lie_between::{BetweenSE2EdgeAnalytic, BetweenSE2EdgeAutodiff};
 use rlie::edges::impls::cam_edge::PointCam3dEdgeAnalytic;
 use rlie::io::{G2oParse, IO, ParseError};
@@ -11,14 +12,6 @@ use rlie::lie_types::groups::se3::SE3;
 use rlie::lie_types::lie::{ManifoldW, PointW};
 use rlie::vertices::vertex::{CamVertex, SE2Vertex, SE3PtVertex, SE3Vertex, VertexMeta};
 
-fn assert_err<T, F>(res: Result<T, ParseError>, pred: F, ctx: &str)
-where
-    F: Fn(&ParseError) -> bool,
-{
-    let err = io_contract::expect_parse_err(res);
-    assert!(pred(&err), "{ctx}: unexpected error {err:?}");
-}
-
 #[test]
 fn manifold_vertex_io_contract_se2() {
     let line = io_contract::vertex_se2_line(7, &["1.0", "2.0", "0.5"]);
@@ -26,53 +19,16 @@ fn manifold_vertex_io_contract_se2() {
     assert_eq!(id, 7);
     assert!(v.is_optimizable());
 
-    // missing tag
-    assert_err(
-        <SE2Vertex as IO>::read(""),
-        io_contract::is_missing,
-        "missing tag",
-    );
-    // missing id
-    assert_err(
-        <SE2Vertex as IO>::read("VERTEX_SE2"),
-        io_contract::is_missing,
-        "missing id",
-    );
-    // bad id
-    assert_err(
-        <SE2Vertex as IO>::read("VERTEX_SE2 nope 0 0 0"),
-        |e| matches!(e, ParseError::BadId { .. }),
-        "bad id",
-    );
-    // missing value
-    assert_err(
-        <SE2Vertex as IO>::read("VERTEX_SE2 0 1.0 2.0"),
-        io_contract::is_missing,
-        "missing value",
-    );
-    // bad float
-    assert_err(
-        <SE2Vertex as IO>::read("VERTEX_SE2 0 nope 0 0"),
-        |e| matches!(e, ParseError::BadFloat { .. }),
-        "bad float",
-    );
-    // non-finite
-    assert_err(
-        <SE2Vertex as IO>::read("VERTEX_SE2 0 nan 0 0"),
-        io_contract::is_non_finite,
-        "nan",
-    );
-    assert_err(
-        <SE2Vertex as IO>::read("VERTEX_SE2 0 inf 0 0"),
-        io_contract::is_non_finite,
-        "inf",
-    );
-    // extra token
-    assert_err(
-        <SE2Vertex as IO>::read("VERTEX_SE2 0 0 0 0 1"),
-        io_contract::is_unexpected,
-        "extra token",
-    );
+    io_contract::assert_io_rejects::<SE2Vertex>(&[
+        ("", ErrKind::Missing, "missing tag"),
+        ("VERTEX_SE2", ErrKind::Missing, "missing id"),
+        ("VERTEX_SE2 nope 0 0 0", ErrKind::BadId, "bad id"),
+        ("VERTEX_SE2 0 1.0 2.0", ErrKind::Missing, "missing value"),
+        ("VERTEX_SE2 0 nope 0 0", ErrKind::BadFloat, "bad float"),
+        ("VERTEX_SE2 0 nan 0 0", ErrKind::NonFinite, "nan"),
+        ("VERTEX_SE2 0 inf 0 0", ErrKind::NonFinite, "inf"),
+        ("VERTEX_SE2 0 0 0 0 1", ErrKind::Unexpected, "extra token"),
+    ]);
     // wrong layout count (too few / too many handled by missing/extra above; explicit wrong-count from parser)
     let err = ManifoldW::<SE2>::try_from_iterator(&[1.0, 2.0]).unwrap_err();
     assert!(matches!(
@@ -91,36 +47,34 @@ fn manifold_vertex_io_contract_se3() {
     assert_eq!(id, 2);
     assert!(v.is_optimizable());
 
-    assert_err(
-        <SE3Vertex as IO>::read(""),
-        io_contract::is_missing,
-        "missing tag",
-    );
-    assert_err(
-        <SE3Vertex as IO>::read("VERTEX_SE3:QUAT bad 0 0 0 0 0 0 1"),
-        |e| matches!(e, ParseError::BadId { .. }),
-        "bad id",
-    );
-    assert_err(
-        <SE3Vertex as IO>::read("VERTEX_SE3:QUAT 0 0 0 0 0 0 0"),
-        io_contract::is_missing,
-        "missing value",
-    );
-    assert_err(
-        <SE3Vertex as IO>::read("VERTEX_SE3:QUAT 0 x 0 0 0 0 0 1"),
-        io_contract::is_bad_float,
-        "bad float",
-    );
-    assert_err(
-        <SE3Vertex as IO>::read("VERTEX_SE3:QUAT 0 nan 0 0 0 0 0 1"),
-        io_contract::is_non_finite,
-        "non-finite",
-    );
-    assert_err(
-        <SE3Vertex as IO>::read("VERTEX_SE3:QUAT 0 0 0 0 0 0 0 1 9"),
-        io_contract::is_unexpected,
-        "extra token",
-    );
+    io_contract::assert_io_rejects::<SE3Vertex>(&[
+        ("", ErrKind::Missing, "missing tag"),
+        (
+            "VERTEX_SE3:QUAT bad 0 0 0 0 0 0 1",
+            ErrKind::BadId,
+            "bad id",
+        ),
+        (
+            "VERTEX_SE3:QUAT 0 0 0 0 0 0 0",
+            ErrKind::Missing,
+            "missing value",
+        ),
+        (
+            "VERTEX_SE3:QUAT 0 x 0 0 0 0 0 1",
+            ErrKind::BadFloat,
+            "bad float",
+        ),
+        (
+            "VERTEX_SE3:QUAT 0 nan 0 0 0 0 0 1",
+            ErrKind::NonFinite,
+            "non-finite",
+        ),
+        (
+            "VERTEX_SE3:QUAT 0 0 0 0 0 0 0 1 9",
+            ErrKind::Unexpected,
+            "extra token",
+        ),
+    ]);
     // wrong layout count surfaced as wrong-value-count from iterator
     let err = ManifoldW::<SE3>::try_from_iterator(&[0.0; 6]).unwrap_err();
     assert!(matches!(
@@ -139,36 +93,14 @@ fn point_vertex_io_contract() {
     assert_eq!(id, 5);
     assert!(v.is_optimizable());
 
-    assert_err(
-        <SE3PtVertex as IO>::read(""),
-        io_contract::is_missing,
-        "missing tag",
-    );
-    assert_err(
-        <SE3PtVertex as IO>::read("VERTEX_XYZ nope 1 2 3"),
-        |e| matches!(e, ParseError::BadId { .. }),
-        "bad id",
-    );
-    assert_err(
-        <SE3PtVertex as IO>::read("VERTEX_XYZ 0 1 2"),
-        io_contract::is_missing,
-        "missing value",
-    );
-    assert_err(
-        <SE3PtVertex as IO>::read("VERTEX_XYZ 0 a 2 3"),
-        io_contract::is_bad_float,
-        "bad float",
-    );
-    assert_err(
-        <SE3PtVertex as IO>::read("VERTEX_XYZ 0 1 inf 3"),
-        io_contract::is_non_finite,
-        "non-finite",
-    );
-    assert_err(
-        <SE3PtVertex as IO>::read("VERTEX_XYZ 0 1 2 3 4"),
-        io_contract::is_unexpected,
-        "extra token",
-    );
+    io_contract::assert_io_rejects::<SE3PtVertex>(&[
+        ("", ErrKind::Missing, "missing tag"),
+        ("VERTEX_XYZ nope 1 2 3", ErrKind::BadId, "bad id"),
+        ("VERTEX_XYZ 0 1 2", ErrKind::Missing, "missing value"),
+        ("VERTEX_XYZ 0 a 2 3", ErrKind::BadFloat, "bad float"),
+        ("VERTEX_XYZ 0 1 inf 3", ErrKind::NonFinite, "non-finite"),
+        ("VERTEX_XYZ 0 1 2 3 4", ErrKind::Unexpected, "extra token"),
+    ]);
     let err = PointW::<SE3>::try_from_iterator(&[1.0, 2.0]).unwrap_err();
     assert!(matches!(
         err,
@@ -187,40 +119,33 @@ fn valid_se2_edge_line() -> String {
 fn assert_baseedge_contract<T: IO>(valid: &str) {
     let (_id, _e) = T::read(valid).unwrap();
 
-    // missing tag
-    assert_err(T::read(""), io_contract::is_missing, "missing tag");
-    // missing id / value (truncated)
-    assert_err(T::read("EDGE_SE2 0"), io_contract::is_missing, "truncated");
-    // bad id
-    assert_err(
-        T::read("EDGE_SE2 x 1 0 0 0 1 0 0 1 0 1"),
-        |e| matches!(e, ParseError::BadId { .. }),
-        "bad id",
-    );
-    // bad float
-    assert_err(
-        T::read("EDGE_SE2 0 1 nope 0 0 1 0 0 1 0 1"),
-        io_contract::is_bad_float,
-        "bad float",
-    );
-    // non-finite
-    assert_err(
-        T::read("EDGE_SE2 0 1 nan 0 0 1 0 0 1 0 1"),
-        io_contract::is_non_finite,
-        "non-finite",
-    );
-    // extra token
-    assert_err(
-        T::read("EDGE_SE2 0 1 0 0 0 1 0 0 1 0 1 99"),
-        io_contract::is_unexpected,
-        "extra token",
-    );
-    // wrong layout (too few info/meas values -> missing)
-    assert_err(
-        T::read("EDGE_SE2 0 1 0 0 0 1 0 0 1 0"),
-        io_contract::is_missing,
-        "wrong layout short",
-    );
+    io_contract::assert_io_rejects::<T>(&[
+        ("", ErrKind::Missing, "missing tag"),
+        // missing id / value (truncated)
+        ("EDGE_SE2 0", ErrKind::Missing, "truncated"),
+        ("EDGE_SE2 x 1 0 0 0 1 0 0 1 0 1", ErrKind::BadId, "bad id"),
+        (
+            "EDGE_SE2 0 1 nope 0 0 1 0 0 1 0 1",
+            ErrKind::BadFloat,
+            "bad float",
+        ),
+        (
+            "EDGE_SE2 0 1 nan 0 0 1 0 0 1 0 1",
+            ErrKind::NonFinite,
+            "non-finite",
+        ),
+        (
+            "EDGE_SE2 0 1 0 0 0 1 0 0 1 0 1 99",
+            ErrKind::Unexpected,
+            "extra token",
+        ),
+        // wrong layout (too few info/meas values -> missing)
+        (
+            "EDGE_SE2 0 1 0 0 0 1 0 0 1 0",
+            ErrKind::Missing,
+            "wrong layout short",
+        ),
+    ]);
 }
 
 #[test]
@@ -259,51 +184,42 @@ fn pointcam_edge_io_contract() {
     assert_eq!(meas[0], 100.0);
     assert_eq!(meas[1], 200.0);
 
-    // wrong layout count
-    assert_err(
-        <PointCam3dEdgeAnalytic as IO>::read("EDGE_PROJECT_XYZ2UVU 10 20 1 2 3 4 5 6"),
-        io_contract::is_invalid_value,
-        "wrong layout count",
-    );
-    // missing tag/id/value (short value list is reported as wrong layout count)
-    assert_err(
-        <PointCam3dEdgeAnalytic as IO>::read(""),
-        io_contract::is_missing,
-        "missing tag",
-    );
-    assert_err(
-        <PointCam3dEdgeAnalytic as IO>::read("EDGE_PROJECT_P2MC 10"),
-        io_contract::is_missing,
-        "missing id",
-    );
-    assert_err(
-        <PointCam3dEdgeAnalytic as IO>::read("EDGE_PROJECT_P2MC 10 20 100 200 1 0"),
-        io_contract::is_invalid_value,
-        "wrong layout/missing value",
-    );
-    // bad id/float
-    assert_err(
-        <PointCam3dEdgeAnalytic as IO>::read("EDGE_PROJECT_P2MC x 20 100 200 1 0 2"),
-        |e| matches!(e, ParseError::BadId { .. }),
-        "bad id",
-    );
-    assert_err(
-        <PointCam3dEdgeAnalytic as IO>::read("EDGE_PROJECT_P2MC 10 20 nope 200 1 0 2"),
-        io_contract::is_bad_float,
-        "bad float",
-    );
-    // non-finite
-    assert_err(
-        <PointCam3dEdgeAnalytic as IO>::read("EDGE_PROJECT_P2MC 10 20 nan 200 1 0 2"),
-        io_contract::is_non_finite,
-        "non-finite",
-    );
-    // extra token (10th value after ids makes 10 values, unsupported)
-    assert_err(
-        <PointCam3dEdgeAnalytic as IO>::read("EDGE_PROJECT_P2MC 10 20 100 200 1 0 2 3 4 5"),
-        io_contract::is_invalid_value,
-        "extra/wrong count",
-    );
+    io_contract::assert_io_rejects::<PointCam3dEdgeAnalytic>(&[
+        (
+            "EDGE_PROJECT_XYZ2UVU 10 20 1 2 3 4 5 6",
+            ErrKind::InvalidValue,
+            "wrong layout count",
+        ),
+        // missing tag/id/value (short value list is reported as wrong layout count)
+        ("", ErrKind::Missing, "missing tag"),
+        ("EDGE_PROJECT_P2MC 10", ErrKind::Missing, "missing id"),
+        (
+            "EDGE_PROJECT_P2MC 10 20 100 200 1 0",
+            ErrKind::InvalidValue,
+            "wrong layout/missing value",
+        ),
+        (
+            "EDGE_PROJECT_P2MC x 20 100 200 1 0 2",
+            ErrKind::BadId,
+            "bad id",
+        ),
+        (
+            "EDGE_PROJECT_P2MC 10 20 nope 200 1 0 2",
+            ErrKind::BadFloat,
+            "bad float",
+        ),
+        (
+            "EDGE_PROJECT_P2MC 10 20 nan 200 1 0 2",
+            ErrKind::NonFinite,
+            "non-finite",
+        ),
+        // extra token (10th value after ids makes 10 values, unsupported)
+        (
+            "EDGE_PROJECT_P2MC 10 20 100 200 1 0 2 3 4 5",
+            ErrKind::InvalidValue,
+            "extra/wrong count",
+        ),
+    ]);
 }
 
 #[test]
@@ -318,40 +234,38 @@ fn cam_vertex_io_contract() {
     assert_eq!(id, 7);
     assert!(v.is_optimizable());
 
-    assert_err(
-        <CamVertex as IO>::read(""),
-        io_contract::is_missing,
-        "missing tag",
-    );
-    assert_err(
-        <CamVertex as IO>::read("VERTEX_CAM nope 0 0 0 0 0 0 1 500 500 320 240 0.1"),
-        |e| matches!(e, ParseError::BadId { .. }),
-        "bad id",
-    );
-    assert_err(
-        <CamVertex as IO>::read("VERTEX_CAM 0 0 0 0 0 0 0 1 500 500 320 240"),
-        io_contract::is_missing,
-        "missing value",
-    );
-    assert_err(
-        <CamVertex as IO>::read("VERTEX_CAM 0 0 0 0 0 0 0 1 bad 500 320 240 0.1"),
-        io_contract::is_bad_float,
-        "bad float",
-    );
-    assert_err(
-        <CamVertex as IO>::read("VERTEX_CAM 0 0 0 0 0 0 0 1 nan 500 320 240 0.1"),
-        io_contract::is_non_finite,
-        "non-finite",
-    );
-    assert_err(
-        <CamVertex as IO>::read("VERTEX_CAM 0 0 0 0 0 0 0 1 500 500 320 240 0.1 99"),
-        io_contract::is_unexpected,
-        "extra token",
-    );
-    // wrong layout / invalid intrinsics
-    assert_err(
-        <CamVertex as IO>::read("VERTEX_CAM 0 0 0 0 0 0 0 1 0 500 320 240 0.1"),
-        io_contract::is_invalid_value,
-        "invalid intrinsics",
-    );
+    io_contract::assert_io_rejects::<CamVertex>(&[
+        ("", ErrKind::Missing, "missing tag"),
+        (
+            "VERTEX_CAM nope 0 0 0 0 0 0 1 500 500 320 240 0.1",
+            ErrKind::BadId,
+            "bad id",
+        ),
+        (
+            "VERTEX_CAM 0 0 0 0 0 0 0 1 500 500 320 240",
+            ErrKind::Missing,
+            "missing value",
+        ),
+        (
+            "VERTEX_CAM 0 0 0 0 0 0 0 1 bad 500 320 240 0.1",
+            ErrKind::BadFloat,
+            "bad float",
+        ),
+        (
+            "VERTEX_CAM 0 0 0 0 0 0 0 1 nan 500 320 240 0.1",
+            ErrKind::NonFinite,
+            "non-finite",
+        ),
+        (
+            "VERTEX_CAM 0 0 0 0 0 0 0 1 500 500 320 240 0.1 99",
+            ErrKind::Unexpected,
+            "extra token",
+        ),
+        // wrong layout / invalid intrinsics
+        (
+            "VERTEX_CAM 0 0 0 0 0 0 0 1 0 500 320 240 0.1",
+            ErrKind::InvalidValue,
+            "invalid intrinsics",
+        ),
+    ]);
 }

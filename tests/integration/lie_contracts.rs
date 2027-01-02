@@ -14,8 +14,6 @@ mod assertions;
 #[macro_use]
 mod lie_contract;
 
-use lie_contract::LieGroupFixture;
-
 lie_group_contract_tests!(
     so3_contract,
     rlie::lie_types::groups::so3::SO3,
@@ -101,207 +99,15 @@ fn se3_g2o_roundtrip() {
 
 #[test]
 fn so3_dual_lane_parity() {
-    let samples: Vec<na::DVector<f64>> = SO3::sample_tangents()
-        .into_iter()
-        .chain(SO3::boundary_tangents())
-        .map(|t| na::DVector::from_column_slice(t.as_inner().as_slice()))
-        .collect();
-    lie_contract::check_dual_lane_parity_impl(
-        "SO3",
-        &samples,
-        3,
-        SO3::tolerances().dual,
-        &|x: &na::DVector<f64>| {
-            let m = TangentW::<SO3>::na_new([x[0], x[1], x[2]])
-                .eexp()
-                .into_inner();
-            na::DMatrix::from_fn(3, 3, |r, c| m[(r, c)])
-        },
-        &|m: &na::DMatrix<f64>| {
-            let mm = na::Matrix3::<f64>::from_column_slice(m.as_slice());
-            na::DVector::from_column_slice(ManifoldW::<SO3>::new(mm).llog().as_inner().as_slice())
-        },
-        &|x: &na::DVector<f64>| {
-            let m = SO3::left_jacobian(&TangentW::<SO3>::na_new([x[0], x[1], x[2]])).into_inner();
-            na::DMatrix::from_fn(3, 3, |r, c| m[(r, c)])
-        },
-        &|x: &na::DVector<f64>, lane: usize| {
-            let mut md = na::SVector::<rlie::lie_types::scalar::DualN<2>, 3>::zeros();
-            for i in 0..3 {
-                let mut eps = [0.0; 2];
-                if i == lane {
-                    eps[lane] = 1.0;
-                }
-                md[i] = rlie::lie_types::scalar::DualN::<2>::from_lanes(x[i], eps);
-            }
-            let g = TangentW::<SO3<rlie::lie_types::scalar::DualN<2>>>::new(md)
-                .eexp()
-                .into_inner();
-            (
-                na::DMatrix::from_fn(3, 3, |r, c| g[(r, c)].re),
-                na::DMatrix::from_fn(3, 3, |r, c| g[(r, c)].eps[lane]),
-            )
-        },
-        &|x: &na::DVector<f64>, lane: usize| {
-            let mut md = na::SVector::<rlie::lie_types::scalar::DualN<2>, 3>::zeros();
-            for i in 0..3 {
-                let mut eps = [0.0; 2];
-                if i == lane {
-                    eps[lane] = 1.0;
-                }
-                md[i] = rlie::lie_types::scalar::DualN::<2>::from_lanes(x[i], eps);
-            }
-            let j = SO3::<rlie::lie_types::scalar::DualN<2>>::left_jacobian(&TangentW::<
-                SO3<rlie::lie_types::scalar::DualN<2>>,
-            >::new(md))
-            .into_inner();
-            (
-                na::DMatrix::from_fn(3, 3, |r, c| j[(r, c)].re),
-                na::DMatrix::from_fn(3, 3, |r, c| j[(r, c)].eps[lane]),
-            )
-        },
-        &|g_re: &na::DMatrix<f64>, _g_eps: &na::DMatrix<f64>| {
-            let mm = na::Matrix3::<f64>::from_column_slice(g_re.as_slice());
-            na::DVector::from_column_slice(ManifoldW::<SO3>::new(mm).llog().as_inner().as_slice())
-        },
-    );
+    lie_contract::check_dual_lane_parity::<SO3>();
 }
 
 #[test]
 fn se2_dual_lane_parity() {
-    let samples: Vec<na::DVector<f64>> = SE2::sample_tangents()
-        .into_iter()
-        .chain(SE2::boundary_tangents())
-        .map(|t| na::DVector::from_column_slice(t.as_inner().as_slice()))
-        .collect();
-    lie_contract::check_dual_lane_parity_impl(
-        "SE2",
-        &samples,
-        3,
-        SE2::tolerances().dual,
-        &|x: &na::DVector<f64>| {
-            let m = TangentW::<SE2>::na_new([x[0], x[1], x[2]])
-                .eexp()
-                .into_inner();
-            na::DMatrix::from_fn(3, 3, |r, c| m[(r, c)])
-        },
-        &|m: &na::DMatrix<f64>| {
-            let mm = na::Matrix3::<f64>::from_column_slice(m.as_slice());
-            na::DVector::from_column_slice(ManifoldW::<SE2>::new(mm).llog().as_inner().as_slice())
-        },
-        &|x: &na::DVector<f64>| {
-            let m = SE2::left_jacobian(&TangentW::<SE2>::na_new([x[0], x[1], x[2]])).into_inner();
-            na::DMatrix::from_fn(3, 3, |r, c| m[(r, c)])
-        },
-        &|x: &na::DVector<f64>, lane: usize| {
-            let mut md = na::SVector::<rlie::lie_types::scalar::DualN<2>, 3>::zeros();
-            for i in 0..3 {
-                let mut eps = [0.0; 2];
-                if i == lane {
-                    eps[lane] = 1.0;
-                }
-                md[i] = rlie::lie_types::scalar::DualN::<2>::from_lanes(x[i], eps);
-            }
-            let g = TangentW::<SE2<rlie::lie_types::scalar::DualN<2>>>::new(md)
-                .eexp()
-                .into_inner();
-            (
-                na::DMatrix::from_fn(3, 3, |r, c| g[(r, c)].re),
-                na::DMatrix::from_fn(3, 3, |r, c| g[(r, c)].eps[lane]),
-            )
-        },
-        &|x: &na::DVector<f64>, lane: usize| {
-            let mut md = na::SVector::<rlie::lie_types::scalar::DualN<2>, 3>::zeros();
-            for i in 0..3 {
-                let mut eps = [0.0; 2];
-                if i == lane {
-                    eps[lane] = 1.0;
-                }
-                md[i] = rlie::lie_types::scalar::DualN::<2>::from_lanes(x[i], eps);
-            }
-            let j = SE2::<rlie::lie_types::scalar::DualN<2>>::left_jacobian(&TangentW::<
-                SE2<rlie::lie_types::scalar::DualN<2>>,
-            >::new(md))
-            .into_inner();
-            (
-                na::DMatrix::from_fn(3, 3, |r, c| j[(r, c)].re),
-                na::DMatrix::from_fn(3, 3, |r, c| j[(r, c)].eps[lane]),
-            )
-        },
-        &|g_re: &na::DMatrix<f64>, _g_eps: &na::DMatrix<f64>| {
-            let mm = na::Matrix3::<f64>::from_column_slice(g_re.as_slice());
-            na::DVector::from_column_slice(ManifoldW::<SE2>::new(mm).llog().as_inner().as_slice())
-        },
-    );
+    lie_contract::check_dual_lane_parity::<SE2>();
 }
 
 #[test]
 fn se3_dual_lane_parity() {
-    let samples: Vec<na::DVector<f64>> = SE3::sample_tangents()
-        .into_iter()
-        .chain(SE3::boundary_tangents())
-        .map(|t| na::DVector::from_column_slice(t.as_inner().as_slice()))
-        .collect();
-    lie_contract::check_dual_lane_parity_impl(
-        "SE3",
-        &samples,
-        6,
-        SE3::tolerances().dual,
-        &|x: &na::DVector<f64>| {
-            let m = TangentW::<SE3>::na_new([x[0], x[1], x[2], x[3], x[4], x[5]])
-                .eexp()
-                .into_inner();
-            na::DMatrix::from_fn(4, 4, |r, c| m[(r, c)])
-        },
-        &|m: &na::DMatrix<f64>| {
-            let mm = na::Matrix4::<f64>::from_column_slice(m.as_slice());
-            na::DVector::from_column_slice(ManifoldW::<SE3>::new(mm).llog().as_inner().as_slice())
-        },
-        &|x: &na::DVector<f64>| {
-            let m = SE3::left_jacobian(&TangentW::<SE3>::na_new([
-                x[0], x[1], x[2], x[3], x[4], x[5],
-            ]))
-            .into_inner();
-            na::DMatrix::from_fn(6, 6, |r, c| m[(r, c)])
-        },
-        &|x: &na::DVector<f64>, lane: usize| {
-            let mut md = na::SVector::<rlie::lie_types::scalar::DualN<2>, 6>::zeros();
-            for i in 0..6 {
-                let mut eps = [0.0; 2];
-                if i == lane {
-                    eps[lane] = 1.0;
-                }
-                md[i] = rlie::lie_types::scalar::DualN::<2>::from_lanes(x[i], eps);
-            }
-            let g = TangentW::<SE3<rlie::lie_types::scalar::DualN<2>>>::new(md)
-                .eexp()
-                .into_inner();
-            (
-                na::DMatrix::from_fn(4, 4, |r, c| g[(r, c)].re),
-                na::DMatrix::from_fn(4, 4, |r, c| g[(r, c)].eps[lane]),
-            )
-        },
-        &|x: &na::DVector<f64>, lane: usize| {
-            let mut md = na::SVector::<rlie::lie_types::scalar::DualN<2>, 6>::zeros();
-            for i in 0..6 {
-                let mut eps = [0.0; 2];
-                if i == lane {
-                    eps[lane] = 1.0;
-                }
-                md[i] = rlie::lie_types::scalar::DualN::<2>::from_lanes(x[i], eps);
-            }
-            let j = SE3::<rlie::lie_types::scalar::DualN<2>>::left_jacobian(&TangentW::<
-                SE3<rlie::lie_types::scalar::DualN<2>>,
-            >::new(md))
-            .into_inner();
-            (
-                na::DMatrix::from_fn(6, 6, |r, c| j[(r, c)].re),
-                na::DMatrix::from_fn(6, 6, |r, c| j[(r, c)].eps[lane]),
-            )
-        },
-        &|g_re: &na::DMatrix<f64>, _g_eps: &na::DMatrix<f64>| {
-            let mm = na::Matrix4::<f64>::from_column_slice(g_re.as_slice());
-            na::DVector::from_column_slice(ManifoldW::<SE3>::new(mm).llog().as_inner().as_slice())
-        },
-    );
+    lie_contract::check_dual_lane_parity::<SE3>();
 }

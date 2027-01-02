@@ -283,7 +283,7 @@ where
 }
 
 macro_rules! vertex_contract_tests {
-    ($name:ident, $fixture:ty) => {
+    ($name:ident, $fixture:ty $(, $io_test:ident)?) => {
         mod $name {
             use super::vertex_contract;
 
@@ -296,6 +296,13 @@ macro_rules! vertex_contract_tests {
             fn graph_contract() {
                 vertex_contract::check_vertex_graph_contract::<$fixture>(stringify!($name));
             }
+
+            $(
+                #[test]
+                fn $io_test() {
+                    vertex_contract::check_vertex_io_contract::<$fixture>(stringify!($name));
+                }
+            )?
         }
     };
 }

@@ -1,7 +1,8 @@
 use nalgebra as na;
 
-use rlie::lie_types::lie::{LieTrait, ManifoldW, PointW, TangentW};
+use rlie::lie_types::lie::{LieTrait, ManifoldW, PointW, TangentOf, TangentW};
 use rlie::lie_types::matrix::{FromDMatrix, RealNorm, ScalarMatrix, SqScalarMatrix, ToDMatrix};
+use rlie::lie_types::scalar::DualN;
 
 use rlie::lie_types::groups::se2::SE2;
 use rlie::lie_types::groups::se3::SE3;
@@ -57,6 +58,66 @@ where
     fn fd_eps() -> f64 {
         1e-6
     }
+
+    fn tangent_samples_dv() -> Vec<na::DVector<f64>> {
+        Self::sample_tangents()
+            .into_iter()
+            .chain(Self::boundary_tangents())
+            .map(|t| dvec_from_tangent(&t))
+            .collect()
+    }
+
+    fn dual_tangent(x: &na::DVector<f64>, lane: usize) -> TangentOf<Self, DualN<2>> {
+        let base = tangent_from_dv::<Self>(x);
+        let real = base.as_inner().map_scalar(|v| DualN::<2>::constant_n(v));
+        let seed = <Self::TangentT as ScalarMatrix>::seed_dual_lane::<2>(lane, lane);
+        TangentW::new(real + seed)
+    }
+
+    fn exp_dm(x: &na::DVector<f64>) -> na::DMatrix<f64> {
+        tangent_from_dv::<Self>(x).eexp().as_inner().to_dm()
+    }
+
+    fn jl_dm(x: &na::DVector<f64>) -> na::DMatrix<f64> {
+        tangent_from_dv::<Self>(x)
+            .left_jacobian()
+            .as_inner()
+            .to_dm()
+    }
+
+    fn dual_exp_lane(x: &na::DVector<f64>, lane: usize) -> (na::DMatrix<f64>, na::DMatrix<f64>) {
+        let g = Self::dual_tangent(x, lane).eexp();
+        dual_matrix_parts(g.as_inner(), lane)
+    }
+
+    fn dual_jl_lane(x: &na::DVector<f64>, lane: usize) -> (na::DMatrix<f64>, na::DMatrix<f64>) {
+        let j = Self::dual_tangent(x, lane).left_jacobian();
+        dual_matrix_parts(j.as_inner(), lane)
+    }
+
+    fn log_re_dv(g_re: &na::DMatrix<f64>) -> na::DVector<f64> {
+        let m = <Self::ManifoldT as FromDMatrix>::from_dm(g_re.clone());
+        dvec_from_tangent(&ManifoldW::<Self>::new(m).llog())
+    }
+}
+
+fn dual_matrix_parts<M>(m: &M, lane: usize) -> (na::DMatrix<f64>, na::DMatrix<f64>)
+where
+    M: ScalarMatrix<Scalar = DualN<2>>,
+{
+    let rows = M::NROWS;
+    let cols = M::NCOLS;
+    let vals = m.as_scalar_slice();
+    let mut re = na::DMatrix::<f64>::zeros(rows, cols);
+    let mut eps = na::DMatrix::<f64>::zeros(rows, cols);
+    for c in 0..cols {
+        for r in 0..rows {
+            let v = vals[c * rows + r];
+            re[(r, c)] = v.re;
+            eps[(r, c)] = v.eps_lane(lane);
+        }
+    }
+    (re, eps)
 }
 
 fn tangent_from_dv<G>(v: &na::DVector<f64>) -> TangentW<G>
@@ -597,25 +658,39 @@ macro_rules! lie_group_contract_tests {
     };
 }
 
-pub fn check_dual_lane_parity_impl(
-    label: &str,
-    samples: &[na::DVector<f64>],
-    osize: usize,
-    tol: f64,
-    exp_f64: &impl Fn(&na::DVector<f64>) -> na::DMatrix<f64>,
-    _log_f64: &impl Fn(&na::DMatrix<f64>) -> na::DVector<f64>,
-    jl_f64: &impl Fn(&na::DVector<f64>) -> na::DMatrix<f64>,
-    exp_dual_seed: &impl Fn(&na::DVector<f64>, usize) -> (na::DMatrix<f64>, na::DMatrix<f64>),
-    jl_dual_seed: &impl Fn(&na::DVector<f64>, usize) -> (na::DMatrix<f64>, na::DMatrix<f64>),
-    log_dual_re: &impl Fn(&na::DMatrix<f64>, &na::DMatrix<f64>) -> na::DVector<f64>,
-) {
+pub fn check_dual_lane_parity<G>()
+where
+    G: LieGroupFixture,
+    G::ActJacobianManifoldT: ScalarMatrix<Scalar = f64> + FromDMatrix + RealNorm + ToDMatrix,
+    G::ActJacobianPointT: SqScalarMatrix<Scalar = f64> + FromDMatrix + RealNorm + ToDMatrix,
+    G::AlgebraT: ScalarMatrix<Scalar = f64> + FromDMatrix + RealNorm + ToDMatrix,
+    G::JacobianT: SqScalarMatrix<Scalar = f64> + FromDMatrix + RealNorm + ToDMatrix,
+    G::ManifoldT: ScalarMatrix<Scalar = f64> + FromDMatrix + RealNorm + ToDMatrix,
+    G::PointT: ScalarMatrix<Scalar = f64> + FromDMatrix + RealNorm + ToDMatrix,
+    G::TangentT: ScalarMatrix<Scalar = f64> + FromDMatrix + RealNorm + ToDMatrix,
+    G::ActJacobianManifoldT: std::ops::Neg<Output = G::ActJacobianManifoldT>,
+    G::ActJacobianPointT: std::ops::Neg<Output = G::ActJacobianPointT>,
+    G::AlgebraT: Copy,
+    G::JacobianT:
+        std::ops::Neg<Output = G::JacobianT> + std::ops::Mul<G::JacobianT, Output = G::JacobianT>,
+    G::ManifoldT: Copy,
+    G::PointT: Copy
+        + std::ops::Add<G::PointT, Output = G::PointT>
+        + std::ops::Sub<G::PointT, Output = G::PointT>,
+    G::TangentT: std::ops::Neg<Output = G::TangentT>,
+    G::ActJacobianPointT: rlie::lie_types::matrix::SqMatrixTrait,
+    G::JacobianT: rlie::lie_types::matrix::SqMatrixTrait,
+{
+    let label = G::label();
+    let samples = G::tangent_samples_dv();
+    let tol = G::tolerances().dual;
     let h = 1e-7;
     for x in samples.iter().take(5) {
-        let g = exp_f64(x);
-        let jl = jl_f64(x);
-        for lane in 0..core::cmp::min(2, osize) {
-            let (g_re, g_eps) = exp_dual_seed(x, lane);
-            let (jl_re, jl_eps) = jl_dual_seed(x, lane);
+        let g = G::exp_dm(x);
+        let jl = G::jl_dm(x);
+        for lane in 0..core::cmp::min(2, G::OSIZE) {
+            let (g_re, g_eps) = G::dual_exp_lane(x, lane);
+            let (jl_re, jl_eps) = G::dual_jl_lane(x, lane);
             assert_dm_close(&format!("{label} dual exp re lane {lane}"), &g_re, &g, tol);
             assert_dm_close(&format!("{label} dual jl re lane {lane}"), &jl_re, &jl, tol);
 
@@ -623,8 +698,8 @@ pub fn check_dual_lane_parity_impl(
             let mut xm = x.clone();
             xp[lane] += h;
             xm[lane] -= h;
-            let gp = exp_f64(&xp);
-            let gm = exp_f64(&xm);
+            let gp = G::exp_dm(&xp);
+            let gm = G::exp_dm(&xm);
             let fd = (&gp - &gm) / (2.0 * h);
             assert_dm_close(
                 &format!("{label} dual exp eps lane {lane}"),
@@ -633,8 +708,8 @@ pub fn check_dual_lane_parity_impl(
                 1e-5,
             );
 
-            let jlp = jl_f64(&xp);
-            let jlm = jl_f64(&xm);
+            let jlp = G::jl_dm(&xp);
+            let jlm = G::jl_dm(&xm);
             let fdj = (&jlp - &jlm) / (2.0 * h);
             assert_dm_close(
                 &format!("{label} dual jl eps lane {lane}"),
@@ -643,10 +718,8 @@ pub fn check_dual_lane_parity_impl(
                 1e-5,
             );
 
-            let back_re = log_dual_re(&g_re, &g_eps);
-            let back_expected = x.clone();
-            let back_dm =
-                na::DMatrix::from_column_slice(back_expected.len(), 1, back_expected.as_slice());
+            let back_re = G::log_re_dv(&g_re);
+            let back_dm = na::DMatrix::from_column_slice(x.len(), 1, x.as_slice());
             let back_dm_got = na::DMatrix::from_column_slice(back_re.len(), 1, back_re.as_slice());
             assert_dm_close(
                 &format!("{label} dual log re lane {lane}"),
