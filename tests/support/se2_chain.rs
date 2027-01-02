@@ -40,7 +40,7 @@ pub struct Se2ChainOptions {
 }
 
 impl Se2ChainOptions {
-    pub fn new(n: usize) -> Self {
+    pub const fn new(n: usize) -> Self {
         Self {
             n,
             step: [1.0, 0.1, 0.05],
