@@ -1,19 +1,15 @@
-//! CPU vs GPU sparse solver comparison / validation harness.
+//! CPU vs GPU sparse solver comparison harness.
 //!
-//! This example is intended to run after the `SparseGpuSolver` lands on the
-//! `gpu` feature. It compares CPU `SparseSolver` and `SparseGpuSolver` on the
-//! same problem (synthetic SE2 chain and/or G2O datasets), checks that final
-//! chi2/residual/stop reason agree within tolerance, and reports wall timings.
+//! Compares CPU `SparseSolver` and `SparseGpuSolver` on the same problem
+//! (synthetic SE2 chain or G2O dataset), checks chi2/residual/stop reason
+//! agreement within tolerance, and reports wall timings.
 //!
-//! Run (after solver integration):
-//!   export CARGO_TARGET_DIR=/mnt/042CEAD32CEABEB4/cache
-//!   export CARGO_BUILD_JOBS=1 RAYON_NUM_THREADS=1
-//!   export LD_LIBRARY_PATH=/tmp/opencode/cuda_libs/nvidia/cu13/lib:/tmp/opencode/cuda_libs_extra/nvidia/cu13/lib:${LD_LIBRARY_PATH:-}
-//!   taskset -c 6 cargo run -j1 --features gpu --example gpu_solver_compare -- \
+//! Run:
+//!   cargo run --features gpu --example gpu_solver_compare -- \
 //!       --dataset testdata/g2o/tinyGrid3D.g2o --solver lm --iters 20
 //!
-//! Synthetic-only smoke:
-//!   taskset -c 6 cargo run -j1 --features gpu --example gpu_solver_compare -- --synthetic-only
+//! Synthetic-only:
+//!   cargo run --features gpu --example gpu_solver_compare -- --synthetic-only
 
 #![allow(
     clippy::print_stdout,
@@ -44,7 +40,6 @@ mod gpu_compare {
     use rlie::solvers::sparse_solver::{Ordering, SparseSolver};
     use rlie::vertices::vertex::SE2Vertex;
 
-    // Expected API provided by the gpu_sparse worker.
     use rlie::solvers::sparse_gpu_solver::{SparseGpuSolver, SparseGpuSolverError};
 
     #[derive(Clone, Copy, Debug)]
@@ -369,7 +364,6 @@ mod gpu_compare {
         let cfg = parse_args()?;
         println!("config: solver={:?} iters={}", cfg.solver, cfg.iters);
 
-        // Always run synthetic smoke unless user asked only for dataset and it fails.
         let synthetic = build_synthetic_se2_chain(40)?;
         run_case("synthetic_se2_chain_40", synthetic, &cfg)?;
 

@@ -38,11 +38,25 @@ pub(crate) fn preload_runtime() -> Result<(), SparseGpuSolverError> {
     Ok(())
 }
 
+/// Initializes CUDA/cuDSS libraries, the shared CUDA context, and a throwaway
+/// cuDSS context/config. Does not touch graph data or allocate workspaces.
+pub(crate) fn preload() -> Result<(), SparseGpuSolverError> {
+    preload_runtime()?;
+    let cuda = shared_cuda_context()?;
+    let cudss =
+        CudssContext::create(&cuda).map_err(|e| SparseGpuSolverError::RuntimeUnavailable {
+            message: format!("failed to create cuDSS context during preload: {e}"),
+        })?;
+    let _config = Config::create()?;
+    drop(cudss);
+    Ok(())
+}
+
 /// Process-wide CUDA context shared by all [`GpuWorkspace`] instances.
 ///
 /// `singe_cuda` recommends one long-lived context per device instead of creating
 /// a fresh driver context for every solver instance.
-fn shared_cuda_context() -> Result<Arc<CudaContext>, SparseGpuSolverError> {
+pub(crate) fn shared_cuda_context() -> Result<Arc<CudaContext>, SparseGpuSolverError> {
     preload_runtime()?;
     static SHARED: OnceLock<Result<Arc<CudaContext>, String>> = OnceLock::new();
     match SHARED.get_or_init(|| {
