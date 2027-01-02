@@ -19,8 +19,9 @@ pub struct SparseGpuSolver<'a> {
 }
 
 impl<'a> SparseGpuSolver<'a> {
-    /// Builds a solver. The CUDA/cuDSS dynamic libraries are loaded eagerly;
-    /// the CUDA context and cuDSS workspace are created lazily on first solve.
+    /// Builds a solver. Call [`super::preload`] to initialize CUDA/cuDSS
+    /// eagerly; otherwise the CUDA context and cuDSS workspace are created on
+    /// first solve.
     ///
     /// # Errors
     ///
@@ -51,7 +52,6 @@ impl<'a> SparseGpuSolver<'a> {
         _ordering: crate::solvers::sparse_solver::Ordering,
     ) -> Result<Self, SparseGpuSolverError> {
         base.validate()?;
-        super::workspace::preload_runtime()?;
         for edge_id in base.factor_ids() {
             let Some(edge) = base.factor_raw(edge_id) else {
                 continue;
