@@ -130,8 +130,8 @@ name = "robot_sim_inc"
 path = "tests/integration/robot_sim_inc.rs"
 required-features = ["integration"]
 [[test]]
-name = "lie_group_axioms"
-path = "tests/integration/lie_group_axioms.rs"
+name = "lie_contracts"
+path = "tests/integration/lie_contracts.rs"
 required-features = ["integration"]
 
 [[test]]

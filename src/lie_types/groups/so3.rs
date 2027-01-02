@@ -338,9 +338,6 @@ mod tests {
         assert_matrices_approx_eq!(a1.as_inner(), a1_cmp.as_inner(), 1e-5);
     }
 
-    #[test]
-    fn cvt_test() {}
-
     const CMP_E: f64 = 1e-5;
     const CMP_HIGH: f64 = 1e-3;
 
@@ -583,8 +580,9 @@ mod tests {
     #[test]
     fn ref_view() {
         let t_above = axis_angle([0.0, 0.0, 1.0], std::f64::consts::PI + EPS_DOUBLE);
-        let R_above = t_above.eexp();
-        let R_underlying = t_above.eexp().into_inner();
+        let r_above = t_above.eexp();
+        let r_underlying = t_above.eexp().into_inner();
+        assert_matrices_approx_eq!(r_above.as_inner(), &r_underlying, 0.0);
     }
 
     #[test]

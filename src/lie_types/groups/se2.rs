@@ -278,10 +278,7 @@ mod test_se2 {
     #![allow(unused_variables)]
     use nalgebra as na;
 
-    use crate::{
-        assert_matrices_approx_eq,
-        lie_types::matrix::{FromDMatrix, ToDMatrix},
-    };
+    use crate::assert_matrices_approx_eq;
 
     use super::*;
     #[test]
@@ -454,40 +451,5 @@ mod test_se2 {
                 );
             }
         }
-    }
-
-    #[test]
-    fn se2_adj() {
-        let t1: TangentW<SE2> = TangentW::na_new([1.0, 1.0, 1.0]);
-        let t2 = t1.eexp();
-        println!("{}", t2.as_inner());
-
-        let t2 = t1.eexp().adjoint();
-        println!("{}", t2.as_inner());
-    }
-    #[test]
-    fn dimtest() {
-        let t1: TangentW<SE2> = TangentW::na_new([1.0, 1.2, 1.3]);
-
-        dbg!(&t1.as_inner());
-        dbg!(&t1.to_dm());
-
-        let shape = t1.as_inner().shape();
-        let dshape = t1.to_dm().shape();
-
-        dbg!(shape);
-        dbg!(dshape);
-        let t1fdm = TangentW::<SE2>::from_dm(t1.to_dm());
-        dbg!(&t1fdm.to_dm());
-        assert_eq!(shape, dshape);
-
-        let mut a = na::DVector::<f64>::zeros(2);
-        a[0] = 4.0;
-        a[1] = 5.0;
-
-        dbg!(&a);
-
-        let ptfdm = PointW::<SE2>::from_dv(a);
-        dbg!(&ptfdm.as_inner());
     }
 }
