@@ -173,3 +173,8 @@ harness = false
 [[bench]]
 name = "mt_solver"
 harness = false
+
+[[test]]
+name = "vertex_contracts"
+path = "tests/integration/vertex_contracts.rs"
+required-features = ["integration"]

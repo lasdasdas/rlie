@@ -350,4 +350,67 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn batched_parity_covers_supported_families() {
+        // SO3 manifold
+        type Mso3 = ManifoldW<SO3<f64>>;
+        let base = TangentW::<SO3<f64>>::new(na::Vector3::new(0.2, -0.3, 0.4)).eexp();
+        let base_d = <Mso3 as VertexDataFamily>::lift::<DualN<3>>(base);
+        let mut batched = base_d;
+        <Mso3 as VertexDataFamily>::perturb_batch::<3>(0, 3, &mut batched);
+        let mut seq = base_d;
+        for lane in 0..3 {
+            <Mso3 as VertexDataFamily>::perturb::<3>(lane, lane, &mut seq);
+        }
+        let bm = batched.into_inner();
+        let sm = seq.into_inner();
+        for r in 0..3 {
+            for c in 0..3 {
+                assert_dual_close(bm[(r, c)], sm[(r, c)], 1e-12);
+            }
+        }
+
+        // SE2 point
+        type Pse2 = PointW<SE2<f64>>;
+        let base = PointW::<SE2<f64>>::new(na::Vector2::new(1.0, -2.0));
+        let base_d = <Pse2 as VertexDataFamily>::lift::<DualN<2>>(base);
+        let mut batched = base_d;
+        <Pse2 as VertexDataFamily>::perturb_batch::<2>(0, 2, &mut batched);
+        let mut seq = base_d;
+        for lane in 0..2 {
+            <Pse2 as VertexDataFamily>::perturb::<2>(lane, lane, &mut seq);
+        }
+        for i in 0..2 {
+            assert_dual_close(batched.as_inner()[i], seq.as_inner()[i], 1e-12);
+        }
+
+        // SE3 point
+        type Pse3 = PointW<SE3<f64>>;
+        let base = PointW::<SE3<f64>>::new(na::Vector3::new(1.0, -2.0, 3.0));
+        let base_d = <Pse3 as VertexDataFamily>::lift::<DualN<4>>(base);
+        let mut batched = base_d;
+        <Pse3 as VertexDataFamily>::perturb_batch::<4>(0, 3, &mut batched);
+        let mut seq = base_d;
+        for lane in 0..3 {
+            <Pse3 as VertexDataFamily>::perturb::<4>(lane, lane, &mut seq);
+        }
+        for i in 0..3 {
+            assert_dual_close(batched.as_inner()[i], seq.as_inner()[i], 1e-12);
+        }
+
+        // Euclidean/calibration vector (CamCalibVertex data family)
+        type C4 = na::SVector<f64, 4>;
+        let base = na::SVector::<f64, 4>::new(500.0, 510.0, 320.0, 240.0);
+        let base_d = <C4 as VertexDataFamily>::lift::<DualN<4>>(base);
+        let mut batched = base_d;
+        <C4 as VertexDataFamily>::perturb_batch::<4>(0, 4, &mut batched);
+        let mut seq = base_d;
+        for lane in 0..4 {
+            <C4 as VertexDataFamily>::perturb::<4>(lane, lane, &mut seq);
+        }
+        for i in 0..4 {
+            assert_dual_close(batched[i], seq[i], 1e-12);
+        }
+    }
 }
