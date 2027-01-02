@@ -6,7 +6,7 @@ use crate::solvers::solver_traits::OptValidationError;
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SparseSolverError {
-    /// Graph structure is invalid (missing/mistyped/duplicate/arity mismatch).
+    /// Canonical graph, evaluation, factorization, invariant, or options error.
     Graph(GraphError),
     /// `SparseSolver` can only assemble ordinary nonlinear factors, not linear
     /// factors that carry already-linearized information.
@@ -28,20 +28,36 @@ pub enum SparseSolverError {
         dof: usize,
         vertex_acc: usize,
     },
-    /// An edge failed structural/state validation during evaluation.
-    EdgeEvaluation { edge: usize, source: EdgeError },
-    /// Sparse linear system factorization failed (e.g. rank-deficient/indefinite/NaN-contaminated Hessian).
-    FactorizationFailed { message: String },
-    /// Internal solver/workspace invariant was violated.
-    Invariant { message: String },
-    /// Solver options were invalid.
-    InvalidOptions { source: OptValidationError },
+}
+
+impl SparseSolverError {
+    /// Returns `true` when this is a numerical factorization failure.
+    #[must_use]
+    pub fn is_factorization_failed(&self) -> bool {
+        matches!(self, Self::Graph(err) if err.is_factorization_failed())
+    }
+
+    pub(crate) fn invariant(message: impl Into<String>) -> Self {
+        Self::Graph(GraphError::Invariant {
+            message: message.into(),
+        })
+    }
+
+    pub(crate) fn factorization_failed(message: impl Into<String>) -> Self {
+        Self::Graph(GraphError::FactorizationFailed {
+            message: message.into(),
+        })
+    }
+
+    pub(crate) fn from_edge_error(edge: usize, source: EdgeError) -> Self {
+        Self::Graph(GraphError::from_edge_error(edge, source))
+    }
 }
 
 impl std::fmt::Display for SparseSolverError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Graph(err) => write!(f, "invalid graph: {err}"),
+            Self::Graph(err) => write!(f, "{err}"),
             Self::UnsupportedFactorKind { edge } => write!(
                 f,
                 "edge {edge} is a linear factor: solve the graph with BayesSolver instead"
@@ -62,18 +78,6 @@ impl std::fmt::Display for SparseSolverError {
                 f,
                 "edge {edge} vertex slot {slot} (id {vertex}) has offset {offset} and dof {dof}, which exceeds graph vertex layout size {vertex_acc}"
             ),
-            Self::EdgeEvaluation { edge, source } => {
-                write!(f, "edge {edge} evaluation failed: {source}")
-            }
-            Self::FactorizationFailed { message } => {
-                write!(f, "sparse factorization failed: {message}")
-            }
-            Self::Invariant { message } => {
-                write!(f, "sparse solver invariant violated: {message}")
-            }
-            Self::InvalidOptions { source } => {
-                write!(f, "invalid solver options: {source}")
-            }
         }
     }
 }
@@ -82,14 +86,10 @@ impl std::error::Error for SparseSolverError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Graph(err) => Some(err),
-            Self::EdgeEvaluation { source, .. } => Some(source),
-            Self::InvalidOptions { source } => Some(source),
             Self::UnsupportedFactorKind { .. }
             | Self::MissingVertexMap { .. }
             | Self::MissingFactor { .. }
-            | Self::Topology { .. }
-            | Self::FactorizationFailed { .. }
-            | Self::Invariant { .. } => None,
+            | Self::Topology { .. } => None,
         }
     }
 }
@@ -102,6 +102,6 @@ impl From<GraphError> for SparseSolverError {
 
 impl From<OptValidationError> for SparseSolverError {
     fn from(value: OptValidationError) -> Self {
-        Self::InvalidOptions { source: value }
+        Self::Graph(value.into())
     }
 }

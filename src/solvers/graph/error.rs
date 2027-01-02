@@ -55,13 +55,19 @@ pub enum GraphError {
     NonFinite { message: String },
     /// Numerical factorization failed (e.g. rank-deficient/indefinite/NaN-contaminated system).
     FactorizationFailed { message: String },
-    /// An internal graph invariant was violated.
+    /// An internal graph or solver invariant was violated.
     Invariant { message: String },
     /// Solver options were invalid.
     InvalidOptions { source: OptValidationError },
 }
 
 impl GraphError {
+    /// Returns `true` when this is a numerical factorization failure.
+    #[must_use]
+    pub const fn is_factorization_failed(&self) -> bool {
+        matches!(self, Self::FactorizationFailed { .. })
+    }
+
     pub(crate) const fn from_edge_error(edge: usize, err: EdgeError) -> Self {
         match err {
             EdgeError::VertexTuple(source) => Self::EdgeVertexTuple { edge, source },
@@ -121,7 +127,7 @@ impl std::fmt::Display for GraphError {
             Self::FactorizationFailed { message } => {
                 write!(f, "factorization failed: {message}")
             }
-            Self::Invariant { message } => write!(f, "graph invariant violated: {message}"),
+            Self::Invariant { message } => write!(f, "internal invariant violated: {message}"),
             Self::InvalidOptions { source } => write!(f, "invalid solver options: {source}"),
         }
     }

@@ -143,7 +143,7 @@ impl<'a> BayesSolver<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`BayesSolverError::Options`] when `threshold` is not finite or negative.
+    /// Returns [`GraphError::InvalidOptions`] when `threshold` is not finite or negative.
     pub fn set_relinearize_threshold(&mut self, threshold: f64) -> Result<(), BayesSolverError> {
         self.tree.set_relinearize_threshold(threshold)?;
         self.config.relinearize_threshold = self.tree.relinearize_threshold();
@@ -198,7 +198,7 @@ impl<'a> BayesSolver<'a> {
                 work.clear_logical_state();
                 match work.eliminate_all(&mut scratch_graph, &order, lambda) {
                     Ok(_) => break,
-                    Err(e @ GraphError::FactorizationFailed { .. }) => {
+                    Err(e) if e.is_factorization_failed() => {
                         if gn {
                             self.tree.swap_elim_scratch(&mut work);
                             return Err(e.into());
@@ -239,7 +239,7 @@ impl<'a> BayesSolver<'a> {
                 self.base.restore(saved);
                 work.discard_pending_linpoint();
                 self.tree.swap_elim_scratch(&mut work);
-                return Err(GraphError::Invariant {
+                return Err(GraphError::NonFinite {
                     message: format!("non-finite chi2 during solve step: {chi2}"),
                 }
                 .into());

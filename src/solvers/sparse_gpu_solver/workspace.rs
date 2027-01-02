@@ -17,7 +17,7 @@ use singe_cudss::matrix::{CsrMatrixDescriptor, DenseMatrixDescriptor, Matrix};
 use singe_cudss::solver_state::SolverState;
 use singe_cudss::types::{IndexBase, MatrixType, MatrixViewType, Phase};
 
-use crate::solvers::sparse_solver::SparseSolverError;
+use crate::solvers::graph::GraphError;
 
 use super::error::SparseGpuSolverError;
 
@@ -101,20 +101,21 @@ impl GpuWorkspace {
     ) -> Result<Self, SparseGpuSolverError> {
         let nnz = row_idx.len();
         if col_ptr.len() != dim + 1 {
-            return Err(SparseGpuSolverError::Sparse(SparseSolverError::Invariant {
+            return Err(GraphError::Invariant {
                 message: format!(
                     "GPU workspace col_ptr length mismatch: expected {}, got {}",
                     dim + 1,
                     col_ptr.len()
                 ),
-            }));
+            }
+            .into());
         }
         let col_ptr_i32: Vec<i32> = col_ptr
             .iter()
             .map(|&v| i32::try_from(v))
             .collect::<Result<_, _>>()
             .map_err(|_| {
-                SparseGpuSolverError::Sparse(SparseSolverError::Invariant {
+                SparseGpuSolverError::from(GraphError::Invariant {
                     message: "GPU workspace col_ptr index does not fit in i32".to_string(),
                 })
             })?;
@@ -123,7 +124,7 @@ impl GpuWorkspace {
             .map(|&v| i32::try_from(v))
             .collect::<Result<_, _>>()
             .map_err(|_| {
-                SparseGpuSolverError::Sparse(SparseSolverError::Invariant {
+                SparseGpuSolverError::from(GraphError::Invariant {
                     message: "GPU workspace row index does not fit in i32".to_string(),
                 })
             })?;
@@ -290,11 +291,10 @@ impl GpuWorkspace {
 
             let info = state.info()?;
             if info != 0 {
-                return Err(SparseGpuSolverError::Sparse(
-                    SparseSolverError::FactorizationFailed {
-                        message: format!("cuDSS solver info reported failure: {info}"),
-                    },
-                ));
+                return Err(GraphError::FactorizationFailed {
+                    message: format!("cuDSS solver info reported failure: {info}"),
+                }
+                .into());
             }
             *analyzed = true;
         }

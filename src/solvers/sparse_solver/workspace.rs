@@ -210,11 +210,9 @@ impl SparseWorkspace {
                 stack,
                 Default::default(),
             )
-            .map_err(|e| SparseSolverError::FactorizationFailed {
-                message: format!(
+            .map_err(|e| SparseSolverError::factorization_failed(format!(
                     "supernodal LLT numerical factorization failed (matrix may be rank-deficient, indefinite, or NaN-contaminated): {e:?}"
-                ),
-            })?;
+                )))?;
             let factor_done = profile.then(Instant::now);
 
             let llt =
@@ -273,8 +271,10 @@ impl SparseWorkspace {
             Ordering::Amd | Ordering::Auto => Self::compute_perm(&smat, Ordering::Amd, dim, nnz)?,
             Ordering::Metis => Self::compute_perm(&smat, ordering, dim, nnz)?,
             Ordering::BlockMetis => {
-                let block_graph = block_graph.ok_or_else(|| SparseSolverError::Invariant {
-                    message: "block METIS ordering requires block graph metadata".to_string(),
+                let block_graph = block_graph.ok_or_else(|| {
+                    SparseSolverError::invariant(
+                        "block METIS ordering requires block graph metadata".to_string(),
+                    )
                 })?;
                 Self::compute_block_perm(block_graph, dim)?
             }
@@ -288,14 +288,17 @@ impl SparseWorkspace {
                 }
             }
             Ordering::BlockColamd => {
-                let block_graph = block_graph.ok_or_else(|| SparseSolverError::Invariant {
-                    message: "block COLAMD ordering requires block graph metadata".to_string(),
+                let block_graph = block_graph.ok_or_else(|| {
+                    SparseSolverError::invariant(
+                        "block COLAMD ordering requires block graph metadata".to_string(),
+                    )
                 })?;
-                let block_incidence =
-                    block_incidence.ok_or_else(|| SparseSolverError::Invariant {
-                        message: "block COLAMD ordering requires factor-block incidence metadata"
+                let block_incidence = block_incidence.ok_or_else(|| {
+                    SparseSolverError::invariant(
+                        "block COLAMD ordering requires factor-block incidence metadata"
                             .to_string(),
-                    })?;
+                    )
+                })?;
                 Self::compute_block_colamd_perm(block_graph, block_incidence, dim)?
             }
         };
@@ -364,14 +367,14 @@ impl SparseWorkspace {
     fn validate_block_graph(block: &BlockGraph, dim: usize) -> Result<usize, SparseSolverError> {
         let nblocks = block.offsets.len();
         if block.dims.len() != nblocks || block.neighbors.len() != nblocks {
-            return Err(SparseSolverError::Invariant {
-                message: "block graph arrays have inconsistent lengths".to_string(),
-            });
+            return Err(SparseSolverError::invariant(
+                "block graph arrays have inconsistent lengths".to_string(),
+            ));
         }
         if nblocks == 0 && dim != 0 {
-            return Err(SparseSolverError::Invariant {
-                message: "empty block graph with non-empty matrix".to_string(),
-            });
+            return Err(SparseSolverError::invariant(
+                "empty block graph with non-empty matrix".to_string(),
+            ));
         }
         Ok(nblocks)
     }
@@ -402,39 +405,35 @@ impl SparseWorkspace {
         let mut xadj = vec![0_i32; nblocks + 1];
         for i in 0..nblocks {
             let degree = i32::try_from(block.neighbors[i].len()).map_err(|_| {
-                SparseSolverError::Invariant {
-                    message: "block graph degree does not fit in i32".to_string(),
-                }
+                SparseSolverError::invariant("block graph degree does not fit in i32".to_string())
             })?;
-            xadj[i + 1] =
-                xadj[i]
-                    .checked_add(degree)
-                    .ok_or_else(|| SparseSolverError::Invariant {
-                        message: "block graph CSR offset overflow".to_string(),
-                    })?;
+            xadj[i + 1] = xadj[i].checked_add(degree).ok_or_else(|| {
+                SparseSolverError::invariant("block graph CSR offset overflow".to_string())
+            })?;
         }
-        let adjncy_len =
-            usize::try_from(xadj[nblocks]).map_err(|_| SparseSolverError::Invariant {
-                message: "block graph adjacency length is negative".to_string(),
-            })?;
+        let adjncy_len = usize::try_from(xadj[nblocks]).map_err(|_| {
+            SparseSolverError::invariant("block graph adjacency length is negative".to_string())
+        })?;
         let mut adjncy = vec![0_i32; adjncy_len];
         for (i, &row_start) in xadj.iter().take(nblocks).enumerate() {
-            let start = usize::try_from(row_start).map_err(|_| SparseSolverError::Invariant {
-                message: "block graph CSR offset is negative".to_string(),
+            let start = usize::try_from(row_start).map_err(|_| {
+                SparseSolverError::invariant("block graph CSR offset is negative".to_string())
             })?;
             for (k, &v) in block.neighbors[i].iter().enumerate() {
                 if v >= nblocks {
-                    return Err(SparseSolverError::Invariant {
-                        message: format!("block graph neighbor {v} out of range for block {i}"),
-                    });
+                    return Err(SparseSolverError::invariant(format!(
+                        "block graph neighbor {v} out of range for block {i}"
+                    )));
                 }
-                adjncy[start + k] = i32::try_from(v).map_err(|_| SparseSolverError::Invariant {
-                    message: "block graph adjacency does not fit in i32".to_string(),
+                adjncy[start + k] = i32::try_from(v).map_err(|_| {
+                    SparseSolverError::invariant(
+                        "block graph adjacency does not fit in i32".to_string(),
+                    )
                 })?;
             }
         }
-        let mut n = i32::try_from(nblocks).map_err(|_| SparseSolverError::Invariant {
-            message: "block graph too large for METIS".to_string(),
+        let mut n = i32::try_from(nblocks).map_err(|_| {
+            SparseSolverError::invariant("block graph too large for METIS".to_string())
         })?;
         let mut perm = vec![0_i32; nblocks];
         let mut iperm = vec![0_i32; nblocks];
@@ -450,15 +449,17 @@ impl SparseWorkspace {
             )
         };
         if ret != 1 {
-            return Err(SparseSolverError::Invariant {
-                message: format!("block METIS ordering failed with code {ret}"),
-            });
+            return Err(SparseSolverError::invariant(format!(
+                "block METIS ordering failed with code {ret}"
+            )));
         }
         let block_perm: Vec<usize> = perm
             .into_iter()
             .map(|v| {
-                usize::try_from(v).map_err(|_| SparseSolverError::Invariant {
-                    message: "block METIS returned a negative index".to_string(),
+                usize::try_from(v).map_err(|_| {
+                    SparseSolverError::invariant(
+                        "block METIS returned a negative index".to_string(),
+                    )
                 })
             })
             .collect::<Result<_, _>>()?;
@@ -487,9 +488,9 @@ impl SparseWorkspace {
             let mut lower = Vec::new();
             for &i in nbrs {
                 if i >= nblocks {
-                    return Err(SparseSolverError::Invariant {
-                        message: format!("block graph neighbor {i} out of range for block {j}"),
-                    });
+                    return Err(SparseSolverError::invariant(format!(
+                        "block graph neighbor {i} out of range for block {j}"
+                    )));
                 }
                 if i < j {
                     lower.push(i);
@@ -509,9 +510,9 @@ impl SparseWorkspace {
         let mut block_inv = vec![0usize; nblocks];
         let mut mem =
             MemBuffer::try_new(amd::order_scratch::<usize>(nblocks, block_nnz)).map_err(|_| {
-                SparseSolverError::Invariant {
-                    message: "failed to allocate block AMD scratch buffer".to_string(),
-                }
+                SparseSolverError::invariant(
+                    "failed to allocate block AMD scratch buffer".to_string(),
+                )
             })?;
         amd::order(
             &mut block_perm,
@@ -520,9 +521,7 @@ impl SparseWorkspace {
             amd::Control::default(),
             MemStack::new(&mut mem),
         )
-        .map_err(|_| SparseSolverError::Invariant {
-            message: "block AMD ordering failed".to_string(),
-        })?;
+        .map_err(|_| SparseSolverError::invariant("block AMD ordering failed".to_string()))?;
 
         Self::expand_block_perm(block, &block_perm, dim)
     }
@@ -532,55 +531,45 @@ impl SparseWorkspace {
         nblocks: usize,
     ) -> Result<usize, SparseSolverError> {
         if incidence.col_ptrs.len() != nblocks + 1 {
-            return Err(SparseSolverError::Invariant {
-                message: format!(
-                    "factor-block incidence has {} column pointers for {nblocks} blocks",
-                    incidence.col_ptrs.len()
-                ),
-            });
+            return Err(SparseSolverError::invariant(format!(
+                "factor-block incidence has {} column pointers for {nblocks} blocks",
+                incidence.col_ptrs.len()
+            )));
         }
         if incidence.col_ptrs.first().copied() != Some(0) {
-            return Err(SparseSolverError::Invariant {
-                message: "factor-block incidence column pointers must start at 0".to_string(),
-            });
+            return Err(SparseSolverError::invariant(
+                "factor-block incidence column pointers must start at 0".to_string(),
+            ));
         }
         let nnz = *incidence.col_ptrs.last().unwrap_or(&0);
         if nnz != incidence.row_idx.len() {
-            return Err(SparseSolverError::Invariant {
-                message: format!(
-                    "factor-block incidence column pointers end at {nnz}, but {} row indices are stored",
-                    incidence.row_idx.len()
-                ),
-            });
+            return Err(SparseSolverError::invariant(format!(
+                "factor-block incidence column pointers end at {nnz}, but {} row indices are stored",
+                incidence.row_idx.len()
+            )));
         }
         for col in 0..nblocks {
             let start = incidence.col_ptrs[col];
             let end = incidence.col_ptrs[col + 1];
             if start > end || end > incidence.row_idx.len() {
-                return Err(SparseSolverError::Invariant {
-                    message: format!(
-                        "factor-block incidence column {col} has invalid range {start}..{end}"
-                    ),
-                });
+                return Err(SparseSolverError::invariant(format!(
+                    "factor-block incidence column {col} has invalid range {start}..{end}"
+                )));
             }
             let rows = &incidence.row_idx[start..end];
             for window in rows.windows(2) {
                 if window[0] >= window[1] {
-                    return Err(SparseSolverError::Invariant {
-                        message: format!(
-                            "factor-block incidence column {col} rows are not strictly ascending"
-                        ),
-                    });
+                    return Err(SparseSolverError::invariant(format!(
+                        "factor-block incidence column {col} rows are not strictly ascending"
+                    )));
                 }
             }
             for &row in rows {
                 if row >= incidence.nrows {
-                    return Err(SparseSolverError::Invariant {
-                        message: format!(
-                            "factor-block incidence row {row} out of range for {} factors",
-                            incidence.nrows
-                        ),
-                    });
+                    return Err(SparseSolverError::invariant(format!(
+                        "factor-block incidence row {row} out of range for {} factors",
+                        incidence.nrows
+                    )));
                 }
             }
         }
@@ -621,8 +610,10 @@ impl SparseWorkspace {
         let mut block_perm = vec![0usize; nblocks];
         let mut block_inv = vec![0usize; nblocks];
         let mut mem = MemBuffer::try_new(colamd::order_scratch::<usize>(nrows, nblocks, nnz))
-            .map_err(|_| SparseSolverError::Invariant {
-                message: "failed to allocate block COLAMD scratch buffer".to_string(),
+            .map_err(|_| {
+                SparseSolverError::invariant(
+                    "failed to allocate block COLAMD scratch buffer".to_string(),
+                )
             })?;
         // faer maps negative thresholds to `n - 1`/`m - 1`, which still treats
         // all-row/all-column incidences as dense. Use +inf to fully disable
@@ -640,9 +631,7 @@ impl SparseWorkspace {
             control,
             MemStack::new(&mut mem),
         )
-        .map_err(|_| SparseSolverError::Invariant {
-            message: "block COLAMD ordering failed".to_string(),
-        })?;
+        .map_err(|_| SparseSolverError::invariant("block COLAMD ordering failed".to_string()))?;
 
         Self::expand_block_perm(block, &block_perm, dim)
     }
@@ -654,37 +643,34 @@ impl SparseWorkspace {
     ) -> Result<faer::perm::Perm<usize>, SparseSolverError> {
         let nblocks = block.offsets.len();
         if block.dims.len() != nblocks || block_perm.len() != nblocks {
-            return Err(SparseSolverError::Invariant {
-                message: "block permutation length mismatch".to_string(),
-            });
+            return Err(SparseSolverError::invariant(
+                "block permutation length mismatch".to_string(),
+            ));
         }
         let mut scalar_perm = Vec::with_capacity(dim);
         let mut scalar_inv = vec![usize::MAX; dim];
         for &old_block in block_perm {
             if old_block >= nblocks {
-                return Err(SparseSolverError::Invariant {
-                    message: format!("block permutation index {old_block} out of range"),
-                });
+                return Err(SparseSolverError::invariant(format!(
+                    "block permutation index {old_block} out of range"
+                )));
             }
             let offset = block.offsets[old_block];
             let block_dim = block.dims[old_block];
-            let end =
-                offset
-                    .checked_add(block_dim)
-                    .ok_or_else(|| SparseSolverError::Invariant {
-                        message: "block offset/dimension overflow".to_string(),
-                    })?;
+            let end = offset.checked_add(block_dim).ok_or_else(|| {
+                SparseSolverError::invariant("block offset/dimension overflow".to_string())
+            })?;
             if end > dim {
-                return Err(SparseSolverError::Invariant {
-                    message: "block layout exceeds matrix dimension".to_string(),
-                });
+                return Err(SparseSolverError::invariant(
+                    "block layout exceeds matrix dimension".to_string(),
+                ));
             }
             for k in 0..block_dim {
                 let old_scalar = offset + k;
                 if scalar_inv[old_scalar] != usize::MAX {
-                    return Err(SparseSolverError::Invariant {
-                        message: format!("block layout maps scalar column {old_scalar} twice"),
-                    });
+                    return Err(SparseSolverError::invariant(format!(
+                        "block layout maps scalar column {old_scalar} twice"
+                    )));
                 }
                 let new_scalar = scalar_perm.len();
                 scalar_perm.push(old_scalar);
@@ -692,21 +678,19 @@ impl SparseWorkspace {
             }
         }
         if scalar_perm.len() != dim {
-            return Err(SparseSolverError::Invariant {
-                message: format!(
-                    "block layout covers {} scalar columns, expected {dim}",
-                    scalar_perm.len()
-                ),
-            });
+            return Err(SparseSolverError::invariant(format!(
+                "block layout covers {} scalar columns, expected {dim}",
+                scalar_perm.len()
+            )));
         }
         for (old_scalar, &new_scalar) in scalar_inv.iter().enumerate() {
             if new_scalar == usize::MAX
                 || new_scalar >= dim
                 || scalar_perm[new_scalar] != old_scalar
             {
-                return Err(SparseSolverError::Invariant {
-                    message: "expanded block permutation is not a bijection".to_string(),
-                });
+                return Err(SparseSolverError::invariant(
+                    "expanded block permutation is not a bijection".to_string(),
+                ));
             }
         }
         // SAFETY: scalar_perm/scalar_inv were just verified to be mutual inverses
@@ -795,11 +779,9 @@ impl SparseWorkspace {
             }
             Ordering::Amd | Ordering::Auto => None,
             Ordering::BlockMetis | Ordering::BlockAmd | Ordering::BlockColamd => {
-                return Err(SparseSolverError::Invariant {
-                    message: format!(
-                        "{ordering:?} ordering requires factored block metadata, not the scalar Hessian"
-                    ),
-                });
+                return Err(SparseSolverError::invariant(format!(
+                    "{ordering:?} ordering requires factored block metadata, not the scalar Hessian"
+                )));
             }
         };
         let perm = if let Some(p) = metis_perm {
@@ -810,9 +792,9 @@ impl SparseWorkspace {
 
             let mut mem =
                 MemBuffer::try_new(amd::order_scratch::<usize>(dim, nnz)).map_err(|_| {
-                    SparseSolverError::Invariant {
-                        message: "failed to allocate AMD scratch buffer".to_string(),
-                    }
+                    SparseSolverError::invariant(
+                        "failed to allocate AMD scratch buffer".to_string(),
+                    )
                 })?;
             amd::order(
                 &mut perm,
@@ -821,9 +803,7 @@ impl SparseWorkspace {
                 amd::Control::default(),
                 MemStack::new(&mut mem),
             )
-            .map_err(|_| SparseSolverError::Invariant {
-                message: "AMD ordering failed".to_string(),
-            })?;
+            .map_err(|_| SparseSolverError::invariant("AMD ordering failed".to_string()))?;
 
             // SAFETY: `amd::order` writes a valid permutation and its inverse for [0, dim).
             unsafe {
@@ -867,8 +847,10 @@ impl SparseWorkspace {
             let mut mem = MemBuffer::try_new(faer::sparse::utils::permute_self_adjoint_scratch::<
                 usize,
             >(dim))
-            .map_err(|_| SparseSolverError::Invariant {
-                message: "failed to allocate permutation scratch buffer".to_string(),
+            .map_err(|_| {
+                SparseSolverError::invariant(
+                    "failed to allocate permutation scratch buffer".to_string(),
+                )
             })?;
 
             faer::sparse::utils::permute_self_adjoint_to_unsorted(
@@ -895,10 +877,9 @@ impl SparseWorkspace {
             let encoded = *value;
             let orig_idx = encoded as usize;
             if !encoded.is_finite() || orig_idx >= nnz || encoded != orig_idx as f64 {
-                return Err(SparseSolverError::Invariant {
-                    message: "invalid original sparse index while resolving factored LUT map"
-                        .to_string(),
-                });
+                return Err(SparseSolverError::invariant(
+                    "invalid original sparse index while resolving factored LUT map".to_string(),
+                ));
             }
             orig_to_factored[orig_idx] = factored_pos;
             *value = 0.0;
@@ -939,8 +920,10 @@ impl SparseWorkspace {
                 simplicial::prefactorize_symbolic_cholesky_scratch::<usize>(dim, nnz),
                 supernodal::factorize_supernodal_symbolic_cholesky_scratch::<usize>(dim),
             ]))
-            .map_err(|_| SparseSolverError::Invariant {
-                message: "failed to allocate symbolic factorization scratch buffer".to_string(),
+            .map_err(|_| {
+                SparseSolverError::invariant(
+                    "failed to allocate symbolic factorization scratch buffer".to_string(),
+                )
             })?;
             let stack = MemStack::new(&mut mem);
 
@@ -961,8 +944,10 @@ impl SparseWorkspace {
                 stack,
                 supernodal_params(),
             )
-            .map_err(|_| SparseSolverError::Invariant {
-                message: "symbolic supernodal Cholesky factorization failed".to_string(),
+            .map_err(|_| {
+                SparseSolverError::invariant(
+                    "symbolic supernodal Cholesky factorization failed".to_string(),
+                )
             })?
         };
 
@@ -986,8 +971,8 @@ impl SparseWorkspace {
             faer::perm::permute_rows_in_place_scratch::<usize, f64>(dim, 1),
             symbolic.solve_in_place_scratch::<f64>(dim, par),
         ]))
-        .map_err(|_| SparseSolverError::Invariant {
-            message: "failed to allocate solve scratch buffer".to_string(),
+        .map_err(|_| {
+            SparseSolverError::invariant("failed to allocate solve scratch buffer".to_string())
         })?;
 
         let l_values = vec![0.0; symbolic.len_val()];

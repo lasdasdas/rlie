@@ -23,7 +23,7 @@ pub(crate) trait BatchSolverError:
 
 impl BatchSolverError for SparseSolverError {
     fn is_factorization_failed(&self) -> bool {
-        matches!(self, Self::FactorizationFailed { .. })
+        matches!(self, Self::Graph(err) if err.is_factorization_failed())
     }
 }
 
@@ -94,7 +94,7 @@ where
         };
         if !new_chi2.is_finite() {
             base.restore_from_backup(&vertex_backup);
-            return Err(SparseSolverError::Invariant {
+            return Err(GraphError::NonFinite {
                 message: format!("non-finite chi2 during solve step: {new_chi2}"),
             }
             .into());
@@ -138,7 +138,7 @@ where
     }
 
     if generation != base.generation() {
-        return Err(SparseSolverError::Invariant {
+        return Err(GraphError::Invariant {
             message: "graph topology changed during solve".to_string(),
         }
         .into());
@@ -221,7 +221,7 @@ where
         };
         if !new_chi2.is_finite() {
             base.restore_from_backup(&vertex_backup);
-            return Err(SparseSolverError::Invariant {
+            return Err(GraphError::NonFinite {
                 message: format!("non-finite chi2 during solve step: {new_chi2}"),
             }
             .into());
@@ -271,7 +271,7 @@ where
     }
 
     if generation != base.generation() {
-        return Err(SparseSolverError::Invariant {
+        return Err(GraphError::Invariant {
             message: "graph topology changed during solve".to_string(),
         }
         .into());
@@ -418,7 +418,7 @@ where
         };
         if !new_chi2.is_finite() {
             base.restore_from_backup(&vertex_backup);
-            return Err(SparseSolverError::Invariant {
+            return Err(GraphError::NonFinite {
                 message: format!("non-finite chi2 during solve step: {new_chi2}"),
             }
             .into());
@@ -454,7 +454,7 @@ where
     }
 
     if generation != base.generation() {
-        return Err(SparseSolverError::Invariant {
+        return Err(GraphError::Invariant {
             message: "graph topology changed during solve".to_string(),
         }
         .into());

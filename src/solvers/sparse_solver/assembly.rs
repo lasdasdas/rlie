@@ -34,23 +34,21 @@ impl LayoutSignature {
         let layout = graph.vertex_layout()?;
         let mut entries = Vec::with_capacity(layout.ids.len());
         for id in &layout.ids {
-            let vertex = graph
-                .vertex_raw(*id)
-                .ok_or_else(|| SparseSolverError::Invariant {
-                    message: format!("vertex {id} missing while building layout signature"),
-                })?;
-            let offset = *layout
-                .offsets
-                .get(id)
-                .ok_or_else(|| SparseSolverError::Invariant {
-                    message: format!("vertex {id} missing offset while building layout signature"),
-                })?;
-            let dim = *layout
-                .dims
-                .get(id)
-                .ok_or_else(|| SparseSolverError::Invariant {
-                    message: format!("vertex {id} missing dim while building layout signature"),
-                })?;
+            let vertex = graph.vertex_raw(*id).ok_or_else(|| {
+                SparseSolverError::invariant(format!(
+                    "vertex {id} missing while building layout signature"
+                ))
+            })?;
+            let offset = *layout.offsets.get(id).ok_or_else(|| {
+                SparseSolverError::invariant(format!(
+                    "vertex {id} missing offset while building layout signature"
+                ))
+            })?;
+            let dim = *layout.dims.get(id).ok_or_else(|| {
+                SparseSolverError::invariant(format!(
+                    "vertex {id} missing dim while building layout signature"
+                ))
+            })?;
             entries.push((*id, offset, dim, vertex.is_optimizable()));
         }
         Ok(Self {
@@ -483,21 +481,19 @@ fn build_block_graph(
     let mut optimizable = Vec::with_capacity(nblocks);
     for (block, &id) in layout_ids.iter().enumerate() {
         id_to_block.insert(id, block);
-        let offset = *vertex_map
-            .get(&id)
-            .ok_or_else(|| SparseSolverError::Invariant {
-                message: format!("vertex {id} missing from vertex map during block graph build"),
-            })?;
-        let dim = *layout_dims
-            .get(&id)
-            .ok_or_else(|| SparseSolverError::Invariant {
-                message: format!("vertex {id} missing dimension during block graph build"),
-            })?;
-        let vertex = graph
-            .vertex_raw(id)
-            .ok_or_else(|| SparseSolverError::Invariant {
-                message: format!("vertex {id} missing during block graph build"),
-            })?;
+        let offset = *vertex_map.get(&id).ok_or_else(|| {
+            SparseSolverError::invariant(format!(
+                "vertex {id} missing from vertex map during block graph build"
+            ))
+        })?;
+        let dim = *layout_dims.get(&id).ok_or_else(|| {
+            SparseSolverError::invariant(format!(
+                "vertex {id} missing dimension during block graph build"
+            ))
+        })?;
+        let vertex = graph.vertex_raw(id).ok_or_else(|| {
+            SparseSolverError::invariant(format!("vertex {id} missing during block graph build"))
+        })?;
         offsets.push(offset);
         dims.push(dim);
         optimizable.push(vertex.is_optimizable());
@@ -516,25 +512,21 @@ fn build_block_graph(
             Vec::new()
         };
         for i in 0..verts.len() {
-            let bi = *id_to_block
-                .get(&verts[i])
-                .ok_or_else(|| SparseSolverError::Invariant {
-                    message: format!(
-                        "vertex {} missing from block map while building block graph",
-                        verts[i]
-                    ),
-                })?;
+            let bi = *id_to_block.get(&verts[i]).ok_or_else(|| {
+                SparseSolverError::invariant(format!(
+                    "vertex {} missing from block map while building block graph",
+                    verts[i]
+                ))
+            })?;
             if build_incidence {
                 factor_blocks.push(bi);
             }
             for &vj in &verts[i + 1..] {
-                let bj = *id_to_block
-                    .get(&vj)
-                    .ok_or_else(|| SparseSolverError::Invariant {
-                        message: format!(
-                            "vertex {vj} missing from block map while building block graph"
-                        ),
-                    })?;
+                let bj = *id_to_block.get(&vj).ok_or_else(|| {
+                    SparseSolverError::invariant(format!(
+                        "vertex {vj} missing from block map while building block graph"
+                    ))
+                })?;
                 if bi == bj || (!optimizable[bi] && !optimizable[bj]) {
                     continue;
                 }
@@ -783,7 +775,7 @@ fn compute_binary_blocks_fast(
         }
         let j_at_i = edge
             .try_get_jacobian(i)
-            .map_err(|source| SparseSolverError::EdgeEvaluation { edge: key, source })?;
+            .map_err(|source| SparseSolverError::from_edge_error(key, source))?;
         if j_at_i.nrows() != m || j_at_i.ncols() != slot_i.cols {
             return Ok(None);
         }
@@ -837,9 +829,9 @@ fn compute_binary_blocks_fast(
 
         let grad_end = grad_cursor + n_i;
         let grad_slice = grad_out.get_mut(grad_cursor..grad_end).ok_or_else(|| {
-            SparseSolverError::Invariant {
-                message: format!("jacobian gradient buffer too small for edge {key}"),
-            }
+            SparseSolverError::invariant(format!(
+                "jacobian gradient buffer too small for edge {key}"
+            ))
         })?;
         for r in 0..n_i {
             let mut acc = 0.0;
@@ -860,9 +852,9 @@ fn compute_binary_blocks_fast(
             let block_len = n_i * n_j;
             let hess_end = hess_cursor + block_len;
             let block_slice = hess_out.get_mut(hess_cursor..hess_end).ok_or_else(|| {
-                SparseSolverError::Invariant {
-                    message: format!("jacobian Hessian buffer too small for edge {key}"),
-                }
+                SparseSolverError::invariant(format!(
+                    "jacobian Hessian buffer too small for edge {key}"
+                ))
             })?;
             let is_diag_block = slot_i.offset == slot_j.offset;
             for c in 0..n_j {
@@ -880,12 +872,10 @@ fn compute_binary_blocks_fast(
         }
     }
     if block_count != plan.lut_blocks.len() {
-        return Err(SparseSolverError::Invariant {
-            message: format!(
-                "jacobian LUT count mismatch for edge {key}: wrote {block_count}, expected {}",
-                plan.lut_blocks.len()
-            ),
-        });
+        return Err(SparseSolverError::invariant(format!(
+            "jacobian LUT count mismatch for edge {key}: wrote {block_count}, expected {}",
+            plan.lut_blocks.len()
+        )));
     }
     Ok(Some((edge_chi2, residual_norm_sq)))
 }
@@ -927,9 +917,9 @@ fn compute_binary_square_blocks<const D: usize>(
 
         let grad_end = grad_cursor + D;
         let grad_slice = grad_out.get_mut(grad_cursor..grad_end).ok_or_else(|| {
-            SparseSolverError::Invariant {
-                message: format!("jacobian gradient buffer too small for edge {key}"),
-            }
+            SparseSolverError::invariant(format!(
+                "jacobian gradient buffer too small for edge {key}"
+            ))
         })?;
         for r in 0..D {
             let mut acc = 0.0;
@@ -948,9 +938,9 @@ fn compute_binary_square_blocks<const D: usize>(
             }
             let hess_end = hess_cursor + D * D;
             let block_slice = hess_out.get_mut(hess_cursor..hess_end).ok_or_else(|| {
-                SparseSolverError::Invariant {
-                    message: format!("jacobian Hessian buffer too small for edge {key}"),
-                }
+                SparseSolverError::invariant(format!(
+                    "jacobian Hessian buffer too small for edge {key}"
+                ))
             })?;
             let is_diag_block = slot_i.offset == slot_j.offset;
             for c in 0..D {
@@ -968,12 +958,10 @@ fn compute_binary_square_blocks<const D: usize>(
         }
     }
     if block_count != plan.lut_blocks.len() {
-        return Err(SparseSolverError::Invariant {
-            message: format!(
-                "jacobian LUT count mismatch for edge {key}: wrote {block_count}, expected {}",
-                plan.lut_blocks.len()
-            ),
-        });
+        return Err(SparseSolverError::invariant(format!(
+            "jacobian LUT count mismatch for edge {key}: wrote {block_count}, expected {}",
+            plan.lut_blocks.len()
+        )));
     }
     Ok(())
 }
@@ -985,22 +973,20 @@ fn validate_factor_plan(
 ) -> Result<(), SparseSolverError> {
     let slots = &plan.slots;
     if slots.len() != edge.vertices().len() {
-        return Err(SparseSolverError::Invariant {
-            message: format!(
-                "jacobian plan slot count mismatch for edge {key}: expected {}, got {}",
-                slots.len(),
-                edge.vertices().len()
-            ),
-        });
+        return Err(SparseSolverError::invariant(format!(
+            "jacobian plan slot count mismatch for edge {key}: expected {}, got {}",
+            slots.len(),
+            edge.vertices().len()
+        )));
     }
     if slots
         .iter()
         .zip(edge.vertices())
         .any(|(slot, &vertex_id)| slot.vertex_id != vertex_id)
     {
-        return Err(SparseSolverError::Invariant {
-            message: format!("jacobian plan vertex mismatch for edge {key}"),
-        });
+        return Err(SparseSolverError::invariant(format!(
+            "jacobian plan vertex mismatch for edge {key}"
+        )));
     }
     Ok(())
 }
@@ -1015,7 +1001,7 @@ fn edge_residual<'a>(
     } else {
         let residual = edge
             .try_get_residual(vvec)
-            .map_err(|source| SparseSolverError::Graph(GraphError::from_edge_error(key, source)))?;
+            .map_err(|source| SparseSolverError::from_edge_error(key, source))?;
         Ok(Cow::Owned(residual))
     }
 }
@@ -1081,9 +1067,9 @@ fn compute_factor_contribution<'a>(
     validate_factor_plan(key, edge, plan)?;
     let (grad_len, hess_len, max_cols) = contribution_sizes(plan);
     if grad_out.len() != grad_len || hess_out.len() != hess_len {
-        return Err(SparseSolverError::Invariant {
-            message: format!("jacobian contribution buffer size mismatch for edge {key}"),
-        });
+        return Err(SparseSolverError::invariant(format!(
+            "jacobian contribution buffer size mismatch for edge {key}"
+        )));
     }
 
     let residual = edge_residual(key, edge, vvec)?;
@@ -1141,15 +1127,13 @@ fn compute_factor_contribution<'a>(
         }
         let j_at_i = edge
             .try_get_jacobian(i)
-            .map_err(|source| SparseSolverError::EdgeEvaluation { edge: key, source })?;
+            .map_err(|source| SparseSolverError::from_edge_error(key, source))?;
         let n_i = j_at_i.ncols();
         if n_i != slot_i.cols {
-            return Err(SparseSolverError::Invariant {
-                message: format!(
-                    "jacobian column count mismatch for edge {key} slot {i}: plan {}, actual {n_i}",
-                    slot_i.cols
-                ),
-            });
+            return Err(SparseSolverError::invariant(format!(
+                "jacobian column count mismatch for edge {key} slot {i}: plan {}, actual {n_i}",
+                slot_i.cols
+            )));
         }
 
         {
@@ -1161,9 +1145,9 @@ fn compute_factor_contribution<'a>(
         {
             let grad_end = grad_cursor + n_i;
             let grad_slice = grad_out.get_mut(grad_cursor..grad_end).ok_or_else(|| {
-                SparseSolverError::Invariant {
-                    message: format!("jacobian gradient buffer too small for edge {key}"),
-                }
+                SparseSolverError::invariant(format!(
+                    "jacobian gradient buffer too small for edge {key}"
+                ))
             })?;
             let mut grad_view = na::DVectorViewMut::from(grad_slice);
             grad_view.gemv(1.0, &jt_view, residual, 0.0);
@@ -1180,23 +1164,21 @@ fn compute_factor_contribution<'a>(
                 j_at_i
             } else {
                 edge.try_get_jacobian(j)
-                    .map_err(|source| SparseSolverError::EdgeEvaluation { edge: key, source })?
+                    .map_err(|source| SparseSolverError::from_edge_error(key, source))?
             };
             let n_j = j_at_j.ncols();
             if n_j != slot_j.cols {
-                return Err(SparseSolverError::Invariant {
-                    message: format!(
-                        "jacobian column count mismatch for edge {key} slot {j}: plan {}, actual {n_j}",
-                        slot_j.cols
-                    ),
-                });
+                return Err(SparseSolverError::invariant(format!(
+                    "jacobian column count mismatch for edge {key} slot {j}: plan {}, actual {n_j}",
+                    slot_j.cols
+                )));
             }
             let block_len = n_i * n_j;
             let hess_end = hess_cursor + block_len;
             let block_slice = hess_out.get_mut(hess_cursor..hess_end).ok_or_else(|| {
-                SparseSolverError::Invariant {
-                    message: format!("jacobian Hessian buffer too small for edge {key}"),
-                }
+                SparseSolverError::invariant(format!(
+                    "jacobian Hessian buffer too small for edge {key}"
+                ))
             })?;
             {
                 let mut h_view = na::DMatrixViewMut::from_slice(block_slice, n_i, n_j);
@@ -1207,12 +1189,10 @@ fn compute_factor_contribution<'a>(
         }
     }
     if block_count != plan.lut_blocks.len() {
-        return Err(SparseSolverError::Invariant {
-            message: format!(
-                "jacobian LUT count mismatch for edge {key}: wrote {block_count}, expected {}",
-                plan.lut_blocks.len()
-            ),
-        });
+        return Err(SparseSolverError::invariant(format!(
+            "jacobian LUT count mismatch for edge {key}: wrote {block_count}, expected {}",
+            plan.lut_blocks.len()
+        )));
     }
     Ok((edge_chi2, residual_norm_sq, &*grad_out, &*hess_out))
 }
@@ -1239,11 +1219,11 @@ fn scatter_factor_blocks(
         }
         let n_i = slot_i.cols;
         let grad_end = grad_cursor + n_i;
-        let grad_slice =
-            grad.get(grad_cursor..grad_end)
-                .ok_or_else(|| SparseSolverError::Invariant {
-                    message: format!("jacobian gradient buffer too small for edge {key}"),
-                })?;
+        let grad_slice = grad.get(grad_cursor..grad_end).ok_or_else(|| {
+            SparseSolverError::invariant(format!(
+                "jacobian gradient buffer too small for edge {key}"
+            ))
+        })?;
         let offset_i = slot_i.offset;
         for (k, &g) in grad_slice.iter().enumerate() {
             neg_grad[offset_i + k] -= g;
@@ -1256,29 +1236,26 @@ fn scatter_factor_blocks(
                 continue;
             }
             let n_j = slot_j.cols;
-            let lut =
-                plan.lut_blocks
-                    .get(block_count)
-                    .ok_or_else(|| SparseSolverError::Invariant {
-                        message: format!(
-                            "jacobian LUT count mismatch for edge {key}: wrote {}, expected {}",
-                            block_count + 1,
-                            plan.lut_blocks.len()
-                        ),
-                    })?;
+            let lut = plan.lut_blocks.get(block_count).ok_or_else(|| {
+                SparseSolverError::invariant(format!(
+                    "jacobian LUT count mismatch for edge {key}: wrote {}, expected {}",
+                    block_count + 1,
+                    plan.lut_blocks.len()
+                ))
+            })?;
             let end = lut.start + lut.len;
             let indices = plan.lut_indices.get(lut.start..end).ok_or_else(|| {
-                SparseSolverError::Invariant {
-                    message: format!("jacobian LUT indices out of range for edge {key}"),
-                }
+                SparseSolverError::invariant(format!(
+                    "jacobian LUT indices out of range for edge {key}"
+                ))
             })?;
             let block_len = n_i * n_j;
             let hess_end = hess_cursor + block_len;
-            let block =
-                hess.get(hess_cursor..hess_end)
-                    .ok_or_else(|| SparseSolverError::Invariant {
-                        message: format!("jacobian Hessian buffer too small for edge {key}"),
-                    })?;
+            let block = hess.get(hess_cursor..hess_end).ok_or_else(|| {
+                SparseSolverError::invariant(format!(
+                    "jacobian Hessian buffer too small for edge {key}"
+                ))
+            })?;
             crate::solvers::sparse_solver::workspace::insert_matrix_lut_slice_into(
                 values,
                 block,
@@ -1292,12 +1269,10 @@ fn scatter_factor_blocks(
         }
     }
     if block_count != plan.lut_blocks.len() {
-        return Err(SparseSolverError::Invariant {
-            message: format!(
-                "jacobian LUT count mismatch for edge {key}: wrote {block_count}, expected {}",
-                plan.lut_blocks.len()
-            ),
-        });
+        return Err(SparseSolverError::invariant(format!(
+            "jacobian LUT count mismatch for edge {key}: wrote {block_count}, expected {}",
+            plan.lut_blocks.len()
+        )));
     }
     Ok(())
 }
@@ -1670,13 +1645,17 @@ fn scatter_factor_contribution(
 
     let grad = grad_data
         .get(contrib.grad_start..contrib.grad_start + contrib.grad_len)
-        .ok_or_else(|| SparseSolverError::Invariant {
-            message: format!("jacobian gradient buffer too small for edge {key}"),
+        .ok_or_else(|| {
+            SparseSolverError::invariant(format!(
+                "jacobian gradient buffer too small for edge {key}"
+            ))
         })?;
     let hess = hess_data
         .get(contrib.hess_start..contrib.hess_start + contrib.hess_len)
-        .ok_or_else(|| SparseSolverError::Invariant {
-            message: format!("jacobian Hessian buffer too small for edge {key}"),
+        .ok_or_else(|| {
+            SparseSolverError::invariant(format!(
+                "jacobian Hessian buffer too small for edge {key}"
+            ))
         })?;
     scatter_factor_blocks(key, plan, grad, hess, neg_grad, values)
 }
@@ -1706,12 +1685,9 @@ impl AssemblerCore<CpuBackend> {
                         vertex: v_id,
                     });
                 };
-                let dof = edge.jacobian_cols(slot).map_err(|source| {
-                    SparseSolverError::EdgeEvaluation {
-                        edge: edge_id,
-                        source,
-                    }
-                })?;
+                let dof = edge
+                    .jacobian_cols(slot)
+                    .map_err(|source| SparseSolverError::from_edge_error(edge_id, source))?;
                 if offset + dof > cols {
                     return Err(SparseSolverError::Topology {
                         edge: edge_id,
@@ -1856,11 +1832,9 @@ impl AssemblerCore<CpuBackend> {
     ) -> Result<(), SparseSolverError> {
         for idx in &mut plan.lut_indices {
             let Some(&mapped) = orig_to_factored.get(*idx) else {
-                return Err(SparseSolverError::Invariant {
-                    message: format!(
-                        "symbolic index {idx} out of range while mapping factored LUT indices"
-                    ),
-                });
+                return Err(SparseSolverError::invariant(format!(
+                    "symbolic index {idx} out of range while mapping factored LUT indices"
+                )));
             };
             *idx = mapped;
         }
@@ -1938,12 +1912,9 @@ impl AssemblerCore<CpuBackend> {
                         slot,
                         vertex: v_id,
                     })?;
-                let width = edge.jacobian_cols(slot).map_err(|source| {
-                    SparseSolverError::EdgeEvaluation {
-                        edge: edge_id,
-                        source,
-                    }
-                })?;
+                let width = edge
+                    .jacobian_cols(slot)
+                    .map_err(|source| SparseSolverError::from_edge_error(edge_id, source))?;
                 offsets.push(offset);
                 widths.push(width);
                 optimizable.push(vertex.is_optimizable());
@@ -2048,9 +2019,9 @@ impl AssemblerCore<CpuBackend> {
         // missing entry leaves a structurally zero pivot.
         for (&v_id, &offset) in vertex_map {
             let Some(vertex) = graph.vertex_raw(v_id) else {
-                return Err(SparseSolverError::Invariant {
-                    message: format!("vertex {v_id} missing from graph during sparse assembly"),
-                });
+                return Err(SparseSolverError::invariant(format!(
+                    "vertex {v_id} missing from graph during sparse assembly"
+                )));
             };
             let dof = vertex.get_optim_size();
             for c in 0..dof {
@@ -2265,18 +2236,14 @@ impl LinearizerScratch {
                          edge: &dyn EdgeTrait,
                          vvec: &[&dyn VertexTrait]|
          -> Result<(), SparseSolverError> {
-            let plan = plans
-                .get(plan_idx)
-                .ok_or_else(|| SparseSolverError::Invariant {
-                    message: format!("symbolic pattern missing factor {key}"),
-                })?;
+            let plan = plans.get(plan_idx).ok_or_else(|| {
+                SparseSolverError::invariant(format!("symbolic pattern missing factor {key}"))
+            })?;
             if plan.edge_id != key {
-                return Err(SparseSolverError::Invariant {
-                    message: format!(
-                        "jacobian plan out of order: expected factor {}, got {key}",
-                        plan.edge_id
-                    ),
-                });
+                return Err(SparseSolverError::invariant(format!(
+                    "jacobian plan out of order: expected factor {}, got {key}",
+                    plan.edge_id
+                )));
             }
             plan_idx += 1;
 
@@ -2309,12 +2276,10 @@ impl LinearizerScratch {
             return Err(err);
         }
         if plan_idx != plans.len() {
-            return Err(SparseSolverError::Invariant {
-                message: format!(
-                    "jacobian plan has {} factors but graph has {plan_idx}",
-                    plans.len()
-                ),
-            });
+            return Err(SparseSolverError::invariant(format!(
+                "jacobian plan has {} factors but graph has {plan_idx}",
+                plans.len()
+            )));
         }
 
         Ok((chi2_acc / 2.0, residual_norm_sq))
@@ -2425,17 +2390,15 @@ impl LinearizerScratch {
                 .get(plans.len())
                 .copied()
                 .unwrap_or_default();
-            return Err(SparseSolverError::Invariant {
-                message: format!("symbolic pattern missing factor {missing_key}"),
-            });
+            return Err(SparseSolverError::invariant(format!(
+                "symbolic pattern missing factor {missing_key}"
+            )));
         }
         if factor_count < plans.len() {
-            return Err(SparseSolverError::Invariant {
-                message: format!(
-                    "jacobian plan has {} factors but graph has {factor_count}",
-                    plans.len()
-                ),
-            });
+            return Err(SparseSolverError::invariant(format!(
+                "jacobian plan has {} factors but graph has {factor_count}",
+                plans.len()
+            )));
         }
 
         let mut outputs: Vec<FactorOutput<'_>> = Vec::with_capacity(plans.len());
@@ -2459,16 +2422,14 @@ impl LinearizerScratch {
         graph.par_linearize_and_for_each_factor::<FactorOutput<'_>, SparseSolverError, _>(
             &mut outputs,
             |idx, key, edge, vvec, out| {
-                let plan = plans.get(idx).ok_or_else(|| SparseSolverError::Invariant {
-                    message: format!("symbolic pattern missing factor {key}"),
+                let plan = plans.get(idx).ok_or_else(|| {
+                    SparseSolverError::invariant(format!("symbolic pattern missing factor {key}"))
                 })?;
                 if plan.edge_id != key {
-                    return Err(SparseSolverError::Invariant {
-                        message: format!(
-                            "jacobian plan out of order: expected factor {}, got {key}",
-                            plan.edge_id
-                        ),
-                    });
+                    return Err(SparseSolverError::invariant(format!(
+                        "jacobian plan out of order: expected factor {}, got {key}",
+                        plan.edge_id
+                    )));
                 }
                 let FactorOutput { grad, hess, meta } = out;
                 meta.error = None;
@@ -2623,9 +2584,9 @@ struct MergedRange {
 }
 
 fn missing_sparse_index(row: usize, col: usize) -> SparseSolverError {
-    SparseSolverError::Invariant {
-        message: format!("missing sparse index ({row}, {col}) in symbolic pattern"),
-    }
+    SparseSolverError::invariant(format!(
+        "missing sparse index ({row}, {col}) in symbolic pattern"
+    ))
 }
 
 fn lookup_merged_range_index(
@@ -2779,10 +2740,10 @@ pub(crate) fn build_diag_plan(
         };
         for k in 0..*dof {
             let idx = offset + k;
-            let pos = lookup(idx, idx).ok_or_else(|| SparseSolverError::Invariant {
-                message: format!(
+            let pos = lookup(idx, idx).ok_or_else(|| {
+                SparseSolverError::invariant(format!(
                     "missing diagonal entry for vertex {id} dof {k} in symbolic pattern"
-                ),
+                ))
             })?;
             target.push(pos);
         }
@@ -2884,12 +2845,9 @@ fn build_factor_plan_with_lookup(
     let max_residual = edge.get_info().ncols();
     let mut max_block = 0usize;
     for (slot, &is_opt) in optimizable.iter().enumerate() {
-        let cols =
-            edge.jacobian_cols(slot)
-                .map_err(|source| SparseSolverError::EdgeEvaluation {
-                    edge: edge_id,
-                    source,
-                })?;
+        let cols = edge
+            .jacobian_cols(slot)
+            .map_err(|source| SparseSolverError::from_edge_error(edge_id, source))?;
         max_block = max_block.max(cols);
         slots.push(SlotPlan {
             vertex_id: ii[slot],

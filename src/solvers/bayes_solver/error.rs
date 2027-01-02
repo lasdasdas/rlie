@@ -6,12 +6,21 @@ use crate::solvers::sparse_solver::solver::SparseSolverError;
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum BayesSolverError {
-    /// Graph structure/evaluation/factorization error.
+    /// Canonical graph, evaluation, factorization, invariant, or options error.
     Graph(GraphError),
     /// Sparse solver error (from delegated dogleg solve).
     Sparse(SparseSolverError),
-    /// Solver options/configuration validation error.
-    Options(OptValidationError),
+}
+
+impl BayesSolverError {
+    /// Returns `true` when this is a numerical factorization failure.
+    #[must_use]
+    pub fn is_factorization_failed(&self) -> bool {
+        match self {
+            Self::Graph(err) => err.is_factorization_failed(),
+            Self::Sparse(err) => err.is_factorization_failed(),
+        }
+    }
 }
 
 impl std::fmt::Display for BayesSolverError {
@@ -19,7 +28,6 @@ impl std::fmt::Display for BayesSolverError {
         match self {
             Self::Graph(err) => write!(f, "bayes solver graph error: {err}"),
             Self::Sparse(err) => write!(f, "bayes solver delegated sparse error: {err}"),
-            Self::Options(err) => write!(f, "bayes solver options error: {err}"),
         }
     }
 }
@@ -29,7 +37,6 @@ impl std::error::Error for BayesSolverError {
         match self {
             Self::Graph(err) => Some(err),
             Self::Sparse(err) => Some(err),
-            Self::Options(err) => Some(err),
         }
     }
 }
@@ -48,6 +55,6 @@ impl From<SparseSolverError> for BayesSolverError {
 
 impl From<OptValidationError> for BayesSolverError {
     fn from(value: OptValidationError) -> Self {
-        Self::Options(value)
+        Self::Graph(value.into())
     }
 }

@@ -159,10 +159,10 @@ fn invalid_relinearize_threshold_is_rejected() {
     for bad in [f64::NAN, f64::INFINITY, -1.0] {
         let err = solver.set_relinearize_threshold(bad).unwrap_err();
         match err {
-            BayesSolverError::Options(source) => {
+            BayesSolverError::Graph(GraphError::InvalidOptions { source }) => {
                 let msg = source.to_string();
                 assert!(msg.contains("relinearize_threshold"));
-                let err = BayesSolverError::Options(source);
+                let err = BayesSolverError::Graph(GraphError::InvalidOptions { source });
                 use std::error::Error;
                 let src = err.source().expect("options source");
                 assert!(src.to_string().contains("relinearize_threshold"));
@@ -186,7 +186,7 @@ fn with_config_rejects_invalid_threshold() {
         Err(err) => err,
     };
     match &err {
-        BayesSolverError::Options(source) => {
+        BayesSolverError::Graph(GraphError::InvalidOptions { source }) => {
             assert!(source.to_string().contains("relinearize_threshold"));
         }
         other => panic!("unexpected error: {other:?}"),

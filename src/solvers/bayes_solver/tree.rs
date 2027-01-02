@@ -810,7 +810,7 @@ impl BayesTree {
                 } else {
                     factor
                         .jacobian_cols(i)
-                        .map_err(|source| GraphError::EdgeEvaluation { edge: *fid, source })?
+                        .map_err(|source| GraphError::from_edge_error(*fid, source))?
                 };
                 scratch.block_offsets.push(acc);
                 scratch.optimized.push(vertex.is_optimizable());
@@ -825,7 +825,7 @@ impl BayesTree {
                     .map_err(|source| GraphError::from_edge_error(*fid, source))?;
                 let hessian = factor
                     .try_get_hessian()
-                    .map_err(|source| GraphError::EdgeEvaluation { edge: *fid, source })?;
+                    .map_err(|source| GraphError::from_edge_error(*fid, source))?;
                 if !hessian.is_square() || hessian.nrows() != acc || gradient.nrows() != acc {
                     return Err(GraphError::Invariant {
                         message: format!(
@@ -909,7 +909,7 @@ impl BayesTree {
                     .ok_or(GraphError::UnknownVertex { id: f_vars[j] })?;
                 let jac_j = factor
                     .try_get_jacobian(j)
-                    .map_err(|source| GraphError::EdgeEvaluation { edge: *fid, source })?;
+                    .map_err(|source| GraphError::from_edge_error(*fid, source))?;
                 debug_assert_eq!(jac_j.nrows(), m);
                 debug_assert_eq!(jac_j.ncols(), col_dim);
 
@@ -937,7 +937,7 @@ impl BayesTree {
                         .ok_or(GraphError::UnknownVertex { id: f_vars[i] })?;
                     let jac_i = factor
                         .try_get_jacobian(i)
-                        .map_err(|source| GraphError::EdgeEvaluation { edge: *fid, source })?;
+                        .map_err(|source| GraphError::from_edge_error(*fid, source))?;
                     let mut dst = scratch
                         .big_h
                         .view_mut((global_row, global_col), (row_dim, col_dim));

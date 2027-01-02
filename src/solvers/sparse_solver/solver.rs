@@ -123,9 +123,9 @@ impl<'a> SparseSolver<'a> {
             base, assembler, ..
         } = self;
         let Some(assembler) = assembler.as_mut() else {
-            return Err(SparseSolverError::Invariant {
-                message: "sparse assembler was not initialized".to_string(),
-            });
+            return Err(SparseSolverError::invariant(
+                "sparse assembler was not initialized".to_string(),
+            ));
         };
         Ok((&mut **base, assembler))
     }
@@ -868,5 +868,21 @@ mod tests {
         };
         assert_eq!(linearizations.load(std::sync::atomic::Ordering::SeqCst), 1);
         assert_result_matches_graph(&graph, &result);
+    }
+
+    #[test]
+    fn factorization_failure_classification_delegates_through_wrapper() {
+        let failure = GraphError::FactorizationFailed {
+            message: "test".to_string(),
+        };
+        assert!(failure.is_factorization_failed());
+
+        let wrapped = SparseSolverError::Graph(failure);
+        assert!(wrapped.is_factorization_failed());
+
+        let invariant = SparseSolverError::Graph(GraphError::Invariant {
+            message: "test".to_string(),
+        });
+        assert!(!invariant.is_factorization_failed());
     }
 }

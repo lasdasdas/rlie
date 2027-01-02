@@ -17,6 +17,14 @@ pub enum SparseGpuSolverError {
     RuntimeUnavailable { message: String },
 }
 
+impl SparseGpuSolverError {
+    /// Returns `true` when this is a numerical factorization failure.
+    #[must_use]
+    pub fn is_factorization_failed(&self) -> bool {
+        matches!(self, Self::Sparse(err) if err.is_factorization_failed())
+    }
+}
+
 impl std::fmt::Display for SparseGpuSolverError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -55,7 +63,7 @@ impl From<GraphError> for SparseGpuSolverError {
 
 impl From<OptValidationError> for SparseGpuSolverError {
     fn from(value: OptValidationError) -> Self {
-        Self::Sparse(SparseSolverError::InvalidOptions { source: value })
+        Self::Sparse(value.into())
     }
 }
 
@@ -73,9 +81,6 @@ impl From<singe_cuda::error::Error> for SparseGpuSolverError {
 
 impl BatchSolverError for SparseGpuSolverError {
     fn is_factorization_failed(&self) -> bool {
-        matches!(
-            self,
-            Self::Sparse(SparseSolverError::FactorizationFailed { .. })
-        )
+        matches!(self, Self::Sparse(err) if err.is_factorization_failed())
     }
 }

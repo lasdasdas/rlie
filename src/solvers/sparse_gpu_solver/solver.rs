@@ -1,4 +1,4 @@
-use crate::solvers::graph::Graph;
+use crate::solvers::graph::{Graph, GraphError};
 use crate::solvers::solver_traits::{
     Dogleg, DoglegOpts, GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits,
 };
@@ -113,12 +113,10 @@ impl<'a> SparseGpuSolver<'a> {
             base, assembler, ..
         } = self;
         let Some(assembler) = assembler.as_mut() else {
-            return Err(
-                crate::solvers::sparse_solver::SparseSolverError::Invariant {
-                    message: "gpu sparse assembler was not initialized".to_string(),
-                }
-                .into(),
-            );
+            return Err(GraphError::Invariant {
+                message: "gpu sparse assembler was not initialized".to_string(),
+            }
+            .into());
         };
         Ok((&mut **base, assembler))
     }
@@ -164,7 +162,7 @@ mod tests {
     use crate::edges::impls::binary_lie_between::BetweenSE2EdgeAnalytic;
     use crate::lie_types::groups::se2::SE2;
     use crate::lie_types::lie::{LieTrait, TangentW};
-    use crate::solvers::graph::Graph;
+    use crate::solvers::graph::{Graph, GraphError};
     use crate::solvers::sparse_solver::SparseSolver;
     use crate::vertices::vertex::SE2Vertex;
 
