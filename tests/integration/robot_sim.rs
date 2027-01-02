@@ -23,6 +23,9 @@ use rlie::vertices::vertex::{EdgeId, LieVertex, PointLieVertex, VertexId};
 mod support {
     include!("../support/gauge.rs");
 }
+mod graph_build {
+    include!("../support/graph_build.rs");
+}
 
 pub trait RandTangentProvider<T: LieTrait> {
     #[must_use]
@@ -510,17 +513,6 @@ mod test_io {
             (result.chi, graph)
         };
 
-        let chi2_full_sparse = {
-            let mut graph_full_sparse = sf.sc.s.clone();
-            support::pin_min_vertex_gauge(&mut graph_full_sparse).unwrap();
-
-            <SparseSolver as SolverTraits<LM>>::solve_default(
-                &mut SparseSolver::new(&mut graph_full_sparse).unwrap(),
-            )
-            .unwrap()
-            .chi
-        };
-
         // Incremental Bayes solve.
         let (chi2_incremental_bayes, graph_incremental_bayes) = {
             let mut graph_split = sf.sc.s.clone();
@@ -550,17 +542,14 @@ mod test_io {
                 .map(|(id, v)| (id.as_usize(), v.clone_as_box()))
                 .collect();
 
-            let mut graph_first_half = Graph::default();
-            for (id, v) in below_vertices {
-                graph_first_half
-                    .insert_vertex(VertexId::<LieVertex<SE2>>::from_raw(id), v)
-                    .unwrap();
-            }
-            for (id, e) in below_edges {
-                graph_first_half
-                    .insert_edge(EdgeId::<()>::from_raw(id), e)
-                    .unwrap();
-            }
+            let mut graph_first_half = graph_build::build_graph(
+                below_vertices
+                    .into_iter()
+                    .map(|(id, v)| (VertexId::<()>::from_raw(id), v)),
+                below_edges
+                    .into_iter()
+                    .map(|(id, e)| (EdgeId::<()>::from_raw(id), e)),
+            );
             support::pin_min_vertex_gauge(&mut graph_first_half).unwrap();
 
             let solved_vertices = {

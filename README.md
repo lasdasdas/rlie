@@ -4,44 +4,10 @@ A Rust factor-graph / nonlinear least-squares library for Lie-group SLAM: Lie ty
 
 ## Quick start
 
-Minimal SE2 pose-graph solve (`examples/simple_se2_solver/main.rs`):
+Runnable minimal SE2 pose-graph solve (source of truth: `examples/simple_se2_solver/main.rs`):
 
-```rust
-use rlie::edges::impls::binary_lie_between::BetweenSE2EdgeAnalytic;
-use rlie::lie_types::lie::{LieTrait, TangentW};
-use rlie::lie_types::groups::se2::SE2;
-use rlie::solvers::graph::Graph;
-use rlie::solvers::solver_traits::{LM, SolverTraits};
-use rlie::solvers::sparse_solver::SparseSolver;
-use rlie::vertices::vertex::SE2Vertex;
-
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut graph = Graph::default();
-
-    // Two poses: anchor at identity, second is a noisy estimate.
-    let v0 = graph.add_vertex(SE2Vertex::new(
-        TangentW::<SE2>::na_new([0.0, 0.0, 0.0]).eexp(),
-        false, // fixed anchor
-    ))?;
-    let v1 = graph.add_vertex(SE2Vertex::new(
-        TangentW::<SE2>::na_new([0.8, 0.2, 0.1]).eexp(),
-        true,
-    ))?;
-
-    // Relative measurement: x1 relative to x0 is (1, 0, 0).
-    let measurement = TangentW::<SE2>::na_new([1.0, 0.0, 0.0]).eexp();
-    let info = <SE2 as LieTrait>::JacobianT::identity();
-    graph.add_edge(BetweenSE2EdgeAnalytic::try_new(
-        measurement,
-        (v0, v1),
-        info,
-    )?)?;
-
-    let mut solver = SparseSolver::new(&mut graph)?;
-    let _result = <SparseSolver<'_> as SolverTraits<LM>>::solve_default(&mut solver)?;
-    println!("chi2 after: {:.6}", graph.chi2()?);
-    Ok(())
-}
+```bash
+cargo run --example simple_se2_solver
 ```
 
 More examples: `examples/custom_lie_group/main.rs` (custom additive group), `examples/custom_analytic_edge/main.rs` (analytic edge), `examples/ridiculous_between/main.rs` (binary edge).

@@ -4,8 +4,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rand::RngExt;
-
 use rlie::edges::edge::EdgeTrait;
 use rlie::edges::impls::binary_lie_between::BetweenEdgeAnalytic;
 use rlie::lie_types::groups::se2::SE2;
@@ -14,6 +12,9 @@ use rlie::lie_types::matrix::{FromDMatrix, SqMatrixTrait, ToDMatrix};
 #[cfg(test)]
 use rlie::solvers::bayes_solver::BayesSolver;
 use rlie::solvers::graph::Graph;
+#[cfg(test)]
+#[path = "../support/graph_build.rs"]
+mod graph_build;
 #[path = "robot_sim.rs"]
 mod robot_sim;
 #[cfg(test)]
@@ -26,15 +27,6 @@ use rlie::solvers::sparse_solver::SparseSolver;
 use rlie::vertices::vertex::LieVertex;
 use rlie::vertices::vertex::{EdgeId, VertexId};
 use robot_sim::RandTangentProvider;
-
-fn add_noise(rng: &mut rand::rngs::StdRng) -> ManifoldW<SE2> {
-    TangentW::<SE2>::na_new([
-        rng.random_range(-0.01..0.01),
-        rng.random_range(-0.01..0.01),
-        rng.random_range(-0.01..0.01),
-    ])
-    .eexp()
-}
 
 pub struct RobotSimInc<LieType: LieTrait> {
     graph: Rc<RefCell<Graph>>,
@@ -177,21 +169,17 @@ fn test_incremental_steps() {
 
     // The sparse solver needs the original factors: the graph above now holds
     // marginalized separator factors, which only BayesSolver can assemble.
-    let mut graph_for_sparse = Graph::default();
     let graph = sim.graph();
     let guard = graph.borrow();
-    for (id, v) in guard.vertices() {
-        graph_for_sparse
-            .insert_vertex(id, v.clone_as_box())
-            .unwrap();
-    }
-    for (i, e) in original_edges.iter().enumerate() {
-        graph_for_sparse
-            .insert_edge(EdgeId::<()>::from_raw(i), e.clone_as_box_edge())
-            .unwrap();
-    }
-    support::pin_min_vertex_gauge(&mut graph_for_sparse).unwrap();
+    let mut graph_for_sparse = graph_build::build_graph(
+        guard.vertices().map(|(id, v)| (id, v.clone_as_box())),
+        original_edges
+            .iter()
+            .enumerate()
+            .map(|(i, e)| (EdgeId::<()>::from_raw(i), e.clone_as_box_edge())),
+    );
     drop(guard);
+    support::pin_min_vertex_gauge(&mut graph_for_sparse).unwrap();
 
     let mut sparse = SparseSolver::new(&mut graph_for_sparse).unwrap();
     let sparse_res = <SparseSolver as SolverTraits<LM>>::solve_default(&mut sparse).unwrap();
