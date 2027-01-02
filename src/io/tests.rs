@@ -321,3 +321,65 @@ fn io_parse_error_source_chains() {
     };
     assert!(io_err.source().is_some());
 }
+
+#[test]
+fn malformed_cam_vertex_io_line_returns_typed_parse_error() {
+    let err = match <crate::vertices::vertex::CamVertex as IO>::read(
+        "VERTEX_CAM 0 x 0 0 0 0 0 1 500 500 320 240 0.1",
+    ) {
+        Ok(_) => panic!("expected parse error"),
+        Err(err) => err,
+    };
+    assert!(matches!(err, ParseError::BadFloat { .. }));
+
+    let err = match <crate::vertices::vertex::CamVertex as IO>::read(
+        "VERTEX_CAM 0 0 0 0 0 0 0 1 500 500 320 240 0.1 9",
+    ) {
+        Ok(_) => panic!("expected parse error"),
+        Err(err) => err,
+    };
+    assert!(matches!(err, ParseError::UnexpectedToken { .. }));
+
+    let err = match <crate::vertices::vertex::CamVertex as IO>::read("VERTEX_CAM 0 0 0 0") {
+        Ok(_) => panic!("expected parse error"),
+        Err(err) => err,
+    };
+    assert!(matches!(err, ParseError::MissingValue));
+}
+
+#[test]
+fn cam_vertex_invalid_intrinsics_reports_vertex_context() {
+    // fx = 0 triggers intrinsics validation (not a token parse error).
+    let err = match <crate::vertices::vertex::CamVertex as IO>::read(
+        "VERTEX_CAM 0 0 0 0 0 0 0 1 0 500 320 240 0.1",
+    ) {
+        Ok(_) => panic!("expected parse error"),
+        Err(err) => err,
+    };
+    match err {
+        ParseError::InvalidValue { message } => {
+            assert!(message.contains("camera intrinsics"), "{message}");
+            assert!(!message.contains("invalid edge"), "{message}");
+        }
+        other => panic!("unexpected error: {other:?}"),
+    }
+}
+
+#[test]
+fn pointcam_edge_rejects_malformed_tokens() {
+    let err = match <crate::edges::impls::cam_edge::PointCam3dEdgeAnalytic as IO>::read(
+        "EDGE_PROJECT_P2MC nope 20 100 200 1 0 2",
+    ) {
+        Ok(_) => panic!("expected parse error"),
+        Err(err) => err,
+    };
+    assert!(matches!(err, ParseError::BadId { .. }));
+
+    let err = match <crate::edges::impls::cam_edge::PointCam3dEdgeAnalytic as IO>::read(
+        "EDGE_PROJECT_P2MC 10 20 100 bad 1 0 2",
+    ) {
+        Ok(_) => panic!("expected parse error"),
+        Err(err) => err,
+    };
+    assert!(matches!(err, ParseError::BadFloat { .. }));
+}

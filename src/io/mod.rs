@@ -10,7 +10,7 @@ use crate::edges::edge::{
     BaseEdge, GraphEdge, JacobianArity, JacobianMode, JacobianTuple, VertexArity, VertexTuple,
 };
 use crate::edges::impls::binary_lie_between::{BetweenSE2EdgeAnalytic, BetweenSE3EdgeAnalytic};
-use crate::edges::impls::cam_edge::{CamInfo, PointCam3dEdgeAnalytic};
+use crate::edges::impls::cam_edge::PointCam3dEdgeAnalytic;
 use crate::edges::vertex_tuple::VertexTupleIds;
 use crate::lie_types::groups::se2::SE2;
 use crate::lie_types::groups::se3::SE3;
@@ -129,13 +129,77 @@ fn parse_f64(token: &str) -> Result<f64, ParseError> {
     Ok(v)
 }
 
-fn ensure_no_extra_tokens<'a>(mut it: impl Iterator<Item = &'a str>) -> Result<(), ParseError> {
-    if let Some(tok) = it.next() {
-        return Err(ParseError::UnexpectedToken {
-            token: tok.to_string(),
-        });
+struct Tokens<'a>(std::str::SplitWhitespace<'a>);
+
+impl<'a> Tokens<'a> {
+    fn new(s: &'a str) -> Self {
+        Self(s.split_whitespace())
     }
-    Ok(())
+
+    fn next(&mut self) -> Option<&'a str> {
+        self.0.next()
+    }
+
+    fn tag(&mut self) -> Result<&'a str, ParseError> {
+        self.next().ok_or(ParseError::MissingTag)
+    }
+
+    fn id(&mut self) -> Result<usize, ParseError> {
+        let tok = self.next().ok_or(ParseError::MissingId)?;
+        tok.parse::<usize>().map_err(|_| ParseError::BadId {
+            token: tok.to_string(),
+        })
+    }
+
+    fn f64(&mut self) -> Result<f64, ParseError> {
+        let tok = self.next().ok_or(ParseError::MissingValue)?;
+        parse_f64(tok)
+    }
+
+    fn f64_n(&mut self, n: usize) -> Result<Vec<f64>, ParseError> {
+        let mut out = Vec::with_capacity(n);
+        for _ in 0..n {
+            out.push(self.f64()?);
+        }
+        Ok(out)
+    }
+
+    fn ids<const N: usize>(&mut self) -> Result<[usize; N], ParseError> {
+        let mut out = [0usize; N];
+        for slot in &mut out {
+            *slot = self.id()?;
+        }
+        Ok(out)
+    }
+
+    fn rest_f64(&mut self) -> Result<Vec<f64>, ParseError> {
+        let mut out = Vec::new();
+        while let Some(tok) = self.next() {
+            out.push(parse_f64(tok)?);
+        }
+        Ok(out)
+    }
+
+    fn ensure_end(&mut self) -> Result<(), ParseError> {
+        if let Some(tok) = self.next() {
+            return Err(ParseError::UnexpectedToken {
+                token: tok.to_string(),
+            });
+        }
+        Ok(())
+    }
+}
+
+fn invalid_value(err: impl std::fmt::Display) -> ParseError {
+    ParseError::InvalidValue {
+        message: err.to_string(),
+    }
+}
+
+fn invalid_edge(err: impl std::fmt::Display) -> ParseError {
+    ParseError::InvalidValue {
+        message: format!("invalid edge: {err}"),
+    }
 }
 
 /// Error raised while parsing a graph from a G2O-like file.
@@ -340,19 +404,11 @@ where
     MarkerT: Copy,
 {
     fn read(s: &str) -> Result<(usize, Box<Self>), ParseError> {
-        let mut c = s.split(' ').filter(|s| !s.is_empty());
-        let _tag = c.next().ok_or(ParseError::MissingTag)?;
-        let id_tok = c.next().ok_or(ParseError::MissingId)?;
-        let id = id_tok.parse::<usize>().map_err(|_| ParseError::BadId {
-            token: id_tok.to_string(),
-        })?;
-        let mut floats = Vec::with_capacity(<T as LieTrait>::USIZE);
-        for _i in 0..<T as LieTrait>::USIZE {
-            let tok = c.next().ok_or(ParseError::MissingValue)?;
-            let v = parse_f64(tok)?;
-            floats.push(v);
-        }
-        ensure_no_extra_tokens(c)?;
+        let mut t = Tokens::new(s);
+        let _tag = t.tag()?;
+        let id = t.id()?;
+        let floats = t.f64_n(<T as LieTrait>::USIZE)?;
+        t.ensure_end()?;
         Ok((
             id,
             Box::<Self>::new(Self::new(ManifoldW::<T>::try_from_iterator(&floats)?, true)),
@@ -367,20 +423,11 @@ where
     MarkerT: Copy,
 {
     fn read(s: &str) -> Result<(usize, Box<Self>), ParseError> {
-        let mut c = s.split(' ').filter(|s| !s.is_empty());
-        let _tag = c.next().ok_or(ParseError::MissingTag)?;
-        let id_tok = c.next().ok_or(ParseError::MissingId)?;
-        let id = id_tok.parse::<usize>().map_err(|_| ParseError::BadId {
-            token: id_tok.to_string(),
-        })?;
-        let expected = <T as LieTrait>::PTSIZE;
-        let mut floats = Vec::with_capacity(expected);
-        for _i in 0..expected {
-            let tok = c.next().ok_or(ParseError::MissingValue)?;
-            let v = parse_f64(tok)?;
-            floats.push(v);
-        }
-        ensure_no_extra_tokens(c)?;
+        let mut t = Tokens::new(s);
+        let _tag = t.tag()?;
+        let id = t.id()?;
+        let floats = t.f64_n(<T as LieTrait>::PTSIZE)?;
+        t.ensure_end()?;
         Ok((
             id,
             Box::<Self>::new(Self::new(PointW::<T>::try_from_iterator(&floats)?, true)),
@@ -393,47 +440,30 @@ fn parse_edge_tokens<const V: usize>(
     meas_len: usize,
     info_len: usize,
 ) -> Result<([usize; V], Vec<f64>, Vec<f64>), ParseError> {
-    let mut c = s.split(' ').filter(|s| !s.is_empty());
-    let _tag = c.next().ok_or(ParseError::MissingTag)?;
-
-    let mut vertices_vec = Vec::with_capacity(V);
-    for _ in 0..V {
-        let tok = c.next().ok_or(ParseError::MissingId)?;
-        let v = tok.parse::<usize>().map_err(|_| ParseError::BadId {
-            token: tok.to_string(),
-        })?;
-        vertices_vec.push(v);
-    }
-    let vertices: [usize; V] = vertices_vec
-        .try_into()
-        .map_err(|_| ParseError::InvalidValue {
-            message: format!("wrong vertex id count: expected {V}"),
-        })?;
-
-    let mut meas_f = Vec::with_capacity(meas_len);
-    for _ in 0..meas_len {
-        let tok = c.next().ok_or(ParseError::MissingValue)?;
-        meas_f.push(parse_f64(tok)?);
-    }
-
-    let mut info_f = Vec::with_capacity(info_len);
-    for _ in 0..info_len {
-        let tok = c.next().ok_or(ParseError::MissingValue)?;
-        info_f.push(parse_f64(tok)?);
-    }
-
-    ensure_no_extra_tokens(c)?;
+    let mut t = Tokens::new(s);
+    let _tag = t.tag()?;
+    let vertices = t.ids::<V>()?;
+    let meas_f = t.f64_n(meas_len)?;
+    let info_f = t.f64_n(info_len)?;
+    t.ensure_end()?;
     Ok((vertices, meas_f, info_f))
 }
 
-fn parse_edge_info<T, const R: usize>(info_f: Vec<f64>) -> Result<T::JacobianT, ParseError>
-where
-    T: LieTrait<JacobianT = OMatrixf<f64, R, R>>,
-{
-    let mut info = T::JacobianT::zeros();
-    let mut it = info_f.into_iter();
-    for i in 0..T::OSIZE {
-        for j in i..T::OSIZE {
+fn parse_symmetric_upper<const R: usize>(
+    dim: usize,
+    vals: &[f64],
+) -> Result<OMatrixf<f64, R, R>, ParseError> {
+    let expected = dim * (dim + 1) / 2;
+    if vals.len() != expected {
+        return Err(ParseError::WrongValueCount {
+            expected,
+            actual: vals.len(),
+        });
+    }
+    let mut info = OMatrixf::<f64, R, R>::zeros();
+    let mut it = vals.iter().copied();
+    for i in 0..dim {
+        for j in i..dim {
             let local = it.next().ok_or(ParseError::MissingValue)?;
             info[(i, j)] = local;
             if i != j {
@@ -442,6 +472,13 @@ where
         }
     }
     Ok(info)
+}
+
+fn parse_edge_info<T, const R: usize>(info_f: &[f64]) -> Result<T::JacobianT, ParseError>
+where
+    T: LieTrait<JacobianT = OMatrixf<f64, R, R>>,
+{
+    parse_symmetric_upper::<R>(T::OSIZE, info_f)
 }
 
 impl<T, J, VertexTypes, const V: usize, const R: usize, const S: usize, Mode, Kind> IO
@@ -458,14 +495,10 @@ where
         let info_size = (T::OSIZE * (T::OSIZE + 1)) / 2;
         let (vertices, meas_f, info_f) = parse_edge_tokens::<V>(s, T::USIZE, info_size)?;
         let liemeas = ManifoldW::<T>::try_from_iterator(&meas_f)?;
-        let info = parse_edge_info::<T, R>(info_f)?;
+        let info = parse_edge_info::<T, R>(&info_f)?;
         Ok((
             1,
-            Box::<Self>::new(Self::try_new_raw(liemeas, vertices, info).map_err(|e| {
-                ParseError::InvalidValue {
-                    message: format!("invalid edge: {e}"),
-                }
-            })?),
+            Box::<Self>::new(Self::try_new_raw(liemeas, vertices, info).map_err(invalid_edge)?),
         ))
     }
 }
@@ -492,42 +525,20 @@ where
         let (vertices, meas_f, info_f) = parse_edge_tokens::<V>(s, T::USIZE, info_size)?;
         let liemeas =
             DualMeasurement::new_with_derived(ManifoldW::<T>::try_from_iterator(&meas_f)?);
-        let info = parse_edge_info::<T, R>(info_f)?;
+        let info = parse_edge_info::<T, R>(&info_f)?;
         Ok((
             1,
-            Box::<Self>::new(Self::try_new_raw(liemeas, vertices, info).map_err(|e| {
-                ParseError::InvalidValue {
-                    message: format!("invalid edge: {e}"),
-                }
-            })?),
+            Box::<Self>::new(Self::try_new_raw(liemeas, vertices, info).map_err(invalid_edge)?),
         ))
     }
 }
 
 impl IO for PointCam3dEdgeAnalytic {
     fn read(s: &str) -> Result<(usize, Box<Self>), ParseError> {
-        let mut c = s.split(' ').filter(|s| !s.is_empty());
-        let _tag = c.next().ok_or(ParseError::MissingTag)?;
-
-        let mut vertices_vec = Vec::with_capacity(2);
-        for _ in 0..2 {
-            let tok = c.next().ok_or(ParseError::MissingId)?;
-            let v = tok.parse::<usize>().map_err(|_| ParseError::BadId {
-                token: tok.to_string(),
-            })?;
-            vertices_vec.push(v);
-        }
-        let vertices: [usize; 2] =
-            vertices_vec
-                .try_into()
-                .map_err(|_| ParseError::InvalidValue {
-                    message: "wrong vertex id count: expected 2".to_string(),
-                })?;
-
-        let mut rest: Vec<f64> = Vec::new();
-        for tok in c {
-            rest.push(parse_f64(tok)?);
-        }
+        let mut t = Tokens::new(s);
+        let _tag = t.tag()?;
+        let vertices = t.ids::<2>()?;
+        let rest = t.rest_f64()?;
 
         // Supported layouts (after tag + 2 vertex ids):
         // - 5 values:  u v  info00 info01 info11
@@ -546,52 +557,26 @@ impl IO for PointCam3dEdgeAnalytic {
         };
 
         let liemeas = PointW::<SE2>::try_from_iterator(meas_f)?;
-
-        let mut info = CamInfo::zeros();
-        let mut it = info_f.iter().copied();
-        for i in 0..2 {
-            for j in i..2 {
-                let local = it.next().ok_or(ParseError::MissingValue)?;
-                info[(i, j)] = local;
-                if i != j {
-                    info[(j, i)] = local;
-                }
-            }
-        }
+        let info = parse_symmetric_upper::<2>(2, info_f)?;
         Ok((
             1,
-            Box::<Self>::new(Self::try_new_raw(liemeas, vertices, info).map_err(|e| {
-                ParseError::InvalidValue {
-                    message: e.to_string(),
-                }
-            })?),
+            Box::<Self>::new(Self::try_new_raw(liemeas, vertices, info).map_err(invalid_edge)?),
         ))
     }
 }
 
 impl IO for CamVertex {
     fn read(s: &str) -> Result<(usize, Box<Self>), ParseError> {
-        let mut c = s.split_whitespace();
-
-        c.next().ok_or(ParseError::MissingTag)?;
-
-        let id_tok = c.next().ok_or(ParseError::MissingId)?;
-        let id = id_tok.parse::<usize>().map_err(|_| ParseError::BadId {
-            token: id_tok.to_string(),
-        })?;
-
-        let mut data_floats = Vec::with_capacity(7);
-        for _ in 0..7 {
-            let val = parse_f64(c.next().ok_or(ParseError::MissingValue)?)?;
-            data_floats.push(val);
-        }
-
-        let fx = parse_f64(c.next().ok_or(ParseError::MissingValue)?)?;
-        let fy = parse_f64(c.next().ok_or(ParseError::MissingValue)?)?;
-        let cx = parse_f64(c.next().ok_or(ParseError::MissingValue)?)?;
-        let cy = parse_f64(c.next().ok_or(ParseError::MissingValue)?)?;
-        let baseline = parse_f64(c.next().ok_or(ParseError::MissingValue)?)?;
-        ensure_no_extra_tokens(c)?;
+        let mut t = Tokens::new(s);
+        let _tag = t.tag()?;
+        let id = t.id()?;
+        let data_floats = t.f64_n(7)?;
+        let fx = t.f64()?;
+        let fy = t.f64()?;
+        let cx = t.f64()?;
+        let cy = t.f64()?;
+        let baseline = t.f64()?;
+        t.ensure_end()?;
 
         let intrinsics = CameraIntrinsics {
             fx,
@@ -603,12 +588,8 @@ impl IO for CamVertex {
 
         let manifold_data = ManifoldW::<SE3>::try_from_iterator(&data_floats)?;
         // Match other vertex readers: parsed vertices are optimizable by default.
-        let vertex =
-            CamVertex::try_new_with_storage(manifold_data, true, intrinsics).map_err(|e| {
-                ParseError::InvalidValue {
-                    message: e.to_string(),
-                }
-            })?;
+        let vertex = CamVertex::try_new_with_storage(manifold_data, true, intrinsics)
+            .map_err(invalid_value)?;
         Ok((id, Box::new(vertex)))
     }
 }
