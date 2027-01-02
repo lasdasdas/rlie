@@ -1,3 +1,4 @@
+use super::rigid;
 use crate::io::{G2oParse, ParseError};
 use crate::lie_types::composition::CompositionSE3;
 use crate::lie_types::groups::so3::SO3;
@@ -23,12 +24,12 @@ impl<S: LieScalar + RealLift + RealPart + 'static> SE3<S> {
 impl<S: LieScalar + RealLift + RealPart + 'static> ManifoldW<SE3<S>> {
     #[must_use]
     pub fn get_rotation(&self) -> ActJacobianPointW<SE3<S>> {
-        ActJacobianPointW::<SE3<S>>::new(self.as_inner().fixed_view::<3, 3>(0, 0).into_owned())
+        ActJacobianPointW::<SE3<S>>::new(rigid::rotation_block::<S, 3, 4>(self.as_inner()))
     }
 
     #[must_use]
     pub fn get_translation(&self) -> PointW<SE3<S>> {
-        PointW::<SE3<S>>::new(self.as_inner().fixed_view::<3, 1>(0, 3).into_owned())
+        PointW::<SE3<S>>::new(rigid::translation_block::<S, 3, 4>(self.as_inner()))
     }
 }
 
@@ -292,18 +293,11 @@ impl<S: LieScalar + RealLift + RealPart + 'static> LieTrait for SE3<S> {
 
     fn point_jacobian_wrt_point(a: &ManifoldW<Self>) -> ActJacobianPointW<Self> {
         // Micro Lie Theory 166.
-        ActJacobianPointW::<Self>::new(a.as_inner().fixed_view::<3, 3>(0, 0).into_owned())
+        ActJacobianPointW::<Self>::new(rigid::rotation_block::<S, 3, 4>(a.as_inner()))
     }
 
     fn manifold_inverse(a: &ManifoldW<Self>) -> ManifoldW<Self> {
-        // SE(3) homogeneous inverse: [R^T, -R^T*t; 0, 1].
-        let r = a.as_inner().fixed_view::<3, 3>(0, 0).into_owned();
-        let t = a.as_inner().fixed_view::<3, 1>(0, 3).into_owned();
-        let rt = r.transpose();
-        let mut out = OMatrixf::<S, 4, 4>::identity();
-        out.fixed_view_mut::<3, 3>(0, 0).copy_from(&rt);
-        out.fixed_view_mut::<3, 1>(0, 3).copy_from(&(-rt * t));
-        ManifoldW::new(out)
+        ManifoldW::new(rigid::inverse::<S, 3, 4>(a.as_inner()))
     }
 }
 

@@ -38,6 +38,7 @@ pub mod lie_types {
 
     /// Concrete Lie group implementations.
     pub mod groups {
+        mod rigid;
         pub mod se2;
         pub mod se3;
         pub mod so3;
