@@ -1,6 +1,4 @@
-use crate::edges::edge::{
-    Analytic, AnalyticJacobian, Autodiff, EdgeOf, JacobianMode, TypedEdge, VertexTuple,
-};
+use crate::edges::edge::{AnalyticJacobian, EdgeOf, JacobianMode, TypedEdge, VertexTuple};
 use crate::lie_types::groups::se2::SE2;
 use crate::lie_types::groups::se3::SE3;
 use crate::lie_types::groups::so3::SO3;
@@ -45,26 +43,16 @@ pub type PointLieEdge<T, Mode> = EdgeOf<
     PointLieKind,
 >;
 
-/// Analytic variant of [`PointLieEdge`].
-///
-/// Missing [`PointLieAnalyticSupported`] impls make this edge fail to
-/// compile for unsupported groups.
-pub type PointLieEdgeAnalytic<T> = PointLieEdge<T, Analytic>;
-
-/// Autodiff variant of [`PointLieEdge`].
-pub type PointLieEdgeAutodiff<T> = PointLieEdge<T, Autodiff>;
-
-/// SE3 pose-point edge constraint
-pub type PointLieSE3EdgeAnalytic = PointLieEdge<SE3, Analytic>;
-
-/// Heterogeneous dual SE3 pose-point edge.
-pub type PointLieSE3EdgeAutodiff = PointLieEdge<SE3, Autodiff>;
-
-/// SE2 pose-point edge constraint
-pub type PointLieSE2EdgeAnalytic = PointLieEdge<SE2, Analytic>;
-
-/// Heterogeneous dual SE2 pose-point edge.
-pub type PointLieSE2EdgeAutodiff = PointLieEdge<SE2, Autodiff>;
+super::common::lie_edge_mode_aliases!(
+    PointLieEdge<T, Mode>,
+    analytic: PointLieEdgeAnalytic,
+    "Analytic variant of [`PointLieEdge`].\n\nMissing [`PointLieAnalyticSupported`] impls make this edge fail to\ncompile for unsupported groups.",
+    autodiff: PointLieEdgeAutodiff, "Autodiff variant of [`PointLieEdge`].",
+    se3: PointLieSE3EdgeAnalytic, "SE3 pose-point edge constraint",
+    PointLieSE3EdgeAutodiff, "Heterogeneous dual SE3 pose-point edge.",
+    se2: PointLieSE2EdgeAnalytic, "SE2 pose-point edge constraint",
+    PointLieSE2EdgeAutodiff, "Heterogeneous dual SE2 pose-point edge.",
+);
 
 impl<T, Mode> TypedEdge<VertexTypes<T>> for PointLieEdge<T, Mode>
 where

@@ -1,8 +1,4 @@
-use crate::edges::edge::{
-    Analytic, AnalyticJacobian, Autodiff, EdgeOf, JacobianMode, TypedEdge, VertexTuple,
-};
-use crate::lie_types::groups::se2::SE2;
-use crate::lie_types::groups::se3::SE3;
+use crate::edges::edge::{AnalyticJacobian, EdgeOf, JacobianMode, TypedEdge, VertexTuple};
 use crate::lie_types::lie::{
     JacobianW, LieScalar, LieTrait, ManifoldOf, ManifoldW, RealLift, RealPart, TangentOf,
 };
@@ -21,23 +17,15 @@ pub type VertexTypes<T> = (LieVertex<T>,);
 pub type UnaryEdge<T, Mode> =
     EdgeOf<ManifoldW<T>, InfoMat<T>, 1, JacobianTypes<T>, VertexTypes<T>, Mode, UnaryKind>;
 
-/// Analytic variant of [`UnaryEdge`].
-pub type UnaryEdgeAnalytic<T> = UnaryEdge<T, Analytic>;
-
-/// Autodiff variant of [`UnaryEdge`].
-pub type UnaryEdgeAutodiff<T> = UnaryEdge<T, Autodiff>;
-
-/// SE3 unary edge constraint
-pub type UnarySE3EdgeAnalytic = UnaryEdge<SE3, Analytic>;
-
-/// SE3 unary edge constraint (autodiff Jacobians).
-pub type UnarySE3EdgeAutodiff = UnaryEdge<SE3, Autodiff>;
-
-/// SE2 unary edge constraint
-pub type UnarySE2EdgeAnalytic = UnaryEdge<SE2, Analytic>;
-
-/// SE2 unary edge constraint (autodiff Jacobians).
-pub type UnarySE2EdgeAutodiff = UnaryEdge<SE2, Autodiff>;
+super::common::lie_edge_mode_aliases!(
+    UnaryEdge<T, Mode>,
+    analytic: UnaryEdgeAnalytic, "Analytic variant of [`UnaryEdge`].",
+    autodiff: UnaryEdgeAutodiff, "Autodiff variant of [`UnaryEdge`].",
+    se3: UnarySE3EdgeAnalytic, "SE3 unary edge constraint",
+    UnarySE3EdgeAutodiff, "SE3 unary edge constraint (autodiff Jacobians).",
+    se2: UnarySE2EdgeAnalytic, "SE2 unary edge constraint",
+    UnarySE2EdgeAutodiff, "SE2 unary edge constraint (autodiff Jacobians).",
+);
 
 impl<T, Mode> TypedEdge<VertexTypes<T>> for UnaryEdge<T, Mode>
 where

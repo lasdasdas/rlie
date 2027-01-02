@@ -14,6 +14,7 @@ pub mod edges {
         pub mod cam_edge;
         pub mod cam_relative_edge;
         pub mod cam_relative_scale_free_edge;
+        mod common;
         pub mod pt_lie;
         pub mod unary_lie;
     }

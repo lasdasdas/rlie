@@ -1,10 +1,7 @@
 use crate::edges::dual_measurement::DualMeasurement;
 use crate::edges::edge::{
-    Analytic, AnalyticJacobian, Autodiff, EdgeOf, JacobianMode, ResidualSlice, TypedEdge,
-    VertexTuple,
+    AnalyticJacobian, EdgeOf, JacobianMode, ResidualSlice, TypedEdge, VertexTuple,
 };
-use crate::lie_types::groups::se2::SE2;
-use crate::lie_types::groups::se3::SE3;
 use crate::lie_types::lie::{
     JacobianW, LieScalar, LieTrait, ManifoldOf, ManifoldW, RealLift, RealPart, TangentOf,
 };
@@ -30,23 +27,15 @@ pub type BetweenEdge<T, Mode> = EdgeOf<
     BetweenKind,
 >;
 
-/// Analytic variant of [`BetweenEdge`].
-pub type BetweenEdgeAnalytic<T> = BetweenEdge<T, Analytic>;
-
-/// Autodiff variant of [`BetweenEdge`].
-pub type BetweenEdgeAutodiff<T> = BetweenEdge<T, Autodiff>;
-
-/// SE3-SE3 between edge constraint
-pub type BetweenSE3EdgeAnalytic = BetweenEdge<SE3, Analytic>;
-
-/// SE3-SE3 between edge constraint (autodiff Jacobians).
-pub type BetweenSE3EdgeAutodiff = BetweenEdge<SE3, Autodiff>;
-
-/// SE2-SE2 between edge constraint
-pub type BetweenSE2EdgeAnalytic = BetweenEdge<SE2, Analytic>;
-
-/// SE2-SE2 between edge constraint (autodiff Jacobians).
-pub type BetweenSE2EdgeAutodiff = BetweenEdge<SE2, Autodiff>;
+super::common::lie_edge_mode_aliases!(
+    BetweenEdge<T, Mode>,
+    analytic: BetweenEdgeAnalytic, "Analytic variant of [`BetweenEdge`].",
+    autodiff: BetweenEdgeAutodiff, "Autodiff variant of [`BetweenEdge`].",
+    se3: BetweenSE3EdgeAnalytic, "SE3-SE3 between edge constraint",
+    BetweenSE3EdgeAutodiff, "SE3-SE3 between edge constraint (autodiff Jacobians).",
+    se2: BetweenSE2EdgeAnalytic, "SE2-SE2 between edge constraint",
+    BetweenSE2EdgeAutodiff, "SE2-SE2 between edge constraint (autodiff Jacobians).",
+);
 
 impl<T> From<ManifoldW<T>> for DualMeasurement<ManifoldW<T>, JacobianW<T>>
 where
@@ -145,6 +134,7 @@ mod tests {
     )] // Test assertions use exact numeric comparisons/casts/indexing.
     use super::*;
     use crate::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
+    use crate::lie_types::groups::se3::SE3;
     use crate::vertices::vertex::LieVertex;
     use nalgebra as na;
 
