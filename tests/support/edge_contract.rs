@@ -7,6 +7,7 @@ use rlie::solvers::graph::{Graph, GraphError};
 use rlie::vertices::vertex::{BoxedVertex, DynVertexId, VertexTrait};
 
 use crate::assertions;
+use crate::fd::{clone_vertices, eval_residual, numerical_jacobian, vertex_refs};
 
 #[derive(Clone, Copy, Debug)]
 pub struct EdgeTolerances {
@@ -61,57 +62,6 @@ impl<E> EdgeFixture<E> {
             set_kernel,
         }
     }
-}
-
-fn vertex_refs(vertices: &[BoxedVertex]) -> Vec<&dyn VertexTrait> {
-    vertices
-        .iter()
-        .map(|v| v.as_ref() as &dyn VertexTrait)
-        .collect()
-}
-
-fn clone_vertices(vertices: &[BoxedVertex]) -> Vec<BoxedVertex> {
-    vertices.iter().map(|v| v.clone_as_box()).collect()
-}
-
-fn eval_residual<E: EdgeEvaluateTrait>(edge: &E, vertices: &[BoxedVertex]) -> na::DVector<f64> {
-    let refs = vertex_refs(vertices);
-    edge.get_residual(&refs)
-}
-
-fn perturb_vertex(base: &BoxedVertex, delta: &na::DVector<f64>) -> BoxedVertex {
-    let mut v = base.clone_as_box();
-    v.delta_update(delta);
-    v
-}
-
-pub fn numerical_jacobian<E: EdgeEvaluateTrait + EdgeTraitBase>(
-    edge: &E,
-    vertices: &[BoxedVertex],
-    eps: f64,
-) -> Vec<na::DMatrix<f64>> {
-    let mut blocks = Vec::with_capacity(vertices.len());
-    for slot in 0..vertices.len() {
-        let dim = vertices[slot].get_optim_size();
-        let rows = edge.get_residual_size();
-        let mut block = na::DMatrix::<f64>::zeros(rows, dim);
-        for k in 0..dim {
-            let mut dp = na::DVector::<f64>::zeros(dim);
-            let mut dm = na::DVector::<f64>::zeros(dim);
-            dp[k] = eps;
-            dm[k] = -eps;
-            let mut vp = clone_vertices(vertices);
-            let mut vm = clone_vertices(vertices);
-            vp[slot] = perturb_vertex(&vertices[slot], &dp);
-            vm[slot] = perturb_vertex(&vertices[slot], &dm);
-            let rp = eval_residual(edge, &vp);
-            let rm = eval_residual(edge, &vm);
-            let col = (&rp - &rm) / (2.0 * eps);
-            block.set_column(k, &col);
-        }
-        blocks.push(block);
-    }
-    blocks
 }
 
 fn expected_hessian<E: EdgeTraitBase>(edge: &E) -> na::DMatrix<f64> {
@@ -174,7 +124,7 @@ where
     E: EdgeTrait + GraphEdge + Clone + 'static,
 {
     // Structure / pre-linearization
-    let mut f = make();
+    let f = make();
     let n = f.vertices.len();
     let refs = vertex_refs(&f.vertices);
     assert_eq!(f.edge.get_vertices_size(), n);
@@ -216,7 +166,7 @@ where
     assert!(f.edge.cached_residual().is_none());
 
     // Cost / residual consistency (L2)
-    let mut f = make();
+    let f = make();
     let refs = vertex_refs(&f.vertices);
     let r = f.edge.try_get_residual(&refs).unwrap();
     let info = f.edge.get_info().clone_owned();
@@ -458,7 +408,7 @@ pub fn check_edge_graph_integration<E>(mut make: impl FnMut() -> EdgeFixture<E>)
 where
     E: EdgeTrait + GraphEdge + Clone + 'static,
 {
-    let mut f = make();
+    let f = make();
     let mut graph = Graph::default();
     let mut ids = Vec::new();
     for (i, v) in f.vertices.iter().enumerate() {

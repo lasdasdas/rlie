@@ -1,265 +1,54 @@
-//! Parametric comparisons between analytic and dual-linearized edge
-//! implementations. Each invocation supplies the two edge types and the data
-//! (measurement, information, vertices) and checks residual + every Jacobian
-//! block against each other at identical vertex states.
+//! Unique edge-parity and Lie-boundary coverage beyond the contract suite:
+//! external custom Lie type/edge support, identity-config SE3 parity, and
+//! small-angle/near-pi exp/log boundaries.
 #![allow(clippy::items_after_statements)] // Test keeps helper closures/fns near scenarios.
 
-use nalgebra as na;
-use rlie::io::G2oParse;
+#[path = "../support/assertions.rs"]
+mod assertions;
+#[path = "../support/edge_contract.rs"]
+mod edge_contract;
+#[path = "../support/fd.rs"]
+mod fd;
 
-use rlie::edges::edge::{ComputeJacobianTrait, EdgeEvaluateTrait, EdgeTraitBase};
+use rlie::edges::impls::binary_lie_between::{BetweenSE3EdgeAnalytic, BetweenSE3EdgeAutodiff};
 use rlie::lie_types::groups::se3::SE3;
-use rlie::lie_types::lie::ManifoldW;
+use rlie::lie_types::lie::{LieTrait, ManifoldW};
 use rlie::lie_types::matrix::SqMatrixTrait;
-use rlie::vertices::vertex::LieVertex;
+use rlie::vertices::vertex::{BoxedVertex, LieVertex};
 
-/// Generate a test comparing an analytic edge against its dual-autodiff twin.
-macro_rules! compare_edge_impls {
-    (
-        $name:ident,
-        analytic = $analytic:ty,
-        dual = $dual:ty,
-        info = $info:expr,
-        measurement = $z:expr,
-        vertices = [$($v:expr),+ $(,)?],
-        tol = $tol:expr,
-    ) => {
-        #[test]
-        fn $name() {
-            // One set of concrete vertices, shared by both edges.
-            let verts: Vec<rlie::vertices::vertex::BoxedVertex> =
-                vec![$(Box::new($v) as rlie::vertices::vertex::BoxedVertex),+];
-            let vrefs: Vec<&dyn rlie::vertices::vertex::VertexTrait> = verts.iter().map(|v| v.as_ref() as &dyn rlie::vertices::vertex::VertexTrait).collect();
-
-            let mut analytic = <$analytic>::try_new_raw($z, core::array::from_fn(|i| i), $info).unwrap();
-            let mut dual = <$dual>::try_new_raw($z, core::array::from_fn(|i| i), $info).unwrap();
-            <$analytic as ComputeJacobianTrait>::compute_jacobians(&mut analytic, &vrefs);
-            <$dual as ComputeJacobianTrait>::compute_jacobians(&mut dual, &vrefs);
-
-            let ra = <$analytic as EdgeEvaluateTrait>::get_residual(&analytic, &vrefs);
-            let rb = <$dual as EdgeEvaluateTrait>::get_residual(&dual, &vrefs);
-            assert!(
-                (&ra - &rb).abs().max() < $tol,
-                "residual mismatch: analytic {ra} vs dual {rb}"
-            );
-
-            for idx in 0..vrefs.len() {
-                let ja = <$analytic as EdgeTraitBase>::get_jacobian(&analytic, idx);
-                let jb = <$dual as EdgeTraitBase>::get_jacobian(&dual, idx);
-                assert_eq!(ja.shape(), jb.shape(), "block {idx} shape mismatch");
-                assert!(
-                    (&ja - &jb).abs().max() < $tol,
-                    "block {idx} mismatch: analytic\n{ja}\nvs dual\n{jb}"
-                );
-            }
-        }
-    };
+macro_rules! se3_identity_fixture {
+    ($edge_ty:ty) => {{
+        let edge = <$edge_ty>::try_new_raw(
+            ManifoldW::<SE3>::identity(),
+            [0, 1],
+            <SE3 as LieTrait>::JacobianT::identity(),
+        )
+        .unwrap();
+        edge_contract::EdgeFixture::new(
+            edge,
+            vec![
+                Box::new(LieVertex::<SE3>::new(ManifoldW::<SE3>::identity(), true)) as BoxedVertex,
+                Box::new(LieVertex::<SE3>::new(ManifoldW::<SE3>::identity(), true)) as BoxedVertex,
+            ],
+            edge_contract::EdgeTolerances::default(),
+            Box::new(|e| e.set_meas(ManifoldW::<SE3>::identity())),
+            Box::new(|e| e.try_set_info(<SE3 as LieTrait>::JacobianT::identity())),
+            Box::new(|e, ids| {
+                let arr: [usize; 2] = ids.try_into().unwrap();
+                e.set_vertices(arr);
+            }),
+            Box::new(|e, k| e.set_kernel(k)),
+        )
+    }};
 }
 
-fn se3(v: [f64; 6]) -> ManifoldW<SE3> {
-    rlie::lie_types::lie::TangentW::<rlie::lie_types::groups::se3::SE3>::na_new(v).eexp()
+#[test]
+fn se3_between_identity_parity() {
+    edge_contract::check_edge_parity::<BetweenSE3EdgeAnalytic, BetweenSE3EdgeAutodiff>(
+        || se3_identity_fixture!(BetweenSE3EdgeAnalytic),
+        || se3_identity_fixture!(BetweenSE3EdgeAutodiff),
+    );
 }
-
-compare_edge_impls!(
-    se3_between_nontrivial,
-    analytic = rlie::edges::impls::binary_lie_between::BetweenSE3EdgeAnalytic,
-    dual = rlie::edges::impls::binary_lie_between::BetweenSE3EdgeAutodiff,
-    info = na::SMatrix::<f64, 6, 6>::identity(),
-    measurement = se3([0.1, -0.2, 0.3, 0.02, 0.01, -0.03]),
-    vertices = [
-        LieVertex::<SE3>::new(se3([0.5, 0.1, -0.2, 0.03, -0.02, 0.05]), true),
-        LieVertex::<SE3>::new(se3([0.2, -0.1, 0.4, -0.01, 0.04, 0.02]), true),
-    ],
-    tol = 1e-6,
-);
-
-compare_edge_impls!(
-    se3_between_identity,
-    analytic = rlie::edges::impls::binary_lie_between::BetweenSE3EdgeAnalytic,
-    dual = rlie::edges::impls::binary_lie_between::BetweenSE3EdgeAutodiff,
-    info = na::SMatrix::<f64, 6, 6>::identity(),
-    measurement = ManifoldW::<SE3>::identity(),
-    vertices = [
-        LieVertex::<SE3>::new(ManifoldW::<SE3>::identity(), true),
-        LieVertex::<SE3>::new(ManifoldW::<SE3>::identity(), true),
-    ],
-    tol = 1e-6,
-);
-
-const fn se3_pt(v: [f64; 3]) -> rlie::lie_types::lie::PointW<SE3> {
-    rlie::lie_types::lie::PointW::new(rlie::na::types::OVectorf::<f64, 3>::new(v[0], v[1], v[2]))
-}
-
-compare_edge_impls!(
-    point_lie_heterogeneous,
-    analytic = rlie::edges::impls::pt_lie::PointLieSE3EdgeAnalytic,
-    dual = rlie::edges::impls::pt_lie::PointLieSE3EdgeAutodiff,
-    info = rlie::lie_types::lie::ActJacobianPointW::<SE3>::identity(),
-    measurement = se3_pt([0.2, 0.1, -0.3]),
-    vertices = [
-        LieVertex::<SE3>::new(se3([0.3, -0.2, 0.5, 0.1, -0.05, 0.07]), true),
-        rlie::vertices::vertex::PointLieVertex::<SE3>::new(se3_pt([2.0, -1.5, 4.0]), true),
-    ],
-    tol = 1e-6,
-);
-
-compare_edge_impls!(
-    point_cam_storage_heterogeneous,
-    analytic = rlie::edges::impls::cam_edge::PointCam3dEdgeAnalytic,
-    dual = rlie::edges::impls::cam_edge::PointCam3dEdgeAutodiff,
-    info = na::Matrix2::identity(),
-    measurement =
-        rlie::lie_types::lie::PointW::<rlie::lie_types::groups::se2::SE2>::try_from_iterator(&[
-            220.0, 190.0
-        ])
-        .unwrap(),
-    vertices = [
-        rlie::vertices::vertex::PointLieVertex::<SE3>::new(se3_pt([1.0, 2.0, 6.0]), true),
-        rlie::vertices::vertex::CamVertex::new_with_storage(
-            se3([0.2, -0.1, 0.3, 0.05, -0.02, 0.03]),
-            true,
-            rlie::vertices::vertex::CameraIntrinsics {
-                fx: 500.0,
-                fy: 520.0,
-                cx: 320.0,
-                cy: 240.0,
-                baseline: 0.1,
-            },
-        ),
-    ],
-    tol = 1e-5,
-);
-
-compare_edge_impls!(
-    se3_unary,
-    analytic = rlie::edges::impls::unary_lie::UnarySE3EdgeAnalytic,
-    dual = rlie::edges::impls::unary_lie::UnarySE3EdgeAutodiff,
-    info = na::SMatrix::<f64, 6, 6>::identity(),
-    measurement = se3([0.1, -0.2, 0.3, 0.02, 0.01, -0.03]),
-    vertices = [LieVertex::<SE3>::new(
-        se3([0.5, 0.1, -0.2, 0.03, -0.02, 0.05]),
-        true
-    )],
-    tol = 1e-6,
-);
-
-fn se2(v: [f64; 3]) -> rlie::lie_types::lie::ManifoldW<rlie::lie_types::groups::se2::SE2> {
-    rlie::lie_types::lie::TangentW::<rlie::lie_types::groups::se2::SE2>::na_new(v).eexp()
-}
-
-const fn se2_pt(v: [f64; 2]) -> rlie::lie_types::lie::PointW<rlie::lie_types::groups::se2::SE2> {
-    rlie::lie_types::lie::PointW::new(rlie::na::types::OVectorf::<f64, 2>::new(v[0], v[1]))
-}
-
-compare_edge_impls!(
-    se2_unary,
-    analytic = rlie::edges::impls::unary_lie::UnarySE2EdgeAnalytic,
-    dual = rlie::edges::impls::unary_lie::UnarySE2EdgeAutodiff,
-    info = na::SMatrix::<f64, 3, 3>::identity(),
-    measurement = se2([0.1, -0.2, 0.03]),
-    vertices = [LieVertex::<rlie::lie_types::groups::se2::SE2>::new(
-        se2([0.5, 0.1, -0.02]),
-        true
-    )],
-    tol = 1e-6,
-);
-
-compare_edge_impls!(
-    se2_between,
-    analytic = rlie::edges::impls::binary_lie_between::BetweenSE2EdgeAnalytic,
-    dual = rlie::edges::impls::binary_lie_between::BetweenSE2EdgeAutodiff,
-    info = na::SMatrix::<f64, 3, 3>::identity(),
-    measurement = se2([0.1, -0.2, 0.03]),
-    vertices = [
-        LieVertex::<rlie::lie_types::groups::se2::SE2>::new(se2([0.5, 0.1, -0.02]), true),
-        LieVertex::<rlie::lie_types::groups::se2::SE2>::new(se2([0.2, -0.1, 0.04]), true),
-    ],
-    tol = 1e-6,
-);
-
-compare_edge_impls!(
-    se2_point_lie,
-    analytic = rlie::edges::impls::pt_lie::PointLieSE2EdgeAnalytic,
-    dual = rlie::edges::impls::pt_lie::PointLieSE2EdgeAutodiff,
-    info = rlie::lie_types::lie::ActJacobianPointW::<rlie::lie_types::groups::se2::SE2>::identity(),
-    measurement = se2_pt([0.2, -0.1]),
-    vertices = [
-        LieVertex::<rlie::lie_types::groups::se2::SE2>::new(se2([0.3, -0.2, 0.05]), true),
-        rlie::vertices::vertex::PointLieVertex::<rlie::lie_types::groups::se2::SE2>::new(
-            se2_pt([2.0, -1.5]),
-            true
-        ),
-    ],
-    tol = 1e-6,
-);
-
-const fn cam_vertex(pose: ManifoldW<SE3>) -> rlie::vertices::vertex::CamVertex {
-    rlie::vertices::vertex::CamVertex::new_with_storage(
-        pose,
-        true,
-        rlie::vertices::vertex::CameraIntrinsics {
-            fx: 500.0,
-            fy: 520.0,
-            cx: 320.0,
-            cy: 240.0,
-            baseline: 0.1,
-        },
-    )
-}
-
-compare_edge_impls!(
-    cam_relative_se3,
-    analytic = rlie::edges::impls::cam_relative_edge::CamRelativeSE3EdgeAnalytic,
-    dual = rlie::edges::impls::cam_relative_edge::CamRelativeSE3EdgeAutodiff,
-    info = na::SMatrix::<f64, 6, 6>::identity(),
-    measurement = se3([0.1, -0.2, 0.3, 0.02, 0.01, -0.03]),
-    vertices = [
-        cam_vertex(se3([0.5, 0.1, -0.2, 0.03, -0.02, 0.05])),
-        cam_vertex(se3([0.2, -0.1, 0.4, -0.01, 0.04, 0.02])),
-    ],
-    tol = 1e-6,
-);
-
-compare_edge_impls!(
-    cam_relative_scale_free_se3,
-    analytic =
-        rlie::edges::impls::cam_relative_scale_free_edge::CamRelativeScaleFreeSE3EdgeAnalytic,
-    dual = rlie::edges::impls::cam_relative_scale_free_edge::CamRelativeScaleFreeSE3EdgeAutodiff,
-    info = na::SMatrix::<f64, 6, 6>::identity(),
-    measurement = se3([0.1, -0.2, 0.3, 0.02, 0.01, -0.03]),
-    vertices = [
-        cam_vertex(se3([0.5, 0.1, -0.2, 0.03, -0.02, 0.05])),
-        cam_vertex(se3([0.2, -0.1, 0.4, -0.01, 0.04, 0.02])),
-    ],
-    tol = 1e-5,
-);
-
-compare_edge_impls!(
-    point_cam_calib_3d,
-    analytic = rlie::edges::impls::cam_edge::PointCamCalib3dEdgeAnalytic,
-    dual = rlie::edges::impls::cam_edge::PointCamCalib3dEdgeAutodiff,
-    info = na::Matrix2::new(2.0, 0.1, 0.1, 1.5),
-    measurement =
-        rlie::lie_types::lie::PointW::<rlie::lie_types::groups::se2::SE2>::try_from_iterator(&[
-            310.0, 245.0
-        ])
-        .unwrap(),
-    vertices = [
-        rlie::vertices::vertex::PointLieVertex::<SE3>::new(se3_pt([0.4, -0.2, 3.0]), true),
-        rlie::vertices::vertex::SE3Vertex::new(se3([0.1, -0.05, 0.2, 0.02, -0.01, 0.03]), true),
-        rlie::vertices::vertex::CamCalibVertex::from_intrinsics(
-            rlie::vertices::vertex::CameraIntrinsics {
-                fx: 100.0,
-                fy: 100.0,
-                cx: 320.0,
-                cy: 240.0,
-                baseline: 0.1,
-            },
-            true
-        ),
-    ],
-    tol = 1e-5,
-);
 
 /// Proof of external extensibility: a completely new Lie group `R1<S>` with
 /// no changes to any hardcoded rlie list. Implementing `LieTrait` (with its
