@@ -1,10 +1,9 @@
-use std::hint::black_box;
-
 use criterion::{Criterion, criterion_group, criterion_main};
 
 use rlie::solvers::graph::Graph;
-use rlie::solvers::solver_traits::{LM, LMOpts, SolveResult, SolverTraits};
-use rlie::solvers::sparse_solver::SparseSolver;
+
+#[path = "common/mod.rs"]
+mod common;
 
 mod se2_chain_scope {
     pub mod rlie {
@@ -23,20 +22,9 @@ fn build_se2_chain(n: usize) -> Graph {
 }
 
 fn bench_sparse_lm(c: &mut Criterion) {
+    let base = build_se2_chain(50);
     c.bench_function("sparse_lm_se2_chain_50", |b| {
-        b.iter(|| {
-            let mut graph = build_se2_chain(50);
-            let mut solver = SparseSolver::new(&mut graph).unwrap();
-            let res: SolveResult = <SparseSolver as SolverTraits<LM>>::solve(
-                &mut solver,
-                LMOpts {
-                    max_iter: 10,
-                    ..LMOpts::default()
-                },
-            )
-            .unwrap();
-            let _ = black_box(res.chi);
-        });
+        common::bench_sparse_lm_batched(b, &base, 10);
     });
 }
 

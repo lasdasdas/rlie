@@ -53,7 +53,7 @@ impl Se2ChainOptions {
     }
 }
 
-pub fn se2_problem_options() -> Se2ChainOptions {
+pub const fn se2_problem_options() -> Se2ChainOptions {
     let mut opts = Se2ChainOptions::new(5);
     opts.init_noise = Some([0.2, -0.1, 0.15]);
     opts.loop_closure = Some(Se2LoopClosure { info_scale: 10.0 });
