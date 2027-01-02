@@ -58,6 +58,114 @@ pub trait SolverTraits<SolverType: SolverAlgTrait> {
     }
 }
 
+/// Convenience methods for solvers implementing GN, LM, and dogleg.
+///
+/// Import this trait to call `solve_gn`, `solve_lm`, or `solve_dogleg` directly
+/// on solver values.
+pub trait SolverExt: SolverTraits<GN> + SolverTraits<LM> + SolverTraits<Dogleg> {
+    /// Runs Gauss-Newton optimization.
+    ///
+    /// # Errors
+    ///
+    /// Returns the solver's error type when option validation, graph evaluation,
+    /// or assembly fails.
+    fn solve_gn(&mut self, opts: GNOpts) -> Result<SolveResult, <Self as SolverTraits<GN>>::Error> {
+        <Self as SolverTraits<GN>>::solve(self, opts)
+    }
+
+    /// Runs Levenberg-Marquardt optimization.
+    ///
+    /// # Errors
+    ///
+    /// Returns the solver's error type when option validation, graph evaluation,
+    /// or assembly fails.
+    fn solve_lm(&mut self, opts: LMOpts) -> Result<SolveResult, <Self as SolverTraits<LM>>::Error> {
+        <Self as SolverTraits<LM>>::solve(self, opts)
+    }
+
+    /// Runs Powell dogleg optimization.
+    ///
+    /// # Errors
+    ///
+    /// Returns the solver's error type when option validation, graph evaluation,
+    /// or assembly fails.
+    fn solve_dogleg(
+        &mut self,
+        opts: DoglegOpts,
+    ) -> Result<SolveResult, <Self as SolverTraits<Dogleg>>::Error> {
+        <Self as SolverTraits<Dogleg>>::solve(self, opts)
+    }
+}
+
+impl<T> SolverExt for T where T: SolverTraits<GN> + SolverTraits<LM> + SolverTraits<Dogleg> {}
+
+macro_rules! impl_solver_ext_inherent {
+    ($solver:ident, $lt:lifetime) => {
+        impl<$lt> $solver<$lt> {
+            /// Runs Gauss-Newton optimization.
+            ///
+            /// # Errors
+            ///
+            /// Returns the solver's error type when option validation, graph evaluation,
+            /// or assembly fails.
+            pub fn solve_gn(
+                &mut self,
+                opts: $crate::solvers::solver_traits::GNOpts,
+            ) -> Result<
+                $crate::solvers::solver_traits::SolveResult,
+                <Self as $crate::solvers::solver_traits::SolverTraits<
+                    $crate::solvers::solver_traits::GN,
+                >>::Error,
+            > {
+                <Self as $crate::solvers::solver_traits::SolverTraits<
+                    $crate::solvers::solver_traits::GN,
+                >>::solve(self, opts)
+            }
+
+            /// Runs Levenberg-Marquardt optimization.
+            ///
+            /// # Errors
+            ///
+            /// Returns the solver's error type when option validation, graph evaluation,
+            /// or assembly fails.
+            pub fn solve_lm(
+                &mut self,
+                opts: $crate::solvers::solver_traits::LMOpts,
+            ) -> Result<
+                $crate::solvers::solver_traits::SolveResult,
+                <Self as $crate::solvers::solver_traits::SolverTraits<
+                    $crate::solvers::solver_traits::LM,
+                >>::Error,
+            > {
+                <Self as $crate::solvers::solver_traits::SolverTraits<
+                    $crate::solvers::solver_traits::LM,
+                >>::solve(self, opts)
+            }
+
+            /// Runs Powell dogleg optimization.
+            ///
+            /// # Errors
+            ///
+            /// Returns the solver's error type when option validation, graph evaluation,
+            /// or assembly fails.
+            pub fn solve_dogleg(
+                &mut self,
+                opts: $crate::solvers::solver_traits::DoglegOpts,
+            ) -> Result<
+                $crate::solvers::solver_traits::SolveResult,
+                <Self as $crate::solvers::solver_traits::SolverTraits<
+                    $crate::solvers::solver_traits::Dogleg,
+                >>::Error,
+            > {
+                <Self as $crate::solvers::solver_traits::SolverTraits<
+                    $crate::solvers::solver_traits::Dogleg,
+                >>::solve(self, opts)
+            }
+        }
+    };
+}
+pub(crate) use impl_solver_ext_inherent;
+
 /// Options for Levenberg–Marquardt optimization.
 ///
 /// All fields are honoured by both `SparseSolver` and `BayesSolver`, except

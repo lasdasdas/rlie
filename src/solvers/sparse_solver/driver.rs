@@ -7,10 +7,25 @@
 use crate::solvers::graph::{Graph, GraphError, VertexStateBackup};
 use crate::solvers::lm_policy::{StepDecision, chi2_converged, decide_lm_step, gradient_converged};
 use crate::solvers::solver_traits::{
-    DoglegOpts, GNOpts, LMOpts, OptValidationError, SolveResult, StopReason,
+    Dogleg, DoglegOpts, GN, GNOpts, LM, LMOpts, OptValidationError, SolveResult, SolverTraits,
+    StopReason,
 };
 
 use super::SparseSolverError;
+
+/// Validates graph structure and rejects linear factors unsupported by batch solvers.
+pub(crate) fn precheck_batch_graph(graph: &Graph) -> Result<(), SparseSolverError> {
+    graph.validate()?;
+    for edge_id in graph.factor_ids() {
+        let Some(edge) = graph.factor_raw(edge_id) else {
+            continue;
+        };
+        if edge.is_linear_factor() {
+            return Err(SparseSolverError::UnsupportedFactorKind { edge: edge_id });
+        }
+    }
+    Ok(())
+}
 
 /// Error type accepted by the shared batch-solver drivers.
 pub(crate) trait BatchSolverError:
@@ -42,6 +57,137 @@ pub(crate) trait SparseAssemblerOps {
     fn gradient(&self) -> &nalgebra::DVector<f64>;
     fn hessian_mul(&self, x: &nalgebra::DVector<f64>) -> nalgebra::DVector<f64>;
 }
+
+/// Assembler construction hook for the shared batch-solver shell.
+pub(crate) trait BatchAssembler: SparseAssemblerOps + Sized {
+    type Config: Copy;
+
+    fn build(graph: &Graph, config: Self::Config) -> Result<Self, Self::Error>;
+}
+
+/// Shared state for lazily constructed batch sparse solvers.
+pub(crate) struct BatchSolverShell<'a, A: BatchAssembler> {
+    base: &'a mut Graph,
+    config: A::Config,
+    pub(crate) assembler: Option<A>,
+}
+
+impl<'a, A: BatchAssembler> BatchSolverShell<'a, A> {
+    pub(crate) const fn new(base: &'a mut Graph, config: A::Config) -> Self {
+        Self {
+            base,
+            config,
+            assembler: None,
+        }
+    }
+
+    #[must_use]
+    pub(crate) const fn graph(&self) -> &Graph {
+        self.base
+    }
+
+    fn assembler_and_base(&mut self) -> Result<(&mut Graph, &mut A), A::Error> {
+        if self.assembler.is_none() {
+            let assembler = A::build(self.base, self.config)?;
+            self.assembler = Some(assembler);
+        }
+        let Self {
+            base, assembler, ..
+        } = self;
+        let Some(assembler) = assembler.as_mut() else {
+            return Err(
+                SparseSolverError::invariant("batch sparse assembler was not initialized").into(),
+            );
+        };
+        Ok((&mut **base, assembler))
+    }
+}
+
+impl<A: BatchAssembler> SolverTraits<GN> for BatchSolverShell<'_, A> {
+    type Error = A::Error;
+
+    fn solve(&mut self, opts: GNOpts) -> Result<SolveResult, Self::Error> {
+        opts.validate()?;
+        let generation = self.base.generation();
+        let (base, assembler) = self.assembler_and_base()?;
+        solve_gn(base, assembler, generation, opts)
+    }
+}
+
+impl<A: BatchAssembler> SolverTraits<LM> for BatchSolverShell<'_, A> {
+    type Error = A::Error;
+
+    fn solve(&mut self, opts: LMOpts) -> Result<SolveResult, Self::Error> {
+        opts.validate()?;
+        let generation = self.base.generation();
+        let (base, assembler) = self.assembler_and_base()?;
+        solve_lm(base, assembler, generation, opts)
+    }
+}
+
+impl<A: BatchAssembler> SolverTraits<Dogleg> for BatchSolverShell<'_, A> {
+    type Error = A::Error;
+
+    fn solve(&mut self, opts: DoglegOpts) -> Result<SolveResult, Self::Error> {
+        opts.validate()?;
+        let generation = self.base.generation();
+        let (base, assembler) = self.assembler_and_base()?;
+        solve_dogleg(base, assembler, generation, &opts)
+    }
+}
+
+macro_rules! impl_batch_solver_traits {
+    ($solver:ty, $err:ty) => {
+        impl $crate::solvers::solver_traits::SolverTraits<$crate::solvers::solver_traits::GN>
+            for $solver
+        {
+            type Error = $err;
+
+            fn solve(
+                &mut self,
+                opts: $crate::solvers::solver_traits::GNOpts,
+            ) -> Result<$crate::solvers::solver_traits::SolveResult, Self::Error> {
+                $crate::solvers::solver_traits::SolverTraits::<$crate::solvers::solver_traits::GN>::solve(
+                    &mut self.core,
+                    opts,
+                )
+            }
+        }
+
+        impl $crate::solvers::solver_traits::SolverTraits<$crate::solvers::solver_traits::LM>
+            for $solver
+        {
+            type Error = $err;
+
+            fn solve(
+                &mut self,
+                opts: $crate::solvers::solver_traits::LMOpts,
+            ) -> Result<$crate::solvers::solver_traits::SolveResult, Self::Error> {
+                $crate::solvers::solver_traits::SolverTraits::<$crate::solvers::solver_traits::LM>::solve(
+                    &mut self.core,
+                    opts,
+                )
+            }
+        }
+
+        impl $crate::solvers::solver_traits::SolverTraits<$crate::solvers::solver_traits::Dogleg>
+            for $solver
+        {
+            type Error = $err;
+
+            fn solve(
+                &mut self,
+                opts: $crate::solvers::solver_traits::DoglegOpts,
+            ) -> Result<$crate::solvers::solver_traits::SolveResult, Self::Error> {
+                $crate::solvers::solver_traits::SolverTraits::<$crate::solvers::solver_traits::Dogleg>::solve(
+                    &mut self.core,
+                    opts,
+                )
+            }
+        }
+    };
+}
+pub(crate) use impl_batch_solver_traits;
 
 pub(crate) fn solve_gn<A>(
     base: &mut Graph,

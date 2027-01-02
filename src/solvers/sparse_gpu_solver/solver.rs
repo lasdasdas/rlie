@@ -1,6 +1,8 @@
-use crate::solvers::graph::{Graph, GraphError};
-use crate::solvers::solver_traits::{
-    Dogleg, DoglegOpts, GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits,
+use crate::solvers::graph::Graph;
+use crate::solvers::solver_traits::impl_solver_ext_inherent;
+use crate::solvers::sparse_solver::Ordering;
+use crate::solvers::sparse_solver::driver::{
+    BatchSolverShell, impl_batch_solver_traits, precheck_batch_graph,
 };
 
 use super::assembly::GpuSparseAssembler;
@@ -14,8 +16,7 @@ pub use super::error::SparseGpuSolverError;
 /// The solver mutably borrows the graph, so concurrent solver runs on the same
 /// graph are prevented by the borrow checker.
 pub struct SparseGpuSolver<'a> {
-    base: &'a mut Graph,
-    assembler: Option<GpuSparseAssembler>,
+    core: BatchSolverShell<'a, GpuSparseAssembler>,
 }
 
 impl<'a> SparseGpuSolver<'a> {
@@ -27,17 +28,17 @@ impl<'a> SparseGpuSolver<'a> {
     /// Returns [`SparseGpuSolverError`] if the graph is structurally invalid or
     /// contains a linear factor.
     pub fn new(base: &'a mut Graph) -> Result<Self, SparseGpuSolverError> {
-        Self::with_ordering(base, crate::solvers::sparse_solver::Ordering::Amd)
+        Self::with_ordering(base, Ordering::Amd)
     }
 
-    /// Builds a solver for 2-D data.
+    /// Builds a solver for 2-D data (ordering is ignored by cuDSS).
     ///
     /// # Errors
     ///
     /// Returns [`SparseGpuSolverError`] if the graph is structurally invalid or
     /// contains a linear factor.
     pub fn new_2d(base: &'a mut Graph) -> Result<Self, SparseGpuSolverError> {
-        Self::new(base)
+        Self::with_ordering(base, Ordering::Auto)
     }
 
     /// Builds a solver. `ordering` is accepted for API parity; cuDSS uses its own reordering.
@@ -48,112 +49,23 @@ impl<'a> SparseGpuSolver<'a> {
     /// contains a linear factor.
     pub fn with_ordering(
         base: &'a mut Graph,
-        _ordering: crate::solvers::sparse_solver::Ordering,
+        _ordering: Ordering,
     ) -> Result<Self, SparseGpuSolverError> {
-        base.validate()?;
+        precheck_batch_graph(base)?;
         super::workspace::preload_runtime()?;
-        for edge_id in base.factor_ids() {
-            let Some(edge) = base.factor_raw(edge_id) else {
-                continue;
-            };
-            if edge.is_linear_factor() {
-                return Err(
-                    crate::solvers::sparse_solver::SparseSolverError::UnsupportedFactorKind {
-                        edge: edge_id,
-                    }
-                    .into(),
-                );
-            }
-        }
         Ok(Self {
-            base,
-            assembler: None,
+            core: BatchSolverShell::new(base, ()),
         })
     }
 
     #[must_use]
     pub const fn graph(&self) -> &Graph {
-        self.base
-    }
-
-    /// Solves with Gauss-Newton.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`SparseGpuSolverError`] on graph/linearization/factorization failures.
-    pub fn solve_gn(&mut self, opts: GNOpts) -> Result<SolveResult, SparseGpuSolverError> {
-        <Self as SolverTraits<GN>>::solve(self, opts)
-    }
-
-    /// Solves with Levenberg-Marquardt.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`SparseGpuSolverError`] on graph/linearization/factorization failures.
-    pub fn solve_lm(&mut self, opts: LMOpts) -> Result<SolveResult, SparseGpuSolverError> {
-        <Self as SolverTraits<LM>>::solve(self, opts)
-    }
-
-    /// Solves with Powell dogleg.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`SparseGpuSolverError`] on graph/linearization/factorization failures.
-    pub fn solve_dogleg(&mut self, opts: DoglegOpts) -> Result<SolveResult, SparseGpuSolverError> {
-        <Self as SolverTraits<Dogleg>>::solve(self, opts)
-    }
-
-    fn assembler_and_base(
-        &mut self,
-    ) -> Result<(&mut Graph, &mut GpuSparseAssembler), SparseGpuSolverError> {
-        if self.assembler.is_none() {
-            self.assembler = Some(GpuSparseAssembler::try_new(self.base)?);
-        }
-        let Self {
-            base, assembler, ..
-        } = self;
-        let Some(assembler) = assembler.as_mut() else {
-            return Err(GraphError::Invariant {
-                message: "gpu sparse assembler was not initialized".to_string(),
-            }
-            .into());
-        };
-        Ok((&mut **base, assembler))
+        self.core.graph()
     }
 }
 
-impl SolverTraits<GN> for SparseGpuSolver<'_> {
-    type Error = SparseGpuSolverError;
-
-    fn solve(&mut self, opts: GNOpts) -> Result<SolveResult, Self::Error> {
-        opts.validate()?;
-        let generation = self.base.generation();
-        let (base, assembler) = self.assembler_and_base()?;
-        crate::solvers::sparse_solver::driver::solve_gn(base, assembler, generation, opts)
-    }
-}
-
-impl SolverTraits<LM> for SparseGpuSolver<'_> {
-    type Error = SparseGpuSolverError;
-
-    fn solve(&mut self, opts: LMOpts) -> Result<SolveResult, Self::Error> {
-        opts.validate()?;
-        let generation = self.base.generation();
-        let (base, assembler) = self.assembler_and_base()?;
-        crate::solvers::sparse_solver::driver::solve_lm(base, assembler, generation, opts)
-    }
-}
-
-impl SolverTraits<Dogleg> for SparseGpuSolver<'_> {
-    type Error = SparseGpuSolverError;
-
-    fn solve(&mut self, opts: DoglegOpts) -> Result<SolveResult, Self::Error> {
-        opts.validate()?;
-        let generation = self.base.generation();
-        let (base, assembler) = self.assembler_and_base()?;
-        crate::solvers::sparse_solver::driver::solve_dogleg(base, assembler, generation, &opts)
-    }
-}
+impl_batch_solver_traits!(SparseGpuSolver<'_>, SparseGpuSolverError);
+impl_solver_ext_inherent!(SparseGpuSolver, 'a);
 
 #[cfg(test)]
 mod tests {
@@ -162,7 +74,8 @@ mod tests {
     use crate::edges::impls::binary_lie_between::BetweenSE2EdgeAnalytic;
     use crate::lie_types::groups::se2::SE2;
     use crate::lie_types::lie::{LieTrait, TangentW};
-    use crate::solvers::graph::{Graph, GraphError};
+    use crate::solvers::graph::Graph;
+    use crate::solvers::solver_traits::LMOpts;
     use crate::solvers::sparse_solver::SparseSolver;
     use crate::vertices::vertex::SE2Vertex;
 

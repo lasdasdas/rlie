@@ -8,7 +8,7 @@ use rayon::prelude::*;
 
 use crate::edges::edge::EdgeTrait;
 use crate::solvers::graph::{Graph, GraphError, VertexLayout};
-use crate::solvers::sparse_solver::driver::{BatchSolverError, SparseAssemblerOps};
+use crate::solvers::sparse_solver::driver::{BatchAssembler, BatchSolverError, SparseAssemblerOps};
 use crate::solvers::sparse_solver::error::SparseSolverError;
 use crate::solvers::sparse_solver::workspace::{
     BlockGraph, BlockIncidence, Ordering, SparseWorkspace,
@@ -2549,6 +2549,14 @@ impl AssemblerCore<CpuBackend> {
     #[cfg(test)]
     pub(crate) fn workspace_values_ptr(&self) -> *const f64 {
         self.workspace.mat.val().as_ptr()
+    }
+}
+
+impl BatchAssembler for SparseAssembler {
+    type Config = Ordering;
+
+    fn build(graph: &Graph, ordering: Ordering) -> Result<Self, Self::Error> {
+        Self::try_new(graph, ordering)
     }
 }
 

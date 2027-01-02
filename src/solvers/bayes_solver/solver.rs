@@ -14,7 +14,7 @@ pub use crate::solvers::bayes_solver::error::BayesSolverError;
 use crate::solvers::lm_policy::{StepDecision, decide_lm_step};
 use crate::solvers::solver_traits::{
     Dogleg, DoglegOpts, GN, GNOpts, LM, LMOpts, OptValidationError, SolveResult, SolverTraits,
-    StopReason,
+    StopReason, impl_solver_ext_inherent,
 };
 use crate::solvers::sparse_solver::solver::SparseSolver;
 use crate::vertices::vertex::{BoxedVertex, VertexId};
@@ -110,33 +110,6 @@ impl<'a> BayesSolver<'a> {
     #[must_use]
     pub const fn config(&self) -> &BayesSolverConfig {
         &self.config
-    }
-
-    /// Solves with Gauss-Newton (inherent convenience, avoids UFCS).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`BayesSolverError`] on graph/linearization/factorization/option failures.
-    pub fn solve_gn(&mut self, opts: GNOpts) -> Result<SolveResult, BayesSolverError> {
-        <Self as SolverTraits<GN>>::solve(self, opts)
-    }
-
-    /// Solves with Levenberg-Marquardt (inherent convenience, avoids UFCS).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`BayesSolverError`] on graph/linearization/factorization/option failures.
-    pub fn solve_lm(&mut self, opts: LMOpts) -> Result<SolveResult, BayesSolverError> {
-        <Self as SolverTraits<LM>>::solve(self, opts)
-    }
-
-    /// Solves with Powell dogleg (inherent convenience, avoids UFCS).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`BayesSolverError`] on graph/linearization/factorization/option failures.
-    pub fn solve_dogleg(&mut self, opts: DoglegOpts) -> Result<SolveResult, BayesSolverError> {
-        <Self as SolverTraits<Dogleg>>::solve(self, opts)
     }
 
     /// Sets the relinearization threshold.
@@ -323,6 +296,8 @@ impl SolverTraits<Dogleg> for BayesSolver<'_> {
         self.run_dogleg(&opts)
     }
 }
+
+impl_solver_ext_inherent!(BayesSolver, 'a);
 
 impl BayesSolver<'_> {
     fn run_dogleg(&mut self, opts: &DoglegOpts) -> Result<SolveResult, BayesSolverError> {

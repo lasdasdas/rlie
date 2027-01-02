@@ -2,11 +2,12 @@
 #![allow(clippy::similar_names, clippy::redundant_pub_crate)]
 
 use crate::solvers::graph::Graph;
-use crate::solvers::solver_traits::{
-    Dogleg, DoglegOpts, GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits,
-};
+use crate::solvers::solver_traits::impl_solver_ext_inherent;
 use crate::solvers::sparse_solver::Ordering;
 use crate::solvers::sparse_solver::assembly::SparseAssembler;
+use crate::solvers::sparse_solver::driver::{
+    BatchSolverShell, impl_batch_solver_traits, precheck_batch_graph,
+};
 
 #[cfg(test)]
 use crate::solvers::graph::GraphError;
@@ -24,9 +25,7 @@ pub use crate::solvers::sparse_solver::error::SparseSolverError;
 /// The solver mutably borrows the graph, so concurrent solver runs on the same
 /// graph are prevented by the borrow checker.
 pub struct SparseSolver<'a> {
-    base: &'a mut Graph,
-    ordering: Ordering,
-    assembler: Option<SparseAssembler>,
+    core: BatchSolverShell<'a, SparseAssembler>,
 }
 
 impl<'a> SparseSolver<'a> {
@@ -57,34 +56,7 @@ impl<'a> SparseSolver<'a> {
 
     #[must_use]
     pub const fn graph(&self) -> &Graph {
-        self.base
-    }
-
-    /// Solves with Gauss-Newton (inherent convenience, avoids UFCS).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`SparseSolverError`] on graph/linearization/factorization failures.
-    pub fn solve_gn(&mut self, opts: GNOpts) -> Result<SolveResult, SparseSolverError> {
-        <Self as SolverTraits<GN>>::solve(self, opts)
-    }
-
-    /// Solves with Levenberg-Marquardt (inherent convenience, avoids UFCS).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`SparseSolverError`] on graph/linearization/factorization failures.
-    pub fn solve_lm(&mut self, opts: LMOpts) -> Result<SolveResult, SparseSolverError> {
-        <Self as SolverTraits<LM>>::solve(self, opts)
-    }
-
-    /// Solves with Powell dogleg (inherent convenience, avoids UFCS).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`SparseSolverError`] on graph/linearization/factorization failures.
-    pub fn solve_dogleg(&mut self, opts: DoglegOpts) -> Result<SolveResult, SparseSolverError> {
-        <Self as SolverTraits<Dogleg>>::solve(self, opts)
+        self.core.graph()
     }
 
     /// Builds a solver with an explicit ordering (or [`Ordering::Auto`]).
@@ -97,72 +69,15 @@ impl<'a> SparseSolver<'a> {
         base: &'a mut Graph,
         ordering: Ordering,
     ) -> Result<Self, SparseSolverError> {
-        base.validate()?;
-        for edge_id in base.factor_ids() {
-            let Some(edge) = base.factor_raw(edge_id) else {
-                continue;
-            };
-            if edge.is_linear_factor() {
-                return Err(SparseSolverError::UnsupportedFactorKind { edge: edge_id });
-            }
-        }
+        precheck_batch_graph(base)?;
         Ok(Self {
-            base,
-            ordering,
-            assembler: None,
+            core: BatchSolverShell::new(base, ordering),
         })
     }
-
-    fn assembler_and_base(
-        &mut self,
-    ) -> Result<(&mut Graph, &mut SparseAssembler), SparseSolverError> {
-        if self.assembler.is_none() {
-            self.assembler = Some(SparseAssembler::try_new(self.base, self.ordering)?);
-        }
-        let Self {
-            base, assembler, ..
-        } = self;
-        let Some(assembler) = assembler.as_mut() else {
-            return Err(SparseSolverError::invariant(
-                "sparse assembler was not initialized".to_string(),
-            ));
-        };
-        Ok((&mut **base, assembler))
-    }
 }
 
-impl SolverTraits<GN> for SparseSolver<'_> {
-    type Error = SparseSolverError;
-
-    fn solve(&mut self, opts: GNOpts) -> Result<SolveResult, Self::Error> {
-        opts.validate()?;
-        let generation = self.base.generation();
-        let (base, assembler) = self.assembler_and_base()?;
-        super::driver::solve_gn(base, assembler, generation, opts)
-    }
-}
-
-impl SolverTraits<LM> for SparseSolver<'_> {
-    type Error = SparseSolverError;
-
-    fn solve(&mut self, opts: LMOpts) -> Result<SolveResult, Self::Error> {
-        opts.validate()?;
-        let generation = self.base.generation();
-        let (base, assembler) = self.assembler_and_base()?;
-        super::driver::solve_lm(base, assembler, generation, opts)
-    }
-}
-
-impl SolverTraits<Dogleg> for SparseSolver<'_> {
-    type Error = SparseSolverError;
-
-    fn solve(&mut self, opts: DoglegOpts) -> Result<SolveResult, Self::Error> {
-        opts.validate()?;
-        let generation = self.base.generation();
-        let (base, assembler) = self.assembler_and_base()?;
-        super::driver::solve_dogleg(base, assembler, generation, &opts)
-    }
-}
+impl_batch_solver_traits!(SparseSolver<'_>, SparseSolverError);
+impl_solver_ext_inherent!(SparseSolver, 'a);
 
 #[cfg(test)]
 mod tests {
@@ -179,7 +94,7 @@ mod tests {
     use crate::lie_types::groups::se2::SE2;
     use crate::lie_types::lie::{LieTrait, ManifoldW, TangentW};
     use crate::lie_types::matrix::{DMatrixViewF64Dyn, SqMatrixTrait};
-    use crate::solvers::solver_traits::StopReason;
+    use crate::solvers::solver_traits::{DoglegOpts, GNOpts, LMOpts, SolveResult, StopReason};
     use crate::vertices::vertex::{LieVertex, SE2Vertex, VertexTrait};
     use nalgebra as na;
     use std::sync::Arc;
@@ -570,19 +485,21 @@ mod tests {
             .unwrap();
 
         let mut solver = SparseSolver::new(&mut graph).unwrap();
-        assert!(solver.assembler.is_none());
+        assert!(solver.core.assembler.is_none());
         let opts = LMOpts {
             max_iter: 100,
             ..LMOpts::default()
         };
         let first = solver.solve_lm(opts.clone()).unwrap();
         let ptr_first = solver
+            .core
             .assembler
             .as_ref()
             .expect("assembler built on first solve")
             .workspace_values_ptr();
         let second = solver.solve_lm(opts).unwrap();
         let ptr_second = solver
+            .core
             .assembler
             .as_ref()
             .expect("assembler retained after second solve")

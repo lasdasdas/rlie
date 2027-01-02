@@ -5,6 +5,7 @@ use crate::solvers::graph::Graph;
 use crate::solvers::sparse_solver::assembly::{
     AssemblerBuildContext, AssemblerCore, JacobianWorkspace, SparseAssemblerBackend,
 };
+use crate::solvers::sparse_solver::driver::BatchAssembler;
 
 use super::error::SparseGpuSolverError;
 use super::workspace::GpuWorkspace;
@@ -18,6 +19,14 @@ impl AssemblerCore<GpuBackend> {
     pub(crate) fn try_new(graph: &Graph) -> Result<Self, SparseGpuSolverError> {
         let layout = graph.vertex_layout()?;
         Self::try_new_with_layout(graph, layout, GpuBackend)
+    }
+}
+
+impl BatchAssembler for GpuSparseAssembler {
+    type Config = ();
+
+    fn build(graph: &Graph, (): ()) -> Result<Self, Self::Error> {
+        Self::try_new(graph)
     }
 }
 
