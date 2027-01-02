@@ -19,6 +19,47 @@ pub struct SO3<S: LieScalar + RealLift + RealPart + 'static = f64>(
     core::marker::PhantomData<fn() -> S>,
 );
 
+const SO3_SMALL_ANGLE: f64 = 1e-3;
+
+/// Returns `(sin θ/θ, (1-cos θ)/θ², (θ-sin θ)/θ³)`.
+fn so3_coeffs<S: LieScalar + RealLift + RealPart>(theta: S) -> (S, S, S) {
+    let theta2 = theta * theta;
+    if theta.real_f64().abs() < SO3_SMALL_ANGLE {
+        let theta4 = theta2 * theta2;
+        let theta6 = theta4 * theta2;
+        (
+            S::one() - theta2 / S::from_f64(6.0) + theta4 / S::from_f64(120.0)
+                - theta6 / S::from_f64(5040.0),
+            S::from_f64(0.5) - theta2 / S::from_f64(24.0) + theta4 / S::from_f64(720.0)
+                - theta6 / S::from_f64(40320.0),
+            S::from_f64(1.0 / 6.0) - theta2 / S::from_f64(120.0) + theta4 / S::from_f64(5040.0)
+                - theta6 / S::from_f64(362880.0),
+        )
+    } else {
+        let (sin, cos) = (theta.sin(), theta.cos());
+        (
+            sin / theta,
+            (S::one() - cos) / theta2,
+            (theta - sin) / (theta2 * theta),
+        )
+    }
+}
+
+fn so3_left_jacobian_inv_coeff<S: LieScalar + RealLift + RealPart>(theta: S) -> S {
+    let theta2 = theta * theta;
+    if theta.real_f64().abs() < SO3_SMALL_ANGLE {
+        let theta4 = theta2 * theta2;
+        let theta6 = theta4 * theta2;
+        S::from_f64(1.0 / 12.0)
+            + theta2 / S::from_f64(720.0)
+            + theta4 / S::from_f64(30240.0)
+            + theta6 / S::from_f64(1_209_600.0)
+    } else {
+        let half = S::from_f64(0.5) * theta;
+        (S::one() - half * half.cos() / half.sin()) / theta2
+    }
+}
+
 #[allow(clippy::suboptimal_flops)]
 #[must_use]
 pub fn rotation_matrix(n: na::Vector3<f64>, theta: f64) -> OMatrixf<f64, 3, 3> {
@@ -180,20 +221,7 @@ impl<S: LieScalar + RealLift + RealPart + 'static> LieTrait for SO3<S> {
         let theta = phi.dot(&phi).sqrt();
         let phi_hat = Self::hat(&TangentW::<Self>::new(phi)).into_inner();
         let phi_hat2 = phi_hat * phi_hat;
-        let theta2 = theta * theta;
-        let (a1, b1) = if theta.real_f64().abs() < 1e-2 {
-            // Taylor series: a1 = sin(theta)/theta, b1 = (1-cos(theta))/theta^2
-            let theta4 = theta2 * theta2;
-            let theta6 = theta4 * theta2;
-            (
-                S::one() - theta2 / S::from_f64(6.0) + theta4 / S::from_f64(120.0)
-                    - theta6 / S::from_f64(5040.0),
-                S::from_f64(0.5) - theta2 / S::from_f64(24.0) + theta4 / S::from_f64(720.0)
-                    - theta6 / S::from_f64(40320.0),
-            )
-        } else {
-            (theta.sin() / theta, (S::one() - theta.cos()) / theta2)
-        };
+        let (a1, b1, _) = so3_coeffs(theta);
         ManifoldW::<Self>::new(OMatrixf::<S, 3, 3>::identity() + phi_hat * a1 + phi_hat2 * b1)
     }
 
@@ -221,22 +249,7 @@ impl<S: LieScalar + RealLift + RealPart + 'static> LieTrait for SO3<S> {
         let theta = a.as_inner().dot(a.as_inner()).sqrt();
         let that = Self::hat(a).into_inner();
         let that_sq = that * that;
-        let theta2 = theta * theta;
-        let (c1, c2) = if theta.real_f64().abs() < 1e-3 {
-            let theta4 = theta2 * theta2;
-            let theta6 = theta4 * theta2;
-            (
-                S::from_f64(0.5) - theta2 / S::from_f64(24.0) + theta4 / S::from_f64(720.0)
-                    - theta6 / S::from_f64(40320.0),
-                S::from_f64(1.0 / 6.0) - theta2 / S::from_f64(120.0) + theta4 / S::from_f64(5040.0)
-                    - theta6 / S::from_f64(362880.0),
-            )
-        } else {
-            (
-                (S::one() - theta.cos()) / theta2,
-                (theta - theta.sin()) / (theta2 * theta),
-            )
-        };
+        let (_, c1, c2) = so3_coeffs(theta);
         JacobianW::<Self>::new(OMatrixf::<S, 3, 3>::identity() + that * c1 + that_sq * c2)
     }
 
@@ -244,18 +257,7 @@ impl<S: LieScalar + RealLift + RealPart + 'static> LieTrait for SO3<S> {
         let theta = a.as_inner().dot(a.as_inner()).sqrt();
         let that = Self::hat(a).into_inner();
         let that_sq = that * that;
-        let theta2 = theta * theta;
-        let coeff = if theta.real_f64().abs() < 1e-3 {
-            let theta4 = theta2 * theta2;
-            let theta6 = theta4 * theta2;
-            S::from_f64(1.0 / 12.0)
-                + theta2 / S::from_f64(720.0)
-                + theta4 / S::from_f64(30240.0)
-                + theta6 / S::from_f64(1_209_600.0)
-        } else {
-            let half = S::from_f64(0.5) * theta;
-            (S::one() - half * half.cos() / half.sin()) / theta2
-        };
+        let coeff = so3_left_jacobian_inv_coeff(theta);
         JacobianW::<Self>::new(
             OMatrixf::<S, 3, 3>::identity() - that * S::from_f64(0.5) + that_sq * coeff,
         )
@@ -661,6 +663,67 @@ mod tests {
             let id = na::SMatrix::<f64, 3, 3>::identity();
             let prod = *jl.as_inner() * *jl_inv.as_inner();
             assert_matrices_approx_eq!(&prod, &id, 1e-8);
+        }
+    }
+
+    #[test]
+    fn small_angle_threshold_parity_dual() {
+        use crate::lie_types::scalar::DualN;
+
+        let thetas = [
+            0.0,
+            1e-10,
+            1e-6,
+            1e-4,
+            1e-3 - 1e-9,
+            1e-3,
+            1e-3 + 1e-9,
+            1e-2,
+            1.0,
+        ];
+        for &theta in &thetas {
+            let values = [theta, -0.5 * theta, 0.25 * theta];
+            let phi =
+                TangentW::<SO3>::new(OVectorf::<f64, 3>::new(values[0], values[1], values[2]));
+            let r = phi.eexp();
+            let jl = SO3::left_jacobian(&phi);
+            let log_back = r.llog();
+            assert_matrices_approx_eq!(phi.as_inner(), log_back.as_inner(), 1e-9);
+
+            let phi_dual =
+                TangentW::<SO3<DualN<2>>>::new(OVectorf::<DualN<2>, 3>::from_fn(|i, _| {
+                    DualN::<2>::from_lanes(
+                        values[i],
+                        [
+                            if i == 0 { 1.0 } else { 0.0 },
+                            if i == 1 { 1.0 } else { 0.0 },
+                        ],
+                    )
+                }));
+            let r_dual = phi_dual.eexp().into_inner();
+            let jl_dual = SO3::<DualN<2>>::left_jacobian(&phi_dual).into_inner();
+            assert_matrices_approx_eq!(&r_dual.map(|v| v.re), r.as_inner(), 1e-9);
+            assert_matrices_approx_eq!(&jl_dual.map(|v| v.re), jl.as_inner(), 1e-9);
+
+            let h = 1e-6;
+            for (lane, comp) in [(0usize, 0usize), (1, 1)] {
+                let mut plus = values;
+                let mut minus = values;
+                plus[comp] += h;
+                minus[comp] -= h;
+                let eval = |v: [f64; 3]| {
+                    let t = TangentW::<SO3>::new(OVectorf::<f64, 3>::new(v[0], v[1], v[2]));
+                    (t.eexp().into_inner(), SO3::left_jacobian(&t).into_inner())
+                };
+                let (r_plus, jl_plus) = eval(plus);
+                let (r_minus, jl_minus) = eval(minus);
+                let dr_fd = (r_plus - r_minus) / (2.0 * h);
+                let djl_fd = (jl_plus - jl_minus) / (2.0 * h);
+                let dr_eps = r_dual.map(|v| v.eps[lane]);
+                let djl_eps = jl_dual.map(|v| v.eps[lane]);
+                assert_matrices_approx_eq!(&dr_eps, &dr_fd, 1e-5);
+                assert_matrices_approx_eq!(&djl_eps, &djl_fd, 1e-5);
+            }
         }
     }
 }

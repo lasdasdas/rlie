@@ -167,22 +167,8 @@ impl<S: LieScalar + RealLift + RealPart + 'static> LieTrait for SE3<S> {
         let rotation = m.fixed_view::<3, 3>(0, 0).into_owned();
         let translation = m.fixed_view::<3, 1>(0, 3).into_owned();
         let phi = ManifoldW::<SO3<S>>::new(rotation).llog().into_inner();
-        let theta = phi.dot(&phi).sqrt();
-        let first = phi.cross(&translation);
-        let second = phi.cross(&first);
-        let theta2 = theta * theta;
-        let c = if theta.real_f64().abs() < 1e-3 {
-            let theta4 = theta2 * theta2;
-            let theta6 = theta4 * theta2;
-            S::from_f64(1.0 / 12.0)
-                + theta2 / S::from_f64(720.0)
-                + theta4 / S::from_f64(30240.0)
-                + theta6 / S::from_f64(1_209_600.0)
-        } else {
-            let half = S::from_f64(0.5) * theta;
-            (S::one() - half * half.cos() / half.sin()) / theta2
-        };
-        let rho = translation - first * S::from_f64(0.5) + second * c;
+        let jl_inv = SO3::<S>::left_jacobian_inv(&TangentW::<SO3<S>>::new(phi)).into_inner();
+        let rho = jl_inv * translation;
         let xi = OVectorf::<S, 6>::from_fn(|i, _| if i < 3 { rho[i] } else { phi[i - 3] });
         let phi2 = OVectorf::<S, 3>::new(xi[3], xi[4], xi[5]);
         let mut alg = OMatrixf::<S, 4, 4>::zeros();
@@ -214,27 +200,9 @@ impl<S: LieScalar + RealLift + RealPart + 'static> LieTrait for SE3<S> {
             out.fixed_view_mut::<3, 1>(0, 3).copy_from(&rho);
             return ManifoldW::<Self>::new(out);
         }
-        let theta = phi.dot(&phi).sqrt();
-        let rotation = TangentW::<SO3<S>>::new(phi).eexp().into_inner();
-        let phi_hat = Self::skew3(phi);
-        let phi_hat2 = phi_hat * phi_hat;
-        let theta2 = theta * theta;
-        let (b1, c2) = if theta.real_f64().abs() < 1e-3 {
-            let theta4 = theta2 * theta2;
-            let theta6 = theta4 * theta2;
-            (
-                S::from_f64(0.5) - theta2 / S::from_f64(24.0) + theta4 / S::from_f64(720.0)
-                    - theta6 / S::from_f64(40320.0),
-                S::from_f64(1.0 / 6.0) - theta2 / S::from_f64(120.0) + theta4 / S::from_f64(5040.0)
-                    - theta6 / S::from_f64(362880.0),
-            )
-        } else {
-            (
-                (S::one() - theta.cos()) / theta2,
-                (theta - theta.sin()) / (theta2 * theta),
-            )
-        };
-        let jacobian = OMatrixf::<S, 3, 3>::identity() + phi_hat * b1 + phi_hat2 * c2;
+        let phi_so3 = TangentW::<SO3<S>>::new(phi);
+        let rotation = phi_so3.eexp().into_inner();
+        let jacobian = SO3::<S>::left_jacobian(&phi_so3).into_inner();
         let translation = jacobian * rho;
         let mut out = OMatrixf::<S, 4, 4>::identity();
         out.fixed_view_mut::<3, 3>(0, 0).copy_from(&rotation);
@@ -639,6 +607,93 @@ mod tests {
             let id = nalgebra::SMatrix::<f64, 6, 6>::identity();
             let prod = *jl.as_inner() * *jl_inv.as_inner();
             assert_matrices_approx_eq!(&prod, &id, 1e-8);
+        }
+    }
+
+    #[test]
+    fn se3_exp_log_match_so3_helpers() {
+        let mags = [
+            0.0,
+            1e-10,
+            1e-6,
+            1e-4,
+            1e-3 - 1e-9,
+            1e-3,
+            1e-3 + 1e-9,
+            1e-2,
+            0.7,
+        ];
+        for &mag in &mags {
+            let t = TangentW::<SE3>::na_new([0.3, -0.2, 0.5, mag, -0.5 * mag, 0.25 * mag]);
+            let phi = TangentW::<SO3>::new(OVectorf::<f64, 3>::new(
+                t.as_inner()[3],
+                t.as_inner()[4],
+                t.as_inner()[5],
+            ));
+            let rho = OVectorf::<f64, 3>::new(t.as_inner()[0], t.as_inner()[1], t.as_inner()[2]);
+
+            let m = t.eexp();
+            let rotation = m.get_rotation();
+            let phi_rotation = phi.eexp();
+            assert_matrices_approx_eq!(rotation.as_inner(), phi_rotation.as_inner(), 1e-9);
+            let expected_t = SO3::left_jacobian(&phi).as_inner() * rho;
+            let translation = m.get_translation();
+            assert_matrices_approx_eq!(translation.as_inner(), &expected_t, 1e-9);
+
+            let xi = m.llog();
+            let phi_log = TangentW::<SO3>::new(OVectorf::<f64, 3>::new(
+                xi.as_inner()[3],
+                xi.as_inner()[4],
+                xi.as_inner()[5],
+            ));
+            let expected_rho =
+                SO3::left_jacobian_inv(&phi_log).as_inner() * m.get_translation().as_inner();
+            let rho_log =
+                OVectorf::<f64, 3>::new(xi.as_inner()[0], xi.as_inner()[1], xi.as_inner()[2]);
+            assert_matrices_approx_eq!(&rho_log, &expected_rho, 1e-9);
+        }
+
+        let t_pi = TangentW::<SE3>::na_new([1.0, 1.0, 1.0, core::f64::consts::PI, 0.0, 0.0]);
+        let phi_pi = TangentW::<SO3>::new(OVectorf::<f64, 3>::new(core::f64::consts::PI, 0.0, 0.0));
+        let m_pi = t_pi.eexp();
+        let rotation_pi = m_pi.get_rotation();
+        let phi_pi_rotation = phi_pi.eexp();
+        assert_matrices_approx_eq!(rotation_pi.as_inner(), phi_pi_rotation.as_inner(), 1e-9);
+    }
+
+    #[test]
+    fn se3_exp_dual_lane_matches_f64() {
+        use crate::lie_types::scalar::DualN;
+
+        for &mag in &[0.0, 1e-4, 1e-3 - 1e-9, 1e-3, 1e-3 + 1e-9, 1e-2] {
+            let values = [0.3, -0.2, 0.5, mag, -0.5 * mag, 0.25 * mag];
+            let t = TangentW::<SE3>::na_new(values);
+            let m = t.eexp();
+            let t_dual =
+                TangentW::<SE3<DualN<2>>>::new(OVectorf::<DualN<2>, 6>::from_fn(|i, _| {
+                    DualN::<2>::from_lanes(
+                        values[i],
+                        [
+                            if i == 3 { 1.0 } else { 0.0 },
+                            if i == 0 { 1.0 } else { 0.0 },
+                        ],
+                    )
+                }));
+            let m_dual = t_dual.eexp().into_inner();
+            assert_matrices_approx_eq!(&m_dual.map(|v| v.re), m.as_inner(), 1e-9);
+
+            let h = 1e-6;
+            for (lane, comp) in [(0usize, 3usize), (1, 0)] {
+                let mut plus = values;
+                let mut minus = values;
+                plus[comp] += h;
+                minus[comp] -= h;
+                let m_plus = TangentW::<SE3>::na_new(plus).eexp().into_inner();
+                let m_minus = TangentW::<SE3>::na_new(minus).eexp().into_inner();
+                let fd = (m_plus - m_minus) / (2.0 * h);
+                let eps = m_dual.map(|v| v.eps[lane]);
+                assert_matrices_approx_eq!(&eps, &fd, 1e-5);
+            }
         }
     }
 
