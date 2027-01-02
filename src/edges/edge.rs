@@ -755,7 +755,10 @@ pub trait EdgeTraitBase {
     /// # Panics
     ///
     /// Panics if the edge is not linearized or if `idx` is out of range.
-    fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_>;
+    fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
+        self.try_get_jacobian(idx)
+            .unwrap_or_else(|err| panic!("edge jacobian unavailable: {err}"))
+    }
     /// Returns a Jacobian block view for vertex slot `idx`.
     ///
     /// # Errors
@@ -808,7 +811,10 @@ pub trait EdgeTraitBase {
     /// Panics if the edge is not linearized or if cached edge state fails
     /// validation (for example invalid/non-finite information or Jacobian
     /// blocks).
-    fn get_hessian(&self) -> na::DMatrix<f64>;
+    fn get_hessian(&self) -> na::DMatrix<f64> {
+        self.try_get_hessian()
+            .unwrap_or_else(|err| panic!("edge hessian unavailable: {err}"))
+    }
     /// Returns the cached linearized Hessian approximation `J^T * info * J`.
     ///
     /// # Errors
@@ -885,12 +891,6 @@ where
     Mode: JacobianMode,
 {
     #[allow(clippy::needless_range_loop)]
-    fn get_hessian(&self) -> na::DMatrix<f64> {
-        self.try_get_hessian()
-            .unwrap_or_else(|err| panic!("edge hessian unavailable: {err}"))
-    }
-
-    #[allow(clippy::needless_range_loop)]
     fn try_get_hessian(&self) -> Result<na::DMatrix<f64>, EdgeError> {
         if self.linearized.is_none() {
             return Err(EdgeError::NotLinearized);
@@ -952,10 +952,6 @@ where
     }
     fn get_info(&self) -> DMatrixViewF64Dyn<'_> {
         self.info.to_dmv()
-    }
-    fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
-        self.try_get_jacobian(idx)
-            .unwrap_or_else(|err| panic!("edge jacobian unavailable: {err}"))
     }
 
     fn try_get_jacobian(&self, idx: usize) -> Result<DMatrixViewF64Dyn<'_>, EdgeError> {
@@ -1054,9 +1050,7 @@ pub trait EdgeEvaluateTrait: EdgeTraitBase {
     /// Returns [`EdgeError`] when the vertex slice does not match the edge's
     /// typed vertex tuple ([`EdgeError::VertexTuple`]) or when the evaluated
     /// residual contains non-finite values ([`EdgeError::NonFiniteResidual`]).
-    fn try_get_residual(&self, v: &[&dyn VertexTrait]) -> Result<na::DVector<f64>, EdgeError> {
-        Ok(self.get_residual(v))
-    }
+    fn try_get_residual(&self, v: &[&dyn VertexTrait]) -> Result<na::DVector<f64>, EdgeError>;
 
     /// Evaluate residual and linear term with a single downcast/evaluation pass.
     ///
@@ -1089,7 +1083,10 @@ pub trait EdgeEvaluateTrait: EdgeTraitBase {
     /// Panics when the vertex slice length/types do not match the edge's
     /// typed vertex tuple, or when the evaluated residual contains non-finite
     /// values.
-    fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64>;
+    fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
+        self.try_get_residual(v)
+            .unwrap_or_else(|err| panic!("{err}"))
+    }
 
     /// Evaluate the robustified, information-weighted residual.
     ///
@@ -1116,9 +1113,7 @@ pub trait EdgeEvaluateTrait: EdgeTraitBase {
     /// # Errors
     ///
     /// Returns [`EdgeError`] when evaluation fails or the edge is not linearized.
-    fn try_get_linear_term(&self, v: &[&dyn VertexTrait]) -> Result<na::DVector<f64>, EdgeError> {
-        Ok(self.get_linear_term(v))
-    }
+    fn try_get_linear_term(&self, v: &[&dyn VertexTrait]) -> Result<na::DVector<f64>, EdgeError>;
 
     /// Infallible linear-term evaluation.
     ///
@@ -1126,7 +1121,10 @@ pub trait EdgeEvaluateTrait: EdgeTraitBase {
     ///
     /// Panics when evaluation fails (for example: vertex mismatch, not
     /// linearized, or non-finite residual).
-    fn get_linear_term(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64>;
+    fn get_linear_term(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
+        self.try_get_linear_term(v)
+            .unwrap_or_else(|err| panic!("edge linear term unavailable: {err}"))
+    }
 }
 
 /// Jacobian linearization: analytic for f64 edges, blanket autodiff for dual
@@ -1223,19 +1221,9 @@ where
         Ok(r)
     }
 
-    fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        self.try_get_residual(v)
-            .unwrap_or_else(|err| panic!("{err}"))
-    }
-
     fn try_get_linear_term(&self, v: &[&dyn VertexTrait]) -> Result<na::DVector<f64>, EdgeError> {
         let (_, linear_term) = self.try_get_residual_and_linear_term(v)?;
         Ok(linear_term)
-    }
-
-    fn get_linear_term(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        self.try_get_linear_term(v)
-            .unwrap_or_else(|err| panic!("edge linear term unavailable: {err}"))
     }
 
     fn try_get_residual_and_linear_term(
@@ -1351,13 +1339,7 @@ mod tests {
         fn get_info(&self) -> DMatrixViewF64Dyn<'_> {
             unimplemented!()
         }
-        fn get_jacobian(&self, _idx: usize) -> DMatrixViewF64Dyn<'_> {
-            unimplemented!()
-        }
         fn try_get_jacobian(&self, _idx: usize) -> Result<DMatrixViewF64Dyn<'_>, EdgeError> {
-            unimplemented!()
-        }
-        fn get_hessian(&self) -> na::DMatrix<f64> {
             unimplemented!()
         }
         fn try_get_hessian(&self) -> Result<na::DMatrix<f64>, EdgeError> {
@@ -1527,17 +1509,11 @@ mod tests {
         fn get_info(&self) -> DMatrixViewF64Dyn<'_> {
             unimplemented!()
         }
-        fn get_jacobian(&self, _idx: usize) -> DMatrixViewF64Dyn<'_> {
-            unimplemented!()
-        }
         fn try_get_jacobian(&self, idx: usize) -> Result<DMatrixViewF64Dyn<'_>, EdgeError> {
             Err(EdgeError::JacobianSlotOutOfRange {
                 slot: idx,
                 expected: 0,
             })
-        }
-        fn get_hessian(&self) -> na::DMatrix<f64> {
-            unimplemented!()
         }
         fn try_get_hessian(&self) -> Result<na::DMatrix<f64>, EdgeError> {
             Err(EdgeError::NotLinearized)
@@ -1548,14 +1524,14 @@ mod tests {
     }
 
     impl EdgeEvaluateTrait for NanResidualEdge {
-        fn get_residual(&self, _v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-            na::DVector::from_vec(vec![f64::NAN])
-        }
-        fn get_linear_term(&self, _v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-            na::DVector::zeros(0)
-        }
         fn try_get_residual(&self, _v: &[&dyn VertexTrait]) -> Result<na::DVector<f64>, EdgeError> {
             Err(EdgeError::NonFiniteResidual)
+        }
+        fn try_get_linear_term(
+            &self,
+            _v: &[&dyn VertexTrait],
+        ) -> Result<na::DVector<f64>, EdgeError> {
+            Ok(na::DVector::zeros(0))
         }
         fn try_get_chi2(&self, _v: &[&dyn VertexTrait]) -> Result<f64, EdgeError> {
             Err(EdgeError::NonFiniteChi2)
@@ -1768,10 +1744,6 @@ mod tests {
                 unimplemented!()
             }
 
-            fn get_jacobian(&self, _idx: usize) -> DMatrixViewF64Dyn<'_> {
-                unimplemented!()
-            }
-
             fn try_get_jacobian(&self, _idx: usize) -> Result<DMatrixViewF64Dyn<'_>, EdgeError> {
                 Err(EdgeError::NotLinearized)
             }
@@ -1785,10 +1757,6 @@ mod tests {
                         expected: 2,
                     }),
                 }
-            }
-
-            fn get_hessian(&self) -> na::DMatrix<f64> {
-                unimplemented!()
             }
 
             fn try_get_hessian(&self) -> Result<na::DMatrix<f64>, EdgeError> {

@@ -49,12 +49,12 @@ impl MarginalEdge {
 }
 
 impl EdgeEvaluateTrait for MarginalEdge {
-    fn get_residual(&self, _v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        na::DVector::zeros(self.get_residual_size())
+    fn try_get_residual(&self, _v: &[&dyn VertexTrait]) -> Result<na::DVector<f64>, EdgeError> {
+        Ok(na::DVector::zeros(self.get_residual_size()))
     }
 
-    fn get_linear_term(&self, _v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        self.b_marginal.as_ref().clone()
+    fn try_get_linear_term(&self, _v: &[&dyn VertexTrait]) -> Result<na::DVector<f64>, EdgeError> {
+        Ok(self.b_marginal.as_ref().clone())
     }
 }
 
@@ -65,10 +65,6 @@ impl ComputeJacobianTrait for MarginalEdge {
 }
 
 impl EdgeTraitBase for MarginalEdge {
-    fn get_hessian(&self) -> na::DMatrix<f64> {
-        self.h_marginal.as_ref().clone()
-    }
-
     fn try_get_hessian(&self) -> Result<na::DMatrix<f64>, EdgeError> {
         Ok(self.h_marginal.as_ref().clone())
     }
@@ -80,12 +76,6 @@ impl EdgeTraitBase for MarginalEdge {
     /// Identity: the information lives in `h_marginal`.
     fn get_info(&self) -> DMatrixViewF64Dyn<'_> {
         self.jac.as_view()
-    }
-
-    /// Always the whole separator identity, not a per-vertex block.
-    fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
-        self.try_get_jacobian(idx)
-            .unwrap_or_else(|err| panic!("marginal edge jacobian unavailable: {err}"))
     }
 
     fn try_get_jacobian(&self, idx: usize) -> Result<DMatrixViewF64Dyn<'_>, EdgeError> {

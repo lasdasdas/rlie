@@ -196,12 +196,18 @@ mod tests {
     }
 
     impl EdgeEvaluateTrait for FakeLinearFactor {
-        fn get_residual(&self, _v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-            na::DVector::zeros(self.hessian.nrows())
+        fn try_get_residual(
+            &self,
+            _v: &[&dyn VertexTrait],
+        ) -> Result<na::DVector<f64>, crate::edges::edge::EdgeError> {
+            Ok(na::DVector::zeros(self.hessian.nrows()))
         }
 
-        fn get_linear_term(&self, _v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-            na::DVector::zeros(self.hessian.nrows())
+        fn try_get_linear_term(
+            &self,
+            _v: &[&dyn VertexTrait],
+        ) -> Result<na::DVector<f64>, crate::edges::edge::EdgeError> {
+            Ok(na::DVector::zeros(self.hessian.nrows()))
         }
     }
 
@@ -231,19 +237,11 @@ mod tests {
             self.jacobian.as_view()
         }
 
-        fn get_jacobian(&self, _idx: usize) -> DMatrixViewF64Dyn<'_> {
-            self.jacobian.as_view()
-        }
-
         fn try_get_jacobian(
             &self,
             _idx: usize,
         ) -> Result<DMatrixViewF64Dyn<'_>, crate::edges::edge::EdgeError> {
             Ok(self.jacobian.as_view())
-        }
-
-        fn get_hessian(&self) -> na::DMatrix<f64> {
-            self.hessian.clone()
         }
 
         fn try_get_hessian(&self) -> Result<na::DMatrix<f64>, crate::edges::edge::EdgeError> {
@@ -329,11 +327,6 @@ mod tests {
             self.inner.get_info()
         }
 
-        fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
-            self.try_get_jacobian(idx)
-                .unwrap_or_else(|err| panic!("jacobian unavailable: {err}"))
-        }
-
         fn try_get_jacobian(&self, idx: usize) -> Result<DMatrixViewF64Dyn<'_>, EdgeError> {
             self.stored_jacobian.as_ref().map_or_else(
                 || self.inner.try_get_jacobian(idx),
@@ -352,10 +345,6 @@ mod tests {
 
         fn jacobian_cols(&self, idx: usize) -> Result<usize, EdgeError> {
             self.inner.jacobian_cols(idx)
-        }
-
-        fn get_hessian(&self) -> na::DMatrix<f64> {
-            self.inner.get_hessian()
         }
 
         fn try_get_hessian(&self) -> Result<na::DMatrix<f64>, EdgeError> {
@@ -384,19 +373,11 @@ mod tests {
             self.inner.try_get_residual(v)
         }
 
-        fn get_residual(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-            self.inner.get_residual(v)
-        }
-
         fn try_get_linear_term(
             &self,
             v: &[&dyn VertexTrait],
         ) -> Result<na::DVector<f64>, EdgeError> {
             self.inner.try_get_linear_term(v)
-        }
-
-        fn get_linear_term(&self, v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-            self.inner.get_linear_term(v)
         }
     }
 

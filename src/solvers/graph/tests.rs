@@ -509,12 +509,12 @@ struct LinearTestFactor {
 }
 
 impl EdgeEvaluateTrait for LinearTestFactor {
-    fn get_residual(&self, _v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        na::DVector::zeros(self.hessian.nrows())
+    fn try_get_residual(&self, _v: &[&dyn VertexTrait]) -> Result<na::DVector<f64>, EdgeError> {
+        Ok(na::DVector::zeros(self.hessian.nrows()))
     }
 
-    fn get_linear_term(&self, _v: &[&dyn VertexTrait]) -> na::DVector<f64> {
-        na::DVector::zeros(self.hessian.nrows())
+    fn try_get_linear_term(&self, _v: &[&dyn VertexTrait]) -> Result<na::DVector<f64>, EdgeError> {
+        Ok(na::DVector::zeros(self.hessian.nrows()))
     }
 }
 
@@ -541,16 +541,8 @@ impl EdgeTraitBase for LinearTestFactor {
         self.identity.as_view()
     }
 
-    fn get_jacobian(&self, _idx: usize) -> DMatrixViewF64Dyn<'_> {
-        self.identity.as_view()
-    }
-
     fn try_get_jacobian(&self, _idx: usize) -> Result<DMatrixViewF64Dyn<'_>, EdgeError> {
         Ok(self.identity.as_view())
-    }
-
-    fn get_hessian(&self) -> na::DMatrix<f64> {
-        self.hessian.clone()
     }
 
     fn try_get_hessian(&self) -> Result<na::DMatrix<f64>, EdgeError> {
