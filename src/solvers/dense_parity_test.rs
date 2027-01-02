@@ -88,6 +88,28 @@ mod tests {
         }
     }
 
+    fn assert_dense_parity<F>(dense_graph: Graph, label: &str, tol: f64, solve_other: F)
+    where
+        F: FnOnce(&mut Graph) -> SolveResult,
+    {
+        let mut other = dense_graph.clone();
+        let mut dense_graph = dense_graph;
+        run_dense_gn(&mut dense_graph, 20);
+        let res = solve_other(&mut other);
+
+        let dense_chi2 = dense_graph.chi2().unwrap();
+        let other_chi2 = other.chi2().unwrap();
+        eprintln!("dense chi2={dense_chi2} {label} chi2={other_chi2} res={res:?}");
+        assert!(
+            dense_chi2 < 1e-8,
+            "dense did not converge: chi2={dense_chi2}"
+        );
+        assert!(
+            (dense_chi2 - other_chi2).abs() < tol,
+            "chi2 mismatch dense={dense_chi2} {label}={other_chi2}"
+        );
+    }
+
     fn build_se2_problem() -> Graph {
         let mut g = Graph::default();
         let mut truth = Vec::new();
@@ -126,60 +148,32 @@ mod tests {
 
     #[test]
     fn dense_vs_sparse_se2_gn_parity() {
-        let mut dense_graph = build_se2_problem();
-        let mut sparse_graph = dense_graph.clone();
-
-        run_dense_gn(&mut dense_graph, 20);
-        let mut solver = SparseSolver::new(&mut sparse_graph).unwrap();
-        let res: SolveResult = <SparseSolver as SolverTraits<LM>>::solve(
-            &mut solver,
-            LMOpts {
-                max_iter: 20,
-                ..LMOpts::default()
-            },
-        )
-        .unwrap();
-
-        let dense_chi2 = dense_graph.chi2().unwrap();
-        let sparse_chi2 = sparse_graph.chi2().unwrap();
-        eprintln!("dense chi2={dense_chi2} sparse chi2={sparse_chi2} res={res:?}");
-        assert!(
-            dense_chi2 < 1e-8,
-            "dense did not converge: chi2={dense_chi2}"
-        );
-        assert!(
-            (dense_chi2 - sparse_chi2).abs() < 1e-6,
-            "chi2 mismatch dense={dense_chi2} sparse={sparse_chi2}"
-        );
+        assert_dense_parity(build_se2_problem(), "sparse", 1e-6, |graph| {
+            let mut solver = SparseSolver::new(graph).unwrap();
+            <SparseSolver as SolverTraits<LM>>::solve(
+                &mut solver,
+                LMOpts {
+                    max_iter: 20,
+                    ..LMOpts::default()
+                },
+            )
+            .unwrap()
+        });
     }
 
     #[test]
     fn dense_vs_bayes_se2_parity() {
-        let mut dense_graph = build_se2_problem();
-        let mut bayes_graph = dense_graph.clone();
-
-        run_dense_gn(&mut dense_graph, 20);
-        let mut solver = BayesSolver::new(&mut bayes_graph).unwrap();
-        let res: SolveResult = <BayesSolver as SolverTraits<LM>>::solve(
-            &mut solver,
-            LMOpts {
-                max_iter: 20,
-                ..LMOpts::default()
-            },
-        )
-        .unwrap();
-
-        let dense_chi2 = dense_graph.chi2().unwrap();
-        let bayes_chi2 = bayes_graph.chi2().unwrap();
-        eprintln!("dense chi2={dense_chi2} bayes chi2={bayes_chi2} res={res:?}");
-        assert!(
-            dense_chi2 < 1e-8,
-            "dense did not converge: chi2={dense_chi2}"
-        );
-        assert!(
-            (dense_chi2 - bayes_chi2).abs() < 1e-5,
-            "chi2 mismatch dense={dense_chi2} bayes={bayes_chi2}"
-        );
+        assert_dense_parity(build_se2_problem(), "bayes", 1e-5, |graph| {
+            let mut solver = BayesSolver::new(graph).unwrap();
+            <BayesSolver as SolverTraits<LM>>::solve(
+                &mut solver,
+                LMOpts {
+                    max_iter: 20,
+                    ..LMOpts::default()
+                },
+            )
+            .unwrap()
+        });
     }
 
     fn build_se3_problem() -> Graph {
@@ -219,30 +213,16 @@ mod tests {
 
     #[test]
     fn dense_vs_sparse_se3_parity() {
-        let mut dense_graph = build_se3_problem();
-        let mut sparse_graph = dense_graph.clone();
-
-        run_dense_gn(&mut dense_graph, 20);
-        let mut solver = SparseSolver::new(&mut sparse_graph).unwrap();
-        let res: SolveResult = <SparseSolver as SolverTraits<LM>>::solve(
-            &mut solver,
-            LMOpts {
-                max_iter: 20,
-                ..LMOpts::default()
-            },
-        )
-        .unwrap();
-
-        let dense_chi2 = dense_graph.chi2().unwrap();
-        let sparse_chi2 = sparse_graph.chi2().unwrap();
-        eprintln!("dense chi2={dense_chi2} sparse chi2={sparse_chi2} res={res:?}");
-        assert!(
-            dense_chi2 < 1e-8,
-            "dense did not converge: chi2={dense_chi2}"
-        );
-        assert!(
-            (dense_chi2 - sparse_chi2).abs() < 1e-6,
-            "chi2 mismatch dense={dense_chi2} sparse={sparse_chi2}"
-        );
+        assert_dense_parity(build_se3_problem(), "sparse", 1e-6, |graph| {
+            let mut solver = SparseSolver::new(graph).unwrap();
+            <SparseSolver as SolverTraits<LM>>::solve(
+                &mut solver,
+                LMOpts {
+                    max_iter: 20,
+                    ..LMOpts::default()
+                },
+            )
+            .unwrap()
+        });
     }
 }

@@ -85,6 +85,34 @@ fn tangent(v: [f64; 6]) -> ManifoldW<SE3> {
     TangentW::<SE3>::na_new(v).eexp()
 }
 
+fn fd_jacobian(
+    edge: &RidiculousBetweenSE3EdgeAutodiff,
+    v0: &LieVertex<SE3>,
+    v1: &LieVertex<SE3>,
+    vertex: usize,
+    h: f64,
+) -> na::SMatrix<f64, 6, 6> {
+    let mut j = na::SMatrix::<f64, 6, 6>::zeros();
+    for k in 0..6 {
+        let mut d = OVectorf::<f64, 6>::zeros();
+        d[k] = h;
+        let dp = na::DVector::from_column_slice(d.as_slice());
+        let dm = na::DVector::from_column_slice((-d).as_slice());
+        let (mut vp0, mut vm0, mut vp1, mut vm1) = (v0.clone(), v0.clone(), v1.clone(), v1.clone());
+        if vertex == 0 {
+            vp0.delta_update(&dp);
+            vm0.delta_update(&dm);
+        } else {
+            vp1.delta_update(&dp);
+            vm1.delta_update(&dm);
+        }
+        let rp = edge.get_residual(&[&vp0, &vp1]);
+        let rm = edge.get_residual(&[&vm0, &vm1]);
+        j.set_column(k, &((rp - rm) / (2.0 * h)));
+    }
+    j
+}
+
 /// The dual Jacobian must match central finite differences of the residual.
 fn autodiff_matches_finite_differences() {
     let z = tangent([0.1, -0.2, 0.3, 0.02, 0.01, -0.03]);
@@ -102,42 +130,18 @@ fn autodiff_matches_finite_differences() {
     edge.compute_jacobians(&[&v0, &v1]);
 
     let h = 1e-6;
-    for k in 0..6 {
-        let mut d = OVectorf::<f64, 6>::zeros();
-        d[k] = h;
-
-        for which in 0..2 {
-            let (xp, xm) = if which == 0 {
-                (
-                    LieVertex::<SE3>::new(xi * TangentW::<SE3>::new(d).eexp(), true),
-                    LieVertex::<SE3>::new(xi * TangentW::<SE3>::new(-d).eexp(), true),
-                )
-            } else {
-                (
-                    LieVertex::<SE3>::new(xj * TangentW::<SE3>::new(d).eexp(), true),
-                    LieVertex::<SE3>::new(xj * TangentW::<SE3>::new(-d).eexp(), true),
-                )
-            };
-            let (refs_p, refs_m): (Vec<&dyn VertexTrait>, Vec<&dyn VertexTrait>) = if which == 0 {
-                (vec![&xp, &v1], vec![&xm, &v1])
-            } else {
-                (vec![&v0, &xp], vec![&v0, &xm])
-            };
-            let rp = edge.get_residual(&refs_p);
-            let rm = edge.get_residual(&refs_m);
-            let fd = (rp - rm) / (2.0 * h);
-
-            let j = if which == 0 {
-                edge.jacobians().0.as_inner()
-            } else {
-                edge.jacobians().1.as_inner()
-            };
-            for row in 0..6 {
+    for (vertex, j) in [
+        (0usize, edge.jacobians().0.as_inner()),
+        (1, edge.jacobians().1.as_inner()),
+    ] {
+        let fd = fd_jacobian(&edge, &v0, &v1, vertex, h);
+        for row in 0..6 {
+            for k in 0..6 {
                 assert!(
-                    (j[(row, k)] - fd[row]).abs() < 1e-6,
-                    "vertex {which} [{row},{k}]: dual {} vs fd {}",
+                    (j[(row, k)] - fd[(row, k)]).abs() < 1e-6,
+                    "vertex {vertex} [{row},{k}]: dual {} vs fd {}",
                     j[(row, k)],
-                    fd[row]
+                    fd[(row, k)]
                 );
             }
         }
