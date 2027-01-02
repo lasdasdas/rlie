@@ -159,6 +159,31 @@ impl Graph {
         self.generation = self.generation.wrapping_add(1);
     }
 
+    fn vertex_box(&self, id: usize) -> Result<&BoxedVertex, GraphError> {
+        self.vertices
+            .get(&id)
+            .ok_or(GraphError::UnknownVertex { id })
+    }
+
+    fn vertex_box_mut(&mut self, id: usize) -> Result<&mut BoxedVertex, GraphError> {
+        self.vertices
+            .get_mut(&id)
+            .ok_or(GraphError::UnknownVertex { id })
+    }
+
+    fn matches_vertex_type<V: 'static>(v: &dyn GraphVertex) -> bool {
+        let expected = std::any::TypeId::of::<V>();
+        expected == std::any::TypeId::of::<()>() || v.as_any().type_id() == expected
+    }
+
+    fn vertex_payload_type_mismatch<V: 'static>(id: usize, actual: &'static str) -> GraphError {
+        GraphError::VertexPayloadTypeMismatch {
+            id,
+            expected: std::any::type_name::<V>(),
+            actual,
+        }
+    }
+
     /// Read access to a vertex by typed handle.
     ///
     /// Returns `None` if the id is missing, or if `V` is a concrete vertex type
@@ -167,19 +192,13 @@ impl Graph {
     #[must_use]
     pub fn vertex<V: 'static>(&self, id: VertexId<V>) -> Option<&dyn VertexTrait> {
         let v = self.vertices.get(&id.as_usize())?;
-        let expected = std::any::TypeId::of::<V>();
-        if expected != std::any::TypeId::of::<()>() && v.as_ref().as_any().type_id() != expected {
-            return None;
-        }
-        Some(v.as_ref() as &dyn VertexTrait)
+        Self::matches_vertex_type::<V>(v.as_ref()).then_some(v.as_ref() as &dyn VertexTrait)
     }
 
     /// Read access by raw usize (explicit escape hatch).
     #[must_use]
     pub(crate) fn vertex_raw(&self, id: usize) -> Option<&dyn GraphVertex> {
-        self.vertices
-            .get(&id)
-            .map(|v| v.as_ref() as &dyn GraphVertex)
+        Some(self.vertices.get(&id)?.as_ref() as &dyn GraphVertex)
     }
 
     /// Mutable access to a vertex by typed handle.
@@ -188,14 +207,9 @@ impl Graph {
     /// and the stored payload is a different type. Use [`VertexId::<()>`] as an
     /// explicit erased escape hatch.
     #[must_use]
-    #[allow(clippy::option_if_let_else)]
     pub fn vertex_mut<V: 'static>(&mut self, id: VertexId<V>) -> Option<&mut dyn VertexTrait> {
         let v = self.vertices.get_mut(&id.as_usize())?;
-        let expected = std::any::TypeId::of::<V>();
-        if expected != std::any::TypeId::of::<()>() && v.as_ref().as_any().type_id() != expected {
-            return None;
-        }
-        Some(v.as_mut() as &mut dyn VertexTrait)
+        Self::matches_vertex_type::<V>(v.as_ref()).then_some(v.as_mut() as &mut dyn VertexTrait)
     }
 
     /// Typed read access to a vertex.
@@ -207,17 +221,11 @@ impl Graph {
     /// does not match `V`.
     pub fn try_vertex<V: VertexTrait + 'static>(&self, id: VertexId<V>) -> Result<&V, GraphError> {
         let raw = id.as_usize();
-        let v = self
-            .vertices
-            .get(&raw)
-            .ok_or(GraphError::UnknownVertex { id: raw })?;
-        v.as_ref().as_any().downcast_ref::<V>().ok_or_else(|| {
-            GraphError::VertexPayloadTypeMismatch {
-                id: raw,
-                expected: std::any::type_name::<V>(),
-                actual: v.as_ref().type_name(),
-            }
-        })
+        let v = self.vertex_box(raw)?;
+        v.as_ref()
+            .as_any()
+            .downcast_ref::<V>()
+            .ok_or_else(|| Self::vertex_payload_type_mismatch::<V>(raw, v.as_ref().type_name()))
     }
 
     /// Typed mutable access to a vertex.
@@ -232,35 +240,12 @@ impl Graph {
         id: VertexId<V>,
     ) -> Result<&mut V, GraphError> {
         let raw = id.as_usize();
-        let actual_name = {
-            let v = self
-                .vertices
-                .get(&raw)
-                .ok_or(GraphError::UnknownVertex { id: raw })?;
-            if v.as_ref().as_any().is::<V>() {
-                None
-            } else {
-                Some(v.as_ref().type_name())
-            }
-        };
-        if let Some(actual) = actual_name {
-            return Err(GraphError::VertexPayloadTypeMismatch {
-                id: raw,
-                expected: std::any::type_name::<V>(),
-                actual,
-            });
-        }
-        let v = self
-            .vertices
-            .get_mut(&raw)
-            .ok_or(GraphError::UnknownVertex { id: raw })?;
-        v.as_mut().as_any_mut().downcast_mut::<V>().ok_or_else(|| {
-            GraphError::VertexPayloadTypeMismatch {
-                id: raw,
-                expected: std::any::type_name::<V>(),
-                actual: "<unknown>",
-            }
-        })
+        let v = self.vertex_box_mut(raw)?;
+        let actual = v.as_ref().type_name();
+        v.as_mut()
+            .as_any_mut()
+            .downcast_mut::<V>()
+            .ok_or_else(|| Self::vertex_payload_type_mismatch::<V>(raw, actual))
     }
 
     /// Iterate over every vertex id and vertex.

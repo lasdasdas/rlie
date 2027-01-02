@@ -161,6 +161,30 @@ fn try_vertex_reports_missing_and_type_mismatch() {
 }
 
 #[test]
+fn try_vertex_mut_reports_missing_and_mutates() {
+    let mut g = Graph::default();
+    let id = g
+        .add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), true))
+        .unwrap();
+
+    let missing: VertexId<SE2Vertex> = VertexId::from_raw(999);
+    let err = match g.try_vertex_mut(missing) {
+        Ok(_) => panic!("expected missing vertex"),
+        Err(err) => err,
+    };
+    assert_eq!(err, GraphError::UnknownVertex { id: 999 });
+    assert!(g.vertex(missing).is_none());
+    assert!(g.vertex_mut(missing).is_none());
+
+    let wrong: VertexId<LieVertex<SE3>> = VertexId::from_raw(id.as_usize());
+    assert!(g.vertex(wrong).is_none());
+    assert!(g.vertex_mut(wrong).is_none());
+
+    g.try_vertex_mut(id).unwrap().optimizable(false);
+    assert!(!g.try_vertex(id).unwrap().is_optimizable());
+}
+
+#[test]
 fn update_delta_validates_length_and_nonfinite() {
     let mut g = Graph::default();
     g.add_vertex(SE2Vertex::new(ManifoldW::<SE2>::identity(), true))
