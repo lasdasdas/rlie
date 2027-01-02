@@ -256,33 +256,6 @@ fn se2_try_from_iterator_rejects_extra_tokens() {
 }
 
 #[test]
-fn malformed_vertex_io_line_returns_typed_parse_error() {
-    let err = match <SE2Vertex as IO>::read("VERTEX_SE2 0 nope 0 0") {
-        Ok(_) => panic!("expected parse error"),
-        Err(err) => err,
-    };
-    assert!(matches!(err, ParseError::BadFloat { .. }));
-
-    let err = match <SE2Vertex as IO>::read("VERTEX_SE2 0 0 0 0 1") {
-        Ok(_) => panic!("expected parse error"),
-        Err(err) => err,
-    };
-    assert!(matches!(err, ParseError::UnexpectedToken { .. }));
-}
-
-#[test]
-fn malformed_edge_io_line_returns_typed_parse_error() {
-    let err = match <BetweenSE2EdgeAnalytic as IO>::read("EDGE_SE2 0 0") {
-        Ok(_) => panic!("expected parse error"),
-        Err(err) => err,
-    };
-    assert!(matches!(
-        err,
-        ParseError::MissingId | ParseError::MissingValue
-    ));
-}
-
-#[test]
 fn parse_to_solver_wraps_typed_parse_error_with_source() {
     let err = parse_err("VERTEX_SE2 0 nope 0 0\n");
     match err {

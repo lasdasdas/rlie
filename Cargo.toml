@@ -159,6 +159,16 @@ name = "bayes_alloc_count"
 path = "tests/integration/bayes_alloc_count.rs"
 required-features = ["integration"]
 
+[[test]]
+name = "io_contracts"
+path = "tests/integration/io_contracts.rs"
+required-features = ["integration"]
+
+[[test]]
+name = "kernel_contracts"
+path = "tests/integration/kernel_contracts.rs"
+required-features = ["integration"]
+
 [dev-dependencies]
 criterion = "0.8.2"
 
