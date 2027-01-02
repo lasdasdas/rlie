@@ -16,7 +16,7 @@ use nalgebra as na;
 #[cfg(feature = "par-factors")]
 use rayon::prelude::*;
 
-use crate::edges::edge::{BoxedEdge, EdgeTrait, GraphEdge};
+use crate::edges::edge::{BoxedEdge, EdgeCost, EdgeTrait, GraphEdge};
 use crate::vertices::vertex::{
     BoxedVertex, DynEdgeId, DynVertexId, EdgeId, GraphVertex, VertexId, VertexTrait,
 };
@@ -1016,6 +1016,74 @@ impl Graph {
         Ok(())
     }
 
+    #[cfg(feature = "par-factors")]
+    fn fill_vertices_from_lookup<'g>(
+        lookup: &VertexLookup<'g>,
+        ids: &[usize],
+        out: &mut Vec<&'g dyn VertexTrait>,
+    ) -> Result<(), GraphError> {
+        out.clear();
+        out.reserve(ids.len());
+        for &id in ids {
+            let vertex = lookup.get(id).ok_or(GraphError::UnknownVertex { id })?;
+            out.push(vertex as &dyn VertexTrait);
+        }
+        Ok(())
+    }
+
+    fn edge_chi2_checked(
+        fid: usize,
+        edge: &dyn EdgeTrait,
+        vertices: &[&dyn VertexTrait],
+    ) -> Result<f64, GraphError> {
+        let chi2 = edge
+            .try_get_chi2(vertices)
+            .map_err(|source| GraphError::from_edge_error(fid, source))?;
+        if !chi2.is_finite() {
+            return Err(GraphError::NonFinite {
+                message: format!("edge {fid} produced non-finite chi2"),
+            });
+        }
+        Ok(chi2)
+    }
+
+    fn edge_cost_checked(
+        fid: usize,
+        edge: &dyn EdgeTrait,
+        vertices: &[&dyn VertexTrait],
+    ) -> Result<EdgeCost, GraphError> {
+        let cost = edge
+            .try_get_cost(vertices)
+            .map_err(|source| GraphError::from_edge_error(fid, source))?;
+        if !cost.chi2.is_finite() {
+            return Err(GraphError::NonFinite {
+                message: format!("edge {fid} produced non-finite chi2"),
+            });
+        }
+        if !cost.residual_norm_sq.is_finite() {
+            return Err(GraphError::NonFinite {
+                message: format!("edge {fid} produced non-finite residual"),
+            });
+        }
+        Ok(cost)
+    }
+
+    fn edge_residual_checked(
+        fid: usize,
+        edge: &dyn EdgeTrait,
+        vertices: &[&dyn VertexTrait],
+    ) -> Result<na::DVector<f64>, GraphError> {
+        let residual = edge
+            .try_get_residual(vertices)
+            .map_err(|source| GraphError::from_edge_error(fid, source))?;
+        if residual.iter().any(|v| !v.is_finite()) {
+            return Err(GraphError::NonFinite {
+                message: format!("edge {fid} produced non-finite residual"),
+            });
+        }
+        Ok(residual)
+    }
+
     /// Sum of factor costs, skipping factors already covered by a linear factor.
     ///
     /// # Errors
@@ -1032,21 +1100,8 @@ impl Graph {
                 .map_init(
                     || Vec::<&dyn VertexTrait>::with_capacity(4),
                     |vvec, &(fid, edge)| {
-                        vvec.clear();
-                        vvec.reserve(edge.vertices().len());
-                        for &id in edge.vertices() {
-                            let v = lookup.get(id).ok_or(GraphError::UnknownVertex { id })?;
-                            vvec.push(v as &dyn VertexTrait);
-                        }
-                        let chi2 = edge
-                            .try_get_chi2(vvec.as_slice())
-                            .map_err(|source| GraphError::from_edge_error(*fid, source))?;
-                        if !chi2.is_finite() {
-                            return Err(GraphError::NonFinite {
-                                message: format!("edge {fid} produced non-finite chi2"),
-                            });
-                        }
-                        Ok(chi2)
+                        Self::fill_vertices_from_lookup(&lookup, edge.vertices(), vvec)?;
+                        Self::edge_chi2_checked(*fid, edge.as_ref(), vvec.as_slice())
                     },
                 )
                 .collect();
@@ -1083,22 +1138,8 @@ impl Graph {
                     let factor = self
                         .factor_raw(af)
                         .ok_or(GraphError::UnknownEdge { id: af })?;
-                    vvec.clear();
-                    for &id in factor.vertices() {
-                        let v = self
-                            .vertices
-                            .get(&id)
-                            .ok_or(GraphError::UnknownVertex { id })?;
-                        vvec.push(v.as_ref());
-                    }
-                    let chi2 = factor
-                        .try_get_chi2(vvec.as_slice())
-                        .map_err(|source| GraphError::from_edge_error(af, source))?;
-                    if !chi2.is_finite() {
-                        return Err(GraphError::NonFinite {
-                            message: format!("edge {af} produced non-finite chi2"),
-                        });
-                    }
+                    self.query_vertices_into(factor.vertices(), &mut vvec)?;
+                    let chi2 = Self::edge_chi2_checked(af, factor, vvec.as_slice())?;
                     marg_acc += 2.0 * chi2;
                 }
                 if !marg_acc.is_finite() {
@@ -1112,22 +1153,8 @@ impl Graph {
             if absorbed_ids.as_ref().is_some_and(|ids| ids.contains(&fid)) {
                 continue;
             }
-            vvec.clear();
-            for &id in edge.vertices() {
-                let v = self
-                    .vertices
-                    .get(&id)
-                    .ok_or(GraphError::UnknownVertex { id })?;
-                vvec.push(v.as_ref());
-            }
-            let chi2 = edge
-                .try_get_chi2(vvec.as_slice())
-                .map_err(|source| GraphError::from_edge_error(fid, source))?;
-            if !chi2.is_finite() {
-                return Err(GraphError::NonFinite {
-                    message: format!("edge {fid} produced non-finite chi2"),
-                });
-            }
+            self.query_vertices_into(edge.vertices(), &mut vvec)?;
+            let chi2 = Self::edge_chi2_checked(fid, edge.as_ref(), vvec.as_slice())?;
             acc += 2.0 * chi2;
         }
         let total = acc / 2.0;
@@ -1159,40 +1186,22 @@ impl Graph {
             let lookup = VertexLookup::new(&self.vertices);
             let Self { edges, .. } = self;
             let entries: Vec<(&usize, &BoxedEdge)> = edges.iter().collect();
-            let results: Vec<Result<(f64, f64), GraphError>> = entries
+            let results: Vec<Result<EdgeCost, GraphError>> = entries
                 .par_iter()
                 .map_init(
                     || Vec::<&dyn VertexTrait>::with_capacity(4),
                     |vvec, &(fid, edge)| {
-                        vvec.clear();
-                        vvec.reserve(edge.vertices().len());
-                        for &id in edge.vertices() {
-                            let v = lookup.get(id).ok_or(GraphError::UnknownVertex { id })?;
-                            vvec.push(v as &dyn VertexTrait);
-                        }
-                        let cost = edge
-                            .try_get_cost(vvec.as_slice())
-                            .map_err(|source| GraphError::from_edge_error(*fid, source))?;
-                        if !cost.chi2.is_finite() {
-                            return Err(GraphError::NonFinite {
-                                message: format!("edge {fid} produced non-finite chi2"),
-                            });
-                        }
-                        if !cost.residual_norm_sq.is_finite() {
-                            return Err(GraphError::NonFinite {
-                                message: format!("edge {fid} produced non-finite residual"),
-                            });
-                        }
-                        Ok((cost.chi2, cost.residual_norm_sq))
+                        Self::fill_vertices_from_lookup(&lookup, edge.vertices(), vvec)?;
+                        Self::edge_cost_checked(*fid, edge.as_ref(), vvec.as_slice())
                     },
                 )
                 .collect();
             let mut acc = 0.0;
             let mut residual_norm_sq = 0.0;
             for result in results {
-                let (edge_chi2, edge_residual_norm_sq) = result?;
-                acc += 2.0 * edge_chi2;
-                residual_norm_sq += edge_residual_norm_sq;
+                let cost = result?;
+                acc += 2.0 * cost.chi2;
+                residual_norm_sq += cost.residual_norm_sq;
             }
             let total = acc / 2.0;
             if !total.is_finite() {
@@ -1215,27 +1224,8 @@ impl Graph {
             let mut residual_norm_sq = 0.0;
             let mut vvec: Vec<&dyn VertexTrait> = Vec::with_capacity(4);
             for (&fid, edge) in &self.edges {
-                vvec.clear();
-                for &id in edge.vertices() {
-                    let v = self
-                        .vertices
-                        .get(&id)
-                        .ok_or(GraphError::UnknownVertex { id })?;
-                    vvec.push(v.as_ref());
-                }
-                let cost = edge
-                    .try_get_cost(vvec.as_slice())
-                    .map_err(|source| GraphError::from_edge_error(fid, source))?;
-                if !cost.chi2.is_finite() {
-                    return Err(GraphError::NonFinite {
-                        message: format!("edge {fid} produced non-finite chi2"),
-                    });
-                }
-                if !cost.residual_norm_sq.is_finite() {
-                    return Err(GraphError::NonFinite {
-                        message: format!("edge {fid} produced non-finite residual"),
-                    });
-                }
+                self.query_vertices_into(edge.vertices(), &mut vvec)?;
+                let cost = Self::edge_cost_checked(fid, edge.as_ref(), vvec.as_slice())?;
                 acc += 2.0 * cost.chi2;
                 residual_norm_sq += cost.residual_norm_sq;
             }
@@ -1273,14 +1263,7 @@ impl Graph {
         for id in ids {
             let edge = self.factor_raw(id).ok_or(GraphError::UnknownEdge { id })?;
             self.query_vertices_into(edge.vertices(), &mut vvec)?;
-            let residual = edge
-                .try_get_residual(vvec.as_slice())
-                .map_err(|source| GraphError::from_edge_error(id, source))?;
-            if residual.iter().any(|v| !v.is_finite()) {
-                return Err(GraphError::NonFinite {
-                    message: format!("edge {id} produced non-finite residual"),
-                });
-            }
+            let residual = Self::edge_residual_checked(id, edge, vvec.as_slice())?;
             let n = residual.len();
             ret.view_mut((offset, 0), (n, 1)).copy_from(&residual);
             offset += n;
