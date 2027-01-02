@@ -185,10 +185,6 @@ impl GpuWorkspace {
         &mut self.values
     }
 
-    pub(crate) const fn neg_grad_mut(&mut self) -> &mut na::DVector<f64> {
-        &mut self.neg_grad
-    }
-
     pub(crate) fn neg_grad_and_values_mut(&mut self) -> (&mut na::DVector<f64>, &mut [f64]) {
         (&mut self.neg_grad, &mut self.values)
     }

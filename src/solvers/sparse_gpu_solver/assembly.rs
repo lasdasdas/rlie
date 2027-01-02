@@ -1,226 +1,69 @@
-use std::collections::HashMap;
-
+use faer::sparse::SymbolicSparseColMat;
 use nalgebra as na;
 
-use crate::solvers::graph::{Graph, GraphError};
-use crate::solvers::sparse_solver::SparseSolverError;
+use crate::solvers::graph::Graph;
 use crate::solvers::sparse_solver::assembly::{
-    JacobianWorkspace, LayoutSignature, LinearizerScratch, PlanUpdateOutcome, SparseAssembler,
-    SymbolicBuild, apply_diagonal_adjustment, build_diag_plan, restore_diagonal_adjustment,
-    update_plans_incremental,
+    AssemblerBuildContext, AssemblerCore, JacobianWorkspace, SparseAssemblerBackend,
 };
-use crate::solvers::sparse_solver::driver::SparseAssemblerOps;
 
 use super::error::SparseGpuSolverError;
 use super::workspace::GpuWorkspace;
 
-pub(crate) struct GpuSparseAssembler {
-    vertex_map: HashMap<usize, usize>,
-    jacobian_ws: JacobianWorkspace,
-    workspace: GpuWorkspace,
-    generation: u64,
-    layout_sig: LayoutSignature,
-    scratch: LinearizerScratch,
-    optimizable_diag: Vec<usize>,
-    fixed_diag: Vec<usize>,
-    diag_backup: Vec<f64>,
-    last_chi2: f64,
-    last_residual_norm_sq: f64,
-}
+#[derive(Clone, Copy)]
+pub(crate) struct GpuBackend;
 
-impl GpuSparseAssembler {
+pub(crate) type GpuSparseAssembler = AssemblerCore<GpuBackend>;
+
+impl AssemblerCore<GpuBackend> {
     pub(crate) fn try_new(graph: &Graph) -> Result<Self, SparseGpuSolverError> {
         let layout = graph.vertex_layout()?;
-        let vertex_map = layout.offsets.clone();
-        let cols = layout.total_dof;
-        let factor_ids = graph.factor_ids();
-
-        // Reuse SparseAssembler's symbolic/plan builder (original-order indices).
-        let SymbolicBuild {
-            symbolic,
-            jacobian_ws,
-        } = SparseAssembler::build_symbolic(graph, &vertex_map, cols, &factor_ids)?;
-        let col_ptr = symbolic.col_ptr().to_vec();
-        let row_idx = symbolic.row_idx().to_vec();
-        let workspace = GpuWorkspace::new(cols, &col_ptr, &row_idx)?;
-        let layout_sig = LayoutSignature::from_graph(graph)?;
-        let (optimizable_diag, fixed_diag) = build_diag_plan(&layout_sig, |row, col| {
-            workspace.try_get_value_index_original(row, col)
-        })?;
-
-        Ok(Self {
-            vertex_map,
-            jacobian_ws,
-            workspace,
-            generation: graph.generation(),
-            layout_sig,
-            scratch: LinearizerScratch::default(),
-            optimizable_diag,
-            fixed_diag,
-            diag_backup: Vec::new(),
-            last_chi2: 0.0,
-            last_residual_norm_sq: 0.0,
-        })
-    }
-
-    fn rebuild(&mut self, graph: &Graph) -> Result<(), SparseGpuSolverError> {
-        *self = Self::try_new(graph)?;
-        Ok(())
-    }
-
-    pub(crate) fn ensure_current(&mut self, graph: &Graph) -> Result<(), SparseGpuSolverError> {
-        if self.generation == graph.generation() {
-            return Ok(());
-        }
-
-        let new_layout = LayoutSignature::from_graph(graph)?;
-        let layout_changed = new_layout != self.layout_sig;
-
-        if layout_changed {
-            // Any layout change rebuilds the workspace and cuDSS analysis state.
-            self.rebuild(graph)?;
-            return Ok(());
-        }
-
-        #[cfg(feature = "par-scatter")]
-        self.scratch.invalidate_scatter();
-        let outcome = {
-            let Self {
-                jacobian_ws,
-                workspace,
-                vertex_map,
-                ..
-            } = self;
-            update_plans_incremental(graph, jacobian_ws, vertex_map, |row, col| {
-                workspace.try_get_value_index_original(row, col)
-            })?
-        };
-        match outcome {
-            PlanUpdateOutcome::SameFactorIds | PlanUpdateOutcome::NeedsSymbolicRebuild => {
-                self.rebuild(graph)?;
-            }
-            PlanUpdateOutcome::Updated => {
-                self.generation = graph.generation();
-                self.layout_sig = new_layout;
-            }
-        }
-        Ok(())
-    }
-
-    pub(crate) fn linearize(&mut self, graph: &mut Graph) -> Result<f64, SparseGpuSolverError> {
-        self.ensure_current(graph)?;
-        self.workspace.reset_val();
-
-        let (total_chi2, residual_norm_sq) = {
-            let Self {
-                jacobian_ws,
-                workspace,
-                scratch,
-                ..
-            } = self;
-            let (neg_grad, values) = workspace.neg_grad_and_values_mut();
-            scratch
-                .linearize(graph, jacobian_ws, neg_grad, values)
-                .map_err(SparseGpuSolverError::Sparse)?
-        };
-
-        if !total_chi2.is_finite() {
-            return Err(SparseGpuSolverError::Sparse(SparseSolverError::Graph(
-                GraphError::NonFinite {
-                    message: "graph chi2 is non-finite".to_owned(),
-                },
-            )));
-        }
-        self.last_chi2 = total_chi2;
-        self.last_residual_norm_sq = residual_norm_sq;
-
-        Ok(self
-            .workspace
-            .neg_grad_mut()
-            .iter()
-            .map(|t| t.abs())
-            .fold(0.0, f64::max))
-    }
-
-    pub(crate) const fn chi2(&self) -> f64 {
-        self.last_chi2
-    }
-
-    pub(crate) fn residual_norm(&self) -> f64 {
-        self.last_residual_norm_sq.sqrt()
-    }
-
-    pub(crate) const fn gradient(&self) -> &na::DVector<f64> {
-        &self.workspace.neg_grad
-    }
-
-    pub(crate) fn hessian_mul(&self, x: &na::DVector<f64>) -> na::DVector<f64> {
-        self.workspace.sym_mul_lower(x)
-    }
-
-    pub(crate) fn solve(
-        &mut self,
-        graph: &Graph,
-        damping: Option<f64>,
-    ) -> Result<na::DVector<f64>, SparseGpuSolverError> {
-        self.ensure_current(graph)?;
-        let Self {
-            workspace,
-            optimizable_diag,
-            fixed_diag,
-            diag_backup,
-            ..
-        } = self;
-
-        let state = apply_diagonal_adjustment(
-            workspace.values_mut(),
-            optimizable_diag,
-            fixed_diag,
-            diag_backup,
-            damping,
-        );
-        let solve_res = workspace.solve();
-        restore_diagonal_adjustment(
-            workspace.values_mut(),
-            optimizable_diag,
-            fixed_diag,
-            diag_backup,
-            state,
-        );
-        solve_res
+        Self::try_new_with_layout(graph, layout, GpuBackend)
     }
 }
 
-#[allow(clippy::use_self)]
-impl SparseAssemblerOps for GpuSparseAssembler {
+impl SparseAssemblerBackend for GpuBackend {
+    type Workspace = GpuWorkspace;
     type Error = SparseGpuSolverError;
 
-    fn linearize(&mut self, graph: &mut Graph) -> Result<f64, Self::Error> {
-        Self::linearize(self, graph)
+    fn build_workspace(
+        &self,
+        ctx: &AssemblerBuildContext<'_>,
+        symbolic: SymbolicSparseColMat<usize>,
+        _jacobian_ws: &mut JacobianWorkspace,
+    ) -> Result<GpuWorkspace, SparseGpuSolverError> {
+        let col_ptr = symbolic.col_ptr().to_vec();
+        let row_idx = symbolic.row_idx().to_vec();
+        GpuWorkspace::new(ctx.layout.total_dof, &col_ptr, &row_idx)
     }
 
-    fn solve(
-        &mut self,
-        graph: &Graph,
-        damping: Option<f64>,
-    ) -> Result<na::DVector<f64>, Self::Error> {
-        Self::solve(self, graph, damping)
+    fn reset_workspace(workspace: &mut GpuWorkspace) {
+        workspace.reset_val();
     }
 
-    fn chi2(&self) -> f64 {
-        Self::chi2(self)
+    fn values_mut(workspace: &mut GpuWorkspace) -> &mut [f64] {
+        workspace.values_mut()
     }
 
-    fn residual_norm(&self) -> f64 {
-        Self::residual_norm(self)
+    fn neg_grad(workspace: &GpuWorkspace) -> &na::DVector<f64> {
+        &workspace.neg_grad
     }
 
-    fn gradient(&self) -> &na::DVector<f64> {
-        Self::gradient(self)
+    fn linearize_buffers(workspace: &mut GpuWorkspace) -> (&mut na::DVector<f64>, &mut [f64]) {
+        workspace.neg_grad_and_values_mut()
     }
 
-    fn hessian_mul(&self, x: &na::DVector<f64>) -> na::DVector<f64> {
-        Self::hessian_mul(self, x)
+    fn try_get_value_index(workspace: &GpuWorkspace, row: usize, col: usize) -> Option<usize> {
+        workspace.try_get_value_index_original(row, col)
+    }
+
+    fn sym_mul_lower(workspace: &GpuWorkspace, x: &na::DVector<f64>) -> na::DVector<f64> {
+        workspace.sym_mul_lower(x)
+    }
+
+    fn solve_workspace(
+        workspace: &mut GpuWorkspace,
+    ) -> Result<na::DVector<f64>, SparseGpuSolverError> {
+        workspace.solve()
     }
 }
 

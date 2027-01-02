@@ -7,8 +7,8 @@ use nalgebra as na;
 use rayon::prelude::*;
 
 use crate::edges::edge::EdgeTrait;
-use crate::solvers::graph::{Graph, GraphError};
-use crate::solvers::sparse_solver::driver::SparseAssemblerOps;
+use crate::solvers::graph::{Graph, GraphError, VertexLayout};
+use crate::solvers::sparse_solver::driver::{BatchSolverError, SparseAssemblerOps};
 use crate::solvers::sparse_solver::error::SparseSolverError;
 use crate::solvers::sparse_solver::workspace::{
     BlockGraph, BlockIncidence, Ordering, SparseWorkspace,
@@ -60,20 +60,62 @@ impl LayoutSignature {
     }
 }
 
-/// Workspace and graph-to-matrix assembly for the sparse solver.
-///
-/// The assembler owns the symbolic pattern, the sparsity lookup tables, and
-/// the pure numeric [`SparseWorkspace`]. It does not drive iterations; the
-/// caller decides when to linearize, damp, and solve.
-pub(crate) struct SparseAssembler {
+#[derive(Clone, Copy)]
+pub(crate) struct CpuBackend {
+    ordering: Ordering,
+}
+
+pub(crate) type SparseAssembler = AssemblerCore<CpuBackend>;
+
+pub(crate) struct AssemblerBuildContext<'a> {
+    pub(crate) graph: &'a Graph,
+    pub(crate) layout: &'a VertexLayout,
+    pub(crate) factor_ids: &'a [usize],
+}
+
+pub(crate) trait SparseAssemblerBackend: Clone + Sized {
+    type Workspace;
+    type Error: BatchSolverError;
+
+    fn build_workspace(
+        &self,
+        ctx: &AssemblerBuildContext<'_>,
+        symbolic: SymbolicSparseColMat<usize>,
+        jacobian_ws: &mut JacobianWorkspace,
+    ) -> Result<Self::Workspace, Self::Error>;
+
+    fn build_workspace_keeping_perm(
+        &self,
+        _old_workspace: &Self::Workspace,
+        _symbolic: SymbolicSparseColMat<usize>,
+        _jacobian_ws: &mut JacobianWorkspace,
+    ) -> Result<Option<Self::Workspace>, Self::Error> {
+        Ok(None)
+    }
+
+    fn can_reuse_permutation(&self) -> bool {
+        false
+    }
+
+    fn reset_workspace(workspace: &mut Self::Workspace);
+    fn values_mut(workspace: &mut Self::Workspace) -> &mut [f64];
+    fn neg_grad(workspace: &Self::Workspace) -> &na::DVector<f64>;
+    fn linearize_buffers(workspace: &mut Self::Workspace) -> (&mut na::DVector<f64>, &mut [f64]);
+    fn try_get_value_index(workspace: &Self::Workspace, row: usize, col: usize) -> Option<usize>;
+    fn sym_mul_lower(workspace: &Self::Workspace, x: &na::DVector<f64>) -> na::DVector<f64>;
+    fn solve_workspace(workspace: &mut Self::Workspace) -> Result<na::DVector<f64>, Self::Error>;
+}
+
+/// Workspace and graph-to-matrix assembly shared by the sparse solver backends.
+pub(crate) struct AssemblerCore<B: SparseAssemblerBackend> {
     vertex_map: HashMap<usize, usize>,
     jacobian_ws: JacobianWorkspace,
-    workspace: SparseWorkspace,
+    workspace: B::Workspace,
+    backend: B,
     generation: u64,
-    ordering: Ordering,
     layout_sig: LayoutSignature,
     scratch: LinearizerScratch,
-    // Precomputed factored-ordering CSC positions for vertex diagonal entries.
+    // Precomputed CSC positions for vertex diagonal entries.
     optimizable_diag: Vec<usize>,
     fixed_diag: Vec<usize>,
     // Reused damping/pinning backup buffer (no per-solve allocation).
@@ -82,6 +124,287 @@ pub(crate) struct SparseAssembler {
     last_chi2: f64,
     /// Squared raw residual norm accumulated during the most recent successful `linearize`.
     last_residual_norm_sq: f64,
+}
+
+impl<B: SparseAssemblerBackend> AssemblerCore<B> {
+    pub(crate) fn try_new_with_layout(
+        graph: &Graph,
+        layout: VertexLayout,
+        backend: B,
+    ) -> Result<Self, B::Error> {
+        let layout_sig = LayoutSignature::from_graph(graph)?;
+        let factor_ids = graph.factor_ids();
+        let SymbolicBuild {
+            symbolic,
+            mut jacobian_ws,
+        } = SparseAssembler::build_symbolic(graph, &layout.offsets, layout.total_dof, &factor_ids)?;
+        let ctx = AssemblerBuildContext {
+            graph,
+            layout: &layout,
+            factor_ids: &factor_ids,
+        };
+        let workspace = backend.build_workspace(&ctx, symbolic, &mut jacobian_ws)?;
+        Self::from_parts(
+            graph,
+            layout.offsets,
+            layout_sig,
+            jacobian_ws,
+            workspace,
+            backend,
+        )
+    }
+
+    fn from_parts(
+        graph: &Graph,
+        vertex_map: HashMap<usize, usize>,
+        layout_sig: LayoutSignature,
+        jacobian_ws: JacobianWorkspace,
+        workspace: B::Workspace,
+        backend: B,
+    ) -> Result<Self, B::Error> {
+        let (optimizable_diag, fixed_diag) = build_diag_plan(&layout_sig, |row, col| {
+            B::try_get_value_index(&workspace, row, col)
+        })?;
+        Ok(Self {
+            vertex_map,
+            jacobian_ws,
+            workspace,
+            backend,
+            generation: graph.generation(),
+            layout_sig,
+            scratch: LinearizerScratch::default(),
+            optimizable_diag,
+            fixed_diag,
+            diag_backup: Vec::new(),
+            last_chi2: 0.0,
+            last_residual_norm_sq: 0.0,
+        })
+    }
+
+    fn rebuild_full(&mut self, graph: &Graph) -> Result<(), B::Error> {
+        let layout = graph.vertex_layout()?;
+        let backend = self.backend.clone();
+        *self = Self::try_new_with_layout(graph, layout, backend)?;
+        Ok(())
+    }
+
+    fn rebuild_keeping_perm(
+        &mut self,
+        graph: &Graph,
+        new_layout: LayoutSignature,
+    ) -> Result<bool, B::Error> {
+        let layout = graph.vertex_layout()?;
+        let factor_ids = graph.factor_ids();
+        let SymbolicBuild {
+            symbolic,
+            mut jacobian_ws,
+        } = SparseAssembler::build_symbolic(graph, &layout.offsets, layout.total_dof, &factor_ids)?;
+        let Some(workspace) = self.backend.build_workspace_keeping_perm(
+            &self.workspace,
+            symbolic,
+            &mut jacobian_ws,
+        )?
+        else {
+            return Ok(false);
+        };
+        let (optimizable_diag, fixed_diag) = build_diag_plan(&new_layout, |row, col| {
+            B::try_get_value_index(&workspace, row, col)
+        })?;
+        self.workspace = workspace;
+        self.vertex_map = layout.offsets;
+        self.layout_sig = new_layout;
+        self.generation = graph.generation();
+        self.jacobian_ws = jacobian_ws;
+        self.optimizable_diag = optimizable_diag;
+        self.fixed_diag = fixed_diag;
+        #[cfg(feature = "par-scatter")]
+        self.scratch.invalidate_scatter();
+        Ok(true)
+    }
+
+    pub(crate) fn ensure_current(&mut self, graph: &Graph) -> Result<(), B::Error> {
+        if self.generation == graph.generation() {
+            return Ok(());
+        }
+
+        let new_layout = LayoutSignature::from_graph(graph)?;
+        if new_layout != self.layout_sig {
+            if self.backend.can_reuse_permutation()
+                && Self::is_layout_append_compatible(&self.layout_sig, &new_layout)
+                && self.rebuild_keeping_perm(graph, new_layout)?
+            {
+                return Ok(());
+            }
+            return self.rebuild_full(graph);
+        }
+
+        #[cfg(feature = "par-scatter")]
+        self.scratch.invalidate_scatter();
+        let outcome = {
+            let Self {
+                jacobian_ws,
+                workspace,
+                vertex_map,
+                ..
+            } = self;
+            update_plans_incremental(graph, jacobian_ws, vertex_map, |row, col| {
+                B::try_get_value_index(workspace, row, col)
+            })?
+        };
+        match outcome {
+            PlanUpdateOutcome::SameFactorIds => self.rebuild_full(graph)?,
+            PlanUpdateOutcome::NeedsSymbolicRebuild => {
+                if !(self.backend.can_reuse_permutation()
+                    && self.rebuild_keeping_perm(graph, new_layout)?)
+                {
+                    self.rebuild_full(graph)?;
+                }
+            }
+            PlanUpdateOutcome::Updated => {
+                self.generation = graph.generation();
+                self.layout_sig = new_layout;
+            }
+        }
+        Ok(())
+    }
+
+    fn is_layout_append_compatible(old: &LayoutSignature, new: &LayoutSignature) -> bool {
+        if new.total_dof < old.total_dof || new.entries.len() < old.entries.len() {
+            return false;
+        }
+        let new_map: HashMap<usize, (usize, usize, bool)> =
+            new.entries.iter().map(|e| (e.0, (e.1, e.2, e.3))).collect();
+        for (id, off, dof, opt) in &old.entries {
+            match new_map.get(id) {
+                Some(&(no, nd, nopt)) if no == *off && nd == *dof && nopt == *opt => {}
+                _ => return false,
+            }
+        }
+        for (id, off, _dof, _opt) in &new.entries {
+            if old.entries.binary_search_by_key(id, |e| e.0).is_ok() {
+                continue;
+            }
+            if *off < old.total_dof {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Linearize all factors and assemble the sparse normal equations.
+    /// Returns the largest absolute gradient component.
+    pub(crate) fn linearize(&mut self, graph: &mut Graph) -> Result<f64, B::Error> {
+        self.ensure_current(graph)?;
+        B::reset_workspace(&mut self.workspace);
+
+        let (total_chi2, residual_norm_sq) = {
+            let Self {
+                jacobian_ws,
+                workspace,
+                scratch,
+                ..
+            } = self;
+            let (neg_grad, values) = B::linearize_buffers(workspace);
+            scratch.linearize(graph, jacobian_ws, neg_grad, values)?
+        };
+
+        if !total_chi2.is_finite() {
+            return Err(GraphError::NonFinite {
+                message: "graph chi2 is non-finite".to_owned(),
+            }
+            .into());
+        }
+        self.last_chi2 = total_chi2;
+        self.last_residual_norm_sq = residual_norm_sq;
+
+        Ok(B::neg_grad(&self.workspace)
+            .iter()
+            .map(|t| t.abs())
+            .fold(0.0, f64::max))
+    }
+
+    pub(crate) const fn chi2(&self) -> f64 {
+        self.last_chi2
+    }
+
+    pub(crate) fn residual_norm(&self) -> f64 {
+        self.last_residual_norm_sq.sqrt()
+    }
+
+    pub(crate) fn gradient(&self) -> &na::DVector<f64> {
+        B::neg_grad(&self.workspace)
+    }
+
+    pub(crate) fn hessian_mul(&self, x: &na::DVector<f64>) -> na::DVector<f64> {
+        B::sym_mul_lower(&self.workspace, x)
+    }
+
+    /// Solve the assembled normal equations, restoring diagonal adjustments
+    /// afterwards so repeated solves start from the assembled Hessian.
+    pub(crate) fn solve(
+        &mut self,
+        graph: &Graph,
+        damping: Option<f64>,
+    ) -> Result<na::DVector<f64>, B::Error> {
+        self.ensure_current(graph)?;
+        let Self {
+            workspace,
+            optimizable_diag,
+            fixed_diag,
+            diag_backup,
+            ..
+        } = self;
+
+        let state = apply_diagonal_adjustment(
+            B::values_mut(workspace),
+            optimizable_diag,
+            fixed_diag,
+            diag_backup,
+            damping,
+        );
+        let solve_res = B::solve_workspace(workspace);
+        restore_diagonal_adjustment(
+            B::values_mut(workspace),
+            optimizable_diag,
+            fixed_diag,
+            diag_backup,
+            state,
+        );
+        solve_res
+    }
+}
+
+#[allow(clippy::use_self)]
+impl<B: SparseAssemblerBackend> SparseAssemblerOps for AssemblerCore<B> {
+    type Error = B::Error;
+
+    fn linearize(&mut self, graph: &mut Graph) -> Result<f64, Self::Error> {
+        Self::linearize(self, graph)
+    }
+
+    fn solve(
+        &mut self,
+        graph: &Graph,
+        damping: Option<f64>,
+    ) -> Result<na::DVector<f64>, Self::Error> {
+        Self::solve(self, graph, damping)
+    }
+
+    fn chi2(&self) -> f64 {
+        Self::chi2(self)
+    }
+
+    fn residual_norm(&self) -> f64 {
+        Self::residual_norm(self)
+    }
+
+    fn gradient(&self) -> &na::DVector<f64> {
+        Self::gradient(self)
+    }
+
+    fn hessian_mul(&self, x: &na::DVector<f64>) -> na::DVector<f64> {
+        Self::hessian_mul(self, x)
+    }
 }
 
 /// Reusable scratch/target state for linearizing factors into a workspace's
@@ -1358,17 +1681,15 @@ fn scatter_factor_contribution(
     scatter_factor_blocks(key, plan, grad, hess, neg_grad, values)
 }
 
-impl SparseAssembler {
+impl AssemblerCore<CpuBackend> {
     #[allow(clippy::too_many_lines)]
     pub(crate) fn try_new(graph: &Graph, ordering: Ordering) -> Result<Self, SparseSolverError> {
         let layout = graph.vertex_layout()?;
-        let vertex_map = layout.offsets;
         let cols = layout.total_dof;
         let factor_ids = graph.factor_ids();
 
-        // Upper bound on the block-graph degree sum from factor arities. Used
-        // only as a cheap prefilter before building the block adjacency for
-        // automatic ordering selection.
+        // Upper bound on the block-graph degree sum from factor arities, used
+        // as a cheap prefilter before building block adjacency for auto ordering.
         let mut potential_degree_sum = 0usize;
         for &edge_id in &factor_ids {
             let Some(edge) = graph.factor_raw(edge_id) else {
@@ -1378,7 +1699,7 @@ impl SparseAssembler {
             potential_degree_sum =
                 potential_degree_sum.saturating_add(slots.saturating_mul(slots.saturating_sub(1)));
             for (slot, &v_id) in edge.vertices().iter().enumerate() {
-                let Some(&offset) = vertex_map.get(&v_id) else {
+                let Some(&offset) = layout.offsets.get(&v_id) else {
                     return Err(SparseSolverError::MissingVertexMap {
                         edge: edge_id,
                         slot,
@@ -1404,41 +1725,57 @@ impl SparseAssembler {
             }
         }
 
-        let SymbolicBuild {
-            symbolic,
-            mut jacobian_ws,
-        } = Self::build_symbolic(graph, &vertex_map, cols, &factor_ids)?;
         let resolved_ordering = match ordering {
             Ordering::Auto => resolve_auto_ordering(
                 graph,
                 &layout.ids,
-                &vertex_map,
+                &layout.offsets,
                 &layout.dims,
                 &factor_ids,
                 potential_degree_sum,
             )?,
             other => other,
         };
-        let (block_graph, block_incidence) = match resolved_ordering {
+        Self::try_new_with_layout(
+            graph,
+            layout,
+            CpuBackend {
+                ordering: resolved_ordering,
+            },
+        )
+    }
+}
+
+impl SparseAssemblerBackend for CpuBackend {
+    type Workspace = SparseWorkspace;
+    type Error = SparseSolverError;
+
+    fn build_workspace(
+        &self,
+        ctx: &AssemblerBuildContext<'_>,
+        symbolic: SymbolicSparseColMat<usize>,
+        jacobian_ws: &mut JacobianWorkspace,
+    ) -> Result<SparseWorkspace, SparseSolverError> {
+        let (block_graph, block_incidence) = match self.ordering {
             Ordering::Amd | Ordering::Metis => (None, None),
             Ordering::BlockMetis | Ordering::BlockAmd => {
                 let (block_graph, _) = build_block_graph(
-                    graph,
-                    &layout.ids,
-                    &vertex_map,
-                    &layout.dims,
-                    &factor_ids,
+                    ctx.graph,
+                    &ctx.layout.ids,
+                    &ctx.layout.offsets,
+                    &ctx.layout.dims,
+                    ctx.factor_ids,
                     false,
                 )?;
                 (Some(block_graph), None)
             }
             Ordering::BlockColamd => {
                 let (block_graph, block_incidence) = build_block_graph(
-                    graph,
-                    &layout.ids,
-                    &vertex_map,
-                    &layout.dims,
-                    &factor_ids,
+                    ctx.graph,
+                    &ctx.layout.ids,
+                    &ctx.layout.offsets,
+                    &ctx.layout.dims,
+                    ctx.factor_ids,
                     true,
                 )?;
                 (Some(block_graph), block_incidence)
@@ -1447,144 +1784,71 @@ impl SparseAssembler {
         };
         let (workspace, orig_to_factored) = SparseWorkspace::new_with_ordering(
             symbolic,
-            resolved_ordering,
+            self.ordering,
             block_graph.as_ref(),
             block_incidence.as_ref(),
         )?;
-        Self::remap_plan_indices(&mut jacobian_ws, &orig_to_factored)?;
-        let layout_sig = LayoutSignature::from_graph(graph)?;
-        let (optimizable_diag, fixed_diag) = build_diag_plan(&layout_sig, |row, col| {
-            workspace.try_get_value_index_k(row, col)
-        })?;
-        Ok(Self {
-            vertex_map,
-            jacobian_ws,
-            workspace,
-            generation: graph.generation(),
-            ordering: resolved_ordering,
-            layout_sig,
-            scratch: LinearizerScratch::default(),
-            optimizable_diag,
-            fixed_diag,
-            diag_backup: Vec::new(),
-            last_chi2: 0.0,
-            last_residual_norm_sq: 0.0,
-        })
+        AssemblerCore::<CpuBackend>::remap_plan_indices(jacobian_ws, &orig_to_factored)?;
+        Ok(workspace)
     }
 
-    pub(crate) fn ensure_current(&mut self, graph: &Graph) -> Result<(), SparseSolverError> {
-        if self.generation == graph.generation() {
-            return Ok(());
-        }
-
-        let new_layout = LayoutSignature::from_graph(graph)?;
-        let layout_changed = new_layout != self.layout_sig;
-
-        if layout_changed {
-            // Append-only layout edits can extend the existing permutation.
-            if Self::is_layout_append_compatible(&self.layout_sig, &new_layout)
-                && self.rebuild_keeping_perm(graph, new_layout)?
-            {
-                return Ok(());
-            }
-            // Unsupported layout change: full rebuild.
-            *self = Self::try_new(graph, self.ordering)?;
-            return Ok(());
-        }
-
-        // Layout unchanged: edge add/remove (or equivalent).
-        #[cfg(feature = "par-scatter")]
-        self.scratch.invalidate_scatter();
-        let outcome = {
-            let Self {
-                jacobian_ws,
-                workspace,
-                vertex_map,
-                ..
-            } = self;
-            update_plans_incremental(graph, jacobian_ws, vertex_map, |row, col| {
-                workspace.try_get_value_index_k(row, col)
-            })?
+    fn build_workspace_keeping_perm(
+        &self,
+        old_workspace: &SparseWorkspace,
+        symbolic: SymbolicSparseColMat<usize>,
+        jacobian_ws: &mut JacobianWorkspace,
+    ) -> Result<Option<SparseWorkspace>, SparseSolverError> {
+        let Some((workspace, orig_to_factored)) =
+            SparseWorkspace::new_reusing_perm(symbolic, old_workspace.perm())?
+        else {
+            return Ok(None);
         };
-        match outcome {
-            PlanUpdateOutcome::SameFactorIds => {
-                // Same layout/edge ids but generation changed (e.g. unchecked replacement): rebuild.
-                *self = Self::try_new(graph, self.ordering)?;
-            }
-            PlanUpdateOutcome::NeedsSymbolicRebuild => {
-                // New blocks outside the symbolic pattern: rebuild pattern/factorization, keep permutation.
-                if !self.rebuild_keeping_perm(graph, new_layout)? {
-                    *self = Self::try_new(graph, self.ordering)?;
-                }
-                return Ok(());
-            }
-            PlanUpdateOutcome::Updated => {
-                // Removals may leave max_block/max_residual overestimated; harmless.
-                self.generation = graph.generation();
-                self.layout_sig = new_layout;
-            }
-        }
-        Ok(())
+        AssemblerCore::<CpuBackend>::remap_plan_indices(jacobian_ws, &orig_to_factored)?;
+        Ok(Some(workspace))
     }
 
-    fn is_layout_append_compatible(old: &LayoutSignature, new: &LayoutSignature) -> bool {
-        if new.total_dof < old.total_dof || new.entries.len() < old.entries.len() {
-            return false;
-        }
-        let new_map: HashMap<usize, (usize, usize, bool)> =
-            new.entries.iter().map(|e| (e.0, (e.1, e.2, e.3))).collect();
-        for (id, off, dof, opt) in &old.entries {
-            match new_map.get(id) {
-                Some(&(no, nd, nopt)) if no == *off && nd == *dof && nopt == *opt => {}
-                _ => return false,
-            }
-        }
-        for (id, off, _dof, _opt) in &new.entries {
-            if old.entries.binary_search_by_key(id, |e| e.0).is_ok() {
-                continue;
-            }
-            // New vertex must be appended at/after old total_dof.
-            if *off < old.total_dof {
-                return false;
-            }
-        }
+    fn can_reuse_permutation(&self) -> bool {
         true
     }
 
-    fn rebuild_keeping_perm(
-        &mut self,
-        graph: &Graph,
-        new_layout: LayoutSignature,
-    ) -> Result<bool, SparseSolverError> {
-        let layout = graph.vertex_layout()?;
-        let vertex_map = layout.offsets.clone();
-        let cols = layout.total_dof;
-        let factor_ids = graph.factor_ids();
-        let SymbolicBuild {
-            symbolic,
-            mut jacobian_ws,
-        } = Self::build_symbolic(graph, &vertex_map, cols, &factor_ids)?;
-        let Some((workspace, orig_to_factored)) =
-            SparseWorkspace::new_reusing_perm(symbolic, self.workspace.perm())?
-        else {
-            return Ok(false);
-        };
-        Self::remap_plan_indices(&mut jacobian_ws, &orig_to_factored)?;
-        let (optimizable_diag, fixed_diag) = build_diag_plan(&new_layout, |row, col| {
-            workspace.try_get_value_index_k(row, col)
-        })?;
-        self.workspace = workspace;
-        self.vertex_map = vertex_map;
-        self.layout_sig = new_layout;
-        self.generation = graph.generation();
-        self.jacobian_ws = jacobian_ws;
-        self.optimizable_diag = optimizable_diag;
-        self.fixed_diag = fixed_diag;
-        #[cfg(feature = "par-scatter")]
-        self.scratch.invalidate_scatter();
-        Ok(true)
+    fn reset_workspace(workspace: &mut SparseWorkspace) {
+        workspace.reset_val();
     }
 
+    fn values_mut(workspace: &mut SparseWorkspace) -> &mut [f64] {
+        workspace.mat.val_mut()
+    }
+
+    fn neg_grad(workspace: &SparseWorkspace) -> &na::DVector<f64> {
+        &workspace.neg_grad
+    }
+
+    fn linearize_buffers(workspace: &mut SparseWorkspace) -> (&mut na::DVector<f64>, &mut [f64]) {
+        let SparseWorkspace { neg_grad, mat, .. } = workspace;
+        (neg_grad, mat.val_mut())
+    }
+
+    fn try_get_value_index(workspace: &SparseWorkspace, row: usize, col: usize) -> Option<usize> {
+        workspace.try_get_value_index_k(row, col)
+    }
+
+    fn sym_mul_lower(workspace: &SparseWorkspace, x: &na::DVector<f64>) -> na::DVector<f64> {
+        workspace.sym_mul_lower(x)
+    }
+
+    fn solve_workspace(
+        workspace: &mut SparseWorkspace,
+    ) -> Result<na::DVector<f64>, SparseSolverError> {
+        // Preserve the assembled gradient so repeated solves reuse the same RHS.
+        let grad = workspace.neg_grad.clone();
+        let solve_res = workspace.solve();
+        let solution = std::mem::replace(&mut workspace.neg_grad, grad);
+        solve_res?;
+        Ok(solution)
+    }
+}
+
+impl AssemblerCore<CpuBackend> {
     /// Remaps one factor plan's original-order CSC indices into factored order.
     fn remap_plan_indices_in_plan(
         plan: &mut FactorPlan,
@@ -2320,153 +2584,17 @@ impl LinearizerScratch {
     }
 }
 
-impl SparseAssembler {
-    /// Linearize all factors and assemble the sparse normal equations.
-    /// Returns the largest absolute gradient component.
-    ///
-    /// Jacobian computation and sparse assembly are fused into a single
-    /// factor-order pass: each edge is linearized and immediately scattered into
-    /// the workspace using its precomputed [`FactorPlan`]. With `par-factors`,
-    /// Jacobian computation and per-factor local contribution assembly run in
-    /// parallel, followed by a deterministic scatter into the workspace (serial
-    /// by default, parallel with `par-scatter`).
-    pub(crate) fn linearize(&mut self, graph: &mut Graph) -> Result<f64, SparseSolverError> {
-        self.ensure_current(graph)?;
-        self.workspace.reset_val();
-
-        let (total_chi2, residual_norm_sq) = {
-            let Self {
-                jacobian_ws,
-                workspace,
-                scratch,
-                ..
-            } = self;
-            scratch.linearize(
-                graph,
-                jacobian_ws,
-                &mut workspace.neg_grad,
-                workspace.mat.val_mut(),
-            )?
-        };
-
-        if !total_chi2.is_finite() {
-            return Err(SparseSolverError::Graph(GraphError::NonFinite {
-                message: "graph chi2 is non-finite".to_owned(),
-            }));
-        }
-        self.last_chi2 = total_chi2;
-        self.last_residual_norm_sq = residual_norm_sq;
-
-        Ok(self
-            .workspace
-            .neg_grad
-            .iter()
-            .map(|t| t.abs())
-            .fold(0.0, f64::max))
-    }
-
-    pub(crate) const fn chi2(&self) -> f64 {
-        self.last_chi2
-    }
-
-    pub(crate) fn residual_norm(&self) -> f64 {
-        self.last_residual_norm_sq.sqrt()
-    }
-
-    pub(crate) const fn gradient(&self) -> &na::DVector<f64> {
-        &self.workspace.neg_grad
-    }
-
+impl AssemblerCore<CpuBackend> {
     #[cfg(test)]
     pub(crate) fn workspace_values_ptr(&self) -> *const f64 {
         self.workspace.mat.val().as_ptr()
-    }
-
-    pub(crate) fn hessian_mul(&self, x: &na::DVector<f64>) -> na::DVector<f64> {
-        self.workspace.sym_mul_lower(x)
-    }
-
-    /// Solve the assembled normal equations. `None` pins fixed vertices for a
-    /// Gauss-Newton step; `Some(lambda)` adds Marquardt-style damping
-    /// (`lambda * max(|H_ii|, 1e-6)`) to optimizable vertices and pins fixed ones.
-    ///
-    /// Diagonal modifications are restored after the solve so repeated solves do
-    /// not double-damp/pin the assembled Hessian.
-    pub(crate) fn solve(
-        &mut self,
-        graph: &Graph,
-        damping: Option<f64>,
-    ) -> Result<na::DVector<f64>, SparseSolverError> {
-        self.ensure_current(graph)?;
-        let Self {
-            workspace,
-            optimizable_diag,
-            fixed_diag,
-            diag_backup,
-            ..
-        } = self;
-
-        let state = apply_diagonal_adjustment(
-            workspace.mat.val_mut(),
-            optimizable_diag,
-            fixed_diag,
-            diag_backup,
-            damping,
-        );
-        // Preserve the assembled gradient so a repeated solve at the same linearization
-        // can solve from the same right-hand side without re-linearizing.
-        let grad = workspace.neg_grad.clone();
-        let solve_res = workspace.solve();
-        let sol = std::mem::replace(&mut workspace.neg_grad, grad);
-        restore_diagonal_adjustment(
-            workspace.mat.val_mut(),
-            optimizable_diag,
-            fixed_diag,
-            diag_backup,
-            state,
-        );
-        solve_res?;
-        Ok(sol)
-    }
-}
-
-#[allow(clippy::use_self)]
-impl SparseAssemblerOps for SparseAssembler {
-    type Error = SparseSolverError;
-
-    fn linearize(&mut self, graph: &mut Graph) -> Result<f64, Self::Error> {
-        Self::linearize(self, graph)
-    }
-
-    fn solve(
-        &mut self,
-        graph: &Graph,
-        damping: Option<f64>,
-    ) -> Result<na::DVector<f64>, Self::Error> {
-        Self::solve(self, graph, damping)
-    }
-
-    fn chi2(&self) -> f64 {
-        Self::chi2(self)
-    }
-
-    fn residual_norm(&self) -> f64 {
-        Self::residual_norm(self)
-    }
-
-    fn gradient(&self) -> &na::DVector<f64> {
-        Self::gradient(self)
-    }
-
-    fn hessian_mul(&self, x: &na::DVector<f64>) -> na::DVector<f64> {
-        Self::hessian_mul(self, x)
     }
 }
 
 pub(crate) struct SymbolicBuild {
     pub(crate) symbolic: SymbolicSparseColMat<usize>,
-    /// Plans carry original-order symbolic CSC indices until
-    /// [`SparseAssembler::remap_plan_indices`] maps them to factored order.
+    /// Plans carry original-order symbolic CSC indices until the CPU backend
+    /// remaps them to factored order.
     pub(crate) jacobian_ws: JacobianWorkspace,
 }
 
@@ -3317,6 +3445,33 @@ mod tests {
     }
 
     #[test]
+    fn appended_layout_repeated_solves_preserve_gradient_and_perm() {
+        let (mut g, _v0, _v1, v2) = build_chain3();
+        let mut a = SparseAssembler::try_new(&g, Ordering::Amd).unwrap();
+        let perm_before = perm_fwd(&a);
+
+        let v3 = g
+            .add_vertex(SE2Vertex::new(
+                TangentW::<SE2>::na_new([0.3, 0.0, 0.0]).eexp(),
+                true,
+            ))
+            .unwrap()
+            .as_usize();
+        add_between(&mut g, v2, v3, 1.0, 0.0, 0.0);
+        a.ensure_current(&g).unwrap();
+        assert_eq!(&perm_fwd(&a)[..perm_before.len()], &perm_before[..]);
+
+        let _ = a.linearize(&mut g).unwrap();
+        let grad_before = a.gradient().clone();
+        let hessian_before = a.workspace.mat.val().to_vec();
+        let d1 = a.solve(&g, Some(0.1)).unwrap();
+        let d2 = a.solve(&g, Some(0.1)).unwrap();
+        assert_eq!(a.gradient(), &grad_before);
+        assert_eq!(a.workspace.mat.val(), hessian_before.as_slice());
+        assert_eq!(d1, d2);
+    }
+
+    #[test]
     fn block_metis_incremental_structural_edits_keep_results() {
         let (mut g, _v0, _v1, v2) = build_chain3();
         let mut a = SparseAssembler::try_new(&g, Ordering::BlockMetis).unwrap();
@@ -3687,7 +3842,7 @@ mod tests {
     fn auto_ordering_resolves_inside_assembler() {
         let (g, _v0, _v1, _v2) = build_chain3();
         let a = SparseAssembler::try_new(&g, Ordering::Auto).unwrap();
-        assert_eq!(a.ordering, Ordering::Amd);
+        assert_eq!(a.backend.ordering, Ordering::Amd);
     }
 
     #[test]
