@@ -1,28 +1,12 @@
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-struct CountingAlloc;
-static ALLOC_CALLS: AtomicUsize = AtomicUsize::new(0);
-
-unsafe impl GlobalAlloc for CountingAlloc {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        ALLOC_CALLS.fetch_add(1, Ordering::Relaxed);
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        unsafe { System.dealloc(ptr, layout) }
-    }
-
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        ALLOC_CALLS.fetch_add(1, Ordering::Relaxed);
-        unsafe { System.realloc(ptr, layout, new_size) }
-    }
-}
+#[path = "../support/alloc_count.rs"]
+mod alloc_count;
 
 #[global_allocator]
-static A: CountingAlloc = CountingAlloc;
+static A: alloc_count::CountingAlloc = alloc_count::CountingAlloc;
 
+use std::sync::atomic::Ordering;
+
+use alloc_count::ALLOC_CALLS;
 use rlie::edges::impls::binary_lie_between::BetweenSE2EdgeAnalytic;
 use rlie::lie_types::groups::se2::SE2;
 use rlie::lie_types::lie::{LieTrait, ManifoldW, TangentW};
