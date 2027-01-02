@@ -13,20 +13,22 @@ use rlie::lie_types::matrix::{FromDMatrix, SqMatrixTrait, ToDMatrix};
 use rlie::solvers::bayes_solver::BayesSolver;
 use rlie::solvers::graph::Graph;
 #[cfg(test)]
-#[path = "../support/graph_build.rs"]
-mod graph_build;
-#[path = "robot_sim.rs"]
-mod robot_sim;
-#[cfg(test)]
-#[path = "../support/gauge.rs"]
-mod support;
-#[cfg(test)]
 use rlie::solvers::solver_traits::{GN, GNOpts, LM, SolverTraits};
 #[cfg(test)]
 use rlie::solvers::sparse_solver::SparseSolver;
 use rlie::vertices::vertex::LieVertex;
 use rlie::vertices::vertex::{EdgeId, VertexId};
-use robot_sim::RandTangentProvider;
+
+mod robot_sim_scope {
+    pub mod rlie {
+        pub use ::rlie::{edges, lie_types, na, solvers, vertices};
+    }
+}
+
+#[path = "../support/robot_sim.rs"]
+mod robot_sim_support;
+
+use robot_sim_support::RandTangentProvider;
 
 pub struct RobotSimInc<LieType: LieTrait> {
     graph: Rc<RefCell<Graph>>,
@@ -171,7 +173,7 @@ fn test_incremental_steps() {
     // marginalized separator factors, which only BayesSolver can assemble.
     let graph = sim.graph();
     let guard = graph.borrow();
-    let mut graph_for_sparse = graph_build::build_graph(
+    let mut graph_for_sparse = robot_sim_support::build_pinned_graph(
         guard.vertices().map(|(id, v)| (id, v.clone_as_box())),
         original_edges
             .iter()
@@ -179,7 +181,6 @@ fn test_incremental_steps() {
             .map(|(i, e)| (EdgeId::<()>::from_raw(i), e.clone_as_box_edge())),
     );
     drop(guard);
-    support::pin_min_vertex_gauge(&mut graph_for_sparse).unwrap();
 
     let mut sparse = SparseSolver::new(&mut graph_for_sparse).unwrap();
     let sparse_res = <SparseSolver as SolverTraits<LM>>::solve_default(&mut sparse).unwrap();

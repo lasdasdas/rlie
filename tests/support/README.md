@@ -57,7 +57,8 @@ mod se2_chain_support;
 ```
 
 Keep the shim adjacent to the `#[path = ...]` include. Only include the `rlie` submodules
-the support file actually uses.
+the support file actually uses. `tests/support/robot_sim.rs` follows the same pattern with
+a `robot_sim_scope` shim exporting `edges`, `lie_types`, `na`, `solvers`, and `vertices`.
 
 ### `include!`
 
