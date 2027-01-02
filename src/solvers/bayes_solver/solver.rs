@@ -3,7 +3,7 @@
 //! The tree itself — clique layout, elimination, re-linearization and
 //! back-substitution — lives in [`super::tree`].
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use crate::edges::edge::BoxedEdge;
 use crate::solvers::bayes_solver::tree::BayesTree;
@@ -11,6 +11,9 @@ use crate::solvers::graph::Graph;
 use crate::solvers::graph::GraphError;
 
 pub use crate::solvers::bayes_solver::error::BayesSolverError;
+use crate::solvers::lm_loop::{
+    Linearization, LmBackend, SolveFailure, TrialEvaluation, run_lm_loop,
+};
 use crate::solvers::lm_policy::{StepDecision, decide_lm_step};
 use crate::solvers::solver_traits::{
     Dogleg, DoglegOpts, GN, GNOpts, LM, LMOpts, OptValidationError, SolveResult, SolverTraits,
@@ -56,6 +59,117 @@ fn validate_relinearize_threshold(threshold: f64) -> Result<(), OptValidationErr
         });
     }
     Ok(())
+}
+
+struct BayesLmBackend<'a> {
+    base: &'a mut Graph,
+    tree: &'a mut BayesTree,
+    work: BayesTree,
+    order: Vec<usize>,
+    saved: Option<BTreeMap<usize, BoxedVertex>>,
+    curr_chi2: f64,
+}
+
+impl BayesLmBackend<'_> {
+    const fn swap_scratch_back(&mut self) {
+        self.work.swap_elim_scratch(self.tree);
+    }
+
+    fn result(&self, chi: f64, stop_reason: StopReason) -> Result<SolveResult, BayesSolverError> {
+        Ok(SolveResult {
+            chi,
+            err: self.base.residual()?.norm(),
+            stop_reason,
+        })
+    }
+}
+
+impl LmBackend for BayesLmBackend<'_> {
+    type Error = BayesSolverError;
+    type Step = ();
+
+    fn linearize(&mut self) -> Result<Linearization, Self::Error> {
+        self.base.compute_all_jacobians()?;
+        Ok(Linearization::default())
+    }
+
+    fn current_chi2(&self) -> f64 {
+        self.curr_chi2
+    }
+
+    fn solve(&mut self, damping: Option<f64>) -> Result<Self::Step, SolveFailure<Self::Error>> {
+        let lambda = damping.unwrap_or(0.0);
+        let mut scratch_graph = match self.base.without_linear_factors() {
+            Ok(graph) => graph,
+            Err(err) => return Err(SolveFailure::Fatal(err.into())),
+        };
+        self.work.clear_logical_state();
+        match self
+            .work
+            .eliminate_all(&mut scratch_graph, &self.order, lambda)
+        {
+            Ok(_) => Ok(()),
+            Err(err) if err.is_factorization_failed() => {
+                Err(SolveFailure::FactorizationFailed(err.into()))
+            }
+            Err(err) => Err(SolveFailure::Fatal(err.into())),
+        }
+    }
+
+    fn apply(&mut self, _step: ()) -> Result<TrialEvaluation, Self::Error> {
+        self.saved = Some(self.base.snapshot());
+        let max_step = self.work.apply_conditionals(self.base)?;
+        let chi2 = self.base.chi2()?;
+        Ok(TrialEvaluation {
+            chi2,
+            max_step,
+            residual_norm: None,
+        })
+    }
+
+    fn rollback(&mut self) {
+        if let Some(saved) = self.saved.take() {
+            self.base.restore(saved);
+        }
+        self.work.discard_pending_linpoint();
+    }
+
+    fn commit(&mut self, trial: TrialEvaluation) {
+        self.saved = None;
+        self.curr_chi2 = trial.chi2;
+        self.work.commit_pending_linpoint(self.base);
+        let mut accepted = std::mem::take(&mut self.work);
+        let mut scratch_carrier = BayesTree::default();
+        accepted.swap_elim_scratch(&mut scratch_carrier);
+        *self.tree = accepted;
+        self.work = scratch_carrier;
+    }
+
+    fn non_finite_chi2_error(&self, chi2: f64) -> Self::Error {
+        GraphError::NonFinite {
+            message: format!("non-finite chi2 during solve step: {chi2}"),
+        }
+        .into()
+    }
+
+    fn abort(&mut self, error: Self::Error) -> Self::Error {
+        self.swap_scratch_back();
+        error
+    }
+
+    fn finish(&mut self, stop_reason: StopReason) -> Result<SolveResult, Self::Error> {
+        self.swap_scratch_back();
+        let chi = if stop_reason == StopReason::IterReached {
+            self.base.chi2()?
+        } else {
+            self.curr_chi2
+        };
+        self.result(chi, stop_reason)
+    }
+
+    fn relinearize_after_reject(&self) -> bool {
+        true
+    }
 }
 
 /// Incremental Bayes-tree solver (iSAM2-style), supporting GN/LM/Dogleg.
@@ -150,110 +264,21 @@ impl<'a> BayesSolver<'a> {
             opts.clone()
         };
         opts.validate()?;
-        let mut prev_chi2 = self.base.chi2()?;
-        let mut lambda = if gn {
-            0.0
-        } else {
-            opts.lambda_init.max(opts.lambda_min)
-        };
+        let curr_chi2 = self.base.chi2()?;
 
         // Reuse elimination scratch and order across iterations.
         let mut work = BayesTree::default();
         self.tree.swap_elim_scratch(&mut work);
         let order = self.base.elimination_order();
-
-        for _ in 0..opts.max_iter {
-            self.base.compute_all_jacobians()?;
-
-            // Retry elimination on damping failure at the same linearization point.
-            loop {
-                let mut scratch_graph = self.base.without_linear_factors()?;
-                work.clear_logical_state();
-                match work.eliminate_all(&mut scratch_graph, &order, lambda) {
-                    Ok(_) => break,
-                    Err(e) if e.is_factorization_failed() => {
-                        if gn {
-                            self.tree.swap_elim_scratch(&mut work);
-                            return Err(e.into());
-                        }
-                        lambda *= opts.lambda_factor.max(2.0);
-                        if lambda > opts.lambda_max || !lambda.is_finite() {
-                            self.tree.swap_elim_scratch(&mut work);
-                            return self.result(prev_chi2, StopReason::MaxLambda);
-                        }
-                    }
-                    Err(other) => {
-                        self.tree.swap_elim_scratch(&mut work);
-                        return Err(other.into());
-                    }
-                }
-            }
-
-            let saved = self.base.snapshot();
-            let maxd = match work.apply_conditionals(self.base) {
-                Ok(v) => v,
-                Err(e) => {
-                    self.base.restore(saved);
-                    work.discard_pending_linpoint();
-                    self.tree.swap_elim_scratch(&mut work);
-                    return Err(e.into());
-                }
-            };
-            let chi2 = match self.base.chi2() {
-                Ok(v) => v,
-                Err(e) => {
-                    self.base.restore(saved);
-                    work.discard_pending_linpoint();
-                    self.tree.swap_elim_scratch(&mut work);
-                    return Err(e.into());
-                }
-            };
-            if !chi2.is_finite() {
-                self.base.restore(saved);
-                work.discard_pending_linpoint();
-                self.tree.swap_elim_scratch(&mut work);
-                return Err(GraphError::NonFinite {
-                    message: format!("non-finite chi2 during solve step: {chi2}"),
-                }
-                .into());
-            }
-            match decide_lm_step(prev_chi2, chi2, Some(maxd), lambda, &opts, gn, None) {
-                StepDecision::Accept {
-                    converged,
-                    stop_reason,
-                    lambda: lambda_next,
-                } => {
-                    prev_chi2 = chi2;
-                    lambda = lambda_next;
-                    work.commit_pending_linpoint(self.base);
-                    // Keep accepted tree/linpoint; preserve scratch for future solves.
-                    let mut accepted = std::mem::take(&mut work);
-                    let mut scratch_carrier = BayesTree::default();
-                    accepted.swap_elim_scratch(&mut scratch_carrier);
-                    self.tree = accepted;
-                    work = scratch_carrier;
-                    if converged {
-                        work.swap_elim_scratch(&mut self.tree);
-                        return self.result(prev_chi2, stop_reason);
-                    }
-                }
-                StepDecision::Reject {
-                    stop_reason,
-                    lambda: lambda_next,
-                } => {
-                    self.base.restore(saved);
-                    work.discard_pending_linpoint();
-                    lambda = lambda_next;
-                    if let Some(stop_reason) = stop_reason {
-                        work.swap_elim_scratch(&mut self.tree);
-                        return self.result(prev_chi2, stop_reason);
-                    }
-                }
-            }
-        }
-
-        work.swap_elim_scratch(&mut self.tree);
-        self.result(self.base.chi2()?, StopReason::IterReached)
+        let mut backend = BayesLmBackend {
+            base: &mut *self.base,
+            tree: &mut self.tree,
+            work,
+            order,
+            saved: None,
+            curr_chi2,
+        };
+        run_lm_loop(&mut backend, &opts, gn)
     }
 
     fn result(&self, chi: f64, stop_reason: StopReason) -> Result<SolveResult, BayesSolverError> {

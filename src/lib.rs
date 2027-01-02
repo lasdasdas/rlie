@@ -53,6 +53,7 @@ pub mod solvers {
     #[cfg(test)]
     mod dense_parity_test;
     pub mod graph;
+    pub(crate) mod lm_loop;
     pub(crate) mod lm_policy;
     pub mod noise;
     pub mod solver_traits;

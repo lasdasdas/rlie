@@ -5,7 +5,10 @@
 //! operations) and how errors are represented (`BatchSolverError`).
 
 use crate::solvers::graph::{Graph, GraphError, VertexStateBackup};
-use crate::solvers::lm_policy::{StepDecision, chi2_converged, decide_lm_step, gradient_converged};
+use crate::solvers::lm_loop::{
+    Linearization, LmBackend, SolveFailure, TrialEvaluation, run_lm_loop,
+};
+use crate::solvers::lm_policy::{chi2_converged, gradient_converged};
 use crate::solvers::solver_traits::{
     Dogleg, DoglegOpts, GN, GNOpts, LM, LMOpts, OptValidationError, SolveResult, SolverTraits,
     StopReason,
@@ -110,7 +113,7 @@ impl<A: BatchAssembler> SolverTraits<GN> for BatchSolverShell<'_, A> {
         opts.validate()?;
         let generation = self.base.generation();
         let (base, assembler) = self.assembler_and_base()?;
-        solve_gn(base, assembler, generation, opts)
+        solve_gn(base, assembler, generation, &opts)
     }
 }
 
@@ -121,7 +124,7 @@ impl<A: BatchAssembler> SolverTraits<LM> for BatchSolverShell<'_, A> {
         opts.validate()?;
         let generation = self.base.generation();
         let (base, assembler) = self.assembler_and_base()?;
-        solve_lm(base, assembler, generation, opts)
+        solve_lm(base, assembler, generation, &opts)
     }
 }
 
@@ -188,249 +191,184 @@ macro_rules! impl_batch_solver_traits {
     };
 }
 pub(crate) use impl_batch_solver_traits;
+fn non_finite_chi2_error<E: BatchSolverError>(chi2: f64) -> E {
+    GraphError::NonFinite {
+        message: format!("non-finite chi2 during solve step: {chi2}"),
+    }
+    .into()
+}
+
+fn evaluate_sparse_trial<A: SparseAssemblerOps>(
+    base: &mut Graph,
+    backup: &mut VertexStateBackup,
+    delta: &nalgebra::DVector<f64>,
+) -> Result<TrialEvaluation, A::Error> {
+    base.backup_and_update_delta(delta, backup)?;
+    let (chi2, residual_norm) = base.chi2_and_residual_norm()?;
+    Ok(TrialEvaluation {
+        chi2,
+        max_step: delta.norm(),
+        residual_norm: Some(residual_norm),
+    })
+}
+
+fn finish_sparse_run<E: BatchSolverError>(
+    base: &Graph,
+    generation: u64,
+    curr_chi2: f64,
+    curr_err: f64,
+    state_evaluated: bool,
+    stop_reason: StopReason,
+) -> Result<SolveResult, E> {
+    if stop_reason == StopReason::IterReached && generation != base.generation() {
+        return Err(GraphError::Invariant {
+            message: "graph topology changed during solve".to_string(),
+        }
+        .into());
+    }
+    let (chi, err) = if state_evaluated {
+        (curr_chi2, curr_err)
+    } else {
+        (base.chi2()?, base.residual()?.norm())
+    };
+    Ok(SolveResult {
+        chi,
+        err,
+        stop_reason,
+    })
+}
+
+struct SparseLmBackend<'a, A: SparseAssemblerOps> {
+    base: &'a mut Graph,
+    assembler: &'a mut A,
+    generation: u64,
+    backup: VertexStateBackup,
+    curr_chi2: f64,
+    curr_err: f64,
+    state_evaluated: bool,
+    relinearize_after_reject: bool,
+}
+
+impl<A: SparseAssemblerOps> LmBackend for SparseLmBackend<'_, A> {
+    type Error = A::Error;
+    type Step = nalgebra::DVector<f64>;
+
+    fn linearize(&mut self) -> Result<Linearization, Self::Error> {
+        let max_abs_gradient = self.assembler.linearize(self.base)?;
+        if !self.state_evaluated {
+            self.curr_chi2 = self.assembler.chi2();
+            self.curr_err = self.assembler.residual_norm();
+            self.state_evaluated = true;
+        }
+        Ok(Linearization {
+            max_abs_gradient: Some(max_abs_gradient),
+        })
+    }
+
+    fn current_chi2(&self) -> f64 {
+        self.curr_chi2
+    }
+
+    fn solve(&mut self, damping: Option<f64>) -> Result<Self::Step, SolveFailure<Self::Error>> {
+        match self.assembler.solve(self.base, damping) {
+            Ok(delta) => Ok(delta),
+            Err(err) if err.is_factorization_failed() => {
+                Err(SolveFailure::FactorizationFailed(err))
+            }
+            Err(err) => Err(SolveFailure::Fatal(err)),
+        }
+    }
+
+    fn apply(&mut self, step: Self::Step) -> Result<TrialEvaluation, Self::Error> {
+        evaluate_sparse_trial::<A>(self.base, &mut self.backup, &step)
+    }
+
+    fn rollback(&mut self) {
+        self.base.restore_from_backup(&self.backup);
+    }
+
+    fn commit(&mut self, trial: TrialEvaluation) {
+        self.curr_chi2 = trial.chi2;
+        if let Some(err) = trial.residual_norm {
+            self.curr_err = err;
+        }
+    }
+
+    fn non_finite_chi2_error(&self, chi2: f64) -> Self::Error {
+        non_finite_chi2_error(chi2)
+    }
+
+    fn abort(&mut self, error: Self::Error) -> Self::Error {
+        error
+    }
+
+    fn finish(&mut self, stop_reason: StopReason) -> Result<SolveResult, Self::Error> {
+        finish_sparse_run::<A::Error>(
+            self.base,
+            self.generation,
+            self.curr_chi2,
+            self.curr_err,
+            self.state_evaluated,
+            stop_reason,
+        )
+    }
+
+    fn relinearize_after_reject(&self) -> bool {
+        self.relinearize_after_reject
+    }
+}
+
+fn run_sparse_lm<A>(
+    base: &mut Graph,
+    assembler: &mut A,
+    generation: u64,
+    opts: &LMOpts,
+    gn: bool,
+) -> Result<SolveResult, A::Error>
+where
+    A: SparseAssemblerOps,
+{
+    let mut backend = SparseLmBackend {
+        base,
+        assembler,
+        generation,
+        backup: VertexStateBackup::default(),
+        curr_chi2: 0.0,
+        curr_err: 0.0,
+        state_evaluated: false,
+        relinearize_after_reject: gn,
+    };
+    run_lm_loop(&mut backend, opts, gn)
+}
 
 pub(crate) fn solve_gn<A>(
     base: &mut Graph,
     assembler: &mut A,
     generation: u64,
-    opts: GNOpts,
+    opts: &GNOpts,
 ) -> Result<SolveResult, A::Error>
 where
     A: SparseAssemblerOps,
 {
-    let gn = opts;
     let lm = LMOpts {
-        max_iter: gn.max_iter,
-        chi2_tol: gn.chi2_tol,
-        grad_tol: gn.grad_tol,
+        max_iter: opts.max_iter,
+        chi2_tol: opts.chi2_tol,
+        grad_tol: opts.grad_tol,
         ..LMOpts::default()
     };
-
-    let mut vertex_backup = VertexStateBackup::default();
-    let mut curr_chi2 = 0.0;
-    let mut curr_err = 0.0;
-    let mut state_evaluated = false;
-
-    for _ in 0..gn.max_iter {
-        let max_abs_gradient = assembler.linearize(base)?;
-        if !state_evaluated {
-            curr_chi2 = assembler.chi2();
-            curr_err = assembler.residual_norm();
-            state_evaluated = true;
-        }
-        if gradient_converged(max_abs_gradient, gn.grad_tol) {
-            return Ok(SolveResult {
-                chi: curr_chi2,
-                err: curr_err,
-                stop_reason: StopReason::GradientThresh,
-            });
-        }
-
-        let delta = assembler.solve(base, None)?;
-        if let Err(e) = base.backup_and_update_delta(&delta, &mut vertex_backup) {
-            base.restore_from_backup(&vertex_backup);
-            return Err(e.into());
-        }
-        let (new_chi2, new_err) = match base.chi2_and_residual_norm() {
-            Ok(v) => v,
-            Err(e) => {
-                base.restore_from_backup(&vertex_backup);
-                return Err(e.into());
-            }
-        };
-        if !new_chi2.is_finite() {
-            base.restore_from_backup(&vertex_backup);
-            return Err(GraphError::NonFinite {
-                message: format!("non-finite chi2 during solve step: {new_chi2}"),
-            }
-            .into());
-        }
-        match decide_lm_step(
-            curr_chi2,
-            new_chi2,
-            Some(delta.norm()),
-            0.0,
-            &lm,
-            true,
-            None,
-        ) {
-            StepDecision::Accept {
-                converged,
-                stop_reason,
-                ..
-            } => {
-                curr_chi2 = new_chi2;
-                curr_err = new_err;
-                if converged {
-                    return Ok(SolveResult {
-                        chi: curr_chi2,
-                        err: curr_err,
-                        stop_reason,
-                    });
-                }
-            }
-            StepDecision::Reject { stop_reason, .. } => {
-                base.restore_from_backup(&vertex_backup);
-                if let Some(stop_reason) = stop_reason {
-                    return Ok(SolveResult {
-                        chi: curr_chi2,
-                        err: curr_err,
-                        stop_reason,
-                    });
-                }
-                break;
-            }
-        }
-    }
-
-    if generation != base.generation() {
-        return Err(GraphError::Invariant {
-            message: "graph topology changed during solve".to_string(),
-        }
-        .into());
-    }
-    if !state_evaluated {
-        curr_chi2 = base.chi2()?;
-        curr_err = base.residual()?.norm();
-    }
-    Ok(SolveResult {
-        chi: curr_chi2,
-        err: curr_err,
-        stop_reason: StopReason::IterReached,
-    })
+    run_sparse_lm(base, assembler, generation, &lm, true)
 }
 
-#[allow(clippy::too_many_lines)]
 pub(crate) fn solve_lm<A>(
     base: &mut Graph,
     assembler: &mut A,
     generation: u64,
-    opts: LMOpts,
+    opts: &LMOpts,
 ) -> Result<SolveResult, A::Error>
 where
     A: SparseAssemblerOps,
 {
-    let lm = opts;
-    let mut lambda = lm.lambda_init.max(lm.lambda_min);
-
-    let mut vertex_backup = VertexStateBackup::default();
-    let mut curr_chi2 = 0.0;
-    let mut curr_err = 0.0;
-    let mut state_evaluated = false;
-    let mut needs_linearize = true;
-
-    for _ in 0..lm.max_iter {
-        if needs_linearize {
-            let max_abs_gradient = assembler.linearize(base)?;
-            if !state_evaluated {
-                curr_chi2 = assembler.chi2();
-                curr_err = assembler.residual_norm();
-                state_evaluated = true;
-            }
-            if gradient_converged(max_abs_gradient, lm.grad_tol) {
-                return Ok(SolveResult {
-                    chi: curr_chi2,
-                    err: curr_err,
-                    stop_reason: StopReason::GradientThresh,
-                });
-            }
-            needs_linearize = false;
-        }
-
-        let delta = match assembler.solve(base, Some(lambda)) {
-            Ok(d) => d,
-            Err(err) if err.is_factorization_failed() => {
-                // Damping recovery: increase lambda and retry the damped solve
-                // at the unchanged linearization instead of re-linearizing.
-                lambda *= lm.lambda_factor.max(2.0);
-                if lambda > lm.lambda_max {
-                    return Ok(SolveResult {
-                        chi: curr_chi2,
-                        err: curr_err,
-                        stop_reason: StopReason::MaxLambda,
-                    });
-                }
-                continue;
-            }
-            Err(e) => return Err(e),
-        };
-        if let Err(e) = base.backup_and_update_delta(&delta, &mut vertex_backup) {
-            base.restore_from_backup(&vertex_backup);
-            return Err(e.into());
-        }
-        let (new_chi2, new_err) = match base.chi2_and_residual_norm() {
-            Ok(v) => v,
-            Err(e) => {
-                base.restore_from_backup(&vertex_backup);
-                return Err(e.into());
-            }
-        };
-        if !new_chi2.is_finite() {
-            base.restore_from_backup(&vertex_backup);
-            return Err(GraphError::NonFinite {
-                message: format!("non-finite chi2 during solve step: {new_chi2}"),
-            }
-            .into());
-        }
-        match decide_lm_step(
-            curr_chi2,
-            new_chi2,
-            Some(delta.norm()),
-            lambda,
-            &lm,
-            false,
-            None,
-        ) {
-            StepDecision::Accept {
-                converged,
-                stop_reason,
-                lambda: lambda_next,
-            } => {
-                curr_chi2 = new_chi2;
-                curr_err = new_err;
-                lambda = lambda_next;
-                if converged {
-                    return Ok(SolveResult {
-                        chi: curr_chi2,
-                        err: curr_err,
-                        stop_reason,
-                    });
-                }
-                needs_linearize = true;
-            }
-            StepDecision::Reject {
-                stop_reason,
-                lambda: lambda_next,
-            } => {
-                base.restore_from_backup(&vertex_backup);
-                lambda = lambda_next;
-                if let Some(stop_reason) = stop_reason {
-                    return Ok(SolveResult {
-                        chi: curr_chi2,
-                        err: curr_err,
-                        stop_reason,
-                    });
-                }
-                // State rolled back: reuse H/g/J and retry only the damped solve.
-            }
-        }
-    }
-
-    if generation != base.generation() {
-        return Err(GraphError::Invariant {
-            message: "graph topology changed during solve".to_string(),
-        }
-        .into());
-    }
-    if !state_evaluated {
-        curr_chi2 = base.chi2()?;
-        curr_err = base.residual()?.norm();
-    }
-    Ok(SolveResult {
-        chi: curr_chi2,
-        err: curr_err,
-        stop_reason: StopReason::IterReached,
-    })
+    run_sparse_lm(base, assembler, generation, opts, false)
 }
 
 #[allow(clippy::too_many_lines)]
@@ -551,23 +489,18 @@ where
             continue;
         }
 
-        if let Err(e) = base.backup_and_update_delta(&delta, &mut vertex_backup) {
-            base.restore_from_backup(&vertex_backup);
-            return Err(e.into());
-        }
-        let (new_chi2, new_err) = match base.chi2_and_residual_norm() {
-            Ok(v) => v,
+        let trial = match evaluate_sparse_trial::<A>(base, &mut vertex_backup, &delta) {
+            Ok(trial) => trial,
             Err(e) => {
                 base.restore_from_backup(&vertex_backup);
-                return Err(e.into());
+                return Err(e);
             }
         };
+        let new_chi2 = trial.chi2;
+        let new_err = trial.residual_norm.unwrap_or(0.0);
         if !new_chi2.is_finite() {
             base.restore_from_backup(&vertex_backup);
-            return Err(GraphError::NonFinite {
-                message: format!("non-finite chi2 during solve step: {new_chi2}"),
-            }
-            .into());
+            return Err(non_finite_chi2_error(new_chi2));
         }
         let actual = curr_chi2 - new_chi2;
         let rho = actual / pred_chi2;
@@ -599,19 +532,12 @@ where
         }
     }
 
-    if generation != base.generation() {
-        return Err(GraphError::Invariant {
-            message: "graph topology changed during solve".to_string(),
-        }
-        .into());
-    }
-    if !state_evaluated {
-        curr_chi2 = base.chi2()?;
-        curr_err = base.residual()?.norm();
-    }
-    Ok(SolveResult {
-        chi: curr_chi2,
-        err: curr_err,
-        stop_reason: StopReason::IterReached,
-    })
+    finish_sparse_run::<A::Error>(
+        base,
+        generation,
+        curr_chi2,
+        curr_err,
+        state_evaluated,
+        StopReason::IterReached,
+    )
 }
