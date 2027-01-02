@@ -1312,6 +1312,10 @@ where
 }
 
 #[cfg(test)]
+#[path = "../../tests/support/assertions.rs"]
+mod test_assertions;
+
+#[cfg(test)]
 mod tests {
     #![allow(
         clippy::float_cmp,
@@ -1319,6 +1323,7 @@ mod tests {
         clippy::needless_range_loop,
         clippy::items_after_statements
     )] // Test assertions use exact numeric comparisons/casts/indexing.
+    use super::test_assertions;
     use super::*;
     use crate::lie_types::groups::se2::SE2;
     use crate::lie_types::groups::se3::SE3;
@@ -1795,24 +1800,6 @@ mod tests {
         assert_eq!(autodiff_lane_count_for_max_dim(42), 8);
     }
 
-    fn assert_blocks_close_dyn(
-        blocks: &[na::DMatrix<f64>],
-        oracle: &[na::DMatrix<f64>],
-        atol: f64,
-        label: &str,
-    ) {
-        assert_eq!(blocks.len(), oracle.len(), "{label}: block count");
-        for (i, (b, o)) in blocks.iter().zip(oracle.iter()).enumerate() {
-            assert_eq!(b.shape(), o.shape(), "{label}: shape mismatch at block {i}");
-            let max = b
-                .iter()
-                .zip(o.iter())
-                .map(|(x, y)| (x - y).abs())
-                .fold(0.0, f64::max);
-            assert!(max <= atol, "{label}: block {i} max |diff| {max} > {atol}");
-        }
-    }
-
     #[test]
     fn autodiff_lane_dispatch_matches_explicit_lanes_se2() {
         use crate::edges::impls::binary_lie_between::BetweenSE2EdgeAutodiff;
@@ -1871,7 +1858,13 @@ mod tests {
                 .map(|(x, y)| (x - y).abs())
                 .fold(0.0, f64::max);
             assert!(max_r <= 1e-12, "se2 residual {label} max |diff| {max_r}");
-            assert_blocks_close_dyn(&auto_blocks, &blocks, 1e-12, &format!("se2 {label}"));
+            test_assertions::assert_blocks_close(
+                &format!("se2 {label}"),
+                &auto_blocks,
+                &blocks,
+                1e-12,
+                0.0,
+            );
         }
     }
 
@@ -1939,7 +1932,13 @@ mod tests {
                 .map(|(x, y)| (x - y).abs())
                 .fold(0.0, f64::max);
             assert!(max_r <= 1e-12, "se3 residual {label} max |diff| {max_r}");
-            assert_blocks_close_dyn(&auto_blocks, &blocks, 1e-12, &format!("se3 {label}"));
+            test_assertions::assert_blocks_close(
+                &format!("se3 {label}"),
+                &auto_blocks,
+                &blocks,
+                1e-12,
+                0.0,
+            );
         }
     }
 

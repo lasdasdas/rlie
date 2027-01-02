@@ -1,6 +1,9 @@
 #![allow(clippy::cast_precision_loss)] // Test RNG/index casts are intentional.
 #![allow(clippy::unreadable_literal)] // Test seeds use compact hex literals.
 
+#[path = "../support/assertions.rs"]
+mod assertions;
+
 mod tests {
     use nalgebra as na;
 
@@ -102,36 +105,6 @@ mod tests {
         blocks
     }
 
-    fn max_abs_diff(a: &na::DMatrix<f64>, b: &na::DMatrix<f64>) -> f64 {
-        (a - b).abs().max()
-    }
-
-    fn assert_blocks_close(
-        name: &str,
-        case: &str,
-        got: &[na::DMatrix<f64>],
-        expected: &[na::DMatrix<f64>],
-        tol: f64,
-    ) {
-        assert_eq!(
-            got.len(),
-            expected.len(),
-            "{name} {case}: block count mismatch"
-        );
-        for (i, (g, e)) in got.iter().zip(expected.iter()).enumerate() {
-            assert_eq!(
-                g.shape(),
-                e.shape(),
-                "{name} {case}: block {i} shape mismatch"
-            );
-            let diff = max_abs_diff(g, e);
-            assert!(
-                diff < tol,
-                "{name} {case}: block {i} max_abs_diff={diff} tol={tol}\n got={g}\n expected={e}"
-            );
-        }
-    }
-
     fn dm<const R: usize, const C: usize>(m: &na::SMatrix<f64, R, C>) -> na::DMatrix<f64> {
         na::DMatrix::from_iterator(R, C, m.iter().copied())
     }
@@ -158,7 +131,13 @@ mod tests {
             dm(analytic.jacobians().0.as_inner()),
             dm(analytic.jacobians().1.as_inner()),
         ];
-        assert_blocks_close("BetweenSE2", "normal/analytic-vs-num", &j_a, &j_num, 2e-5);
+        crate::assertions::assert_blocks_close(
+            "BetweenSE2 normal/analytic-vs-num",
+            &j_a,
+            &j_num,
+            2e-5,
+            0.0,
+        );
     }
 
     #[test]
@@ -189,14 +168,26 @@ mod tests {
             dm(autodiff.jacobians().0.as_inner()),
             dm(autodiff.jacobians().1.as_inner()),
         ];
-        assert_blocks_close("BetweenSE3", "normal/analytic-vs-num", &j_a, &j_num, 3e-5);
-        assert_blocks_close("BetweenSE3", "normal/autodiff-vs-num", &j_d, &j_num, 3e-5);
-        assert_blocks_close(
-            "BetweenSE3",
-            "normal/analytic-vs-autodiff",
+        crate::assertions::assert_blocks_close(
+            "BetweenSE3 normal/analytic-vs-num",
+            &j_a,
+            &j_num,
+            3e-5,
+            0.0,
+        );
+        crate::assertions::assert_blocks_close(
+            "BetweenSE3 normal/autodiff-vs-num",
+            &j_d,
+            &j_num,
+            3e-5,
+            0.0,
+        );
+        crate::assertions::assert_blocks_close(
+            "BetweenSE3 normal/analytic-vs-autodiff",
             &j_a,
             &j_d,
             1e-8,
+            0.0,
         );
     }
 
@@ -232,14 +223,26 @@ mod tests {
             dm(autodiff.jacobians().0.as_inner()),
             dm(autodiff.jacobians().1.as_inner()),
         ];
-        assert_blocks_close("PointLieSE2", "normal/analytic-vs-num", &j_a, &j_num, 2e-5);
-        assert_blocks_close("PointLieSE2", "normal/autodiff-vs-num", &j_d, &j_num, 2e-5);
-        assert_blocks_close(
-            "PointLieSE2",
-            "normal/analytic-vs-autodiff",
+        crate::assertions::assert_blocks_close(
+            "PointLieSE2 normal/analytic-vs-num",
+            &j_a,
+            &j_num,
+            2e-5,
+            0.0,
+        );
+        crate::assertions::assert_blocks_close(
+            "PointLieSE2 normal/autodiff-vs-num",
+            &j_d,
+            &j_num,
+            2e-5,
+            0.0,
+        );
+        crate::assertions::assert_blocks_close(
+            "PointLieSE2 normal/analytic-vs-autodiff",
             &j_a,
             &j_d,
             1e-8,
+            0.0,
         );
     }
 
@@ -275,14 +278,26 @@ mod tests {
             dm(autodiff.jacobians().0.as_inner()),
             dm(autodiff.jacobians().1.as_inner()),
         ];
-        assert_blocks_close("PointLieSE3", "normal/analytic-vs-num", &j_a, &j_num, 2e-5);
-        assert_blocks_close("PointLieSE3", "normal/autodiff-vs-num", &j_d, &j_num, 2e-5);
-        assert_blocks_close(
-            "PointLieSE3",
-            "normal/analytic-vs-autodiff",
+        crate::assertions::assert_blocks_close(
+            "PointLieSE3 normal/analytic-vs-num",
+            &j_a,
+            &j_num,
+            2e-5,
+            0.0,
+        );
+        crate::assertions::assert_blocks_close(
+            "PointLieSE3 normal/autodiff-vs-num",
+            &j_d,
+            &j_num,
+            2e-5,
+            0.0,
+        );
+        crate::assertions::assert_blocks_close(
+            "PointLieSE3 normal/analytic-vs-autodiff",
             &j_a,
             &j_d,
             1e-8,
+            0.0,
         );
     }
 
@@ -303,7 +318,13 @@ mod tests {
         let j_num = numerical_jacobian(&analytic, &verts);
         analytic.compute_jacobians(&vrefs);
         let j_a = vec![dm(analytic.jacobians().0.as_inner())];
-        assert_blocks_close("UnarySE3", "normal/analytic-vs-num", &j_a, &j_num, 3e-5);
+        crate::assertions::assert_blocks_close(
+            "UnarySE3 normal/analytic-vs-num",
+            &j_a,
+            &j_num,
+            3e-5,
+            0.0,
+        );
     }
 
     #[test]
@@ -323,7 +344,13 @@ mod tests {
         let j_num = numerical_jacobian(&analytic, &verts);
         analytic.compute_jacobians(&vrefs);
         let j_a = vec![dm(analytic.jacobians().0.as_inner())];
-        assert_blocks_close("UnarySE2", "normal/analytic-vs-num", &j_a, &j_num, 2e-5);
+        crate::assertions::assert_blocks_close(
+            "UnarySE2 normal/analytic-vs-num",
+            &j_a,
+            &j_num,
+            2e-5,
+            0.0,
+        );
     }
 
     #[test]
@@ -348,7 +375,13 @@ mod tests {
         autodiff.compute_jacobians(&vrefs);
         let j_a = vec![dm(analytic.jacobians().0.as_inner())];
         let j_d = vec![dm(autodiff.jacobians().0.as_inner())];
-        assert_blocks_close("UnarySE3", "normal/analytic-vs-autodiff", &j_a, &j_d, 1e-8);
+        crate::assertions::assert_blocks_close(
+            "UnarySE3 normal/analytic-vs-autodiff",
+            &j_a,
+            &j_d,
+            1e-8,
+            0.0,
+        );
     }
 
     #[test]
@@ -373,7 +406,13 @@ mod tests {
         autodiff.compute_jacobians(&vrefs);
         let j_a = vec![dm(analytic.jacobians().0.as_inner())];
         let j_d = vec![dm(autodiff.jacobians().0.as_inner())];
-        assert_blocks_close("UnarySE2", "normal/analytic-vs-autodiff", &j_a, &j_d, 1e-8);
+        crate::assertions::assert_blocks_close(
+            "UnarySE2 normal/analytic-vs-autodiff",
+            &j_a,
+            &j_d,
+            1e-8,
+            0.0,
+        );
     }
 
     #[test]
@@ -411,14 +450,26 @@ mod tests {
             na::DMatrix::from_iterator(2, 3, autodiff.jacobians().0.iter().copied()),
             na::DMatrix::from_iterator(2, 6, autodiff.jacobians().1.iter().copied()),
         ];
-        assert_blocks_close("PointCam3d", "normal/analytic-vs-num", &j_a, &j_num, 2e-3);
-        assert_blocks_close("PointCam3d", "normal/autodiff-vs-num", &j_d, &j_num, 2e-3);
-        assert_blocks_close(
-            "PointCam3d",
-            "normal/analytic-vs-autodiff",
+        crate::assertions::assert_blocks_close(
+            "PointCam3d normal/analytic-vs-num",
+            &j_a,
+            &j_num,
+            2e-3,
+            0.0,
+        );
+        crate::assertions::assert_blocks_close(
+            "PointCam3d normal/autodiff-vs-num",
+            &j_d,
+            &j_num,
+            2e-3,
+            0.0,
+        );
+        crate::assertions::assert_blocks_close(
+            "PointCam3d normal/analytic-vs-autodiff",
             &j_a,
             &j_d,
             1e-8,
+            0.0,
         );
     }
 
@@ -455,12 +506,12 @@ mod tests {
             dm(analytic.jacobians().0.as_inner()),
             dm(analytic.jacobians().1.as_inner()),
         ];
-        assert_blocks_close(
-            "CamRelativeSE3",
-            "normal/analytic-vs-num",
+        crate::assertions::assert_blocks_close(
+            "CamRelativeSE3 normal/analytic-vs-num",
             &j_a,
             &j_num,
             3e-5,
+            0.0,
         );
     }
 
@@ -508,12 +559,12 @@ mod tests {
             dm(autodiff.jacobians().0.as_inner()),
             dm(autodiff.jacobians().1.as_inner()),
         ];
-        assert_blocks_close(
-            "CamRelativeSE3",
-            "normal/analytic-vs-autodiff",
+        crate::assertions::assert_blocks_close(
+            "CamRelativeSE3 normal/analytic-vs-autodiff",
             &j_a,
             &j_d,
             1e-8,
+            0.0,
         );
     }
 
@@ -558,26 +609,26 @@ mod tests {
             dm(autodiff.jacobians().0.as_inner()),
             dm(autodiff.jacobians().1.as_inner()),
         ];
-        assert_blocks_close(
-            "CamRelativeScaleFreeSE3",
-            "normal/analytic-vs-num",
+        crate::assertions::assert_blocks_close(
+            "CamRelativeScaleFreeSE3 normal/analytic-vs-num",
             &j_a,
             &j_num,
             5e-4,
+            0.0,
         );
-        assert_blocks_close(
-            "CamRelativeScaleFreeSE3",
-            "normal/autodiff-vs-num",
+        crate::assertions::assert_blocks_close(
+            "CamRelativeScaleFreeSE3 normal/autodiff-vs-num",
             &j_d,
             &j_num,
             5e-4,
+            0.0,
         );
-        assert_blocks_close(
-            "CamRelativeScaleFreeSE3",
-            "normal/analytic-vs-autodiff",
+        crate::assertions::assert_blocks_close(
+            "CamRelativeScaleFreeSE3 normal/analytic-vs-autodiff",
             &j_a,
             &j_d,
             1e-6,
+            0.0,
         );
     }
 
@@ -611,26 +662,26 @@ mod tests {
                 dm(autodiff.jacobians().0.as_inner()),
                 dm(autodiff.jacobians().1.as_inner()),
             ];
-            assert_blocks_close(
-                "BetweenSE3",
-                &format!("seeded/large-{case}/analytic-vs-num"),
+            crate::assertions::assert_blocks_close(
+                &format!("BetweenSE3 seeded/large-{case}/analytic-vs-num"),
                 &j_a,
                 &j_num,
                 5e-4,
+                0.0,
             );
-            assert_blocks_close(
-                "BetweenSE3",
-                &format!("seeded/large-{case}/autodiff-vs-num"),
+            crate::assertions::assert_blocks_close(
+                &format!("BetweenSE3 seeded/large-{case}/autodiff-vs-num"),
                 &j_d,
                 &j_num,
                 5e-4,
+                0.0,
             );
-            assert_blocks_close(
-                "BetweenSE3",
-                &format!("seeded/large-{case}/analytic-vs-autodiff"),
+            crate::assertions::assert_blocks_close(
+                &format!("BetweenSE3 seeded/large-{case}/analytic-vs-autodiff"),
                 &j_a,
                 &j_d,
                 1e-7,
+                0.0,
             );
         }
     }
@@ -659,12 +710,12 @@ mod tests {
                 dm(analytic.jacobians().0.as_inner()),
                 dm(analytic.jacobians().1.as_inner()),
             ];
-            assert_blocks_close(
-                "BetweenSE2",
-                &format!("seeded/large-{case}/analytic-vs-num"),
+            crate::assertions::assert_blocks_close(
+                &format!("BetweenSE2 seeded/large-{case}/analytic-vs-num"),
                 &j_a,
                 &j_num,
                 5e-4,
+                0.0,
             );
         }
     }
@@ -711,27 +762,75 @@ mod tests {
                 dm(autodiff.jacobians().0.as_inner()),
                 dm(autodiff.jacobians().1.as_inner()),
             ];
-            assert_blocks_close(
-                "PointLieSE3",
-                &format!("seeded/large-{case}/analytic-vs-num"),
+            crate::assertions::assert_blocks_close(
+                &format!("PointLieSE3 seeded/large-{case}/analytic-vs-num"),
                 &j_a,
                 &j_num,
                 5e-4,
+                0.0,
             );
-            assert_blocks_close(
-                "PointLieSE3",
-                &format!("seeded/large-{case}/autodiff-vs-num"),
+            crate::assertions::assert_blocks_close(
+                &format!("PointLieSE3 seeded/large-{case}/autodiff-vs-num"),
                 &j_d,
                 &j_num,
                 5e-4,
+                0.0,
             );
-            assert_blocks_close(
-                "PointLieSE3",
-                &format!("seeded/large-{case}/analytic-vs-autodiff"),
+            crate::assertions::assert_blocks_close(
+                &format!("PointLieSE3 seeded/large-{case}/analytic-vs-autodiff"),
                 &j_a,
                 &j_d,
                 1e-7,
+                0.0,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod assertion_self_tests {
+    use nalgebra as na;
+
+    use crate::assertions::{
+        assert_blocks_close, assert_matrix_close, assert_scalar_close, assert_vector_close,
+    };
+
+    #[test]
+    fn scalar_close_passes_at_boundary() {
+        assert_scalar_close("boundary", 1.0 + 1e-6, 1.0, 1e-6, 0.0);
+    }
+
+    #[test]
+    fn matrix_close_passes_within_tolerance() {
+        let a = na::DMatrix::from_row_slice(2, 2, &[1.0, 2.0, 3.0, 4.0]);
+        let b = na::DMatrix::from_row_slice(2, 2, &[1.0 + 1e-7, 2.0, 3.0, 4.0 - 1e-7]);
+        assert_matrix_close("ok", &a.as_view(), &b.as_view(), 1e-6, 0.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "matrix mismatch")]
+    fn matrix_close_fails_on_tolerance() {
+        let a = na::DMatrix::from_row_slice(1, 2, &[1.0, 2.0]);
+        let b = na::DMatrix::from_row_slice(1, 2, &[1.0, 2.1]);
+        assert_matrix_close("bad", &a.as_view(), &b.as_view(), 1e-3, 0.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "shape mismatch")]
+    fn matrix_close_fails_on_shape() {
+        let a = na::DMatrix::zeros(1, 2);
+        let b = na::DMatrix::zeros(2, 1);
+        assert_matrix_close("shape", &a.as_view(), &b.as_view(), 1e-6, 0.0);
+    }
+
+    #[test]
+    fn vector_and_blocks_close_pass() {
+        let v = na::DVector::from_vec(vec![1.0, 2.0, 3.0]);
+        let v2 = na::DVector::from_vec(vec![1.0, 2.0 + 1e-9, 3.0]);
+        assert_vector_close("vec", &v.as_view(), &v2.as_view(), 1e-8, 0.0);
+
+        let blocks_a = vec![na::DMatrix::identity(2, 2)];
+        let blocks_b = vec![na::DMatrix::identity(2, 2)];
+        assert_blocks_close("blocks", &blocks_a, &blocks_b, 0.0, 0.0);
     }
 }
