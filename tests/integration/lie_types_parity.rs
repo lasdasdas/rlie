@@ -24,20 +24,15 @@ macro_rules! se3_identity_fixture {
             <SE3 as LieTrait>::JacobianT::identity(),
         )
         .unwrap();
-        edge_contract::EdgeFixture::new(
+        $crate::edge_fixture!(
             edge,
             vec![
                 Box::new(LieVertex::<SE3>::new(ManifoldW::<SE3>::identity(), true)) as BoxedVertex,
                 Box::new(LieVertex::<SE3>::new(ManifoldW::<SE3>::identity(), true)) as BoxedVertex,
             ],
             edge_contract::EdgeTolerances::default(),
-            Box::new(|e| e.set_meas(ManifoldW::<SE3>::identity())),
-            Box::new(|e| e.try_set_info(<SE3 as LieTrait>::JacobianT::identity())),
-            Box::new(|e, ids| {
-                let arr: [usize; 2] = ids.try_into().unwrap();
-                e.set_vertices(arr);
-            }),
-            Box::new(|e, k| e.set_kernel(k)),
+            |e| e.set_meas(ManifoldW::<SE3>::identity()),
+            |e| e.try_set_info(<SE3 as LieTrait>::JacobianT::identity()),
         )
     }};
 }

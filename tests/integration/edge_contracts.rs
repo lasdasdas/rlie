@@ -92,25 +92,6 @@ fn loose_tol() -> edge_contract::EdgeTolerances {
     }
 }
 
-macro_rules! set_ids_1 {
-    ($edge:expr, $ids:expr) => {{
-        let arr: [usize; 1] = $ids.try_into().unwrap();
-        $edge.set_vertices(arr);
-    }};
-}
-macro_rules! set_ids_2 {
-    ($edge:expr, $ids:expr) => {{
-        let arr: [usize; 2] = $ids.try_into().unwrap();
-        $edge.set_vertices(arr);
-    }};
-}
-macro_rules! set_ids_3 {
-    ($edge:expr, $ids:expr) => {{
-        let arr: [usize; 3] = $ids.try_into().unwrap();
-        $edge.set_vertices(arr);
-    }};
-}
-
 fn between_se2_analytic() -> edge_contract::EdgeFixture<BetweenSE2EdgeAnalytic> {
     let edge = BetweenSE2EdgeAnalytic::try_new_raw(
         se2([0.1, -0.2, 0.03]),
@@ -118,17 +99,15 @@ fn between_se2_analytic() -> edge_contract::EdgeFixture<BetweenSE2EdgeAnalytic> 
         na::SMatrix::<f64, 3, 3>::identity(),
     )
     .unwrap();
-    edge_contract::EdgeFixture::new(
+    edge_fixture!(
         edge,
         vec![
             Box::new(LieVertex::<SE2>::new(se2([0.5, 0.1, -0.02]), true)) as BoxedVertex,
             Box::new(LieVertex::<SE2>::new(se2([0.2, -0.1, 0.04]), true)) as BoxedVertex,
         ],
         strict_parity_tol(),
-        Box::new(|e| e.set_meas(se2([0.2, 0.0, -0.01]))),
-        Box::new(|e| e.try_set_info(na::SMatrix::<f64, 3, 3>::identity() * 2.0)),
-        Box::new(|e, ids| set_ids_2!(e, ids.to_vec())),
-        Box::new(|e, k| e.set_kernel(k)),
+        |e| e.set_meas(se2([0.2, 0.0, -0.01])),
+        |e| e.try_set_info(na::SMatrix::<f64, 3, 3>::identity() * 2.0),
     )
 }
 fn between_se2_autodiff() -> edge_contract::EdgeFixture<BetweenSE2EdgeAutodiff> {
@@ -138,17 +117,15 @@ fn between_se2_autodiff() -> edge_contract::EdgeFixture<BetweenSE2EdgeAutodiff> 
         na::SMatrix::<f64, 3, 3>::identity(),
     )
     .unwrap();
-    edge_contract::EdgeFixture::new(
+    edge_fixture!(
         edge,
         vec![
             Box::new(LieVertex::<SE2>::new(se2([0.5, 0.1, -0.02]), true)) as BoxedVertex,
             Box::new(LieVertex::<SE2>::new(se2([0.2, -0.1, 0.04]), true)) as BoxedVertex,
         ],
         strict_parity_tol(),
-        Box::new(|e| e.set_meas(se2([0.2, 0.0, -0.01]))),
-        Box::new(|e| e.try_set_info(na::SMatrix::<f64, 3, 3>::identity() * 2.0)),
-        Box::new(|e, ids| set_ids_2!(e, ids.to_vec())),
-        Box::new(|e, k| e.set_kernel(k)),
+        |e| e.set_meas(se2([0.2, 0.0, -0.01])),
+        |e| e.try_set_info(na::SMatrix::<f64, 3, 3>::identity() * 2.0),
     )
 }
 
@@ -159,7 +136,7 @@ fn between_se3_analytic() -> edge_contract::EdgeFixture<BetweenSE3EdgeAnalytic> 
         na::SMatrix::<f64, 6, 6>::identity(),
     )
     .unwrap();
-    edge_contract::EdgeFixture::new(
+    edge_fixture!(
         edge,
         vec![
             Box::new(LieVertex::<SE3>::new(
@@ -172,10 +149,8 @@ fn between_se3_analytic() -> edge_contract::EdgeFixture<BetweenSE3EdgeAnalytic> 
             )) as BoxedVertex,
         ],
         strict_parity_tol(),
-        Box::new(|e| e.set_meas(se3([0.0, 0.1, -0.1, 0.01, 0.0, 0.0]))),
-        Box::new(|e| e.try_set_info(na::SMatrix::<f64, 6, 6>::identity() * 2.0)),
-        Box::new(|e, ids| set_ids_2!(e, ids.to_vec())),
-        Box::new(|e, k| e.set_kernel(k)),
+        |e| e.set_meas(se3([0.0, 0.1, -0.1, 0.01, 0.0, 0.0])),
+        |e| e.try_set_info(na::SMatrix::<f64, 6, 6>::identity() * 2.0),
     )
 }
 fn between_se3_autodiff() -> edge_contract::EdgeFixture<BetweenSE3EdgeAutodiff> {
@@ -185,7 +160,7 @@ fn between_se3_autodiff() -> edge_contract::EdgeFixture<BetweenSE3EdgeAutodiff> 
         na::SMatrix::<f64, 6, 6>::identity(),
     )
     .unwrap();
-    edge_contract::EdgeFixture::new(
+    edge_fixture!(
         edge,
         vec![
             Box::new(LieVertex::<SE3>::new(
@@ -198,10 +173,8 @@ fn between_se3_autodiff() -> edge_contract::EdgeFixture<BetweenSE3EdgeAutodiff> 
             )) as BoxedVertex,
         ],
         strict_parity_tol(),
-        Box::new(|e| e.set_meas(se3([0.0, 0.1, -0.1, 0.01, 0.0, 0.0]))),
-        Box::new(|e| e.try_set_info(na::SMatrix::<f64, 6, 6>::identity() * 2.0)),
-        Box::new(|e, ids| set_ids_2!(e, ids.to_vec())),
-        Box::new(|e, k| e.set_kernel(k)),
+        |e| e.set_meas(se3([0.0, 0.1, -0.1, 0.01, 0.0, 0.0])),
+        |e| e.try_set_info(na::SMatrix::<f64, 6, 6>::identity() * 2.0),
     )
 }
 
@@ -212,14 +185,12 @@ fn unary_se2_analytic() -> edge_contract::EdgeFixture<UnarySE2EdgeAnalytic> {
         na::SMatrix::<f64, 3, 3>::identity(),
     )
     .unwrap();
-    edge_contract::EdgeFixture::new(
+    edge_fixture!(
         edge,
         vec![Box::new(LieVertex::<SE2>::new(se2([0.5, 0.1, -0.02]), true)) as BoxedVertex],
         strict_parity_tol(),
-        Box::new(|e| e.set_meas(se2([0.2, 0.0, -0.01]))),
-        Box::new(|e| e.try_set_info(na::SMatrix::<f64, 3, 3>::identity() * 2.0)),
-        Box::new(|e, ids| set_ids_1!(e, ids.to_vec())),
-        Box::new(|e, k| e.set_kernel(k)),
+        |e| e.set_meas(se2([0.2, 0.0, -0.01])),
+        |e| e.try_set_info(na::SMatrix::<f64, 3, 3>::identity() * 2.0),
     )
 }
 fn unary_se2_autodiff() -> edge_contract::EdgeFixture<UnarySE2EdgeAutodiff> {
@@ -229,14 +200,12 @@ fn unary_se2_autodiff() -> edge_contract::EdgeFixture<UnarySE2EdgeAutodiff> {
         na::SMatrix::<f64, 3, 3>::identity(),
     )
     .unwrap();
-    edge_contract::EdgeFixture::new(
+    edge_fixture!(
         edge,
         vec![Box::new(LieVertex::<SE2>::new(se2([0.5, 0.1, -0.02]), true)) as BoxedVertex],
         strict_parity_tol(),
-        Box::new(|e| e.set_meas(se2([0.2, 0.0, -0.01]))),
-        Box::new(|e| e.try_set_info(na::SMatrix::<f64, 3, 3>::identity() * 2.0)),
-        Box::new(|e, ids| set_ids_1!(e, ids.to_vec())),
-        Box::new(|e, k| e.set_kernel(k)),
+        |e| e.set_meas(se2([0.2, 0.0, -0.01])),
+        |e| e.try_set_info(na::SMatrix::<f64, 3, 3>::identity() * 2.0),
     )
 }
 
@@ -247,17 +216,15 @@ fn unary_se3_analytic() -> edge_contract::EdgeFixture<UnarySE3EdgeAnalytic> {
         na::SMatrix::<f64, 6, 6>::identity(),
     )
     .unwrap();
-    edge_contract::EdgeFixture::new(
+    edge_fixture!(
         edge,
         vec![Box::new(LieVertex::<SE3>::new(
             se3([0.5, 0.1, -0.2, 0.03, -0.02, 0.05]),
             true,
         )) as BoxedVertex],
         strict_parity_tol(),
-        Box::new(|e| e.set_meas(se3([0.0, 0.1, -0.1, 0.01, 0.0, 0.0]))),
-        Box::new(|e| e.try_set_info(na::SMatrix::<f64, 6, 6>::identity() * 2.0)),
-        Box::new(|e, ids| set_ids_1!(e, ids.to_vec())),
-        Box::new(|e, k| e.set_kernel(k)),
+        |e| e.set_meas(se3([0.0, 0.1, -0.1, 0.01, 0.0, 0.0])),
+        |e| e.try_set_info(na::SMatrix::<f64, 6, 6>::identity() * 2.0),
     )
 }
 fn unary_se3_autodiff() -> edge_contract::EdgeFixture<UnarySE3EdgeAutodiff> {
@@ -267,17 +234,15 @@ fn unary_se3_autodiff() -> edge_contract::EdgeFixture<UnarySE3EdgeAutodiff> {
         na::SMatrix::<f64, 6, 6>::identity(),
     )
     .unwrap();
-    edge_contract::EdgeFixture::new(
+    edge_fixture!(
         edge,
         vec![Box::new(LieVertex::<SE3>::new(
             se3([0.5, 0.1, -0.2, 0.03, -0.02, 0.05]),
             true,
         )) as BoxedVertex],
         strict_parity_tol(),
-        Box::new(|e| e.set_meas(se3([0.0, 0.1, -0.1, 0.01, 0.0, 0.0]))),
-        Box::new(|e| e.try_set_info(na::SMatrix::<f64, 6, 6>::identity() * 2.0)),
-        Box::new(|e, ids| set_ids_1!(e, ids.to_vec())),
-        Box::new(|e, k| e.set_kernel(k)),
+        |e| e.set_meas(se3([0.0, 0.1, -0.1, 0.01, 0.0, 0.0])),
+        |e| e.try_set_info(na::SMatrix::<f64, 6, 6>::identity() * 2.0),
     )
 }
 
@@ -288,17 +253,15 @@ fn point_lie_se2_analytic() -> edge_contract::EdgeFixture<PointLieSE2EdgeAnalyti
         ActJacobianPointW::<SE2>::identity(),
     )
     .unwrap();
-    edge_contract::EdgeFixture::new(
+    edge_fixture!(
         edge,
         vec![
             Box::new(LieVertex::<SE2>::new(se2([0.3, -0.2, 0.05]), true)) as BoxedVertex,
             Box::new(PointLieVertex::<SE2>::new(se2_pt([2.0, -1.5]), true)) as BoxedVertex,
         ],
         strict_parity_tol(),
-        Box::new(|e| e.set_meas(se2_pt([0.1, 0.2]))),
-        Box::new(|e| e.try_set_info(ActJacobianPointW::<SE2>::identity())),
-        Box::new(|e, ids| set_ids_2!(e, ids.to_vec())),
-        Box::new(|e, k| e.set_kernel(k)),
+        |e| e.set_meas(se2_pt([0.1, 0.2])),
+        |e| e.try_set_info(ActJacobianPointW::<SE2>::identity()),
     )
 }
 fn point_lie_se2_autodiff() -> edge_contract::EdgeFixture<PointLieSE2EdgeAutodiff> {
@@ -308,17 +271,15 @@ fn point_lie_se2_autodiff() -> edge_contract::EdgeFixture<PointLieSE2EdgeAutodif
         ActJacobianPointW::<SE2>::identity(),
     )
     .unwrap();
-    edge_contract::EdgeFixture::new(
+    edge_fixture!(
         edge,
         vec![
             Box::new(LieVertex::<SE2>::new(se2([0.3, -0.2, 0.05]), true)) as BoxedVertex,
             Box::new(PointLieVertex::<SE2>::new(se2_pt([2.0, -1.5]), true)) as BoxedVertex,
         ],
         strict_parity_tol(),
-        Box::new(|e| e.set_meas(se2_pt([0.1, 0.2]))),
-        Box::new(|e| e.try_set_info(ActJacobianPointW::<SE2>::identity())),
-        Box::new(|e, ids| set_ids_2!(e, ids.to_vec())),
-        Box::new(|e, k| e.set_kernel(k)),
+        |e| e.set_meas(se2_pt([0.1, 0.2])),
+        |e| e.try_set_info(ActJacobianPointW::<SE2>::identity()),
     )
 }
 
@@ -329,7 +290,7 @@ fn point_lie_se3_analytic() -> edge_contract::EdgeFixture<PointLieSE3EdgeAnalyti
         ActJacobianPointW::<SE3>::identity(),
     )
     .unwrap();
-    edge_contract::EdgeFixture::new(
+    edge_fixture!(
         edge,
         vec![
             Box::new(LieVertex::<SE3>::new(
@@ -339,10 +300,8 @@ fn point_lie_se3_analytic() -> edge_contract::EdgeFixture<PointLieSE3EdgeAnalyti
             Box::new(PointLieVertex::<SE3>::new(se3_pt([2.0, -1.5, 4.0]), true)) as BoxedVertex,
         ],
         strict_parity_tol(),
-        Box::new(|e| e.set_meas(se3_pt([0.1, 0.0, 0.1]))),
-        Box::new(|e| e.try_set_info(ActJacobianPointW::<SE3>::identity())),
-        Box::new(|e, ids| set_ids_2!(e, ids.to_vec())),
-        Box::new(|e, k| e.set_kernel(k)),
+        |e| e.set_meas(se3_pt([0.1, 0.0, 0.1])),
+        |e| e.try_set_info(ActJacobianPointW::<SE3>::identity()),
     )
 }
 fn point_lie_se3_autodiff() -> edge_contract::EdgeFixture<PointLieSE3EdgeAutodiff> {
@@ -352,7 +311,7 @@ fn point_lie_se3_autodiff() -> edge_contract::EdgeFixture<PointLieSE3EdgeAutodif
         ActJacobianPointW::<SE3>::identity(),
     )
     .unwrap();
-    edge_contract::EdgeFixture::new(
+    edge_fixture!(
         edge,
         vec![
             Box::new(LieVertex::<SE3>::new(
@@ -362,10 +321,8 @@ fn point_lie_se3_autodiff() -> edge_contract::EdgeFixture<PointLieSE3EdgeAutodif
             Box::new(PointLieVertex::<SE3>::new(se3_pt([2.0, -1.5, 4.0]), true)) as BoxedVertex,
         ],
         strict_parity_tol(),
-        Box::new(|e| e.set_meas(se3_pt([0.1, 0.0, 0.1]))),
-        Box::new(|e| e.try_set_info(ActJacobianPointW::<SE3>::identity())),
-        Box::new(|e, ids| set_ids_2!(e, ids.to_vec())),
-        Box::new(|e, k| e.set_kernel(k)),
+        |e| e.set_meas(se3_pt([0.1, 0.0, 0.1])),
+        |e| e.try_set_info(ActJacobianPointW::<SE3>::identity()),
     )
 }
 
@@ -379,17 +336,15 @@ fn point_lie_so3_analytic() -> edge_contract::EdgeFixture<PointLieSO3EdgeAnalyti
         ActJacobianPointW::<SO3>::identity(),
     )
     .unwrap();
-    edge_contract::EdgeFixture::new(
+    edge_fixture!(
         edge,
         vec![
             Box::new(LieVertex::<SO3>::new(so3([0.2, -0.1, 0.15]), true)) as BoxedVertex,
             Box::new(PointLieVertex::<SO3>::new(so3_pt([1.0, -0.5, 2.0]), true)) as BoxedVertex,
         ],
         strict_parity_tol(),
-        Box::new(|e| e.set_meas(so3_pt([0.1, 0.0, 0.1]))),
-        Box::new(|e| e.try_set_info(ActJacobianPointW::<SO3>::identity())),
-        Box::new(|e, ids| set_ids_2!(e, ids.to_vec())),
-        Box::new(|e, k| e.set_kernel(k)),
+        |e| e.set_meas(so3_pt([0.1, 0.0, 0.1])),
+        |e| e.try_set_info(ActJacobianPointW::<SO3>::identity()),
     )
 }
 fn point_lie_so3_autodiff() -> edge_contract::EdgeFixture<PointLieSO3EdgeAutodiff> {
@@ -399,17 +354,15 @@ fn point_lie_so3_autodiff() -> edge_contract::EdgeFixture<PointLieSO3EdgeAutodif
         ActJacobianPointW::<SO3>::identity(),
     )
     .unwrap();
-    edge_contract::EdgeFixture::new(
+    edge_fixture!(
         edge,
         vec![
             Box::new(LieVertex::<SO3>::new(so3([0.2, -0.1, 0.15]), true)) as BoxedVertex,
             Box::new(PointLieVertex::<SO3>::new(so3_pt([1.0, -0.5, 2.0]), true)) as BoxedVertex,
         ],
         strict_parity_tol(),
-        Box::new(|e| e.set_meas(so3_pt([0.1, 0.0, 0.1]))),
-        Box::new(|e| e.try_set_info(ActJacobianPointW::<SO3>::identity())),
-        Box::new(|e, ids| set_ids_2!(e, ids.to_vec())),
-        Box::new(|e, k| e.set_kernel(k)),
+        |e| e.set_meas(so3_pt([0.1, 0.0, 0.1])),
+        |e| e.try_set_info(ActJacobianPointW::<SO3>::identity()),
     )
 }
 
@@ -420,17 +373,15 @@ fn cam_relative_se3_analytic() -> edge_contract::EdgeFixture<CamRelativeSE3EdgeA
         na::SMatrix::<f64, 6, 6>::identity(),
     )
     .unwrap();
-    edge_contract::EdgeFixture::new(
+    edge_fixture!(
         edge,
         vec![
             Box::new(cam_vertex(se3([0.5, 0.1, -0.2, 0.03, -0.02, 0.05]))) as BoxedVertex,
             Box::new(cam_vertex(se3([0.2, -0.1, 0.4, -0.01, 0.04, 0.02]))) as BoxedVertex,
         ],
         strict_parity_tol(),
-        Box::new(|e| e.set_meas(se3([0.0, 0.1, -0.1, 0.01, 0.0, 0.0]))),
-        Box::new(|e| e.try_set_info(na::SMatrix::<f64, 6, 6>::identity() * 2.0)),
-        Box::new(|e, ids| set_ids_2!(e, ids.to_vec())),
-        Box::new(|e, k| e.set_kernel(k)),
+        |e| e.set_meas(se3([0.0, 0.1, -0.1, 0.01, 0.0, 0.0])),
+        |e| e.try_set_info(na::SMatrix::<f64, 6, 6>::identity() * 2.0),
     )
 }
 fn cam_relative_se3_autodiff() -> edge_contract::EdgeFixture<CamRelativeSE3EdgeAutodiff> {
@@ -440,17 +391,15 @@ fn cam_relative_se3_autodiff() -> edge_contract::EdgeFixture<CamRelativeSE3EdgeA
         na::SMatrix::<f64, 6, 6>::identity(),
     )
     .unwrap();
-    edge_contract::EdgeFixture::new(
+    edge_fixture!(
         edge,
         vec![
             Box::new(cam_vertex(se3([0.5, 0.1, -0.2, 0.03, -0.02, 0.05]))) as BoxedVertex,
             Box::new(cam_vertex(se3([0.2, -0.1, 0.4, -0.01, 0.04, 0.02]))) as BoxedVertex,
         ],
         strict_parity_tol(),
-        Box::new(|e| e.set_meas(se3([0.0, 0.1, -0.1, 0.01, 0.0, 0.0]))),
-        Box::new(|e| e.try_set_info(na::SMatrix::<f64, 6, 6>::identity() * 2.0)),
-        Box::new(|e, ids| set_ids_2!(e, ids.to_vec())),
-        Box::new(|e, k| e.set_kernel(k)),
+        |e| e.set_meas(se3([0.0, 0.1, -0.1, 0.01, 0.0, 0.0])),
+        |e| e.try_set_info(na::SMatrix::<f64, 6, 6>::identity() * 2.0),
     )
 }
 
@@ -467,17 +416,15 @@ fn cam_relative_scale_free_analytic()
         na::SMatrix::<f64, 6, 6>::identity(),
     )
     .unwrap();
-    edge_contract::EdgeFixture::new(
+    edge_fixture!(
         edge,
         vec![
             Box::new(cam_vertex(xi)) as BoxedVertex,
             Box::new(cam_vertex(xj)) as BoxedVertex,
         ],
         loose_tol(),
-        Box::new(|e| e.set_meas(se3([0.1, 0.0, 0.0, 0.0, 0.01, 0.0]))),
-        Box::new(|e| e.try_set_info(na::SMatrix::<f64, 6, 6>::identity() * 2.0)),
-        Box::new(|e, ids| set_ids_2!(e, ids.to_vec())),
-        Box::new(|e, k| e.set_kernel(k)),
+        |e| e.set_meas(se3([0.1, 0.0, 0.0, 0.0, 0.01, 0.0])),
+        |e| e.try_set_info(na::SMatrix::<f64, 6, 6>::identity() * 2.0),
     )
 }
 fn cam_relative_scale_free_autodiff()
@@ -493,17 +440,15 @@ fn cam_relative_scale_free_autodiff()
         na::SMatrix::<f64, 6, 6>::identity(),
     )
     .unwrap();
-    edge_contract::EdgeFixture::new(
+    edge_fixture!(
         edge,
         vec![
             Box::new(cam_vertex(xi)) as BoxedVertex,
             Box::new(cam_vertex(xj)) as BoxedVertex,
         ],
         loose_tol(),
-        Box::new(|e| e.set_meas(se3([0.1, 0.0, 0.0, 0.0, 0.01, 0.0]))),
-        Box::new(|e| e.try_set_info(na::SMatrix::<f64, 6, 6>::identity() * 2.0)),
-        Box::new(|e, ids| set_ids_2!(e, ids.to_vec())),
-        Box::new(|e, k| e.set_kernel(k)),
+        |e| e.set_meas(se3([0.1, 0.0, 0.0, 0.0, 0.01, 0.0])),
+        |e| e.try_set_info(na::SMatrix::<f64, 6, 6>::identity() * 2.0),
     )
 }
 
@@ -514,7 +459,7 @@ fn point_cam_3d_analytic() -> edge_contract::EdgeFixture<PointCam3dEdgeAnalytic>
         na::Matrix2::identity(),
     )
     .unwrap();
-    edge_contract::EdgeFixture::new(
+    edge_fixture!(
         edge,
         vec![
             Box::new(PointLieVertex::<SE3>::new(se3_pt([1.0, 2.0, 6.0]), true)) as BoxedVertex,
@@ -531,10 +476,8 @@ fn point_cam_3d_analytic() -> edge_contract::EdgeFixture<PointCam3dEdgeAnalytic>
             )) as BoxedVertex,
         ],
         loose_tol(),
-        Box::new(|e| e.set_meas(se2_pt([210.0, 200.0]))),
-        Box::new(|e| e.try_set_info(na::Matrix2::identity() * 2.0)),
-        Box::new(|e, ids| set_ids_2!(e, ids.to_vec())),
-        Box::new(|e, k| e.set_kernel(k)),
+        |e| e.set_meas(se2_pt([210.0, 200.0])),
+        |e| e.try_set_info(na::Matrix2::identity() * 2.0),
     )
 }
 fn point_cam_3d_autodiff() -> edge_contract::EdgeFixture<PointCam3dEdgeAutodiff> {
@@ -544,7 +487,7 @@ fn point_cam_3d_autodiff() -> edge_contract::EdgeFixture<PointCam3dEdgeAutodiff>
         na::Matrix2::identity(),
     )
     .unwrap();
-    edge_contract::EdgeFixture::new(
+    edge_fixture!(
         edge,
         vec![
             Box::new(PointLieVertex::<SE3>::new(se3_pt([1.0, 2.0, 6.0]), true)) as BoxedVertex,
@@ -561,10 +504,8 @@ fn point_cam_3d_autodiff() -> edge_contract::EdgeFixture<PointCam3dEdgeAutodiff>
             )) as BoxedVertex,
         ],
         loose_tol(),
-        Box::new(|e| e.set_meas(se2_pt([210.0, 200.0]))),
-        Box::new(|e| e.try_set_info(na::Matrix2::identity() * 2.0)),
-        Box::new(|e, ids| set_ids_2!(e, ids.to_vec())),
-        Box::new(|e, k| e.set_kernel(k)),
+        |e| e.set_meas(se2_pt([210.0, 200.0])),
+        |e| e.try_set_info(na::Matrix2::identity() * 2.0),
     )
 }
 
@@ -575,7 +516,7 @@ fn point_cam_calib_analytic() -> edge_contract::EdgeFixture<PointCamCalib3dEdgeA
         na::Matrix2::new(2.0, 0.1, 0.1, 1.5),
     )
     .unwrap();
-    edge_contract::EdgeFixture::new(
+    edge_fixture!(
         edge,
         vec![
             Box::new(PointLieVertex::<SE3>::new(se3_pt([0.4, -0.2, 3.0]), true)) as BoxedVertex,
@@ -595,10 +536,8 @@ fn point_cam_calib_analytic() -> edge_contract::EdgeFixture<PointCamCalib3dEdgeA
             )) as BoxedVertex,
         ],
         loose_tol(),
-        Box::new(|e| e.set_meas(se2_pt([300.0, 250.0]))),
-        Box::new(|e| e.try_set_info(na::Matrix2::identity())),
-        Box::new(|e, ids| set_ids_3!(e, ids.to_vec())),
-        Box::new(|e, k| e.set_kernel(k)),
+        |e| e.set_meas(se2_pt([300.0, 250.0])),
+        |e| e.try_set_info(na::Matrix2::identity()),
     )
 }
 fn point_cam_calib_autodiff() -> edge_contract::EdgeFixture<PointCamCalib3dEdgeAutodiff> {
@@ -608,7 +547,7 @@ fn point_cam_calib_autodiff() -> edge_contract::EdgeFixture<PointCamCalib3dEdgeA
         na::Matrix2::new(2.0, 0.1, 0.1, 1.5),
     )
     .unwrap();
-    edge_contract::EdgeFixture::new(
+    edge_fixture!(
         edge,
         vec![
             Box::new(PointLieVertex::<SE3>::new(se3_pt([0.4, -0.2, 3.0]), true)) as BoxedVertex,
@@ -628,10 +567,8 @@ fn point_cam_calib_autodiff() -> edge_contract::EdgeFixture<PointCamCalib3dEdgeA
             )) as BoxedVertex,
         ],
         loose_tol(),
-        Box::new(|e| e.set_meas(se2_pt([300.0, 250.0]))),
-        Box::new(|e| e.try_set_info(na::Matrix2::identity())),
-        Box::new(|e, ids| set_ids_3!(e, ids.to_vec())),
-        Box::new(|e, k| e.set_kernel(k)),
+        |e| e.set_meas(se2_pt([300.0, 250.0])),
+        |e| e.try_set_info(na::Matrix2::identity()),
     )
 }
 

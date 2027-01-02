@@ -64,6 +64,21 @@ impl<E> EdgeFixture<E> {
     }
 }
 
+#[macro_export]
+macro_rules! edge_fixture {
+    ($edge:expr, $vertices:expr, $tol:expr, $mutate_meas:expr, $mutate_info:expr $(,)?) => {
+        $crate::edge_contract::EdgeFixture::new(
+            $edge,
+            $vertices,
+            $tol,
+            Box::new($mutate_meas),
+            Box::new($mutate_info),
+            Box::new(|e, ids| e.set_vertices(ids.try_into().unwrap())),
+            Box::new(|e, k| e.set_kernel(k)),
+        )
+    };
+}
+
 fn expected_hessian<E: EdgeTraitBase>(edge: &E) -> na::DMatrix<f64> {
     let info = edge.get_info().clone_owned();
     let n = edge.get_vertices_size();
