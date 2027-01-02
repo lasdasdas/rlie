@@ -1,3 +1,12 @@
+mod se2_chain_scope {
+    pub mod rlie {
+        pub use crate::{edges, lie_types, solvers, vertices};
+    }
+}
+
+#[path = "../../tests/support/se2_chain.rs"]
+mod se2_chain_support;
+
 #[cfg(test)]
 mod tests {
     #![allow(
@@ -8,8 +17,7 @@ mod tests {
     )] // Test assertions use exact numeric comparisons/casts/indexing.
     use nalgebra as na;
 
-    use crate::edges::impls::binary_lie_between::{BetweenSE2EdgeAnalytic, BetweenSE3EdgeAnalytic};
-    use crate::lie_types::groups::se2::SE2;
+    use crate::edges::impls::binary_lie_between::BetweenSE3EdgeAnalytic;
     use crate::lie_types::groups::se3::SE3;
     use crate::lie_types::lie::{LieTrait, ManifoldW, TangentW};
     use crate::lie_types::matrix::SqMatrixTrait;
@@ -111,39 +119,10 @@ mod tests {
     }
 
     fn build_se2_problem() -> Graph {
-        let mut g = Graph::default();
-        let mut truth = Vec::new();
-        let mut p = ManifoldW::<SE2>::identity();
-        truth.push(p);
-        for _ in 1..5 {
-            p *= TangentW::<SE2>::na_new([1.0, 0.1, 0.05]).eexp();
-            truth.push(p);
-        }
-
-        g.insert_vertex(
-            VertexId::<()>::from_raw(0),
-            Box::new(LieVertex::<SE2>::new(truth[0], false)),
-        )
-        .unwrap();
-        for i in 1..truth.len() {
-            let noisy = truth[i] * TangentW::<SE2>::na_new([0.2, -0.1, 0.15]).eexp();
-            g.insert_vertex(
-                VertexId::<()>::from_raw(i),
-                Box::new(LieVertex::<SE2>::new(noisy, true)),
-            )
-            .unwrap();
-        }
-
-        let info = <SE2 as LieTrait>::JacobianT::identity();
-        for i in 1..truth.len() {
-            let meas = truth[i - 1].inverse() * truth[i];
-            g.add_edge(BetweenSE2EdgeAnalytic::try_new_raw(meas, [i - 1, i], info).unwrap())
-                .unwrap();
-        }
-        let loop_meas = truth[0].inverse() * truth[4];
-        g.add_edge(BetweenSE2EdgeAnalytic::try_new_raw(loop_meas, [0, 4], info * 10.0).unwrap())
-            .unwrap();
-        g
+        let mut opts = super::se2_chain_support::Se2ChainOptions::new(5);
+        opts.init_noise = Some([0.2, -0.1, 0.15]);
+        opts.loop_closure = Some(super::se2_chain_support::Se2LoopClosure { info_scale: 10.0 });
+        super::se2_chain_support::build_se2_chain_graph(opts)
     }
 
     #[test]

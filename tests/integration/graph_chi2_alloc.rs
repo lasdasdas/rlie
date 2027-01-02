@@ -7,34 +7,22 @@ static A: alloc_count::CountingAlloc = alloc_count::CountingAlloc;
 use std::sync::atomic::Ordering;
 
 use alloc_count::ALLOC_CALLS;
-use rlie::edges::impls::binary_lie_between::BetweenSE2EdgeAnalytic;
-use rlie::lie_types::groups::se2::SE2;
-use rlie::lie_types::lie::{LieTrait, ManifoldW, TangentW};
-use rlie::lie_types::matrix::SqMatrixTrait;
 use rlie::solvers::graph::Graph;
-use rlie::vertices::vertex::{LieVertex, VertexId};
+
+mod se2_chain_scope {
+    pub mod rlie {
+        pub use ::rlie::{edges, lie_types, solvers, vertices};
+    }
+}
+
+#[path = "../support/se2_chain.rs"]
+mod se2_chain_support;
 
 fn build_chain(n: usize) -> Graph {
-    let mut graph = Graph::default();
-    for i in 0..n {
-        let pose = TangentW::<SE2>::na_new([i as f64, 0.1 * (i % 3) as f64, 0.02]).eexp();
-        graph
-            .insert_vertex(
-                VertexId::<LieVertex<SE2>>::from_raw(i),
-                Box::new(LieVertex::<SE2>::new(pose, i != 0)),
-            )
-            .unwrap();
-    }
-    let info = <SE2 as LieTrait>::JacobianT::identity();
-    for i in 1..n {
-        graph
-            .add_edge(
-                BetweenSE2EdgeAnalytic::try_new_raw(ManifoldW::<SE2>::identity(), [i - 1, i], info)
-                    .unwrap(),
-            )
-            .unwrap();
-    }
-    graph
+    let mut opts = se2_chain_support::Se2ChainOptions::new(n);
+    opts.pose_mode = se2_chain_support::Se2PoseMode::IndexFormula;
+    opts.measurement = se2_chain_support::Se2MeasurementMode::Identity;
+    se2_chain_support::build_se2_chain_graph(opts)
 }
 
 #[test]

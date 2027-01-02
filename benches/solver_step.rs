@@ -2,50 +2,24 @@ use std::hint::black_box;
 
 use criterion::{Criterion, criterion_group, criterion_main};
 
-use rlie::edges::impls::binary_lie_between::BetweenSE2EdgeAnalytic;
-use rlie::lie_types::groups::se2::SE2;
-use rlie::lie_types::lie::{LieTrait, ManifoldW, TangentW};
-use rlie::lie_types::matrix::SqMatrixTrait;
 use rlie::solvers::graph::Graph;
 use rlie::solvers::solver_traits::{LM, LMOpts, SolveResult, SolverTraits};
 use rlie::solvers::sparse_solver::SparseSolver;
-use rlie::vertices::vertex::{LieVertex, VertexId};
+
+mod se2_chain_scope {
+    pub mod rlie {
+        pub use ::rlie::{edges, lie_types, solvers, vertices};
+    }
+}
+
+#[path = "../tests/support/se2_chain.rs"]
+mod se2_chain_support;
 
 fn build_se2_chain(n: usize) -> Graph {
-    let mut g = Graph::default();
-    let mut truth = Vec::with_capacity(n);
-    let mut p = ManifoldW::<SE2>::identity();
-    truth.push(p);
-    for _ in 1..n {
-        p *= TangentW::<SE2>::na_new([1.0, 0.1, 0.05]).eexp();
-        truth.push(p);
-    }
-
-    g.insert_vertex(
-        VertexId::<LieVertex<SE2>>::from_raw(0),
-        Box::new(LieVertex::<SE2>::new(truth[0], false)),
-    )
-    .unwrap();
-    for (i, t) in truth.iter().enumerate().take(n).skip(1) {
-        let noisy = *t * TangentW::<SE2>::na_new([0.2, -0.1, 0.15]).eexp();
-        g.insert_vertex(
-            VertexId::<LieVertex<SE2>>::from_raw(i),
-            Box::new(LieVertex::<SE2>::new(noisy, true)),
-        )
-        .unwrap();
-    }
-
-    let info = <SE2 as LieTrait>::JacobianT::identity();
-    for i in 1..n {
-        let meas = truth[i - 1].inverse() * truth[i];
-        g.add_edge(BetweenSE2EdgeAnalytic::try_new_raw(meas, [i - 1, i], info).unwrap())
-            .unwrap();
-    }
-    // loop closure
-    let loop_meas = truth[0].inverse() * truth[n - 1];
-    g.add_edge(BetweenSE2EdgeAnalytic::try_new_raw(loop_meas, [0, n - 1], info * 10.0).unwrap())
-        .unwrap();
-    g
+    let mut opts = se2_chain_support::Se2ChainOptions::new(n);
+    opts.init_noise = Some([0.2, -0.1, 0.15]);
+    opts.loop_closure = Some(se2_chain_support::Se2LoopClosure { info_scale: 10.0 });
+    se2_chain_support::build_se2_chain_graph(opts)
 }
 
 fn bench_sparse_lm(c: &mut Criterion) {
