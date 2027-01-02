@@ -1178,6 +1178,11 @@ impl Graph {
                                 message: format!("edge {fid} produced non-finite chi2"),
                             });
                         }
+                        if !cost.residual_norm_sq.is_finite() {
+                            return Err(GraphError::NonFinite {
+                                message: format!("edge {fid} produced non-finite residual"),
+                            });
+                        }
                         Ok((cost.chi2, cost.residual_norm_sq))
                     },
                 )
@@ -1195,7 +1200,13 @@ impl Graph {
                     message: "graph chi2 is non-finite".to_owned(),
                 });
             }
-            Ok((total, residual_norm_sq.sqrt()))
+            let residual_norm = residual_norm_sq.sqrt();
+            if !residual_norm.is_finite() {
+                return Err(GraphError::NonFinite {
+                    message: "graph residual norm is non-finite".to_owned(),
+                });
+            }
+            Ok((total, residual_norm))
         }
 
         #[cfg(not(feature = "par-factors"))]
@@ -1220,6 +1231,11 @@ impl Graph {
                         message: format!("edge {fid} produced non-finite chi2"),
                     });
                 }
+                if !cost.residual_norm_sq.is_finite() {
+                    return Err(GraphError::NonFinite {
+                        message: format!("edge {fid} produced non-finite residual"),
+                    });
+                }
                 acc += 2.0 * cost.chi2;
                 residual_norm_sq += cost.residual_norm_sq;
             }
@@ -1229,7 +1245,13 @@ impl Graph {
                     message: "graph chi2 is non-finite".to_owned(),
                 });
             }
-            Ok((total, residual_norm_sq.sqrt()))
+            let residual_norm = residual_norm_sq.sqrt();
+            if !residual_norm.is_finite() {
+                return Err(GraphError::NonFinite {
+                    message: "graph residual norm is non-finite".to_owned(),
+                });
+            }
+            Ok((total, residual_norm))
         }
     }
 

@@ -229,7 +229,7 @@ fn finish_sparse_run<E: BatchSolverError>(
     let (chi, err) = if state_evaluated {
         (curr_chi2, curr_err)
     } else {
-        (base.chi2()?, base.residual()?.norm())
+        base.chi2_and_residual_norm()?
     };
     Ok(SolveResult {
         chi,
