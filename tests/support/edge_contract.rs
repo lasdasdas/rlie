@@ -1,4 +1,4 @@
-#![allow(dead_code)]
+#![allow(dead_code, clippy::many_single_char_names)]
 
 use nalgebra as na;
 use rlie::edges::edge::{EdgeEvaluateTrait, EdgeTrait, EdgeTraitBase, GraphEdge};

@@ -37,17 +37,17 @@ where
     Self::PointT: ScalarMatrix<Scalar = f64> + FromDMatrix + RealNorm + ToDMatrix,
     Self::TangentT: ScalarMatrix<Scalar = f64> + FromDMatrix + RealNorm + ToDMatrix,
     Self::ActJacobianManifoldT: std::ops::Neg<Output = Self::ActJacobianManifoldT>,
-    Self::ActJacobianPointT: std::ops::Neg<Output = Self::ActJacobianPointT>,
+    Self::ActJacobianPointT:
+        std::ops::Neg<Output = Self::ActJacobianPointT> + rlie::lie_types::matrix::SqMatrixTrait,
     Self::AlgebraT: Copy,
     Self::JacobianT: std::ops::Neg<Output = Self::JacobianT>
-        + std::ops::Mul<Self::JacobianT, Output = Self::JacobianT>,
+        + std::ops::Mul<Self::JacobianT, Output = Self::JacobianT>
+        + rlie::lie_types::matrix::SqMatrixTrait,
     Self::ManifoldT: Copy,
     Self::PointT: Copy
         + std::ops::Add<Self::PointT, Output = Self::PointT>
         + std::ops::Sub<Self::PointT, Output = Self::PointT>,
     Self::TangentT: std::ops::Neg<Output = Self::TangentT>,
-    Self::ActJacobianPointT: rlie::lie_types::matrix::SqMatrixTrait,
-    Self::JacobianT: rlie::lie_types::matrix::SqMatrixTrait,
 {
     fn label() -> &'static str;
     fn sample_tangents() -> Vec<TangentW<Self>>;
@@ -69,7 +69,7 @@ where
 
     fn dual_tangent(x: &na::DVector<f64>, lane: usize) -> TangentOf<Self, DualN<2>> {
         let base = tangent_from_dv::<Self>(x);
-        let real = base.as_inner().map_scalar(|v| DualN::<2>::constant_n(v));
+        let real = base.as_inner().map_scalar(DualN::<2>::constant_n);
         let seed = <Self::TangentT as ScalarMatrix>::seed_dual_lane::<2>(lane, lane);
         TangentW::new(real + seed)
     }
@@ -198,6 +198,7 @@ where
     G::ActJacobianManifoldT: ToDMatrix,
     G::ActJacobianPointT: ToDMatrix,
 {
+    #[allow(clippy::let_unit_value, clippy::ignored_unit_patterns)]
     let _ = G::SHAPE_CONTRACT;
     let t = G::sample_tangents()
         .into_iter()
@@ -440,9 +441,9 @@ where
     for k in 0..G::PTOSIZE {
         let mut dp = na::DVector::<f64>::zeros(G::PTSIZE);
         dp[k] = eps;
-        let pt_pert = point_from_dv::<G>(&(&pt_v + &dp));
-        let p_pert = g * pt_pert;
-        let num = (dvec_from_point::<G>(&p_pert) - &base_v) / eps;
+        let perturbed_point = point_from_dv::<G>(&(&pt_v + &dp));
+        let mapped_perturbed = g * perturbed_point;
+        let num = (dvec_from_point::<G>(&mapped_perturbed) - &base_v) / eps;
         let col = j_p.column(k).rows(0, G::PTOSIZE).into_owned();
         let num_trim = num.rows(0, G::PTOSIZE).into_owned();
         let err = (&num_trim - &col).norm();
@@ -669,17 +670,17 @@ where
     G::PointT: ScalarMatrix<Scalar = f64> + FromDMatrix + RealNorm + ToDMatrix,
     G::TangentT: ScalarMatrix<Scalar = f64> + FromDMatrix + RealNorm + ToDMatrix,
     G::ActJacobianManifoldT: std::ops::Neg<Output = G::ActJacobianManifoldT>,
-    G::ActJacobianPointT: std::ops::Neg<Output = G::ActJacobianPointT>,
+    G::ActJacobianPointT:
+        std::ops::Neg<Output = G::ActJacobianPointT> + rlie::lie_types::matrix::SqMatrixTrait,
     G::AlgebraT: Copy,
-    G::JacobianT:
-        std::ops::Neg<Output = G::JacobianT> + std::ops::Mul<G::JacobianT, Output = G::JacobianT>,
+    G::JacobianT: std::ops::Neg<Output = G::JacobianT>
+        + std::ops::Mul<G::JacobianT, Output = G::JacobianT>
+        + rlie::lie_types::matrix::SqMatrixTrait,
     G::ManifoldT: Copy,
     G::PointT: Copy
         + std::ops::Add<G::PointT, Output = G::PointT>
         + std::ops::Sub<G::PointT, Output = G::PointT>,
     G::TangentT: std::ops::Neg<Output = G::TangentT>,
-    G::ActJacobianPointT: rlie::lie_types::matrix::SqMatrixTrait,
-    G::JacobianT: rlie::lie_types::matrix::SqMatrixTrait,
 {
     let label = G::label();
     let samples = G::tangent_samples_dv();
@@ -737,22 +738,22 @@ impl LieGroupFixture for SO3 {
     }
     fn sample_tangents() -> Vec<TangentW<Self>> {
         vec![
-            TangentW::<SO3>::na_new([0.0, 0.0, 0.0]),
-            TangentW::<SO3>::na_new([1e-8, -2e-8, 1.5e-8]),
-            TangentW::<SO3>::na_new([0.2, -0.1, 0.3]),
-            TangentW::<SO3>::na_new([0.3, 0.1, -0.2]),
+            TangentW::<Self>::na_new([0.0, 0.0, 0.0]),
+            TangentW::<Self>::na_new([1e-8, -2e-8, 1.5e-8]),
+            TangentW::<Self>::na_new([0.2, -0.1, 0.3]),
+            TangentW::<Self>::na_new([0.3, 0.1, -0.2]),
         ]
     }
     fn boundary_tangents() -> Vec<TangentW<Self>> {
         let pi = std::f64::consts::PI;
         vec![
-            TangentW::<SO3>::na_new([1e-12, 0.0, 0.0]),
-            TangentW::<SO3>::na_new([1e-3, 0.0, 0.0]),
-            TangentW::<SO3>::na_new([pi - 1e-3, 0.0, 0.0]),
+            TangentW::<Self>::na_new([1e-12, 0.0, 0.0]),
+            TangentW::<Self>::na_new([1e-3, 0.0, 0.0]),
+            TangentW::<Self>::na_new([pi - 1e-3, 0.0, 0.0]),
         ]
     }
     fn sample_points() -> Vec<PointW<Self>> {
-        vec![PointW::<SO3>::na_new([1.0, 2.0, 3.0, 1.0])]
+        vec![PointW::<Self>::na_new([1.0, 2.0, 3.0, 1.0])]
     }
     fn tolerances() -> LieTolerances {
         LieTolerances {
@@ -778,10 +779,10 @@ impl LieGroupFixture for SO3 {
             _ => lcg_f64(seed) * 1.0,
         };
         let z = lcg_f64(seed).mul_add(2.0, -1.0);
-        let t = lcg_f64(seed) * std::f64::consts::TAU;
+        let theta = lcg_f64(seed) * std::f64::consts::TAU;
         let rxy = (1.0 - z * z).max(0.0).sqrt();
-        let (s, c) = t.sin_cos();
-        TangentW::<SO3>::na_new([rxy * c * angle, rxy * s * angle, z * angle])
+        let (sin_theta, cos_theta) = theta.sin_cos();
+        TangentW::<Self>::na_new([rxy * cos_theta * angle, rxy * sin_theta * angle, z * angle])
     }
 }
 
@@ -791,22 +792,22 @@ impl LieGroupFixture for SE2 {
     }
     fn sample_tangents() -> Vec<TangentW<Self>> {
         vec![
-            TangentW::<SE2>::na_new([0.0, 0.0, 0.0]),
-            TangentW::<SE2>::na_new([1e-8, -2e-8, 1e-8]),
-            TangentW::<SE2>::na_new([0.3, -0.2, 0.1]),
-            TangentW::<SE2>::na_new([0.5, -0.3, 0.4]),
+            TangentW::<Self>::na_new([0.0, 0.0, 0.0]),
+            TangentW::<Self>::na_new([1e-8, -2e-8, 1e-8]),
+            TangentW::<Self>::na_new([0.3, -0.2, 0.1]),
+            TangentW::<Self>::na_new([0.5, -0.3, 0.4]),
         ]
     }
     fn boundary_tangents() -> Vec<TangentW<Self>> {
         let pi = std::f64::consts::PI;
         vec![
-            TangentW::<SE2>::na_new([0.1, -0.2, 1e-12]),
-            TangentW::<SE2>::na_new([0.1, -0.2, 1e-3]),
-            TangentW::<SE2>::na_new([0.1, -0.2, pi - 1e-3]),
+            TangentW::<Self>::na_new([0.1, -0.2, 1e-12]),
+            TangentW::<Self>::na_new([0.1, -0.2, 1e-3]),
+            TangentW::<Self>::na_new([0.1, -0.2, pi - 1e-3]),
         ]
     }
     fn sample_points() -> Vec<PointW<Self>> {
-        vec![PointW::<SE2>::na_new([1.0, 2.0])]
+        vec![PointW::<Self>::na_new([1.0, 2.0])]
     }
     fn tolerances() -> LieTolerances {
         LieTolerances {
@@ -832,7 +833,7 @@ impl LieGroupFixture for SE2 {
             4 => 1.0 + lcg_f64(seed) * 0.5,
             _ => lcg_f64(seed).mul_add(2.4, -1.2),
         };
-        TangentW::<SE2>::na_new([x, y, th])
+        TangentW::<Self>::na_new([x, y, th])
     }
 }
 
@@ -842,22 +843,22 @@ impl LieGroupFixture for SE3 {
     }
     fn sample_tangents() -> Vec<TangentW<Self>> {
         vec![
-            TangentW::<SE3>::na_new([0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
-            TangentW::<SE3>::na_new([1e-8, -2e-8, 1e-8, 1e-8, 0.0, -1e-8]),
-            TangentW::<SE3>::na_new([0.1, -0.2, 0.3, 0.05, -0.02, 0.03]),
-            TangentW::<SE3>::na_new([0.2, -0.1, 0.2, 0.1, -0.05, 0.08]),
+            TangentW::<Self>::na_new([0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+            TangentW::<Self>::na_new([1e-8, -2e-8, 1e-8, 1e-8, 0.0, -1e-8]),
+            TangentW::<Self>::na_new([0.1, -0.2, 0.3, 0.05, -0.02, 0.03]),
+            TangentW::<Self>::na_new([0.2, -0.1, 0.2, 0.1, -0.05, 0.08]),
         ]
     }
     fn boundary_tangents() -> Vec<TangentW<Self>> {
         let pi = std::f64::consts::PI;
         vec![
-            TangentW::<SE3>::na_new([0.1, -0.2, 0.3, 1e-12, 0.0, 0.0]),
-            TangentW::<SE3>::na_new([0.1, -0.2, 0.3, 1e-3, 0.0, 0.0]),
-            TangentW::<SE3>::na_new([0.1, -0.2, 0.3, pi - 1e-2, 0.0, 0.0]),
+            TangentW::<Self>::na_new([0.1, -0.2, 0.3, 1e-12, 0.0, 0.0]),
+            TangentW::<Self>::na_new([0.1, -0.2, 0.3, 1e-3, 0.0, 0.0]),
+            TangentW::<Self>::na_new([0.1, -0.2, 0.3, pi - 1e-2, 0.0, 0.0]),
         ]
     }
     fn sample_points() -> Vec<PointW<Self>> {
-        vec![PointW::<SE3>::na_new([1.0, 2.0, 3.0])]
+        vec![PointW::<Self>::na_new([1.0, 2.0, 3.0])]
     }
     fn tolerances() -> LieTolerances {
         LieTolerances {
@@ -885,9 +886,16 @@ impl LieGroupFixture for SE3 {
             _ => lcg_f64(seed) * 0.5,
         };
         let uz = lcg_f64(seed).mul_add(2.0, -1.0);
-        let t = lcg_f64(seed) * std::f64::consts::TAU;
+        let theta = lcg_f64(seed) * std::f64::consts::TAU;
         let rxy = (1.0 - uz * uz).max(0.0).sqrt();
-        let (s, c) = t.sin_cos();
-        TangentW::<SE3>::na_new([x, y, z, rxy * c * angle, rxy * s * angle, uz * angle])
+        let (sin_theta, cos_theta) = theta.sin_cos();
+        TangentW::<Self>::na_new([
+            x,
+            y,
+            z,
+            rxy * cos_theta * angle,
+            rxy * sin_theta * angle,
+            uz * angle,
+        ])
     }
 }
