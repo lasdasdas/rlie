@@ -45,6 +45,34 @@ jobs:
         if: matrix.mode == 'debug'
         run: cargo test --doc
 
+  feature-matrix:
+    name: features (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: default
+            cargo_args: "--lib"
+          - name: no-default-features
+            cargo_args: "--lib --no-default-features"
+          - name: par-factors
+            cargo_args: "--lib --features par-factors"
+          - name: par-scatter
+            cargo_args: "--lib --features par-scatter"
+          - name: parallel
+            cargo_args: "--lib --features parallel"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Lib tests
+        run: cargo test ${{ matrix.cargo_args }}
+
+  # GPU compile-check is intentionally not run in CI: singe-cuda/singe-cudss
+  # require CUDA toolkits not installed on ubuntu-24.04 runners. Validate
+  # locally with: cargo check --features gpu --all-targets -j1
+
   msrv:
     name: msrv (pinned)
     runs-on: ubuntu-24.04
