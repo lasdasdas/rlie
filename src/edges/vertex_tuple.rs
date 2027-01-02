@@ -166,546 +166,121 @@ pub trait VertexTupleIds<const N: usize>: VertexTuple {
     fn into_usize_array(ids: Self::IdTuple) -> [usize; N];
 }
 
-impl<V0> VertexArity<1> for (V0,) {}
+macro_rules! impl_vertex_tuple {
+    ($n:literal, $(($idx:tt, $V:ident)),+ $(,)?) => {
+        impl<$($V),+> VertexArity<$n> for ($($V,)+) {}
 
-impl<V0: VertexSpec> VertexTupleIds<1> for (V0,) {
-    type IdTuple = (VertexId<V0>,);
-    fn into_usize_array(ids: Self::IdTuple) -> [usize; 1] {
-        [ids.0.into()]
-    }
-}
-
-impl<V0: VertexSpec> VertexTuple for (V0,) {
-    const LEN: usize = 1;
-    type RefTuple<'a> = (&'a V0,);
-    type DataTuple<S: LieScalar + RealLift + RealPart + 'static> =
-        (<V0::Data as VertexDataFamily>::Of<S>,);
-
-    fn type_id_at(idx: usize) -> Option<std::any::TypeId> {
-        match idx {
-            0 => Some(std::any::TypeId::of::<V0>()),
-            _ => None,
-        }
-    }
-
-    fn type_name_at(idx: usize) -> Option<&'static str> {
-        match idx {
-            0 => Some(std::any::type_name::<V0>()),
-            _ => None,
-        }
-    }
-
-    fn optim_size_at(idx: usize) -> usize {
-        match idx {
-            0 => <V0::Data as VertexDataFamily>::OPTIM_SIZE,
-            _ => panic!("vertex index {idx} out of range for 1-vertex edge"),
-        }
-    }
-
-    fn try_downcast<'s, 'v: 's>(
-        v: &'s [&'v dyn VertexTrait],
-    ) -> Result<Self::RefTuple<'v>, VertexTupleError> {
-        if v.len() != 1 {
-            return Err(VertexTupleError::LengthMismatch {
-                expected: 1,
-                actual: v.len(),
-            });
-        }
-        Ok((try_downcast_vertex::<V0>(v[0].as_any()).ok_or_else(|| {
-            VertexTupleError::TypeMismatch {
-                slot: 0,
-                expected: std::any::type_name::<V0>(),
-                actual: v[0].type_name(),
+        impl<$($V: VertexSpec),+> VertexTupleIds<$n> for ($($V,)+) {
+            type IdTuple = ($(VertexId<$V>,)+);
+            fn into_usize_array(ids: Self::IdTuple) -> [usize; $n] {
+                [$(ids.$idx.into()),+]
             }
-        })?,))
-    }
-
-    fn lift_data<S: LieScalar + RealLift + RealPart + 'static>(
-        refs: &Self::RefTuple<'_>,
-    ) -> Self::DataTuple<S> {
-        (<V0::Data as VertexDataFamily>::lift::<S>(refs.0.data()),)
-    }
-
-    fn perturb<const LANES: usize>(
-        data: &mut Self::DataTuple<DualN<LANES>>,
-        vi: usize,
-        k: usize,
-        lane: usize,
-    ) {
-        match vi {
-            0 => <V0::Data as VertexDataFamily>::perturb::<LANES>(k, lane, &mut data.0),
-            _ => panic!("vertex index {vi} out of range for 1-vertex edge"),
         }
-    }
 
-    fn perturb_batch<const LANES: usize>(
-        data: &mut Self::DataTuple<DualN<LANES>>,
-        vi: usize,
-        start: usize,
-        lane_count: usize,
-    ) {
-        match vi {
-            0 => <V0::Data as VertexDataFamily>::perturb_batch::<LANES>(
-                start,
-                lane_count,
-                &mut data.0,
-            ),
-            _ => panic!("vertex index {vi} out of range for 1-vertex edge"),
-        }
-    }
+        impl<$($V: VertexSpec),+> VertexTuple for ($($V,)+) {
+            const LEN: usize = $n;
+            type RefTuple<'a> = ($(&'a $V,)+);
+            type DataTuple<S: LieScalar + RealLift + RealPart + 'static> = (
+                $(<$V::Data as VertexDataFamily>::Of<S>,)+
+            );
 
-    fn restore_slot<const LANES: usize>(
-        dst: &mut Self::DataTuple<DualN<LANES>>,
-        src: &Self::DataTuple<DualN<LANES>>,
-        vi: usize,
-    ) where
-        Self::DataTuple<DualN<LANES>>: Copy,
-    {
-        match vi {
-            0 => dst.0 = src.0,
-            _ => panic!("vertex index {vi} out of range for 1-vertex edge"),
+            fn type_id_at(idx: usize) -> Option<std::any::TypeId> {
+                match idx {
+                    $($idx => Some(std::any::TypeId::of::<$V>()),)+
+                    _ => None,
+                }
+            }
+
+            fn type_name_at(idx: usize) -> Option<&'static str> {
+                match idx {
+                    $($idx => Some(std::any::type_name::<$V>()),)+
+                    _ => None,
+                }
+            }
+
+            fn optim_size_at(idx: usize) -> usize {
+                match idx {
+                    $($idx => <$V::Data as VertexDataFamily>::OPTIM_SIZE,)+
+                    _ => panic!("vertex index {idx} out of range for {}-vertex edge", $n),
+                }
+            }
+
+            fn try_downcast<'s, 'v: 's>(
+                v: &'s [&'v dyn VertexTrait],
+            ) -> Result<Self::RefTuple<'v>, VertexTupleError> {
+                if v.len() != $n {
+                    return Err(VertexTupleError::LengthMismatch {
+                        expected: $n,
+                        actual: v.len(),
+                    });
+                }
+                Ok((
+                    $(try_downcast_vertex::<$V>(v[$idx].as_any()).ok_or_else(|| {
+                        VertexTupleError::TypeMismatch {
+                            slot: $idx,
+                            expected: std::any::type_name::<$V>(),
+                            actual: v[$idx].type_name(),
+                        }
+                    })?,)+
+                ))
+            }
+
+            fn lift_data<S: LieScalar + RealLift + RealPart + 'static>(
+                refs: &Self::RefTuple<'_>,
+            ) -> Self::DataTuple<S> {
+                (
+                    $(<$V::Data as VertexDataFamily>::lift::<S>(refs.$idx.data()),)+
+                )
+            }
+
+            fn perturb<const LANES: usize>(
+                data: &mut Self::DataTuple<DualN<LANES>>,
+                vi: usize,
+                k: usize,
+                lane: usize,
+            ) {
+                match vi {
+                    $($idx => <$V::Data as VertexDataFamily>::perturb::<LANES>(k, lane, &mut data.$idx),)+
+                    _ => panic!("vertex index {vi} out of range for {}-vertex edge", $n),
+                }
+            }
+
+            fn perturb_batch<const LANES: usize>(
+                data: &mut Self::DataTuple<DualN<LANES>>,
+                vi: usize,
+                start: usize,
+                lane_count: usize,
+            ) {
+                match vi {
+                    $($idx => <$V::Data as VertexDataFamily>::perturb_batch::<LANES>(
+                        start,
+                        lane_count,
+                        &mut data.$idx,
+                    ),)+
+                    _ => panic!("vertex index {vi} out of range for {}-vertex edge", $n),
+                }
+            }
+
+            fn restore_slot<const LANES: usize>(
+                dst: &mut Self::DataTuple<DualN<LANES>>,
+                src: &Self::DataTuple<DualN<LANES>>,
+                vi: usize,
+            ) where
+                Self::DataTuple<DualN<LANES>>: Copy,
+            {
+                match vi {
+                    $($idx => dst.$idx = src.$idx,)+
+                    _ => panic!("vertex index {vi} out of range for {}-vertex edge", $n),
+                }
+            }
         }
-    }
+    };
 }
 
-impl<V0, V1> VertexArity<2> for (V0, V1) {}
-
-impl<V0: VertexSpec, V1: VertexSpec> VertexTupleIds<2> for (V0, V1) {
-    type IdTuple = (VertexId<V0>, VertexId<V1>);
-    fn into_usize_array(ids: Self::IdTuple) -> [usize; 2] {
-        [ids.0.into(), ids.1.into()]
-    }
-}
-
-impl<V0: VertexSpec, V1: VertexSpec> VertexTuple for (V0, V1) {
-    const LEN: usize = 2;
-    type RefTuple<'a> = (&'a V0, &'a V1);
-    type DataTuple<S: LieScalar + RealLift + RealPart + 'static> = (
-        <V0::Data as VertexDataFamily>::Of<S>,
-        <V1::Data as VertexDataFamily>::Of<S>,
-    );
-
-    fn type_id_at(idx: usize) -> Option<std::any::TypeId> {
-        match idx {
-            0 => Some(std::any::TypeId::of::<V0>()),
-            1 => Some(std::any::TypeId::of::<V1>()),
-            _ => None,
-        }
-    }
-
-    fn type_name_at(idx: usize) -> Option<&'static str> {
-        match idx {
-            0 => Some(std::any::type_name::<V0>()),
-            1 => Some(std::any::type_name::<V1>()),
-            _ => None,
-        }
-    }
-
-    fn optim_size_at(idx: usize) -> usize {
-        match idx {
-            0 => <V0::Data as VertexDataFamily>::OPTIM_SIZE,
-            1 => <V1::Data as VertexDataFamily>::OPTIM_SIZE,
-            _ => panic!("vertex index {idx} out of range for 2-vertex edge"),
-        }
-    }
-
-    fn try_downcast<'s, 'v: 's>(
-        v: &'s [&'v dyn VertexTrait],
-    ) -> Result<Self::RefTuple<'v>, VertexTupleError> {
-        if v.len() != 2 {
-            return Err(VertexTupleError::LengthMismatch {
-                expected: 2,
-                actual: v.len(),
-            });
-        }
-        Ok((
-            try_downcast_vertex::<V0>(v[0].as_any()).ok_or_else(|| {
-                VertexTupleError::TypeMismatch {
-                    slot: 0,
-                    expected: std::any::type_name::<V0>(),
-                    actual: v[0].type_name(),
-                }
-            })?,
-            try_downcast_vertex::<V1>(v[1].as_any()).ok_or_else(|| {
-                VertexTupleError::TypeMismatch {
-                    slot: 1,
-                    expected: std::any::type_name::<V1>(),
-                    actual: v[1].type_name(),
-                }
-            })?,
-        ))
-    }
-
-    fn lift_data<S: LieScalar + RealLift + RealPart + 'static>(
-        refs: &Self::RefTuple<'_>,
-    ) -> Self::DataTuple<S> {
-        (
-            <V0::Data as VertexDataFamily>::lift::<S>(refs.0.data()),
-            <V1::Data as VertexDataFamily>::lift::<S>(refs.1.data()),
-        )
-    }
-
-    fn perturb<const LANES: usize>(
-        data: &mut Self::DataTuple<DualN<LANES>>,
-        vi: usize,
-        k: usize,
-        lane: usize,
-    ) {
-        match vi {
-            0 => <V0::Data as VertexDataFamily>::perturb::<LANES>(k, lane, &mut data.0),
-            1 => <V1::Data as VertexDataFamily>::perturb::<LANES>(k, lane, &mut data.1),
-            _ => panic!("vertex index {vi} out of range for 2-vertex edge"),
-        }
-    }
-
-    fn perturb_batch<const LANES: usize>(
-        data: &mut Self::DataTuple<DualN<LANES>>,
-        vi: usize,
-        start: usize,
-        lane_count: usize,
-    ) {
-        match vi {
-            0 => <V0::Data as VertexDataFamily>::perturb_batch::<LANES>(
-                start,
-                lane_count,
-                &mut data.0,
-            ),
-            1 => <V1::Data as VertexDataFamily>::perturb_batch::<LANES>(
-                start,
-                lane_count,
-                &mut data.1,
-            ),
-            _ => panic!("vertex index {vi} out of range for 2-vertex edge"),
-        }
-    }
-
-    fn restore_slot<const LANES: usize>(
-        dst: &mut Self::DataTuple<DualN<LANES>>,
-        src: &Self::DataTuple<DualN<LANES>>,
-        vi: usize,
-    ) where
-        Self::DataTuple<DualN<LANES>>: Copy,
-    {
-        match vi {
-            0 => dst.0 = src.0,
-            1 => dst.1 = src.1,
-            _ => panic!("vertex index {vi} out of range for 2-vertex edge"),
-        }
-    }
-}
-
-impl<V0, V1, V2> VertexArity<3> for (V0, V1, V2) {}
-
-impl<V0: VertexSpec, V1: VertexSpec, V2: VertexSpec> VertexTupleIds<3> for (V0, V1, V2) {
-    type IdTuple = (VertexId<V0>, VertexId<V1>, VertexId<V2>);
-    fn into_usize_array(ids: Self::IdTuple) -> [usize; 3] {
-        [ids.0.into(), ids.1.into(), ids.2.into()]
-    }
-}
-
-impl<V0: VertexSpec, V1: VertexSpec, V2: VertexSpec> VertexTuple for (V0, V1, V2) {
-    const LEN: usize = 3;
-    type RefTuple<'a> = (&'a V0, &'a V1, &'a V2);
-    type DataTuple<S: LieScalar + RealLift + RealPart + 'static> = (
-        <V0::Data as VertexDataFamily>::Of<S>,
-        <V1::Data as VertexDataFamily>::Of<S>,
-        <V2::Data as VertexDataFamily>::Of<S>,
-    );
-
-    fn type_id_at(idx: usize) -> Option<std::any::TypeId> {
-        match idx {
-            0 => Some(std::any::TypeId::of::<V0>()),
-            1 => Some(std::any::TypeId::of::<V1>()),
-            2 => Some(std::any::TypeId::of::<V2>()),
-            _ => None,
-        }
-    }
-
-    fn type_name_at(idx: usize) -> Option<&'static str> {
-        match idx {
-            0 => Some(std::any::type_name::<V0>()),
-            1 => Some(std::any::type_name::<V1>()),
-            2 => Some(std::any::type_name::<V2>()),
-            _ => None,
-        }
-    }
-
-    fn optim_size_at(idx: usize) -> usize {
-        match idx {
-            0 => <V0::Data as VertexDataFamily>::OPTIM_SIZE,
-            1 => <V1::Data as VertexDataFamily>::OPTIM_SIZE,
-            2 => <V2::Data as VertexDataFamily>::OPTIM_SIZE,
-            _ => panic!("vertex index {idx} out of range for 3-vertex edge"),
-        }
-    }
-
-    fn try_downcast<'s, 'v: 's>(
-        v: &'s [&'v dyn VertexTrait],
-    ) -> Result<Self::RefTuple<'v>, VertexTupleError> {
-        if v.len() != 3 {
-            return Err(VertexTupleError::LengthMismatch {
-                expected: 3,
-                actual: v.len(),
-            });
-        }
-        Ok((
-            try_downcast_vertex::<V0>(v[0].as_any()).ok_or_else(|| {
-                VertexTupleError::TypeMismatch {
-                    slot: 0,
-                    expected: std::any::type_name::<V0>(),
-                    actual: v[0].type_name(),
-                }
-            })?,
-            try_downcast_vertex::<V1>(v[1].as_any()).ok_or_else(|| {
-                VertexTupleError::TypeMismatch {
-                    slot: 1,
-                    expected: std::any::type_name::<V1>(),
-                    actual: v[1].type_name(),
-                }
-            })?,
-            try_downcast_vertex::<V2>(v[2].as_any()).ok_or_else(|| {
-                VertexTupleError::TypeMismatch {
-                    slot: 2,
-                    expected: std::any::type_name::<V2>(),
-                    actual: v[2].type_name(),
-                }
-            })?,
-        ))
-    }
-
-    fn lift_data<S: LieScalar + RealLift + RealPart + 'static>(
-        refs: &Self::RefTuple<'_>,
-    ) -> Self::DataTuple<S> {
-        (
-            <V0::Data as VertexDataFamily>::lift::<S>(refs.0.data()),
-            <V1::Data as VertexDataFamily>::lift::<S>(refs.1.data()),
-            <V2::Data as VertexDataFamily>::lift::<S>(refs.2.data()),
-        )
-    }
-
-    fn perturb<const LANES: usize>(
-        data: &mut Self::DataTuple<DualN<LANES>>,
-        vi: usize,
-        k: usize,
-        lane: usize,
-    ) {
-        match vi {
-            0 => <V0::Data as VertexDataFamily>::perturb::<LANES>(k, lane, &mut data.0),
-            1 => <V1::Data as VertexDataFamily>::perturb::<LANES>(k, lane, &mut data.1),
-            2 => <V2::Data as VertexDataFamily>::perturb::<LANES>(k, lane, &mut data.2),
-            _ => panic!("vertex index {vi} out of range for 3-vertex edge"),
-        }
-    }
-
-    fn perturb_batch<const LANES: usize>(
-        data: &mut Self::DataTuple<DualN<LANES>>,
-        vi: usize,
-        start: usize,
-        lane_count: usize,
-    ) {
-        match vi {
-            0 => <V0::Data as VertexDataFamily>::perturb_batch::<LANES>(
-                start,
-                lane_count,
-                &mut data.0,
-            ),
-            1 => <V1::Data as VertexDataFamily>::perturb_batch::<LANES>(
-                start,
-                lane_count,
-                &mut data.1,
-            ),
-            2 => <V2::Data as VertexDataFamily>::perturb_batch::<LANES>(
-                start,
-                lane_count,
-                &mut data.2,
-            ),
-            _ => panic!("vertex index {vi} out of range for 3-vertex edge"),
-        }
-    }
-
-    fn restore_slot<const LANES: usize>(
-        dst: &mut Self::DataTuple<DualN<LANES>>,
-        src: &Self::DataTuple<DualN<LANES>>,
-        vi: usize,
-    ) where
-        Self::DataTuple<DualN<LANES>>: Copy,
-    {
-        match vi {
-            0 => dst.0 = src.0,
-            1 => dst.1 = src.1,
-            2 => dst.2 = src.2,
-            _ => panic!("vertex index {vi} out of range for 3-vertex edge"),
-        }
-    }
-}
-
-impl<V0, V1, V2, V3> VertexArity<4> for (V0, V1, V2, V3) {}
-
-impl<V0: VertexSpec, V1: VertexSpec, V2: VertexSpec, V3: VertexSpec> VertexTupleIds<4>
-    for (V0, V1, V2, V3)
-{
-    type IdTuple = (VertexId<V0>, VertexId<V1>, VertexId<V2>, VertexId<V3>);
-    fn into_usize_array(ids: Self::IdTuple) -> [usize; 4] {
-        [ids.0.into(), ids.1.into(), ids.2.into(), ids.3.into()]
-    }
-}
-
-impl<V0: VertexSpec, V1: VertexSpec, V2: VertexSpec, V3: VertexSpec> VertexTuple
-    for (V0, V1, V2, V3)
-{
-    const LEN: usize = 4;
-    type RefTuple<'a> = (&'a V0, &'a V1, &'a V2, &'a V3);
-    type DataTuple<S: LieScalar + RealLift + RealPart + 'static> = (
-        <V0::Data as VertexDataFamily>::Of<S>,
-        <V1::Data as VertexDataFamily>::Of<S>,
-        <V2::Data as VertexDataFamily>::Of<S>,
-        <V3::Data as VertexDataFamily>::Of<S>,
-    );
-
-    fn type_id_at(idx: usize) -> Option<std::any::TypeId> {
-        match idx {
-            0 => Some(std::any::TypeId::of::<V0>()),
-            1 => Some(std::any::TypeId::of::<V1>()),
-            2 => Some(std::any::TypeId::of::<V2>()),
-            3 => Some(std::any::TypeId::of::<V3>()),
-            _ => None,
-        }
-    }
-
-    fn type_name_at(idx: usize) -> Option<&'static str> {
-        match idx {
-            0 => Some(std::any::type_name::<V0>()),
-            1 => Some(std::any::type_name::<V1>()),
-            2 => Some(std::any::type_name::<V2>()),
-            3 => Some(std::any::type_name::<V3>()),
-            _ => None,
-        }
-    }
-
-    fn optim_size_at(idx: usize) -> usize {
-        match idx {
-            0 => <V0::Data as VertexDataFamily>::OPTIM_SIZE,
-            1 => <V1::Data as VertexDataFamily>::OPTIM_SIZE,
-            2 => <V2::Data as VertexDataFamily>::OPTIM_SIZE,
-            3 => <V3::Data as VertexDataFamily>::OPTIM_SIZE,
-            _ => panic!("vertex index {idx} out of range for 4-vertex edge"),
-        }
-    }
-
-    fn try_downcast<'s, 'v: 's>(
-        v: &'s [&'v dyn VertexTrait],
-    ) -> Result<Self::RefTuple<'v>, VertexTupleError> {
-        if v.len() != 4 {
-            return Err(VertexTupleError::LengthMismatch {
-                expected: 4,
-                actual: v.len(),
-            });
-        }
-        Ok((
-            try_downcast_vertex::<V0>(v[0].as_any()).ok_or_else(|| {
-                VertexTupleError::TypeMismatch {
-                    slot: 0,
-                    expected: std::any::type_name::<V0>(),
-                    actual: v[0].type_name(),
-                }
-            })?,
-            try_downcast_vertex::<V1>(v[1].as_any()).ok_or_else(|| {
-                VertexTupleError::TypeMismatch {
-                    slot: 1,
-                    expected: std::any::type_name::<V1>(),
-                    actual: v[1].type_name(),
-                }
-            })?,
-            try_downcast_vertex::<V2>(v[2].as_any()).ok_or_else(|| {
-                VertexTupleError::TypeMismatch {
-                    slot: 2,
-                    expected: std::any::type_name::<V2>(),
-                    actual: v[2].type_name(),
-                }
-            })?,
-            try_downcast_vertex::<V3>(v[3].as_any()).ok_or_else(|| {
-                VertexTupleError::TypeMismatch {
-                    slot: 3,
-                    expected: std::any::type_name::<V3>(),
-                    actual: v[3].type_name(),
-                }
-            })?,
-        ))
-    }
-
-    fn lift_data<S: LieScalar + RealLift + RealPart + 'static>(
-        refs: &Self::RefTuple<'_>,
-    ) -> Self::DataTuple<S> {
-        (
-            <V0::Data as VertexDataFamily>::lift::<S>(refs.0.data()),
-            <V1::Data as VertexDataFamily>::lift::<S>(refs.1.data()),
-            <V2::Data as VertexDataFamily>::lift::<S>(refs.2.data()),
-            <V3::Data as VertexDataFamily>::lift::<S>(refs.3.data()),
-        )
-    }
-
-    fn perturb<const LANES: usize>(
-        data: &mut Self::DataTuple<DualN<LANES>>,
-        vi: usize,
-        k: usize,
-        lane: usize,
-    ) {
-        match vi {
-            0 => <V0::Data as VertexDataFamily>::perturb::<LANES>(k, lane, &mut data.0),
-            1 => <V1::Data as VertexDataFamily>::perturb::<LANES>(k, lane, &mut data.1),
-            2 => <V2::Data as VertexDataFamily>::perturb::<LANES>(k, lane, &mut data.2),
-            3 => <V3::Data as VertexDataFamily>::perturb::<LANES>(k, lane, &mut data.3),
-            _ => panic!("vertex index {vi} out of range for 4-vertex edge"),
-        }
-    }
-
-    fn perturb_batch<const LANES: usize>(
-        data: &mut Self::DataTuple<DualN<LANES>>,
-        vi: usize,
-        start: usize,
-        lane_count: usize,
-    ) {
-        match vi {
-            0 => <V0::Data as VertexDataFamily>::perturb_batch::<LANES>(
-                start,
-                lane_count,
-                &mut data.0,
-            ),
-            1 => <V1::Data as VertexDataFamily>::perturb_batch::<LANES>(
-                start,
-                lane_count,
-                &mut data.1,
-            ),
-            2 => <V2::Data as VertexDataFamily>::perturb_batch::<LANES>(
-                start,
-                lane_count,
-                &mut data.2,
-            ),
-            3 => <V3::Data as VertexDataFamily>::perturb_batch::<LANES>(
-                start,
-                lane_count,
-                &mut data.3,
-            ),
-            _ => panic!("vertex index {vi} out of range for 4-vertex edge"),
-        }
-    }
-
-    fn restore_slot<const LANES: usize>(
-        dst: &mut Self::DataTuple<DualN<LANES>>,
-        src: &Self::DataTuple<DualN<LANES>>,
-        vi: usize,
-    ) where
-        Self::DataTuple<DualN<LANES>>: Copy,
-    {
-        match vi {
-            0 => dst.0 = src.0,
-            1 => dst.1 = src.1,
-            2 => dst.2 = src.2,
-            3 => dst.3 = src.3,
-            _ => panic!("vertex index {vi} out of range for 4-vertex edge"),
-        }
-    }
-}
+impl_vertex_tuple!(1, (0, V0));
+impl_vertex_tuple!(2, (0, V0), (1, V1));
+impl_vertex_tuple!(3, (0, V0), (1, V1), (2, V2));
+impl_vertex_tuple!(4, (0, V0), (1, V1), (2, V2), (3, V3));
 
 /// Borrow the residual components from a fixed-size residual value.
 pub trait ResidualSlice<S> {
@@ -984,4 +559,82 @@ pub fn dual_jacobian<E, VertexTypes, JacobianTypes, const V: usize>(
     dual_jacobian_lanes::<E, VertexTypes, JacobianTypes, V, DEFAULT_DUAL_LANES>(
         edge, refs, blocks, residual,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lie_types::groups::se2::SE2;
+    use crate::lie_types::groups::se3::SE3;
+    use crate::lie_types::groups::so3::SO3;
+    use crate::lie_types::lie::ManifoldW;
+    use crate::lie_types::matrix::SqMatrixTrait;
+    use crate::vertices::vertex::{SE2Vertex, SE3Vertex, SO3Vertex};
+
+    #[test]
+    fn vertex_tuple_arities() {
+        assert_eq!(<(SE2Vertex,) as VertexTuple>::LEN, 1);
+        assert_eq!(<(SE2Vertex, SO3Vertex) as VertexTuple>::LEN, 2);
+        assert_eq!(<(SE2Vertex, SO3Vertex, SE3Vertex) as VertexTuple>::LEN, 3);
+        assert_eq!(
+            <(SE2Vertex, SO3Vertex, SE3Vertex, SE2Vertex) as VertexTuple>::LEN,
+            4
+        );
+
+        assert_eq!(
+            <(SE2Vertex, SO3Vertex) as VertexTuple>::type_name_at(0),
+            Some(std::any::type_name::<SE2Vertex>())
+        );
+        assert_eq!(
+            <(SE2Vertex, SO3Vertex) as VertexTuple>::type_name_at(2),
+            None
+        );
+        assert!(<(SE2Vertex, SO3Vertex, SE3Vertex) as VertexTuple>::type_id_at(2).is_some());
+        assert!(<(SE2Vertex,) as VertexTuple>::type_id_at(1).is_none());
+
+        assert_eq!(
+            <(SE2Vertex,) as VertexTuple>::optim_size_at(0),
+            <<SE2Vertex as VertexSpec>::Data as VertexDataFamily>::OPTIM_SIZE
+        );
+        assert_eq!(
+            <(SE2Vertex, SO3Vertex, SE3Vertex, SE2Vertex) as VertexTuple>::optim_size_at(3),
+            <<SE2Vertex as VertexSpec>::Data as VertexDataFamily>::OPTIM_SIZE
+        );
+
+        let se2 = SE2Vertex::new(ManifoldW::<SE2>::identity(), true);
+        let so3 = SO3Vertex::new(ManifoldW::<SO3>::identity(), true);
+        let se3 = SE3Vertex::new(ManifoldW::<SE3>::identity(), true);
+        let se2b = SE2Vertex::new(ManifoldW::<SE2>::identity(), false);
+        let refs: Vec<&dyn VertexTrait> = vec![&se2, &so3, &se3, &se2b];
+
+        let r1 = <(SE2Vertex,) as VertexTuple>::try_downcast(&refs[..1]).unwrap();
+        let _: &SE2Vertex = r1.0;
+
+        let r2 = <(SE2Vertex, SO3Vertex) as VertexTuple>::try_downcast(&refs[..2]).unwrap();
+        let _: &SO3Vertex = r2.1;
+
+        let r3 =
+            <(SE2Vertex, SO3Vertex, SE3Vertex) as VertexTuple>::try_downcast(&refs[..3]).unwrap();
+        let _: &SE3Vertex = r3.2;
+
+        let r4 =
+            <(SE2Vertex, SO3Vertex, SE3Vertex, SE2Vertex) as VertexTuple>::try_downcast(&refs[..4])
+                .unwrap();
+        let _: &SE2Vertex = r4.3;
+
+        let err = <(SE2Vertex, SO3Vertex) as VertexTuple>::try_downcast(&refs[..1]);
+        assert!(matches!(
+            err,
+            Err(VertexTupleError::LengthMismatch {
+                expected: 2,
+                actual: 1
+            })
+        ));
+
+        let err = <(SE2Vertex, SO3Vertex) as VertexTuple>::try_downcast(&[&so3, &se2]);
+        assert!(matches!(
+            err,
+            Err(VertexTupleError::TypeMismatch { slot: 0, .. })
+        ));
+    }
 }

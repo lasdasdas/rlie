@@ -58,228 +58,162 @@ where
     }
 }
 
-impl<T1> JacobianArity<1> for (T1,) {}
+macro_rules! impl_jacobian_tuple {
+    ($n:literal, $(($idx:tt, $T:ident)),+ $(,)?) => {
+        impl<$($T),+> JacobianArity<$n> for ($($T,)+) {}
 
-impl<T1: JacobianEntry> JacobianTuple for (T1,) {
-    const LEN: usize = 1;
+        impl<$($T: JacobianEntry),+> JacobianTuple for ($($T,)+) {
+            const LEN: usize = $n;
 
-    fn new_empty() -> Self {
-        (T1::zeros(),)
-    }
+            fn new_empty() -> Self {
+                ($($T::zeros(),)+)
+            }
 
-    fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
-        self.try_get_jacobian(idx).unwrap_or_else(|| {
-            panic!("Called out of range in get_jacobian: {idx}, tuple has 1 blocks")
-        })
-    }
+            fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
+                self.try_get_jacobian(idx).unwrap_or_else(|| {
+                    panic!("Called out of range in get_jacobian: {idx}, tuple has {} blocks", $n)
+                })
+            }
 
-    fn try_get_jacobian(&self, idx: usize) -> Option<DMatrixViewF64Dyn<'_>> {
-        match idx {
-            0 => Some(self.0.as_view()),
-            _ => None,
+            fn try_get_jacobian(&self, idx: usize) -> Option<DMatrixViewF64Dyn<'_>> {
+                match idx {
+                    $($idx => Some(self.$idx.as_view()),)+
+                    _ => None,
+                }
+            }
+
+            fn set_jacobian(&mut self, idx: usize, block: &na::DMatrix<f64>) {
+                match idx {
+                    $($idx => self.$idx = $T::from_dm(block.clone()),)+
+                    _ => {
+                        panic!("Called out of range in set_jacobian: {idx}, tuple has {} blocks", $n)
+                    }
+                }
+            }
         }
-    }
 
-    fn set_jacobian(&mut self, idx: usize, block: &na::DMatrix<f64>) {
-        match idx {
-            0 => self.0 = T1::from_dm(block.clone()),
-            _ => panic!("Called out of range in set_jacobian: {idx}, tuple has 1 blocks"),
+        impl<$($T: ToDMatrixMut),+> JacobianTupleMut for ($($T,)+) {
+            const LEN: usize = $n;
+
+            fn get_jacobian_mut(&mut self, idx: usize) -> (&mut [f64], usize, usize) {
+                match idx {
+                    $($idx => (
+                        self.$idx.as_f64_slice_mut(),
+                        <$T as MatrixTrait>::nrows(),
+                        <$T as MatrixTrait>::ncols(),
+                    ),)+
+                    _ => panic!(
+                        "Called out of range in get_jacobian_mut: {idx}, tuple has {} blocks",
+                        $n
+                    ),
+                }
+            }
         }
-    }
+    };
 }
 
-impl<T1: ToDMatrixMut> JacobianTupleMut for (T1,) {
-    const LEN: usize = 1;
+impl_jacobian_tuple!(1, (0, T1));
+impl_jacobian_tuple!(2, (0, T1), (1, T2));
+impl_jacobian_tuple!(3, (0, T1), (1, T2), (2, T3));
+impl_jacobian_tuple!(4, (0, T1), (1, T2), (2, T3), (3, T4));
 
-    fn get_jacobian_mut(&mut self, idx: usize) -> (&mut [f64], usize, usize) {
-        match idx {
-            0 => (
-                self.0.as_f64_slice_mut(),
-                <T1 as MatrixTrait>::nrows(),
-                <T1 as MatrixTrait>::ncols(),
-            ),
-            _ => panic!("Called out of range in get_jacobian_mut: {idx}, tuple has 1 blocks"),
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use na::DMatrix;
+
+    #[derive(Clone, Debug)]
+    struct MockBlock(DMatrix<f64>);
+
+    impl MatrixTrait for MockBlock {
+        fn nrows() -> usize {
+            2
         }
-    }
-}
-
-impl<T1, T2> JacobianArity<2> for (T1, T2) {}
-
-impl<T1: JacobianEntry, T2: JacobianEntry> JacobianTuple for (T1, T2) {
-    const LEN: usize = 2;
-
-    fn new_empty() -> Self {
-        (T1::zeros(), T2::zeros())
-    }
-
-    fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
-        self.try_get_jacobian(idx).unwrap_or_else(|| {
-            panic!("Called out of range in get_jacobian: {idx}, tuple has 2 blocks")
-        })
-    }
-
-    fn try_get_jacobian(&self, idx: usize) -> Option<DMatrixViewF64Dyn<'_>> {
-        match idx {
-            0 => Some(self.0.as_view()),
-            1 => Some(self.1.as_view()),
-            _ => None,
+        fn ncols() -> usize {
+            3
+        }
+        fn zeros() -> Self {
+            Self(DMatrix::zeros(2, 3))
         }
     }
 
-    fn set_jacobian(&mut self, idx: usize, block: &na::DMatrix<f64>) {
-        match idx {
-            0 => self.0 = T1::from_dm(block.clone()),
-            1 => self.1 = T2::from_dm(block.clone()),
-            _ => panic!("Called out of range in set_jacobian: {idx}, tuple has 2 blocks"),
+    impl ToDMatrix for MockBlock {
+        fn to_dm(&self) -> DMatrix<f64> {
+            self.0.clone()
         }
-    }
-}
 
-impl<T1: ToDMatrixMut, T2: ToDMatrixMut> JacobianTupleMut for (T1, T2) {
-    const LEN: usize = 2;
-
-    fn get_jacobian_mut(&mut self, idx: usize) -> (&mut [f64], usize, usize) {
-        match idx {
-            0 => (
-                self.0.as_f64_slice_mut(),
-                <T1 as MatrixTrait>::nrows(),
-                <T1 as MatrixTrait>::ncols(),
-            ),
-            1 => (
-                self.1.as_f64_slice_mut(),
-                <T2 as MatrixTrait>::nrows(),
-                <T2 as MatrixTrait>::ncols(),
-            ),
-            _ => panic!("Called out of range in get_jacobian_mut: {idx}, tuple has 2 blocks"),
-        }
-    }
-}
-
-impl<T1, T2, T3> JacobianArity<3> for (T1, T2, T3) {}
-
-impl<T1: JacobianEntry, T2: JacobianEntry, T3: JacobianEntry> JacobianTuple for (T1, T2, T3) {
-    const LEN: usize = 3;
-
-    fn new_empty() -> Self {
-        (T1::zeros(), T2::zeros(), T3::zeros())
-    }
-
-    fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
-        self.try_get_jacobian(idx).unwrap_or_else(|| {
-            panic!("Called out of range in get_jacobian: {idx}, tuple has 3 blocks")
-        })
-    }
-
-    fn try_get_jacobian(&self, idx: usize) -> Option<DMatrixViewF64Dyn<'_>> {
-        match idx {
-            0 => Some(self.0.as_view()),
-            1 => Some(self.1.as_view()),
-            2 => Some(self.2.as_view()),
-            _ => None,
+        fn to_dmv(&self) -> DMatrixViewF64Dyn<'_> {
+            self.0.as_view()
         }
     }
 
-    fn set_jacobian(&mut self, idx: usize, block: &na::DMatrix<f64>) {
-        match idx {
-            0 => self.0 = T1::from_dm(block.clone()),
-            1 => self.1 = T2::from_dm(block.clone()),
-            2 => self.2 = T3::from_dm(block.clone()),
-            _ => panic!("Called out of range in set_jacobian: {idx}, tuple has 3 blocks"),
+    impl FromDMatrix for MockBlock {
+        fn from_dm(m: DMatrix<f64>) -> Self {
+            Self(m)
         }
-    }
-}
 
-impl<T1: ToDMatrixMut, T2: ToDMatrixMut, T3: ToDMatrixMut> JacobianTupleMut for (T1, T2, T3) {
-    const LEN: usize = 3;
-
-    fn get_jacobian_mut(&mut self, idx: usize) -> (&mut [f64], usize, usize) {
-        match idx {
-            0 => (
-                self.0.as_f64_slice_mut(),
-                <T1 as MatrixTrait>::nrows(),
-                <T1 as MatrixTrait>::ncols(),
-            ),
-            1 => (
-                self.1.as_f64_slice_mut(),
-                <T2 as MatrixTrait>::nrows(),
-                <T2 as MatrixTrait>::ncols(),
-            ),
-            2 => (
-                self.2.as_f64_slice_mut(),
-                <T3 as MatrixTrait>::nrows(),
-                <T3 as MatrixTrait>::ncols(),
-            ),
-            _ => panic!("Called out of range in get_jacobian_mut: {idx}, tuple has 3 blocks"),
-        }
-    }
-}
-
-impl<T1, T2, T3, T4> JacobianArity<4> for (T1, T2, T3, T4) {}
-
-impl<T1: JacobianEntry, T2: JacobianEntry, T3: JacobianEntry, T4: JacobianEntry> JacobianTuple
-    for (T1, T2, T3, T4)
-{
-    const LEN: usize = 4;
-
-    fn new_empty() -> Self {
-        (T1::zeros(), T2::zeros(), T3::zeros(), T4::zeros())
-    }
-
-    fn get_jacobian(&self, idx: usize) -> DMatrixViewF64Dyn<'_> {
-        self.try_get_jacobian(idx).unwrap_or_else(|| {
-            panic!("Called out of range in get_jacobian: {idx}, tuple has 4 blocks")
-        })
-    }
-
-    fn try_get_jacobian(&self, idx: usize) -> Option<DMatrixViewF64Dyn<'_>> {
-        match idx {
-            0 => Some(self.0.as_view()),
-            1 => Some(self.1.as_view()),
-            2 => Some(self.2.as_view()),
-            3 => Some(self.3.as_view()),
-            _ => None,
+        fn from_dv(v: na::DVector<f64>) -> Self {
+            Self(DMatrix::from_column_slice(2, 3, v.as_slice()))
         }
     }
 
-    fn set_jacobian(&mut self, idx: usize, block: &na::DMatrix<f64>) {
-        match idx {
-            0 => self.0 = T1::from_dm(block.clone()),
-            1 => self.1 = T2::from_dm(block.clone()),
-            2 => self.2 = T3::from_dm(block.clone()),
-            3 => self.3 = T4::from_dm(block.clone()),
-            _ => panic!("Called out of range in set_jacobian: {idx}, tuple has 4 blocks"),
+    impl ToDMatrixMut for MockBlock {
+        fn as_f64_slice_mut(&mut self) -> &mut [f64] {
+            self.0.as_mut_slice()
         }
     }
-}
 
-impl<T1: ToDMatrixMut, T2: ToDMatrixMut, T3: ToDMatrixMut, T4: ToDMatrixMut> JacobianTupleMut
-    for (T1, T2, T3, T4)
-{
-    const LEN: usize = 4;
+    fn assert_block(j: DMatrixViewF64Dyn<'_>, rows: usize, cols: usize) {
+        assert_eq!(j.nrows(), rows);
+        assert_eq!(j.ncols(), cols);
+    }
 
-    fn get_jacobian_mut(&mut self, idx: usize) -> (&mut [f64], usize, usize) {
-        match idx {
-            0 => (
-                self.0.as_f64_slice_mut(),
-                <T1 as MatrixTrait>::nrows(),
-                <T1 as MatrixTrait>::ncols(),
-            ),
-            1 => (
-                self.1.as_f64_slice_mut(),
-                <T2 as MatrixTrait>::nrows(),
-                <T2 as MatrixTrait>::ncols(),
-            ),
-            2 => (
-                self.2.as_f64_slice_mut(),
-                <T3 as MatrixTrait>::nrows(),
-                <T3 as MatrixTrait>::ncols(),
-            ),
-            3 => (
-                self.3.as_f64_slice_mut(),
-                <T4 as MatrixTrait>::nrows(),
-                <T4 as MatrixTrait>::ncols(),
-            ),
-            _ => panic!("Called out of range in get_jacobian_mut: {idx}, tuple has 4 blocks"),
-        }
+    #[test]
+    fn jacobian_tuple_arities_1_to_4() {
+        let mut j1: (MockBlock,) = JacobianTuple::new_empty();
+        let mut j2: (MockBlock, MockBlock) = JacobianTuple::new_empty();
+        let mut j3: (MockBlock, MockBlock, MockBlock) = JacobianTuple::new_empty();
+        let mut j4: (MockBlock, MockBlock, MockBlock, MockBlock) = JacobianTuple::new_empty();
+
+        assert_eq!(<(MockBlock,) as JacobianTuple>::LEN, 1);
+        assert_eq!(<(MockBlock, MockBlock) as JacobianTuple>::LEN, 2);
+        assert_eq!(<(MockBlock, MockBlock, MockBlock) as JacobianTuple>::LEN, 3);
+        assert_eq!(
+            <(MockBlock, MockBlock, MockBlock, MockBlock) as JacobianTuple>::LEN,
+            4
+        );
+
+        let block = DMatrix::from_element(2, 3, 7.0);
+        JacobianTuple::set_jacobian(&mut j1, 0, &block);
+        JacobianTuple::set_jacobian(&mut j2, 1, &block);
+        JacobianTuple::set_jacobian(&mut j3, 2, &block);
+        JacobianTuple::set_jacobian(&mut j4, 3, &block);
+
+        assert_block(JacobianTuple::get_jacobian(&j1, 0), 2, 3);
+        assert_block(JacobianTuple::get_jacobian(&j2, 1), 2, 3);
+        assert_block(JacobianTuple::get_jacobian(&j3, 2), 2, 3);
+        assert_block(JacobianTuple::get_jacobian(&j4, 3), 2, 3);
+
+        assert!(JacobianTuple::try_get_jacobian(&j1, 1).is_none());
+        assert!(JacobianTuple::try_get_jacobian(&j2, 2).is_none());
+        assert!(JacobianTuple::try_get_jacobian(&j3, 3).is_none());
+        assert!(JacobianTuple::try_get_jacobian(&j4, 4).is_none());
+
+        let (s1, r1, c1) = JacobianTupleMut::get_jacobian_mut(&mut j1, 0);
+        let (s2, r2, c2) = JacobianTupleMut::get_jacobian_mut(&mut j2, 1);
+        let (s3, r3, c3) = JacobianTupleMut::get_jacobian_mut(&mut j3, 2);
+        let (s4, r4, c4) = JacobianTupleMut::get_jacobian_mut(&mut j4, 3);
+        assert_eq!((s1.len(), r1, c1), (6, 2, 3));
+        assert_eq!((s2.len(), r2, c2), (6, 2, 3));
+        assert_eq!((s3.len(), r3, c3), (6, 2, 3));
+        assert_eq!((s4.len(), r4, c4), (6, 2, 3));
+        s1[0] = 3.0;
+        s2[1] = 4.0;
+        s3[2] = 5.0;
+        s4[3] = 6.0;
+        assert_eq!(JacobianTuple::get_jacobian(&j1, 0)[(0, 0)], 3.0);
+        assert_eq!(JacobianTuple::get_jacobian(&j2, 1)[(1, 0)], 4.0);
+        assert_eq!(JacobianTuple::get_jacobian(&j3, 2)[(0, 1)], 5.0);
+        assert_eq!(JacobianTuple::get_jacobian(&j4, 3)[(1, 1)], 6.0);
     }
 }
