@@ -555,7 +555,7 @@ mod tests {
             lambda_max: 0.5,
             ..LMOpts::default()
         };
-        let err = opts.clone().validate().unwrap_err();
+        let err = opts.validate().unwrap_err();
         assert_eq!(err.message, "lambda_max must be finite and >= lambda_min");
         let s = opts.sanitized();
         assert_eq!(s.lambda_min, 1.0);
@@ -571,7 +571,7 @@ mod tests {
             radius_max: 2.0,
             ..DoglegOpts::default()
         };
-        let err = opts.clone().validate().unwrap_err();
+        let err = opts.validate().unwrap_err();
         assert_eq!(
             err.message,
             "radius_init must be within [radius_min, radius_max]"
@@ -618,7 +618,7 @@ mod tests {
             chi2_tol: f64::NAN,
             ..GNOpts::default()
         };
-        let err = opts.clone().validate().unwrap_err();
+        let err = opts.validate().unwrap_err();
         assert_eq!(err.message, "grad_tol must be finite and >= 0.0");
         let s = opts.sanitized();
         let d = GNOpts::default();
