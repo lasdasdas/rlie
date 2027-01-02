@@ -2,13 +2,15 @@
 //! type, and ordering invariants across several g2o datasets.
 
 use rlie::edges::impls::binary_lie_between::BetweenSE2EdgeAnalytic;
-use rlie::io::parse_to_solver;
 use rlie::lie_types::groups::se2::SE2;
 use rlie::lie_types::lie::{LieTrait, TangentW};
 use rlie::solvers::graph::Graph;
 use rlie::solvers::solver_traits::{LM, LMOpts, SolveResult, SolverTraits};
 use rlie::solvers::sparse_solver::{Ordering, SparseSolver};
 use rlie::vertices::vertex::SE2Vertex;
+
+#[path = "../support/gauge.rs"]
+mod support;
 
 const ORDERINGS: [Ordering; 6] = [
     Ordering::Auto,
@@ -63,15 +65,8 @@ fn chain_graph() -> Graph {
     graph
 }
 
-fn pin_gauge(graph: &mut Graph) {
-    let gauge_min = graph.vertices().map(|(id, _)| id).min().unwrap();
-    graph.vertex_mut(gauge_min).unwrap().optimizable(false);
-}
-
 fn load_pinned_g2o(path: &str) -> Graph {
-    let mut graph = parse_to_solver(path).unwrap();
-    pin_gauge(&mut graph);
-    graph
+    support::load_pinned_g2o(path).unwrap()
 }
 
 fn solve_with_ordering(base: &Graph, ordering: Ordering, opts: LMOpts) -> (SolveResult, Graph) {

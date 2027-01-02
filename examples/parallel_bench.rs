@@ -14,6 +14,9 @@ use rlie::solvers::graph::Graph;
 use rlie::solvers::solver_traits::{GN, GNOpts, LM, LMOpts, SolveResult, SolverTraits, StopReason};
 use rlie::solvers::sparse_solver::{Ordering, SparseSolver};
 
+#[path = "../tests/support/gauge.rs"]
+mod support;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Algorithm {
     Gn,
@@ -201,15 +204,7 @@ fn parse_cli() -> Result<Cli, io::Error> {
 }
 
 fn pin_gauge(graph: &mut Graph) -> Result<(), Box<dyn Error>> {
-    let gauge_min = graph
-        .vertices()
-        .map(|(id, _)| id)
-        .min()
-        .ok_or_else(|| invalid_arg("dataset contains no vertices"))?;
-    graph
-        .vertex_mut(gauge_min)
-        .ok_or_else(|| invalid_arg("failed to access minimum vertex for gauge pinning"))?
-        .optimizable(false);
+    support::pin_min_vertex_gauge(graph)?;
     Ok(())
 }
 

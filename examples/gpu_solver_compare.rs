@@ -29,6 +29,10 @@ fn main() {
 }
 
 #[cfg(feature = "gpu")]
+#[path = "../tests/support/gauge.rs"]
+mod support;
+
+#[cfg(feature = "gpu")]
 mod gpu_compare {
     use std::path::PathBuf;
     use std::time::Instant;
@@ -46,6 +50,8 @@ mod gpu_compare {
 
     // Expected API provided by the gpu_sparse worker.
     use rlie::solvers::sparse_gpu_solver::{SparseGpuSolver, SparseGpuSolverError};
+
+    use super::support;
 
     #[derive(Clone, Copy, Debug)]
     enum SolverKind {
@@ -122,12 +128,9 @@ mod gpu_compare {
         Ok(cfg)
     }
 
-    fn pin_gauge_like_g2o_test(graph: &mut Graph) {
-        if let Some((gauge_min, _)) = graph.vertices().min_by_key(|(id, _)| id.as_usize())
-            && let Some(v) = graph.vertex_mut(gauge_min)
-        {
-            v.optimizable(false);
-        }
+    fn pin_gauge_like_g2o_test(graph: &mut Graph) -> Result<(), Box<dyn std::error::Error>> {
+        support::pin_min_vertex_gauge(graph)?;
+        Ok(())
     }
 
     fn graph_stats(graph: &Graph) -> (usize, usize, usize, usize) {
@@ -332,7 +335,7 @@ mod gpu_compare {
         cfg: &Config,
     ) -> Result<(), Box<dyn std::error::Error>> {
         println!("\n=== case: {name} ===");
-        pin_gauge_like_g2o_test(&mut graph);
+        pin_gauge_like_g2o_test(&mut graph)?;
         let (vertices, optim_vertices, total_dof, optim_dof) = graph_stats(&graph);
         let edges = edge_count(&graph);
         println!(

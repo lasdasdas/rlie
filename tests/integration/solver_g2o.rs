@@ -5,6 +5,9 @@ use rlie::solvers::graph::*;
 use rlie::solvers::solver_traits::*;
 use rlie::solvers::sparse_solver::*;
 
+#[path = "../support/gauge.rs"]
+mod support;
+
 #[allow(dead_code)]
 fn generic_test_exec<T: SolverAlgTrait>(path: String, chi_lt: f64, stop_reason: StopReason)
 where
@@ -14,9 +17,7 @@ where
     // One fixed pose is the usual gauge convention. Pinning two of them also
     // constrains the shape of the solution (e.g. sphere.g2o ends up at a higher
     // cost than any solver can reach with a single gauge).
-    let gauge_min = graph.vertices().map(|(id, _)| id).min().unwrap();
-    let v = graph.vertex_mut(gauge_min).unwrap();
-    v.optimizable(false);
+    support::pin_min_vertex_gauge(&mut graph).unwrap();
 
     let initial_chi2 = graph.chi2().unwrap();
     println!("initial chi2 = {initial_chi2:?}");

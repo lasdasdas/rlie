@@ -4,20 +4,19 @@ use std::time::Duration;
 
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 
-use rlie::io::parse_to_solver;
 use rlie::solvers::graph::Graph;
 use rlie::solvers::solver_traits::{LM, LMOpts, SolveResult, SolverTraits};
 use rlie::solvers::sparse_solver::SparseSolver;
+
+#[path = "../tests/support/gauge.rs"]
+mod support;
 
 fn load_pinned_dataset(name: &str) -> Graph {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("testdata")
         .join("g2o")
         .join(name);
-    let mut graph = parse_to_solver(&path).unwrap();
-    let gauge_min = graph.vertices().map(|(id, _)| id).min().unwrap();
-    graph.vertex_mut(gauge_min).unwrap().optimizable(false);
-    graph
+    support::load_pinned_g2o(&path).unwrap()
 }
 
 fn bench_mt_sparse_lm(c: &mut Criterion) {

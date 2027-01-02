@@ -17,6 +17,9 @@ use rlie::solvers::graph::Graph;
 #[path = "robot_sim.rs"]
 mod robot_sim;
 #[cfg(test)]
+#[path = "../support/gauge.rs"]
+mod support;
+#[cfg(test)]
 use rlie::solvers::solver_traits::{GN, GNOpts, LM, SolverTraits};
 #[cfg(test)]
 use rlie::solvers::sparse_solver::SparseSolver;
@@ -187,11 +190,7 @@ fn test_incremental_steps() {
             .insert_edge(EdgeId::<()>::from_raw(i), e.clone_as_box_edge())
             .unwrap();
     }
-    let gauge_min = guard.vertices().map(|(id, _)| id).min().unwrap();
-    graph_for_sparse
-        .vertex_mut(gauge_min)
-        .unwrap()
-        .optimizable(false);
+    support::pin_min_vertex_gauge(&mut graph_for_sparse).unwrap();
     drop(guard);
 
     let mut sparse = SparseSolver::new(&mut graph_for_sparse).unwrap();

@@ -20,6 +20,10 @@ use rlie::solvers::graph::Graph;
 use rlie::solvers::noise::try_sample_normal;
 use rlie::vertices::vertex::{EdgeId, LieVertex, PointLieVertex, VertexId};
 
+mod support {
+    include!("../support/gauge.rs");
+}
+
 pub trait RandTangentProvider<T: LieTrait> {
     #[must_use]
     fn rand_tangent_0(sigma_t: f64, sigma_r: f64) -> TangentW<T> {
@@ -392,14 +396,12 @@ mod test_io {
         sf.add_random_loop_closures(10);
         sf.add_unary_for_all();
         sf.add_vertex_observations(10);
-        let gauge_vertex = sf.sc.s.vertices().map(|(id, _)| id).min().unwrap();
-
         println!("init noise is: {}", sf.sc.s.chi2().unwrap());
 
         // Sparse solver.
         let (chi2_sparse, graph_sparse) = {
             let mut graph = sf.sc.s.clone();
-            graph.vertex_mut(gauge_vertex).unwrap().optimizable(false);
+            support::pin_min_vertex_gauge(&mut graph).unwrap();
             let opt_res = <SparseSolver as SolverTraits<LM>>::solve_default(
                 &mut SparseSolver::new(&mut graph).unwrap(),
             )
@@ -410,7 +412,7 @@ mod test_io {
         // Bayes solver.
         let (chi2_bayes, graph_bayes) = {
             let mut graph = sf.sc.s.clone();
-            graph.vertex_mut(gauge_vertex).unwrap().optimizable(false);
+            support::pin_min_vertex_gauge(&mut graph).unwrap();
             let mut bayes_solver = BayesSolver::new(&mut graph).unwrap();
             <BayesSolver as SolverTraits<GN>>::solve(
                 &mut bayes_solver,
@@ -473,12 +475,12 @@ mod test_io {
         sf.add_unary_for_all();
 
         let split_threshold: usize = 100;
-        let gauge_vertex = sf.sc.s.vertices().map(|(id, _)| id).min().unwrap();
+        let gauge_vertex = support::min_gauge_vertex_id(&sf.sc.s).unwrap();
 
         // Full Bayes solve.
         let (chi2_full_bayes, graph_full_bayes) = {
             let mut graph = sf.sc.s.clone();
-            graph.vertex_mut(gauge_vertex).unwrap().optimizable(false);
+            support::pin_min_vertex_gauge(&mut graph).unwrap();
 
             let chi2 = {
                 let mut bayes_solver = BayesSolver::new(&mut graph).unwrap();
@@ -499,7 +501,7 @@ mod test_io {
         // Full sparse solve.
         let (chi2_full_sparse, graph_full_sparse) = {
             let mut graph = sf.sc.s.clone();
-            graph.vertex_mut(gauge_vertex).unwrap().optimizable(false);
+            support::pin_min_vertex_gauge(&mut graph).unwrap();
 
             let result = <SparseSolver as SolverTraits<LM>>::solve_default(
                 &mut SparseSolver::new(&mut graph).unwrap(),
@@ -510,10 +512,7 @@ mod test_io {
 
         let chi2_full_sparse = {
             let mut graph_full_sparse = sf.sc.s.clone();
-            graph_full_sparse
-                .vertex_mut(gauge_vertex)
-                .unwrap()
-                .optimizable(false);
+            support::pin_min_vertex_gauge(&mut graph_full_sparse).unwrap();
 
             <SparseSolver as SolverTraits<LM>>::solve_default(
                 &mut SparseSolver::new(&mut graph_full_sparse).unwrap(),
@@ -525,12 +524,7 @@ mod test_io {
         // Incremental Bayes solve.
         let (chi2_incremental_bayes, graph_incremental_bayes) = {
             let mut graph_split = sf.sc.s.clone();
-            graph_split
-                .vertex_mut(VertexId::<LieVertex<SE2>>::from_raw(
-                    gauge_vertex.as_usize(),
-                ))
-                .unwrap()
-                .optimizable(false);
+            support::pin_min_vertex_gauge(&mut graph_split).unwrap();
 
             let below_edges: Vec<(usize, rlie::edges::edge::BoxedEdge)> = graph_split
                 .factors()
@@ -567,12 +561,7 @@ mod test_io {
                     .insert_edge(EdgeId::<()>::from_raw(id), e)
                     .unwrap();
             }
-            graph_first_half
-                .vertex_mut(VertexId::<LieVertex<SE2>>::from_raw(
-                    gauge_vertex.as_usize(),
-                ))
-                .unwrap()
-                .optimizable(false);
+            support::pin_min_vertex_gauge(&mut graph_first_half).unwrap();
 
             let solved_vertices = {
                 let mut bayes_solver = BayesSolver::new(&mut graph_first_half).unwrap();
