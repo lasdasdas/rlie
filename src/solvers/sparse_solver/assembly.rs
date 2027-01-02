@@ -436,6 +436,7 @@ pub(crate) struct LinearizerScratch {
     scatter_index_dirty: bool,
 }
 
+#[allow(clippy::derivable_impls)]
 impl Default for LinearizerScratch {
     fn default() -> Self {
         Self {
@@ -1722,6 +1723,7 @@ impl AssemblerCore<CpuBackend> {
     }
 }
 
+#[allow(clippy::use_self)]
 impl SparseAssemblerBackend for CpuBackend {
     type Workspace = SparseWorkspace;
     type Error = SparseSolverError;

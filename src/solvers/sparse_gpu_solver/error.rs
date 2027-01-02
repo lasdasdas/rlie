@@ -20,7 +20,7 @@ pub enum SparseGpuSolverError {
 impl SparseGpuSolverError {
     /// Returns `true` when this is a numerical factorization failure.
     #[must_use]
-    pub fn is_factorization_failed(&self) -> bool {
+    pub const fn is_factorization_failed(&self) -> bool {
         matches!(self, Self::Sparse(err) if err.is_factorization_failed())
     }
 }

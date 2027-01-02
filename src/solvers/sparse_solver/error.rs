@@ -33,7 +33,7 @@ pub enum SparseSolverError {
 impl SparseSolverError {
     /// Returns `true` when this is a numerical factorization failure.
     #[must_use]
-    pub fn is_factorization_failed(&self) -> bool {
+    pub const fn is_factorization_failed(&self) -> bool {
         matches!(self, Self::Graph(err) if err.is_factorization_failed())
     }
 
@@ -49,7 +49,7 @@ impl SparseSolverError {
         })
     }
 
-    pub(crate) fn from_edge_error(edge: usize, source: EdgeError) -> Self {
+    pub(crate) const fn from_edge_error(edge: usize, source: EdgeError) -> Self {
         Self::Graph(GraphError::from_edge_error(edge, source))
     }
 }

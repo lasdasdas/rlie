@@ -15,7 +15,7 @@ pub enum BayesSolverError {
 impl BayesSolverError {
     /// Returns `true` when this is a numerical factorization failure.
     #[must_use]
-    pub fn is_factorization_failed(&self) -> bool {
+    pub const fn is_factorization_failed(&self) -> bool {
         match self {
             Self::Graph(err) => err.is_factorization_failed(),
             Self::Sparse(err) => err.is_factorization_failed(),
