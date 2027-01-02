@@ -1071,32 +1071,74 @@ impl SparseWorkspace {
     }
 }
 
+/// Dense column-major block readable by `(row, col)`.
+pub(crate) trait DenseBlock {
+    fn rows(&self) -> usize;
+    fn cols(&self) -> usize;
+    fn entry(&self, row: usize, col: usize) -> f64;
+}
+
+impl<R: na::Dim, C: na::Dim, S> DenseBlock for na::Matrix<f64, R, C, S>
+where
+    S: na::Storage<f64, R, C>,
+{
+    fn rows(&self) -> usize {
+        self.nrows()
+    }
+
+    fn cols(&self) -> usize {
+        self.ncols()
+    }
+
+    fn entry(&self, row: usize, col: usize) -> f64 {
+        self[(row, col)]
+    }
+}
+
+struct SliceBlock<'a> {
+    data: &'a [f64],
+    rows: usize,
+    cols: usize,
+}
+
+impl DenseBlock for SliceBlock<'_> {
+    fn rows(&self) -> usize {
+        self.rows
+    }
+
+    fn cols(&self) -> usize {
+        self.cols
+    }
+
+    fn entry(&self, row: usize, col: usize) -> f64 {
+        self.data[row + col * self.rows]
+    }
+}
+
 /// Insert a dense block into a CSC value slice using explicit per-entry indices.
 ///
 /// `indices` stores an explicit CSC index per matrix entry, in column-major
 /// block order (lower triangle only for diagonal blocks).
-pub(crate) fn insert_matrix_lut_into<R: na::Dim, C: na::Dim, S>(
+pub(crate) fn insert_matrix_lut_into<B: DenseBlock>(
     values: &mut [f64],
-    m: &na::Matrix<f64, R, C, S>,
+    m: &B,
     is_diag_block: bool,
     indices: &[usize],
-) where
-    S: na::Storage<f64, R, C>,
-{
-    let (rows, cols) = m.shape();
+) {
+    let (rows, cols) = (m.rows(), m.cols());
     let mut flat = 0usize;
 
     if is_diag_block {
         for j in 0..cols {
             for i in j..rows {
-                values[indices[flat]] += m[(i, j)];
+                values[indices[flat]] += m.entry(i, j);
                 flat += 1;
             }
         }
     } else {
         for j in 0..cols {
             for i in 0..rows {
-                values[indices[flat]] += m[(i, j)];
+                values[indices[flat]] += m.entry(i, j);
                 flat += 1;
             }
         }
@@ -1105,7 +1147,6 @@ pub(crate) fn insert_matrix_lut_into<R: na::Dim, C: na::Dim, S>(
 }
 
 /// Scatter a contiguous column-major `rows x cols` block into a CSC value slice.
-#[cfg(feature = "fast-assembly")]
 pub(crate) fn insert_matrix_lut_slice_into(
     values: &mut [f64],
     block: &[f64],
@@ -1115,24 +1156,12 @@ pub(crate) fn insert_matrix_lut_slice_into(
     indices: &[usize],
 ) {
     debug_assert_eq!(block.len(), rows * cols);
-    let mut flat = 0usize;
-
-    if is_diag_block {
-        for j in 0..cols {
-            for i in j..rows {
-                values[indices[flat]] += block[i + j * rows];
-                flat += 1;
-            }
-        }
-    } else {
-        for j in 0..cols {
-            for i in 0..rows {
-                values[indices[flat]] += block[i + j * rows];
-                flat += 1;
-            }
-        }
-    }
-    debug_assert_eq!(flat, indices.len());
+    let slice = SliceBlock {
+        data: block,
+        rows,
+        cols,
+    };
+    insert_matrix_lut_into(values, &slice, is_diag_block, indices);
 }
 
 #[cfg(test)]

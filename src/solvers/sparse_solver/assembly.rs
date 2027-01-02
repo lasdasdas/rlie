@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use faer::sparse::SymbolicSparseColMat;
@@ -90,15 +91,13 @@ pub(crate) struct SparseAssembler {
 /// and the GPU sparse assembler (which linearizes into original-order buffers
 /// for cuDSS).
 pub(crate) struct LinearizerScratch {
-    // Reused linearize scratch (resized only when max block/residual grows).
+    /// Reusable dynamic factor scratch and local block buffers (serial path).
     #[cfg(not(feature = "par-factors"))]
-    jt_info: na::DMatrix<f64>,
+    scratch: Vec<f64>,
     #[cfg(not(feature = "par-factors"))]
-    h: na::DMatrix<f64>,
+    grad_buf: Vec<f64>,
     #[cfg(not(feature = "par-factors"))]
-    info_r: na::DVector<f64>,
-    #[cfg(not(feature = "par-factors"))]
-    jt_r: na::DVector<f64>,
+    hess_buf: Vec<f64>,
     /// Per-factor linearization metadata for the parallel assembly path.
     #[cfg(feature = "par-factors")]
     contributions: Vec<FactorContribution>,
@@ -120,13 +119,11 @@ impl Default for LinearizerScratch {
     fn default() -> Self {
         Self {
             #[cfg(not(feature = "par-factors"))]
-            jt_info: na::DMatrix::<f64>::zeros(0, 0),
+            scratch: Vec::new(),
             #[cfg(not(feature = "par-factors"))]
-            h: na::DMatrix::<f64>::zeros(0, 0),
+            grad_buf: Vec::new(),
             #[cfg(not(feature = "par-factors"))]
-            info_r: na::DVector::<f64>::zeros(0),
-            #[cfg(not(feature = "par-factors"))]
-            jt_r: na::DVector::<f64>::zeros(0),
+            hess_buf: Vec::new(),
             #[cfg(feature = "par-factors")]
             contributions: Vec::new(),
             #[cfg(feature = "par-factors")]
@@ -387,23 +384,9 @@ const FAST_MAX_SLOTS: usize = 2;
 const FAST_MAX_RESIDUAL: usize = 6;
 #[cfg(feature = "fast-assembly")]
 const FAST_MAX_BLOCK: usize = 6;
-#[cfg(all(feature = "fast-assembly", not(feature = "par-factors")))]
-const FAST_MAX_GRAD: usize = FAST_MAX_SLOTS * FAST_MAX_BLOCK;
-#[cfg(all(feature = "fast-assembly", not(feature = "par-factors")))]
-const FAST_MAX_HESS: usize = FAST_MAX_SLOTS * FAST_MAX_SLOTS * FAST_MAX_BLOCK * FAST_MAX_BLOCK;
-
 #[cfg(feature = "fast-assembly")]
 fn fast_binary_plan_candidate(plan: &FactorPlan) -> bool {
     plan.slots.len() == FAST_MAX_SLOTS && plan.slots.iter().all(|slot| slot.cols <= FAST_MAX_BLOCK)
-}
-
-#[cfg(feature = "fast-assembly")]
-enum FastBinaryOutcome {
-    Done {
-        edge_chi2: f64,
-        residual_norm_sq: f64,
-    },
-    Fallback,
 }
 
 /// Safe fixed-size binary-factor contribution path.
@@ -412,70 +395,38 @@ enum FastBinaryOutcome {
 /// binary edges) with stack buffers and plain loops, avoiding dynamic nalgebra
 /// `gemm` dispatch and scratch matrix metadata. Produces the same gradient /
 /// Hessian block layout and robust-cost semantics as the dynamic path. Returns
-/// [`FastBinaryOutcome::Fallback`] whenever the factor falls outside the fixed
-/// bounds so the caller can run the general dynamic path unchanged.
+/// `Ok(None)` whenever the factor falls outside the fixed bounds so the caller
+/// can run the general dynamic path unchanged.
 #[cfg(feature = "fast-assembly")]
-#[allow(clippy::too_many_lines, clippy::needless_range_loop)]
-fn compute_binary_contribution_fast(
+#[allow(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    clippy::needless_range_loop
+)]
+fn compute_binary_blocks_fast(
     key: usize,
     edge: &dyn EdgeTrait,
-    vvec: &[&dyn VertexTrait],
+    residual: &na::DVector<f64>,
+    info_view: &na::DMatrixView<'_, f64, na::Dyn, na::Dyn>,
     plan: &FactorPlan,
+    residual_norm_sq: f64,
     grad_out: &mut [f64],
     hess_out: &mut [f64],
-) -> Result<FastBinaryOutcome, SparseSolverError> {
+) -> Result<Option<(f64, f64)>, SparseSolverError> {
     let slots = &plan.slots;
-    if slots.len() != edge.vertices().len() {
-        return Err(SparseSolverError::Invariant {
-            message: format!(
-                "jacobian plan slot count mismatch for edge {key}: expected {}, got {}",
-                slots.len(),
-                edge.vertices().len()
-            ),
-        });
-    }
-    if slots
-        .iter()
-        .zip(edge.vertices())
-        .any(|(slot, &vertex_id)| slot.vertex_id != vertex_id)
-    {
-        return Err(SparseSolverError::Invariant {
-            message: format!("jacobian plan vertex mismatch for edge {key}"),
-        });
-    }
-    if !fast_binary_plan_candidate(plan) {
-        return Ok(FastBinaryOutcome::Fallback);
-    }
-
-    let info_view = edge.get_info();
     let info_rows = info_view.nrows();
     let info_cols = info_view.ncols();
     if info_rows != info_cols || info_rows > FAST_MAX_RESIDUAL {
-        return Ok(FastBinaryOutcome::Fallback);
+        return Ok(None);
     }
-
-    let residual_owned;
-    let residual: &na::DVector<f64> = if let Some(r) = edge.cached_residual() {
-        r
-    } else {
-        residual_owned = edge
-            .try_get_residual(vvec)
-            .map_err(|source| SparseSolverError::Graph(GraphError::from_edge_error(key, source)))?;
-        &residual_owned
-    };
     let m = residual.len();
     if m != info_rows || m > FAST_MAX_RESIDUAL {
-        return Ok(FastBinaryOutcome::Fallback);
+        return Ok(None);
     }
 
     let mut r_buf = [0.0f64; FAST_MAX_RESIDUAL];
-    let mut residual_norm_sq = 0.0;
     let residual_slice = residual.as_slice();
-    for i in 0..m {
-        let x = residual_slice[i];
-        r_buf[i] = x;
-        residual_norm_sq += x * x;
-    }
+    r_buf[..m].copy_from_slice(&residual_slice[..m]);
 
     let mut info_buf = [0.0f64; FAST_MAX_RESIDUAL * FAST_MAX_RESIDUAL];
     for c in 0..m {
@@ -496,13 +447,7 @@ fn compute_binary_contribution_fast(
     for i in 0..m {
         chi2_unhalved += r_buf[i] * info_r[i];
     }
-    let edge_chi2 = 0.5 * edge.robust_rho(chi2_unhalved);
-    if !edge_chi2.is_finite() {
-        return Err(SparseSolverError::Graph(GraphError::NonFinite {
-            message: format!("edge {key} produced non-finite chi2"),
-        }));
-    }
-    let w = edge.robust_weight(chi2_unhalved);
+    let (edge_chi2, w) = robust_factor_stats(key, edge, chi2_unhalved)?;
 
     // Fetch each optimizable Jacobian once, copying into a stack buffer with a
     // fixed stride so the inner loops stay contiguous and stride-metadata free.
@@ -517,7 +462,7 @@ fn compute_binary_contribution_fast(
             .try_get_jacobian(i)
             .map_err(|source| SparseSolverError::EdgeEvaluation { edge: key, source })?;
         if j_at_i.nrows() != m || j_at_i.ncols() != slot_i.cols {
-            return Ok(FastBinaryOutcome::Fallback);
+            return Ok(None);
         }
         let n_i = j_at_i.ncols();
         for c in 0..n_i {
@@ -535,19 +480,13 @@ fn compute_binary_contribution_fast(
         compute_binary_square_blocks::<3>(
             key, slots, &jac_bufs, &r_buf, &info_buf, w, plan, grad_out, hess_out,
         )?;
-        return Ok(FastBinaryOutcome::Done {
-            edge_chi2,
-            residual_norm_sq,
-        });
+        return Ok(Some((edge_chi2, residual_norm_sq)));
     }
     if slots.iter().all(|slot| slot.cols == 6) && m == 6 {
         compute_binary_square_blocks::<6>(
             key, slots, &jac_bufs, &r_buf, &info_buf, w, plan, grad_out, hess_out,
         )?;
-        return Ok(FastBinaryOutcome::Done {
-            edge_chi2,
-            residual_norm_sq,
-        });
+        return Ok(Some((edge_chi2, residual_norm_sq)));
     }
 
     let mut grad_cursor = 0usize;
@@ -625,10 +564,7 @@ fn compute_binary_contribution_fast(
             ),
         });
     }
-    Ok(FastBinaryOutcome::Done {
-        edge_chi2,
-        residual_norm_sq,
-    })
+    Ok(Some((edge_chi2, residual_norm_sq)))
 }
 
 /// Compute local gradient/Hessian blocks for binary factors whose residual and
@@ -719,11 +655,249 @@ fn compute_binary_square_blocks<const D: usize>(
     Ok(())
 }
 
+fn validate_factor_plan(
+    key: usize,
+    edge: &dyn EdgeTrait,
+    plan: &FactorPlan,
+) -> Result<(), SparseSolverError> {
+    let slots = &plan.slots;
+    if slots.len() != edge.vertices().len() {
+        return Err(SparseSolverError::Invariant {
+            message: format!(
+                "jacobian plan slot count mismatch for edge {key}: expected {}, got {}",
+                slots.len(),
+                edge.vertices().len()
+            ),
+        });
+    }
+    if slots
+        .iter()
+        .zip(edge.vertices())
+        .any(|(slot, &vertex_id)| slot.vertex_id != vertex_id)
+    {
+        return Err(SparseSolverError::Invariant {
+            message: format!("jacobian plan vertex mismatch for edge {key}"),
+        });
+    }
+    Ok(())
+}
+
+fn edge_residual<'a>(
+    key: usize,
+    edge: &'a dyn EdgeTrait,
+    vvec: &[&dyn VertexTrait],
+) -> Result<Cow<'a, na::DVector<f64>>, SparseSolverError> {
+    if let Some(residual) = edge.cached_residual() {
+        Ok(Cow::Borrowed(residual))
+    } else {
+        let residual = edge
+            .try_get_residual(vvec)
+            .map_err(|source| SparseSolverError::Graph(GraphError::from_edge_error(key, source)))?;
+        Ok(Cow::Owned(residual))
+    }
+}
+
+fn robust_factor_stats(
+    key: usize,
+    edge: &dyn EdgeTrait,
+    chi2_unhalved: f64,
+) -> Result<(f64, f64), SparseSolverError> {
+    let edge_chi2 = 0.5 * edge.robust_rho(chi2_unhalved);
+    if !edge_chi2.is_finite() {
+        return Err(SparseSolverError::Graph(GraphError::NonFinite {
+            message: format!("edge {key} produced non-finite chi2"),
+        }));
+    }
+    Ok((edge_chi2, edge.robust_weight(chi2_unhalved)))
+}
+
+fn contribution_sizes(plan: &FactorPlan) -> (usize, usize, usize) {
+    let slots = &plan.slots;
+    let mut grad_len = 0usize;
+    let mut max_cols = 0usize;
+    for slot in slots {
+        if slot.optimizable {
+            grad_len += slot.cols;
+            max_cols = max_cols.max(slot.cols);
+        }
+    }
+    let mut hess_len = 0usize;
+    for i in 0..slots.len() {
+        let slot_i = &slots[i];
+        if !slot_i.optimizable {
+            continue;
+        }
+        for j in 0..slots.len() {
+            let slot_j = &slots[j];
+            if !slot_j.optimizable || slot_j.offset > slot_i.offset {
+                continue;
+            }
+            hess_len += slot_i.cols * slot_j.cols;
+        }
+    }
+    (grad_len, hess_len, max_cols)
+}
+
+/// Compute local gradient/Hessian blocks for one factor into caller buffers.
+///
+/// Returns `(robust_chi2, residual_norm_sq, grad_slice, hess_slice)`.
+#[allow(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    clippy::needless_range_loop
+)]
+fn compute_factor_contribution<'a>(
+    key: usize,
+    edge: &dyn EdgeTrait,
+    vvec: &[&dyn VertexTrait],
+    plan: &FactorPlan,
+    grad_out: &'a mut [f64],
+    hess_out: &'a mut [f64],
+    scratch: &mut Vec<f64>,
+) -> Result<(f64, f64, &'a [f64], &'a [f64]), SparseSolverError> {
+    validate_factor_plan(key, edge, plan)?;
+    let (grad_len, hess_len, max_cols) = contribution_sizes(plan);
+    if grad_out.len() != grad_len || hess_out.len() != hess_len {
+        return Err(SparseSolverError::Invariant {
+            message: format!("jacobian contribution buffer size mismatch for edge {key}"),
+        });
+    }
+
+    let residual = edge_residual(key, edge, vvec)?;
+    let residual: &na::DVector<f64> = &residual;
+    let info_view = edge.get_info();
+    let m = residual.len();
+    let mut residual_norm_sq = 0.0;
+    for &x in residual.iter() {
+        residual_norm_sq += x * x;
+    }
+
+    #[cfg(feature = "fast-assembly")]
+    if fast_binary_plan_candidate(plan)
+        && let Some((edge_chi2, factor_norm_sq)) = compute_binary_blocks_fast(
+            key,
+            edge,
+            residual,
+            &info_view,
+            plan,
+            residual_norm_sq,
+            grad_out,
+            hess_out,
+        )?
+    {
+        return Ok((edge_chi2, factor_norm_sq, &*grad_out, &*hess_out));
+    }
+
+    let slots = &plan.slots;
+    // Always reserve at least a 1-row `jt_info` so zero-column factors still have
+    // valid scratch views while keeping shape-dependent work out of the inner loop.
+    let scratch_cols = max_cols.max(1);
+    let scratch_len = m + scratch_cols * m;
+    if scratch.len() < scratch_len {
+        scratch.resize(scratch_len, 0.0);
+    }
+    let (info_r_slice, jt_info_slice) = scratch[..scratch_len].split_at_mut(m);
+    {
+        let mut info_r_view = na::DVectorViewMut::from(&mut *info_r_slice);
+        info_r_view.gemv(1.0, &info_view, residual, 0.0);
+    }
+    let chi2_unhalved = {
+        let info_r_view = na::DVectorView::from(&info_r_slice[..m]);
+        residual.dot(&info_r_view)
+    };
+    let (edge_chi2, w) = robust_factor_stats(key, edge, chi2_unhalved)?;
+
+    let mut jt_info_mat = na::DMatrixViewMut::from_slice(jt_info_slice, scratch_cols, m);
+    let mut grad_cursor = 0usize;
+    let mut hess_cursor = 0usize;
+    let mut block_count = 0usize;
+    for i in 0..slots.len() {
+        let slot_i = &slots[i];
+        if !slot_i.optimizable {
+            continue;
+        }
+        let j_at_i = edge
+            .try_get_jacobian(i)
+            .map_err(|source| SparseSolverError::EdgeEvaluation { edge: key, source })?;
+        let n_i = j_at_i.ncols();
+        if n_i != slot_i.cols {
+            return Err(SparseSolverError::Invariant {
+                message: format!(
+                    "jacobian column count mismatch for edge {key} slot {i}: plan {}, actual {n_i}",
+                    slot_i.cols
+                ),
+            });
+        }
+
+        {
+            let mut jt_info_view = jt_info_mat.view_mut((0, 0), (n_i, m));
+            jt_info_view.gemm(w, &j_at_i.transpose(), &info_view, 0.0);
+        }
+        let jt_view = jt_info_mat.view((0, 0), (n_i, m));
+
+        {
+            let grad_end = grad_cursor + n_i;
+            let grad_slice = grad_out.get_mut(grad_cursor..grad_end).ok_or_else(|| {
+                SparseSolverError::Invariant {
+                    message: format!("jacobian gradient buffer too small for edge {key}"),
+                }
+            })?;
+            let mut grad_view = na::DVectorViewMut::from(grad_slice);
+            grad_view.gemv(1.0, &jt_view, residual, 0.0);
+            grad_cursor = grad_end;
+        }
+
+        let offset_i = slot_i.offset;
+        for j in 0..slots.len() {
+            let slot_j = &slots[j];
+            if !slot_j.optimizable || slot_j.offset > offset_i {
+                continue;
+            }
+            let j_at_j = if j == i {
+                j_at_i
+            } else {
+                edge.try_get_jacobian(j)
+                    .map_err(|source| SparseSolverError::EdgeEvaluation { edge: key, source })?
+            };
+            let n_j = j_at_j.ncols();
+            if n_j != slot_j.cols {
+                return Err(SparseSolverError::Invariant {
+                    message: format!(
+                        "jacobian column count mismatch for edge {key} slot {j}: plan {}, actual {n_j}",
+                        slot_j.cols
+                    ),
+                });
+            }
+            let block_len = n_i * n_j;
+            let hess_end = hess_cursor + block_len;
+            let block_slice = hess_out.get_mut(hess_cursor..hess_end).ok_or_else(|| {
+                SparseSolverError::Invariant {
+                    message: format!("jacobian Hessian buffer too small for edge {key}"),
+                }
+            })?;
+            {
+                let mut h_view = na::DMatrixViewMut::from_slice(block_slice, n_i, n_j);
+                h_view.gemm(1.0, &jt_view, &j_at_j, 0.0);
+            }
+            hess_cursor = hess_end;
+            block_count += 1;
+        }
+    }
+    if block_count != plan.lut_blocks.len() {
+        return Err(SparseSolverError::Invariant {
+            message: format!(
+                "jacobian LUT count mismatch for edge {key}: wrote {block_count}, expected {}",
+                plan.lut_blocks.len()
+            ),
+        });
+    }
+    Ok((edge_chi2, residual_norm_sq, &*grad_out, &*hess_out))
+}
+
 /// Scatter local gradient/Hessian slices into the workspace in deterministic
-/// factor/block order, mirroring the dynamic scatter path.
-#[cfg(feature = "fast-assembly")]
+/// factor/block order.
 #[allow(clippy::too_many_lines, clippy::needless_range_loop)]
-fn scatter_contribution_slices(
+fn scatter_factor_blocks(
     key: usize,
     plan: &FactorPlan,
     grad: &[f64],
@@ -808,11 +982,7 @@ fn scatter_contribution_slices(
 /// Linearize one factor's contribution into the sparse workspace using its
 /// precomputed plan.
 #[cfg(not(feature = "par-factors"))]
-#[allow(
-    clippy::too_many_arguments,
-    clippy::too_many_lines,
-    clippy::needless_range_loop
-)]
+#[allow(clippy::too_many_arguments)]
 fn assemble_factor(
     key: usize,
     edge: &dyn EdgeTrait,
@@ -820,146 +990,31 @@ fn assemble_factor(
     plan: &FactorPlan,
     neg_grad: &mut na::DVector<f64>,
     values: &mut [f64],
-    jt_info: &mut na::DMatrix<f64>,
-    h: &mut na::DMatrix<f64>,
-    info_r: &mut na::DVector<f64>,
-    jt_r: &mut na::DVector<f64>,
+    scratch: &mut Vec<f64>,
+    grad_buf: &mut Vec<f64>,
+    hess_buf: &mut Vec<f64>,
     chi2_acc: &mut f64,
     residual_norm_sq: &mut f64,
 ) -> Result<(), SparseSolverError> {
-    #[cfg(feature = "fast-assembly")]
-    if fast_binary_plan_candidate(plan) {
-        let mut grad = [0.0f64; FAST_MAX_GRAD];
-        let mut hess = [0.0f64; FAST_MAX_HESS];
-        if let FastBinaryOutcome::Done {
-            edge_chi2,
-            residual_norm_sq: factor_norm_sq,
-        } = compute_binary_contribution_fast(key, edge, vvec, plan, &mut grad, &mut hess)?
-        {
-            scatter_contribution_slices(key, plan, &grad, &hess, neg_grad, values)?;
-            *chi2_acc += 2.0 * edge_chi2;
-            *residual_norm_sq += factor_norm_sq;
-            return Ok(());
-        }
+    let (grad_len, hess_len, _) = contribution_sizes(plan);
+    if grad_buf.len() < grad_len {
+        grad_buf.resize(grad_len, 0.0);
     }
-
-    let slots = &plan.slots;
-    if slots.len() != edge.vertices().len() {
-        return Err(SparseSolverError::Invariant {
-            message: format!(
-                "jacobian plan slot count mismatch for edge {key}: expected {}, got {}",
-                slots.len(),
-                edge.vertices().len()
-            ),
-        });
+    if hess_buf.len() < hess_len {
+        hess_buf.resize(hess_len, 0.0);
     }
-    if slots
-        .iter()
-        .zip(edge.vertices())
-        .any(|(slot, &vertex_id)| slot.vertex_id != vertex_id)
-    {
-        return Err(SparseSolverError::Invariant {
-            message: format!("jacobian plan vertex mismatch for edge {key}"),
-        });
-    }
-
-    let residual_owned;
-    let residual: &na::DVector<f64> = if let Some(r) = edge.cached_residual() {
-        r
-    } else {
-        residual_owned = edge
-            .try_get_residual(vvec)
-            .map_err(|source| SparseSolverError::Graph(GraphError::from_edge_error(key, source)))?;
-        &residual_owned
-    };
-    for &x in residual.iter() {
-        *residual_norm_sq += x * x;
-    }
-    let info_view = edge.get_info();
-    let m = residual.len();
-    info_r.rows_mut(0, m).gemv(1.0, &info_view, residual, 0.0);
-    let chi2_unhalved = residual.dot(&info_r.rows(0, m));
-    let edge_chi2 = 0.5 * edge.robust_rho(chi2_unhalved);
-    if !edge_chi2.is_finite() {
-        return Err(SparseSolverError::Graph(GraphError::NonFinite {
-            message: format!("edge {key} produced non-finite chi2"),
-        }));
-    }
+    let (edge_chi2, factor_norm_sq, grad, hess) = compute_factor_contribution(
+        key,
+        edge,
+        vvec,
+        plan,
+        &mut grad_buf[..grad_len],
+        &mut hess_buf[..hess_len],
+        scratch,
+    )?;
+    scatter_factor_blocks(key, plan, grad, hess, neg_grad, values)?;
     *chi2_acc += 2.0 * edge_chi2;
-    let w = edge.robust_weight(chi2_unhalved);
-
-    let mut count = 0usize;
-    for i in 0..slots.len() {
-        let slot_i = &slots[i];
-        if !slot_i.optimizable {
-            continue;
-        }
-        let j_at_i = edge
-            .try_get_jacobian(i)
-            .map_err(|source| SparseSolverError::EdgeEvaluation { edge: key, source })?;
-
-        // jt_info = J_i^T * (w * Sigma), in place (fold robust weight into alpha).
-        let n_i = j_at_i.ncols();
-        jt_info
-            .view_mut((0, 0), (n_i, m))
-            .gemm(w, &j_at_i.transpose(), &info_view, 0.0);
-        let jt_view = jt_info.view((0, 0), (n_i, m));
-
-        jt_r.rows_mut(0, n_i).gemv(1.0, &jt_view, residual, 0.0);
-
-        let offset_i = slot_i.offset;
-        let mut grad_view = neg_grad.view_mut((offset_i, 0), (n_i, 1));
-        grad_view -= &jt_r.rows(0, n_i);
-
-        for j in 0..slots.len() {
-            let slot_j = &slots[j];
-            if !slot_j.optimizable || slot_j.offset > offset_i {
-                continue;
-            }
-            let j_at_j = if j == i {
-                j_at_i
-            } else {
-                edge.try_get_jacobian(j)
-                    .map_err(|source| SparseSolverError::EdgeEvaluation { edge: key, source })?
-            };
-            // h = jt_info * J_j, in place.
-            let n_j = j_at_j.ncols();
-            let mut h_view = h.view_mut((0, 0), (n_i, n_j));
-            h_view.gemm(1.0, &jt_view, &j_at_j, 0.0);
-
-            let lut = plan
-                .lut_blocks
-                .get(count)
-                .ok_or_else(|| SparseSolverError::Invariant {
-                    message: format!(
-                        "jacobian LUT count mismatch for edge {key}: wrote {}, expected {}",
-                        count + 1,
-                        plan.lut_blocks.len()
-                    ),
-                })?;
-            let end = lut.start + lut.len;
-            let indices = plan.lut_indices.get(lut.start..end).ok_or_else(|| {
-                SparseSolverError::Invariant {
-                    message: format!("jacobian LUT indices out of range for edge {key}"),
-                }
-            })?;
-            crate::solvers::sparse_solver::workspace::insert_matrix_lut_into(
-                values,
-                &h_view,
-                lut.is_diag,
-                indices,
-            );
-            count += 1;
-        }
-    }
-    if count != plan.lut_blocks.len() {
-        return Err(SparseSolverError::Invariant {
-            message: format!(
-                "jacobian LUT count mismatch for edge {key}: wrote {count}, expected {}",
-                plan.lut_blocks.len()
-            ),
-        });
-    }
+    *residual_norm_sq += factor_norm_sq;
     Ok(())
 }
 
@@ -1006,221 +1061,6 @@ struct FactorOutput<'a> {
     grad: &'a mut [f64],
     hess: &'a mut [f64],
     meta: &'a mut FactorContribution,
-}
-
-#[cfg(feature = "par-factors")]
-fn contribution_sizes(plan: &FactorPlan) -> (usize, usize, usize) {
-    let slots = &plan.slots;
-    let mut grad_len = 0usize;
-    let mut max_cols = 0usize;
-    for slot in slots {
-        if slot.optimizable {
-            grad_len += slot.cols;
-            max_cols = max_cols.max(slot.cols);
-        }
-    }
-    let mut hess_len = 0usize;
-    for i in 0..slots.len() {
-        let slot_i = &slots[i];
-        if !slot_i.optimizable {
-            continue;
-        }
-        for j in 0..slots.len() {
-            let slot_j = &slots[j];
-            if !slot_j.optimizable || slot_j.offset > slot_i.offset {
-                continue;
-            }
-            hess_len += slot_i.cols * slot_j.cols;
-        }
-    }
-    (grad_len, hess_len, max_cols)
-}
-
-/// Compute one factor's local gradient/Hessian contributions into `out` without
-/// touching shared solver state. Math and operation order mirror the serial
-/// `assemble_factor` path.
-#[cfg(feature = "par-factors")]
-#[allow(
-    clippy::too_many_arguments,
-    clippy::too_many_lines,
-    clippy::needless_range_loop
-)]
-fn compute_factor_contribution(
-    key: usize,
-    edge: &dyn EdgeTrait,
-    vvec: &[&dyn VertexTrait],
-    plan: &FactorPlan,
-    grad_out: &mut [f64],
-    hess_out: &mut [f64],
-    out: &mut FactorContribution,
-) -> Result<(), SparseSolverError> {
-    #[cfg(feature = "fast-assembly")]
-    if fast_binary_plan_candidate(plan)
-        && let FastBinaryOutcome::Done {
-            edge_chi2,
-            residual_norm_sq,
-        } = compute_binary_contribution_fast(key, edge, vvec, plan, grad_out, hess_out)?
-    {
-        out.edge_chi2 = edge_chi2;
-        out.residual_norm_sq = residual_norm_sq;
-        return Ok(());
-    }
-
-    let slots = &plan.slots;
-    if slots.len() != edge.vertices().len() {
-        return Err(SparseSolverError::Invariant {
-            message: format!(
-                "jacobian plan slot count mismatch for edge {key}: expected {}, got {}",
-                slots.len(),
-                edge.vertices().len()
-            ),
-        });
-    }
-    if slots
-        .iter()
-        .zip(edge.vertices())
-        .any(|(slot, &vertex_id)| slot.vertex_id != vertex_id)
-    {
-        return Err(SparseSolverError::Invariant {
-            message: format!("jacobian plan vertex mismatch for edge {key}"),
-        });
-    }
-
-    let residual_owned;
-    let residual: &na::DVector<f64> = if let Some(r) = edge.cached_residual() {
-        r
-    } else {
-        residual_owned = edge
-            .try_get_residual(vvec)
-            .map_err(|source| SparseSolverError::Graph(GraphError::from_edge_error(key, source)))?;
-        &residual_owned
-    };
-    let info_view = edge.get_info();
-    let m = residual.len();
-    let (grad_len, hess_len, max_cols) = contribution_sizes(plan);
-    if grad_out.len() != grad_len || hess_out.len() != hess_len {
-        return Err(SparseSolverError::Invariant {
-            message: format!("jacobian contribution buffer size mismatch for edge {key}"),
-        });
-    }
-
-    let FactorContribution {
-        scratch,
-        edge_chi2,
-        residual_norm_sq,
-        ..
-    } = out;
-    *edge_chi2 = 0.0;
-    *residual_norm_sq = 0.0;
-
-    let mut local_residual_norm_sq = 0.0;
-    for &x in residual.iter() {
-        local_residual_norm_sq += x * x;
-    }
-    *residual_norm_sq = local_residual_norm_sq;
-
-    // Always reserve at least a 1-row `jt_info` so zero-column factors still have
-    // valid scratch views while keeping shape-dependent work out of the inner loop.
-    let scratch_cols = max_cols.max(1);
-    let scratch_len = m + scratch_cols * m;
-    if scratch.len() < scratch_len {
-        scratch.resize(scratch_len, 0.0);
-    }
-    let (info_r_slice, jt_info_slice) = scratch[..scratch_len].split_at_mut(m);
-    {
-        let mut info_r_view = na::DVectorViewMut::from(&mut *info_r_slice);
-        info_r_view.gemv(1.0, &info_view, residual, 0.0);
-    }
-    let chi2_unhalved = {
-        let info_r_view = na::DVectorView::from(&info_r_slice[..m]);
-        residual.dot(&info_r_view)
-    };
-    let edge_chi2_value = 0.5 * edge.robust_rho(chi2_unhalved);
-    if !edge_chi2_value.is_finite() {
-        return Err(SparseSolverError::Graph(GraphError::NonFinite {
-            message: format!("edge {key} produced non-finite chi2"),
-        }));
-    }
-    *edge_chi2 = edge_chi2_value;
-    let w = edge.robust_weight(chi2_unhalved);
-
-    let mut jt_info_mat = na::DMatrixViewMut::from_slice(jt_info_slice, scratch_cols, m);
-    let mut grad_cursor = 0usize;
-    let mut hess_cursor = 0usize;
-    let mut block_count = 0usize;
-    for i in 0..slots.len() {
-        let slot_i = &slots[i];
-        if !slot_i.optimizable {
-            continue;
-        }
-        let j_at_i = edge
-            .try_get_jacobian(i)
-            .map_err(|source| SparseSolverError::EdgeEvaluation { edge: key, source })?;
-        let n_i = j_at_i.ncols();
-        if n_i != slot_i.cols {
-            return Err(SparseSolverError::Invariant {
-                message: format!(
-                    "jacobian column count mismatch for edge {key} slot {i}: plan {}, actual {n_i}",
-                    slot_i.cols
-                ),
-            });
-        }
-
-        {
-            let mut jt_info_view = jt_info_mat.view_mut((0, 0), (n_i, m));
-            jt_info_view.gemm(w, &j_at_i.transpose(), &info_view, 0.0);
-        }
-        let jt_view = jt_info_mat.view((0, 0), (n_i, m));
-
-        {
-            let grad_end = grad_cursor + n_i;
-            let grad_slice = &mut grad_out[grad_cursor..grad_end];
-            let mut grad_view = na::DVectorViewMut::from(grad_slice);
-            grad_view.gemv(1.0, &jt_view, residual, 0.0);
-            grad_cursor = grad_end;
-        }
-
-        let offset_i = slot_i.offset;
-        for j in 0..slots.len() {
-            let slot_j = &slots[j];
-            if !slot_j.optimizable || slot_j.offset > offset_i {
-                continue;
-            }
-            let j_at_j = if j == i {
-                j_at_i
-            } else {
-                edge.try_get_jacobian(j)
-                    .map_err(|source| SparseSolverError::EdgeEvaluation { edge: key, source })?
-            };
-            let n_j = j_at_j.ncols();
-            if n_j != slot_j.cols {
-                return Err(SparseSolverError::Invariant {
-                    message: format!(
-                        "jacobian column count mismatch for edge {key} slot {j}: plan {}, actual {n_j}",
-                        slot_j.cols
-                    ),
-                });
-            }
-            let block_len = n_i * n_j;
-            let hess_end = hess_cursor + block_len;
-            let block_slice = &mut hess_out[hess_cursor..hess_end];
-            {
-                let mut h_view = na::DMatrixViewMut::from_slice(block_slice, n_i, n_j);
-                h_view.gemm(1.0, &jt_view, &j_at_j, 0.0);
-            }
-            hess_cursor = hess_end;
-            block_count += 1;
-        }
-    }
-    if block_count != plan.lut_blocks.len() {
-        return Err(SparseSolverError::Invariant {
-            message: format!(
-                "jacobian LUT count mismatch for edge {key}: wrote {block_count}, expected {}",
-                plan.lut_blocks.len()
-            ),
-        });
-    }
-    Ok(())
 }
 
 /// One scalar contribution to a workspace entry from the flat factor buffer.
@@ -1489,14 +1329,8 @@ fn scatter_contributions_parallel(
 }
 
 /// Scatter one precomputed factor contribution into the sparse workspace.
-/// Runs serially in deterministic factor/block order and mirrors the additions
-/// performed by the serial `assemble_factor` path.
 #[cfg(feature = "par-factors")]
-#[allow(
-    clippy::too_many_arguments,
-    clippy::too_many_lines,
-    clippy::needless_range_loop
-)]
+#[allow(clippy::too_many_arguments)]
 fn scatter_factor_contribution(
     key: usize,
     plan: &FactorPlan,
@@ -1521,83 +1355,7 @@ fn scatter_factor_contribution(
         .ok_or_else(|| SparseSolverError::Invariant {
             message: format!("jacobian Hessian buffer too small for edge {key}"),
         })?;
-
-    #[cfg(feature = "fast-assembly")]
-    return scatter_contribution_slices(key, plan, grad, hess, neg_grad, values);
-
-    #[cfg(not(feature = "fast-assembly"))]
-    {
-        let slots = &plan.slots;
-        let mut grad_cursor = 0usize;
-        let mut hess_cursor = 0usize;
-        let mut block_count = 0usize;
-        for i in 0..slots.len() {
-            let slot_i = &slots[i];
-            if !slot_i.optimizable {
-                continue;
-            }
-            let n_i = slot_i.cols;
-            let grad_end = grad_cursor + n_i;
-            let grad_slice =
-                grad.get(grad_cursor..grad_end)
-                    .ok_or_else(|| SparseSolverError::Invariant {
-                        message: format!("jacobian gradient buffer too small for edge {key}"),
-                    })?;
-            let offset_i = slot_i.offset;
-            for (k, &g) in grad_slice.iter().enumerate() {
-                neg_grad[offset_i + k] -= g;
-            }
-            grad_cursor = grad_end;
-
-            for j in 0..slots.len() {
-                let slot_j = &slots[j];
-                if !slot_j.optimizable || slot_j.offset > offset_i {
-                    continue;
-                }
-                let n_j = slot_j.cols;
-                let lut = plan.lut_blocks.get(block_count).ok_or_else(|| {
-                    SparseSolverError::Invariant {
-                        message: format!(
-                            "jacobian LUT count mismatch for edge {key}: wrote {}, expected {}",
-                            block_count + 1,
-                            plan.lut_blocks.len()
-                        ),
-                    }
-                })?;
-                let end = lut.start + lut.len;
-                let indices = plan.lut_indices.get(lut.start..end).ok_or_else(|| {
-                    SparseSolverError::Invariant {
-                        message: format!("jacobian LUT indices out of range for edge {key}"),
-                    }
-                })?;
-                let block_len = n_i * n_j;
-                let hess_end = hess_cursor + block_len;
-                let block = hess.get(hess_cursor..hess_end).ok_or_else(|| {
-                    SparseSolverError::Invariant {
-                        message: format!("jacobian Hessian buffer too small for edge {key}"),
-                    }
-                })?;
-                let h_view = na::DMatrixView::from_slice(block, n_i, n_j);
-                crate::solvers::sparse_solver::workspace::insert_matrix_lut_into(
-                    values,
-                    &h_view,
-                    lut.is_diag,
-                    indices,
-                );
-                hess_cursor = hess_end;
-                block_count += 1;
-            }
-        }
-        if block_count != plan.lut_blocks.len() {
-            return Err(SparseSolverError::Invariant {
-                message: format!(
-                    "jacobian LUT count mismatch for edge {key}: wrote {block_count}, expected {}",
-                    plan.lut_blocks.len()
-                ),
-            });
-        }
-        Ok(())
-    }
+    scatter_factor_blocks(key, plan, grad, hess, neg_grad, values)
 }
 
 impl SparseAssembler {
@@ -2227,13 +1985,10 @@ impl LinearizerScratch {
         neg_grad: &mut na::DVector<f64>,
         values: &mut [f64],
     ) -> Result<(f64, f64), SparseSolverError> {
-        self.ensure_scratch(jacobian_ws);
-
         let Self {
-            jt_info,
-            h,
-            info_r,
-            jt_r,
+            scratch,
+            grad_buf,
+            hess_buf,
             ..
         } = self;
         let plans = &jacobian_ws.plans;
@@ -2273,10 +2028,9 @@ impl LinearizerScratch {
                 plan,
                 neg_grad,
                 values,
-                jt_info,
-                h,
-                info_r,
-                jt_r,
+                scratch,
+                grad_buf,
+                hess_buf,
                 &mut chi2_acc,
                 &mut residual_norm_sq,
             ) {
@@ -2300,23 +2054,6 @@ impl LinearizerScratch {
         }
 
         Ok((chi2_acc / 2.0, residual_norm_sq))
-    }
-
-    #[cfg(not(feature = "par-factors"))]
-    fn ensure_scratch(&mut self, jacobian_ws: &JacobianWorkspace) {
-        let (max_block, max_residual) = (jacobian_ws.max_block, jacobian_ws.max_residual);
-        if self.jt_info.nrows() < max_block || self.jt_info.ncols() < max_residual {
-            self.jt_info = na::DMatrix::<f64>::zeros(max_block, max_residual);
-        }
-        if self.h.nrows() < max_block || self.h.ncols() < max_block {
-            self.h = na::DMatrix::<f64>::zeros(max_block, max_block);
-        }
-        if self.info_r.len() < max_residual {
-            self.info_r = na::DVector::<f64>::zeros(max_residual);
-        }
-        if self.jt_r.len() < max_block {
-            self.jt_r = na::DVector::<f64>::zeros(max_block);
-        }
     }
 
     #[cfg(feature = "par-factors")]
@@ -2471,10 +2208,22 @@ impl LinearizerScratch {
                 }
                 let FactorOutput { grad, hess, meta } = out;
                 meta.error = None;
-                if let Err(err) =
-                    compute_factor_contribution(key, edge, vvec, plan, grad, hess, meta)
-                {
-                    meta.error = Some(err);
+                meta.edge_chi2 = 0.0;
+                meta.residual_norm_sq = 0.0;
+                match compute_factor_contribution(
+                    key,
+                    edge,
+                    vvec,
+                    plan,
+                    grad,
+                    hess,
+                    &mut meta.scratch,
+                ) {
+                    Ok((edge_chi2, residual_norm_sq, _, _)) => {
+                        meta.edge_chi2 = edge_chi2;
+                        meta.residual_norm_sq = residual_norm_sq;
+                    }
+                    Err(err) => meta.error = Some(err),
                 }
                 Ok(())
             },
